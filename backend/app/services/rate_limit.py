@@ -95,11 +95,11 @@ def check_rate_limit(scope: str, *, user_id: int | None = None, ip: str | None =
     try:
         count = _redis_incr(key, rule.window_seconds)
     except Exception:
-        if is_secure_environment(settings.ENVIRONMENT):
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
             raise HTTPException(503, 'Shared rate-limit service unavailable; request refused') from None
         raise
     if count < 0:
-        if is_secure_environment(settings.ENVIRONMENT):
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
             raise HTTPException(503, 'Shared rate-limit service unavailable; request refused')
         count = _memory_incr(key, rule.window_seconds)
 
