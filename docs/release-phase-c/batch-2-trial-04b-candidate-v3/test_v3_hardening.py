@@ -63,4 +63,14 @@ class Hardening(unittest.TestCase):
         for bad in (text+'\nMainPID=123',text+'\nUnknown=1',text.replace('MainPID=123','MainPID'),text.replace('MainPID=123','')):
             with self.assertRaises(ValueError):gate.parse(bad)
 
+    def test_cache_closure_allows_trailing_empty_brackets_and_rejects_upgrades(self):
+        cc_spec=importlib.util.spec_from_file_location('cache_closure_v04b',HERE/'cache_closure_v04b.py')
+        cc=importlib.util.module_from_spec(cc_spec)
+        cc_spec.loader.exec_module(cc)
+        log='Inst libheif-plugin-aomdec (1.17.6-1ubuntu4.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []\n0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n'
+        self.assertEqual(cc.selections(log,{}),{'libheif-plugin-aomdec':'1.17.6-1ubuntu4.9'})
+        upgrade_log='Inst libssl3 [3.0.13-0ubuntu3.1] (3.0.13-0ubuntu3.4 Ubuntu:24.04/noble-updates [amd64])\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n'
+        with self.assertRaises(ValueError):
+            cc.selections(upgrade_log,{})
+
 if __name__=='__main__':unittest.main()

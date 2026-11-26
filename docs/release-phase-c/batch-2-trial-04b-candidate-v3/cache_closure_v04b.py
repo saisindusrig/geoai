@@ -15,7 +15,7 @@ def selections(text, rows):
     for line in text.splitlines():
         if not line.startswith('Inst '):
             continue
-        match = re.fullmatch(r'Inst ([a-z0-9+.-]+)(?::amd64)? \(([^ ]+) .+\)', line)
+        match = re.fullmatch(r'Inst ([a-z0-9+.-]+)(?::amd64)? \(([^ ]+) .+\)(?: \[\])?', line)
         b.require(match is not None, 'unexpected Inst syntax or upgrade')
         name, version = match.groups()
         b.require(name not in ('chrony', 'systemd-timesyncd') and name not in selected,
