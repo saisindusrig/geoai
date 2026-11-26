@@ -48,6 +48,7 @@ const nextConfig: NextConfig = {
     // Cold restarts recompile instead of retaining gigabytes of compiler cache.
     turbopackFileSystemCacheForDev: false,
     optimizePackageImports: ["lucide-react", "framer-motion", "recharts"],
+    agentUpgrade: "security",
   },
 };
 
