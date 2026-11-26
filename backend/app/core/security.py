@@ -23,7 +23,7 @@ ROLE_ADMIN = "admin"
 
 
 def create_access_token(user_id: int, extra: dict[str, Any] | None = None) -> str:
-    if is_secure_environment(settings.ENVIRONMENT):
+    if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
         raise HTTPException(403, 'Legacy authentication is unavailable in protected environments')
     issued = int(time.time())
     payload = {**(extra or {}), "sub": str(user_id), "iat": issued,
@@ -32,7 +32,7 @@ def create_access_token(user_id: int, extra: dict[str, Any] | None = None) -> st
 
 
 def decode_token(token: str) -> int:
-    if is_secure_environment(settings.ENVIRONMENT):
+    if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
         raise HTTPException(403, 'Legacy authentication is unavailable in protected environments')
     try:
         payload = jwt.decode(token, settings.APP_SECRET, algorithms=[ALGORITHM], options={"require_exp": True})
