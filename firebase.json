@@ -1,16 +1,11 @@
 {
   "hosting": {
-    "source": "frontend",
+    "public": "frontend/public",
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
     ],
-    "frameworksBackend": {
-      "region": "asia-south1",
-      "minInstances": 0,
-      "maxInstances": 2
-    },
     "rewrites": [
       {
         "source": "/api/**",
@@ -23,6 +18,13 @@
         "source": "/health",
         "run": {
           "serviceId": "struvocivil-api",
+          "region": "asia-south1"
+        }
+      },
+      {
+        "source": "**",
+        "run": {
+          "serviceId": "struvocivil-web",
           "region": "asia-south1"
         }
       }
