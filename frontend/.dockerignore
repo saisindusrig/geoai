@@ -4,3 +4,5 @@ node_modules
 test-results
 e2e
 *.log
+**/*.test.ts
+**/*.test.tsx
