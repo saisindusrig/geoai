@@ -155,7 +155,7 @@ def configuration_errors(config, explicit_fields):
         # all original source/storage/database trees remain excluded.
         # Do not resolve the expected path as well: a junction into original
         # backend/storage must not make both sides equal and pass admission.
-        if _inside(root, repo) and root != repo / '.fresh-local' / namespace:
+        if repo != Path(repo.anchor) and _inside(root, repo) and root != repo / '.fresh-local' / namespace:
             raise ValueError()
         for raw in (config.LOCAL_STORAGE_DIR, config.ASSISTANT_HISTORY_DB):
             child = Path(raw)
