@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.core.config import settings
-from app.core.startup_security import enforce_qualified_dependencies, is_secure_environment, require_development
+from app.core.startup_security import enforce_qualified_dependencies, is_secure_environment, require_development, staging_cloud_run_admitted
 
 logger = logging.getLogger(__name__)
 
@@ -81,12 +81,12 @@ def _get_s3():
     enforce_qualified_dependencies(settings)
     global _s3_client, _s3_checked
     if _s3_checked:
-        if _s3_client is None and is_secure_environment(settings.ENVIRONMENT):
+        if _s3_client is None and is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
             raise RuntimeError('Production storage unavailable; local fallback forbidden')
         return _s3_client
     _s3_checked = True
     if not _s3_configured():
-        if is_secure_environment(settings.ENVIRONMENT):
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
             raise RuntimeError('Production requires explicitly configured private object storage')
         return None
     try:
