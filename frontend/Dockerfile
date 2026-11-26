@@ -12,6 +12,6 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build || npm run build
+RUN node scripts/copy-cesium.js && (npx next build || npx next build)
 
 CMD ["sh", "-c", "npx next start -p ${PORT:-8080} -H 0.0.0.0"]
