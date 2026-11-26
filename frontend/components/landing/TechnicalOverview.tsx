@@ -2,16 +2,17 @@
 
 import { ArrowUpRight, Plus } from "lucide-react";
 import { useState } from "react";
+import { appEntryPath } from "@/lib/auth-routes";
 
 export default function TechnicalOverview({ faqs }: { faqs: string[][] }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
     <section id="design-basis" data-chapter="9" className="geo-chapter geo-technical-overview">
       <header className="geo-technical-header">
-        <p className="geo-eyebrow"><span>04</span><i /> TECHNICAL CLARITY</p>
+        <p className="geo-eyebrow"><span>03</span><i /> TECHNICAL CLARITY</p>
         <h2>CLEAR ANSWERS.<br /><em>BETTER DECISIONS.</em></h2>
         <p className="geo-technical-intro">Understand the terrain, the tools and the limits behind every concept.</p>
-        <a href="/dashboard" className="geo-technical-link">Explore your workspace <ArrowUpRight size={16} /></a>
+        <a href={appEntryPath("/dashboard")} className="geo-technical-link">Explore your workspace <ArrowUpRight size={16} /></a>
         <div className="geo-clarity-lines" aria-hidden="true"><span /><span /><span /><span /><span /></div>
       </header>
       <div id="faq" className="geo-technical-faq">

@@ -22,10 +22,12 @@ export default function TransformationStory({stage,onStageChange,reduced=false}:
     <div className="geo-transformation-sticky">
       <div className="geo-transform-top"><span>01 / ONE CONNECTED WORKFLOW</span><span>SITE 042 / VALLEY CROSSING</span></div>
       <h2 className="geo-workflow-heading">FROM SITE<br/><em>TO CONCEPT.</em></h2>
-      <div id="workflow-panel" role="tabpanel" aria-labelledby={"workflow-"+stage} className="geo-workflow-copy" key={stage}>
-        <span className="geo-workflow-number">0{stage+1} / {step[0].toUpperCase()}</span><h3>{step[1]}</h3><p>{step[2]}</p><span className="geo-transform-note">{step[3]}</span>
+      <div className="geo-workflow-stage">
+        <div id="workflow-panel" role="tabpanel" aria-labelledby={"workflow-"+stage} className="geo-workflow-copy" key={stage}>
+          <span className="geo-workflow-number">0{stage+1} / {step[0].toUpperCase()}</span><h3>{step[1]}</h3><p>{step[2]}</p><span className="geo-transform-note">{step[3]}</span>
+        </div>
+        {stage>=4&&<div className="geo-transform-profile"><SiteProfile/><span className="geo-transform-note">ILLUSTRATIVE / NOT FOR CONSTRUCTION</span></div>}
       </div>
-      {stage>=4&&<div className="geo-transform-profile"><SiteProfile/><span className="geo-transform-note">ILLUSTRATIVE / NOT FOR CONSTRUCTION</span></div>}
       <div className="geo-workflow-tabs" role="tablist" aria-label="Site to concept workflow">{STAGES.map(([name],i)=><motion.button key={name} whileHover={reduced?undefined:{y:-2}} whileTap={reduced?undefined:{scale:.97,y:0}} transition={{type:"spring",stiffness:440,damping:30,mass:.7}} id={"workflow-"+i} role="tab" aria-controls="workflow-panel" aria-selected={stage===i} tabIndex={stage===i?0:-1} onClick={()=>onStageChange(i)} onKeyDown={e=>{if(["ArrowRight","ArrowLeft","Home","End"].includes(e.key)){e.preventDefault();const next=e.key==="Home"?0:e.key==="End"?5:(i+(e.key==="ArrowRight"?1:5))%6;onStageChange(next);document.getElementById("workflow-"+next)?.focus();}}}><span>0{i+1}</span>{name}</motion.button>)}</div>
     </div>
   </section>;
