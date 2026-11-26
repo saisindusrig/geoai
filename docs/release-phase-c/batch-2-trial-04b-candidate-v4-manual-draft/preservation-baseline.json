@@ -1,0 +1,312 @@
+[
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\apt-inputs.json",
+    "size": 104293,
+    "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\gate_update.py",
+    "size": 989,
+    "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\local-evidence.json",
+    "size": 9675,
+    "sha256": "30aee046d5575d85841a9f86a2963b76d479da9570871a1beaa4edf6eda3d84a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "size": 2252,
+    "sha256": "5472112cf93b4f2e19296a58e7e27026da7b5f3aa00e75735c888c0916633c2a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\repair_layout.py",
+    "size": 11913,
+    "sha256": "e3c7d23744d65f595f8f84c561466a04253e90e569b254c2ee7f3798664f27c2"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\REPORT.md",
+    "size": 10454,
+    "sha256": "1d438d68a96598f85f0aeeaea51d8ad8dd206e6dfde1465e363bb1fc29341a0f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\SHA256SUMS",
+    "size": 670,
+    "sha256": "30fa217a9d2b602fcbbffdfab4c08de27ba026cfda4b87a432453f90d7c50783"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-b2i-20261029-01-evidence.tar.gz",
+    "size": 214389,
+    "sha256": "6d987fba4e148a780e633a4a25f2b807e19506898a454602d13ed8086b989cdf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-b2i-20261029-03-evidence.tar.gz",
+    "size": 1784,
+    "sha256": "ada7351c759202c6682fa758030ae5e64cc7a85090b1b1716e8fe77d5efc6043"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-trial03-bootstrap-recovery.tar.gz",
+    "size": 1381,
+    "sha256": "38cff68fd88795a8efc1b8bcec160ad1e92f55be169928787a8c4ce01e29fcc8"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "size": 11351,
+    "sha256": "f962808d2038d628f45cd3f9dad50a7aa28c9cdc7b215d19e177aa417bf8a9eb"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\test_repair_layout.py",
+    "size": 8485,
+    "sha256": "d4f737415a3d27b7c3f12a5326d3abca145add36763f74dec5a87c99bd5e016c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\build_install_config.py",
+    "size": 3251,
+    "sha256": "55e201e8f7784f9cabe4c9b3f243f52108637088ed4b977b16f0e26142848ab8"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\INSTALL-DESIGN.md",
+    "size": 9439,
+    "sha256": "87f5c821e3484efebba4e707b70656f8e99bf29836e592ffb3c98b4b9eca7d7c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\patch_verifier.py",
+    "size": 4569,
+    "sha256": "a84bdfffdf4432110af19ac8e51cd74a3ff2ea19d24b4d7f6c3496c896edf5b1"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\RESULTS.md",
+    "size": 16274,
+    "sha256": "f18ab777f99b0a4fcf67ebc52309a6f2e3bfb6eeb2dba43f6b9b4eedbf9f9742"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\SHA256SUMS",
+    "size": 429,
+    "sha256": "f46ec63e45a974c04a97c82317ef0b89d3bb556165ebefaef1c4260b5530173f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\test_patch_verifier.py",
+    "size": 8135,
+    "sha256": "9e5aec2a4a0338c9ed6c23c15031c5f3c7018f98f14998afd47d8747770aa2e9"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\acl_bootstrap_v04b.py",
+    "size": 6737,
+    "sha256": "904dca8ddfabfb4b9286de5b32da9679f37edaa6291124567b3b9cc7d6288d3f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\ADMISSION.md",
+    "size": 3325,
+    "sha256": "9c4ebbac9a4658910ee9fbf465d84ff4fafe7ce5ecb0997b021067ea70e2db6b"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\apt-inputs.json",
+    "size": 104293,
+    "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\cache_closure_v04b.py",
+    "size": 3392,
+    "sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\candidate-manifest.json",
+    "size": 4831,
+    "sha256": "b393d6d29c3f46d4cdebdeddb161d59581047aa7d92d954b9c02b115db08c526"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\gate_update.py",
+    "size": 989,
+    "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\local-tests.json",
+    "size": 12986,
+    "sha256": "212884b3be254b2a0a72078159ae007d373d75bb0fade381faa03e669cf0cf1f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\native_probe_v04b.sh",
+    "size": 7093,
+    "sha256": "80c8af074e59b6767a00e13c78d82a8d250ef8968c307313b57bf6cb65ba0a40"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\path-review.json",
+    "size": 13368,
+    "sha256": "0b456324de32d6b42ce36b2c2d021345676cd513fbd046ec04ea9e5a2164b025"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\preservation.json",
+    "size": 5710,
+    "sha256": "ec8ab208a8ba7ed01e0847f99f380cde36520880444803eb6ecea0c18982a1f7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\repair_layout.py",
+    "size": 11914,
+    "sha256": "17fee28a7e258bd476429920ef619317896f45b80a8ecd8fd157b346785e8853"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\SHA256SUMS",
+    "size": 1288,
+    "sha256": "5f57791cc989e4bd1cebfb7514dc6b83bd58a186405d959cebf019d5ee79cc06"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\source-hashes.json",
+    "size": 3988,
+    "sha256": "e1b9e70613b94feb6b574d2f5e925544c0005a72a09096c3c0a0ea2f0cebd0ba"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\syntax-checks.json",
+    "size": 1749,
+    "sha256": "8754c0a2901103a6bd9033f5c9479212e5f038f22abe948b4862599fa5b8b553"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\test_trial04b.py",
+    "size": 4803,
+    "sha256": "adfc375de7acab01c7a70ad70320aad080babb170a57d02d5ce2f4619fe38c58"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\trial03-verification.json",
+    "size": 1196,
+    "sha256": "872994414f5e65f0edf77087533b74346ab286240877d962a50150d68a4b9b16"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\comparison-evidence.json",
+    "size": 5897,
+    "sha256": "d486ddc67b68db5c8f1177e415ee5d9f356972bb984381e561e63ef4980dda36"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\COMPARISON.md",
+    "size": 15055,
+    "sha256": "6690b9e6d07ad49101a996b95a75562aa681a0779626fa916a510c56c4cfec18"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\original-v1-to-v2.diff.txt",
+    "size": 327,
+    "sha256": "0a5a5087857ad6ec72320d311f7db5b55b2dc5d8d68e9ce3b2906f92979e004c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\preservation-checks.json",
+    "size": 19474,
+    "sha256": "096c47361a828aa2fd000eeac36c95b1ca5c92b52f6ae87ac2d7db91b1e23ef0"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\review-manifest.json",
+    "size": 2112,
+    "sha256": "a5de00fdf961dc85466c907a1d9a51b00f261545bc54915b9e20eb4d44eb9df8"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\SHA256SUMS",
+    "size": 550,
+    "sha256": "ab6fd85a44316cb035fea4fe619339a211baa8ecb4dea8b329fe76711044eaec"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\TRIAL-04B-READINESS.pre-recovery.md",
+    "size": 23961,
+    "sha256": "93e0bb302544653f9353b8bf119c589643c67c70ba04796a501d6abdf3d7c20d"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\acl_bootstrap_v04b.py",
+    "size": 17195,
+    "sha256": "b829e55b9a79f1a91c5fb28e8a3ba19481a07d7d635be7c76d0e77af2b121214"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\apt-inputs.json",
+    "size": 104293,
+    "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\cache_closure_v04b.py",
+    "size": 3392,
+    "sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\cache_closure_v04b.zip",
+    "size": 90702,
+    "sha256": "a8e4e4a03c23b5f098d94821ce940e3118724af7c5cb3e1802d3a08c42926296"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\candidate-manifest-v2.json",
+    "size": 6443,
+    "sha256": "2d3690f8d485e5d27cbec216200676b68cbe5d1d5bf7035cd322cd07033e493c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\cutoff_v2.py",
+    "size": 5931,
+    "sha256": "d202ef608f8e601d96d3836fc5a79f5f291ffb6a5b91ebc2dc78adba2ef10627"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\DIFFERENCES-AND-ADMISSION.md",
+    "size": 10090,
+    "sha256": "c6657ca5ff4fbceed8aaab715bcf185752dbb1f9044d7ba3790212f92b9e3626"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\gate_update.py",
+    "size": 989,
+    "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\launch_bootstrap_v2.py",
+    "size": 3044,
+    "sha256": "dc59a7c8c1113b56002679e13fdcda7d678bbde38401fa4118c00c153fb79018"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\local-tests-v2.json",
+    "size": 21928,
+    "sha256": "e5ebdc3a25d049719084863ba06a5b439b904184e319188fb7bc00f63fe316b0"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\native_probe_v04b.sh",
+    "size": 8385,
+    "sha256": "9d775ed2981a63b91fa82a87f4c1242077b8f41da3254077dd5b82299aa1ff2b"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\preservation-before.json",
+    "size": 10879,
+    "sha256": "29238798555f5bff69b158377f07a287b5da5b4877709b0d839948ebf5f77676"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\preservation-verification.json",
+    "size": 17084,
+    "sha256": "1c2f623a6bac1b894574a9e6eed802f5d7556ca3a0526ef2d47e26cab601d43e"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\repair_layout.py",
+    "size": 11917,
+    "sha256": "d4a1e7663decf8d663b6244d8412c6c6e7275890ac5ee33a3ab406f480785dea"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\RUNBOOK.md",
+    "size": 13058,
+    "sha256": "36e4989476b379419a481bad146d47680a8b3444806d733f1e5111fa008d7bc2"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\schedule.json",
+    "size": 279,
+    "sha256": "5a5cbd8d4319b54a32846b02c06b6da7d8e1b27afcba89ffb4dde8647b9d3310"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\SHA256SUMS",
+    "size": 1676,
+    "sha256": "917f9cdb8b36402300933dd7dcc9895b07137dfd42c37e1adfecfea833ece573"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\syntax-checks-v2.json",
+    "size": 1563,
+    "sha256": "a50b66ff01eb3040d353c428984f23f5df13ac8c1976186bb3f272239d8632fb"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\test_retained_contracts.py",
+    "size": 4895,
+    "sha256": "888abfe23ce8339ea2835e885110d4202247882fa79895379e4b41f3e18b85b4"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\test_v2_guards.py",
+    "size": 18907,
+    "sha256": "9f7eff0524207359d74b5073a37b3ef64fb416db6a381a2bfe4abbe8ecac8484"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\TRIAL-04B-READINESS.pre-v2.md",
+    "size": 30143,
+    "sha256": "660740d33fb61be5c79675aafbb9465df4fedd2698d2f4c065e72000ada721b1"
+  }
+]

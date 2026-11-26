@@ -1,0 +1,134 @@
+{
+  "schema": "inspector-field-recovery/1",
+  "observedUtc": "2026-10-26T16:21:16.7500729Z",
+  "status": "SOURCE_CORRECTION_AND_GUARDED_REGRESSIONS_PASS_REAL_BROWSER_UNVERIFIED",
+  "problem": "Inspector input capture marked pending immediately, but NumberField Escape/same-value confirmation did not notify the parent; the global inspector-pending flag could remain true without any component patch, blocking selection/Save until full Cancel.",
+  "correction": [
+    "Optional NumberField onPendingChange callback reports unconfirmed numeric input and explicit resolution",
+    "PropertiesPanel tracks unresolved numeric fields by label/axis and combines them with existing changed/preview state",
+    "Resolving one field does not clear pending changes in another numeric field or confirmed component edits",
+    "Cancel clears numeric tracking and existing form preview; no updateComponent call from Escape/confirmation",
+    "Visible status distinguishes unconfirmed numeric fields from applied/saved changes"
+  ],
+  "changedFiles": [
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+      "beforeSha256": "0f978d5914c5c7c18fa4b02997374a1ce511436f59cce19656b3de9ac4fe6c83",
+      "afterSha256": "22b4bfd1dbae423047e249b789636b60580ad5dd69639349c3467c8e37b13bd9"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+      "beforeSha256": "77a829484e3db631a01e5f2b6d1fdcd4bf903fec001408de326255ffb6b42971",
+      "afterSha256": "7e6ccf92f53592acd9217a56ddaa59b4d07133c8ae3f018ea4392d769d67cf69"
+    },
+    {
+      "path": "frontend/components/model-editor/NumberField.tsx",
+      "beforeSha256": "31df95e46b1a589471c70cf09457fa239638c8aeb24dcee1155ab10f67cc9a2b",
+      "afterSha256": "5e089538ee9447e5dec8620e60ae4aa8ad0bc0730070c52fb2558ad1764c8149"
+    },
+    {
+      "path": "frontend/components/model-editor/NumberField.test.tsx",
+      "beforeSha256": "d7a17f57e6c7464a279e0078e4f160b3d18e4aa18dcee9d42a4da6cdad7b339e",
+      "afterSha256": "02369a53f14f4307508e705efbfed497a2dbce4acad07ee6d56bdf5c0ad201f9"
+    }
+  ],
+  "sourceBehavior": "Existing useEditableModelEditor setInspectorPending ref/state and selection/save gates are reused. No replacement editor, preview mechanism, persistence or approval path added.",
+  "tests": {
+    "boundary": "Previously permitted process-only master-completion/frontend-guard.cjs preload, portable Node 24.22.1, in-process TypeScript transform, jsdom and synthetic/mock editor objects; no browser/GPU/server/database/native children",
+    "cwd": "D:\\layout project\\frontend",
+    "node": "D:\\layout project\\.local-tooling\\node-24.22.1-validation\\runtime\\node-v24.22.1-win-x64\\node.exe",
+    "nodeOptions": "--require=\"D:/layout project/docs/release-phase-c/master-completion/frontend-guard.cjs\"",
+    "reproduction": {
+      "command": "node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native components/model-editor/PropertiesPanel.test.tsx components/model-editor/NumberField.test.tsx",
+      "passed": 11,
+      "failed": 5,
+      "files": 2,
+      "log": "before-fix.log"
+    },
+    "focused": {
+      "sameCommandAsReproduction": true,
+      "passed": 16,
+      "failed": 0,
+      "files": 2,
+      "log": "targeted.log"
+    },
+    "regression": {
+      "command": "node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native",
+      "passed": 284,
+      "failed": 0,
+      "skipped": 0,
+      "files": 31,
+      "newTests": 6,
+      "log": "regressions.log",
+      "warning": "Existing jsdom document-navigation-not-implemented warning; this is not browser navigation acceptance"
+    },
+    "countScope": "284 unique final tests includes six additions to prior 278; focused and reproduction counts are not added to final suite.",
+    "typeScript": {
+      "command": "node_modules/typescript/bin/tsc --project tsconfig.workspace-core.json --noEmit --incremental false",
+      "exit": 0,
+      "log": "typescript.log"
+    },
+    "eslint": {
+      "command": "node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs components/model-editor/PropertiesPanel.tsx components/model-editor/PropertiesPanel.test.tsx components/model-editor/NumberField.tsx components/model-editor/NumberField.test.tsx",
+      "exit": 0,
+      "warnings": 0,
+      "log": "lint.log"
+    }
+  },
+  "safeguards": [
+    "No underlying component update on field cancellation or same-value confirmation",
+    "Other pending fields/inspector changes remain protected",
+    "Full stored precision, units and transform values unchanged unless explicitly edited and applied",
+    "Existing CAD/lock/preview/approval/Apply/undo/separate Save/revision/PDF gates unchanged",
+    "WebGL fix, revision comparison fix, Option B and browser preparation preserved",
+    "No backend or engineering source changed; no protected data accessed or fingerprinted"
+  ],
+  "preservation": {
+    "report": "preservation.json",
+    "unchangedSelectedSources": 37,
+    "unchangedOptionBSources": 9,
+    "optionBHashesReceiptUnchanged": true,
+    "historicalEvidenceMatches": 7,
+    "scope": "Exact selected non-data source and evidence fingerprints only; no protected records/database/CAD read or integrity claim"
+  },
+  "logs": [
+    {
+      "path": "before-fix.log",
+      "sha256": "59381cfbbeff76891971b9dcbb44383e7b93a1a279faad47a140d93d45fab861"
+    },
+    {
+      "path": "targeted.log",
+      "sha256": "f22ae477f55695aae2d75753aa426ab66d39f662e3764e403749121577e1d736"
+    },
+    {
+      "path": "regressions.log",
+      "sha256": "865797165106df1fd2ad712a4085359e16449fd211436ad98d90e128bdb5b670"
+    },
+    {
+      "path": "typescript.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "realRuntime": {
+    "browser": false,
+    "webgl": false,
+    "gpu": false,
+    "http": false,
+    "database": false,
+    "vm": false,
+    "provider": false,
+    "backend": false
+  },
+  "remainingBrowserChecks": [
+    "Actual keyboard Escape/focus and blur ordering in the inspector",
+    "Selection and Save recover after the last pending numeric field is resolved",
+    "Other pending edits retain navigation protection",
+    "Preview and explicit Apply/Save behavior in the actual 3D workspace"
+  ],
+  "next": "After independent runtime/browser qualification, validate this inspector interaction in the existing workspace using disposable synthetic components. No new runtime/composition proposal or execution is authorized by this correction.",
+  "launch": "Existing internal connected-runtime acceptance, public demo, engineering beta and paid-platform gates remain BLOCKED."
+}

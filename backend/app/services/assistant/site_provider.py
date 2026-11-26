@@ -3,19 +3,12 @@ import asyncio
 import json
 import hashlib
 import codecs
-from decimal import Decimal, ROUND_CEILING
 import httpx
 from app.services.ai.nebius_config import resolve
+from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
-MODELS = {'zai-org/GLM-5.3-Flash':(.15,.50),'zai-org/GLM-5.3':(1.40,4.40)}
 MAX_INPUT_BYTES = 90000
 MAX_OUTPUT = 4096
-
-
-def estimate_usd(model, prompt, output):
-    prices=MODELS[model]
-    value=(Decimal(prompt)*Decimal(str(prices[0]))+Decimal(output)*Decimal(str(prices[1])))/Decimal(1000000)
-    return float(value.quantize(Decimal('0.000000000001'),rounding=ROUND_CEILING))
 
 
 class ProviderFailure(ValueError):
@@ -50,22 +43,6 @@ def reservation(messages, model, tools):
             'reserved_usd':estimate_usd(model,input_bound,body['max_tokens']),
             'model':model,'input_usd_per_million':MODELS[model][0],'output_usd_per_million':MODELS[model][1],
             'state':'RESERVED','actual_charge':'UNKNOWN'}
-
-
-def reported_accounting(quote, usage):
-    if not isinstance(usage,dict):
-        return None
-    prompt=usage.get('prompt_tokens');output=usage.get('completion_tokens')
-    if any(type(v) is not int or v<0 for v in (prompt,output)) or prompt==0:
-        return None
-    if 'total_tokens' in usage and (type(usage['total_tokens']) is not int or usage['total_tokens']!=prompt+output):
-        return None
-    reasoning=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens') if isinstance(usage.get('completion_tokens_details') or {},dict) else None
-    if reasoning is not None and (type(reasoning) is not int or reasoning<0 or reasoning>output):
-        return None
-    # Reasoning tokens are included in completion_tokens, never added twice.
-    return {'tokens':prompt+output,'estimated_usd':estimate_usd(quote['model'],prompt,output),
-            'within_bound':prompt<=quote['input_token_bound'] and output<=quote['output_token_cap']}
 
 
 async def sse_lines(response):

@@ -1,0 +1,89 @@
+{
+  "typeScript": {
+    "scope": "Exact homepage/test roots and source/type imports; JSON module resolution disabled; no generated Next declarations",
+    "initialFailures": "New test matcher declarations and unsupported query options corrected; final pass",
+    "command": "node node_modules/typescript/bin/tsc --project tsconfig.homepage.json --noEmit --incremental false",
+    "exitCode": 0
+  },
+  "lint": {
+    "initialWarning": "Anonymous default export in new test configuration corrected",
+    "maxWarnings": 0,
+    "exitCode": 0
+  },
+  "notExecuted": [
+    "Production build",
+    "Real browser",
+    "GPU/WebGL rendering",
+    "Backend",
+    "Solver",
+    "Real authentication",
+    "Mission Control reporting"
+  ],
+  "tests": {
+    "transform": "Existing reviewed in-process TypeScript harness, not production compiler",
+    "guard": "docs/release-phase-c/master-completion/frontend-guard.cjs",
+    "command": "node node_modules/vitest/vitest.mjs run --config vitest.homepage.config.mjs --configLoader=native",
+    "skipped": 0,
+    "failed": 0,
+    "passed": 29,
+    "files": 4,
+    "breakdown": {
+      "sceneVisibility": 6,
+      "engineeringSite": 4,
+      "HomePage": 14,
+      "EngineeringTerrain": 5
+    }
+  },
+  "preservation": {
+    "engineeringMethodsChanged": false,
+    "normalServicesRestarted": false,
+    "productionConfigurationChanged": false,
+    "selectedSourceLauncherBaselineMatches": 7,
+    "protectedDataFingerprinted": false,
+    "protectedDataRead": false,
+    "originalDataIntegrity": "Not freshly queried; original files and stores excluded"
+  },
+  "release": {
+    "internalPreview": "BLOCKED: real renderer/environment acceptance outstanding",
+    "engineeringBeta": "BLOCKED",
+    "paidPlatform": "BLOCKED",
+    "publicDemo": "BLOCKED"
+  },
+  "schemaVersion": 1,
+  "scope": "Bounded homepage controls implementation; synthetic component/pure regressions only",
+  "observedAt": "2026-10-25T19:32:30.563Z",
+  "changedFiles": [
+    {
+      "sha256": "94667af6b044336405a3a227851a7ab773e1abaf3fb1f91c302eb67cb19fe959",
+      "path": "frontend/components/landing/HomePage.tsx"
+    },
+    {
+      "sha256": "77c5fc8cfdd473cdd74712c4b2534208facee46a407bfee0b893967c0b7c35f8",
+      "path": "frontend/components/landing/EngineeringTerrain.tsx"
+    },
+    {
+      "sha256": "e30f958620459d39cb75dc00f9ac20b17d49b44e83b391ab5bd0399d14c27da5",
+      "path": "frontend/components/landing/engineering-home.css"
+    },
+    {
+      "sha256": "ce5e06ceecd5cd9e8a68e8fd4449e856cd71763aa9978221e311e28bfe5f6a83",
+      "path": "frontend/components/landing/sceneVisibility.ts"
+    },
+    {
+      "sha256": "5c2347de07c42abcc93de91b678f9c451f69164a4936603a47dbdb2c59059ec1",
+      "path": "frontend/components/landing/HomePage.test.tsx"
+    },
+    {
+      "sha256": "c2f4030b5e9acb16b5a59c28e83c5df716b655508222726601a3d401c034353e",
+      "path": "frontend/components/landing/sceneVisibility.test.ts"
+    },
+    {
+      "sha256": "b09cc377a0e37f5c6b0f5a671be7a8202a94b71150f9b5fed501d768e57ac468",
+      "path": "frontend/vitest.homepage.config.mjs"
+    },
+    {
+      "sha256": "719e2438c1f1bba66c30ffb247d02849317fd05745fafdc46d86cf9f95fa9a7c",
+      "path": "frontend/tsconfig.homepage.json"
+    }
+  ]
+}

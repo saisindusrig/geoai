@@ -1,0 +1,14 @@
+{
+  "gate": "2N",
+  "decision": "BLOCKED_AUTHENTICATED_BACKEND",
+  "focused_tests_passed": 9,
+  "changed_protected_files": [],
+  "fresh_table_count": 63,
+  "fresh_rows": 0,
+  "private_files": 0,
+  "firebase_live": false,
+  "adc": "BLOCKED",
+  "normal_runtime_switched": false,
+  "preview_url": "http://127.0.0.1:3027",
+  "public_launch": "BLOCKED"
+}

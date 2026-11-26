@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attachmentOf, previewAttachment, validateAttachments } from "@/lib/platform-attachments";
 import { api } from "@/lib/api";
+import { validateAiEditPreview } from "@/lib/ai-edit-preview";
+import { sameSavedDocument } from "@/lib/revision-comparison";
+import {verifySpecialistCandidate,specialistRequest,boundedSpecialistRequest,type SpecialistCandidate,type SpecialistRequest,type SpecialistBinding} from '@/lib/specialist-preview';
+import {verifyAuthoringReview,type AuthoringReview,type AuthoringRequest,type AuthoringCreated} from '@/lib/specialist-authoring';
+import { useUnsavedChanges } from "./useUnsavedChanges";
 import {boxComponent,primitiveDocument} from '@/lib/supervised-primitive';
 import type {WorkspaceCommand} from '@/lib/workspace-assistant';
 import { documentFromGeometrySpec, estimateDocument } from "@/lib/editable-model";
@@ -61,16 +66,27 @@ export function useEditableModelEditor({
   const [comparison, setComparison] = useState<{ previous: EditableModelDocument; current: EditableModelDocument; mode: "previous" | "current" | "overlay" } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(false);
+  const [saveUnconfirmed,setSaveUnconfirmed]=useState(false);
+  const unconfirmedSave=useRef(false);
+  const [savedRevisionId, setSavedRevisionId] = useState<number | null>(null);
+  const [refreshWarning, setRefreshWarning] = useState<string | null>(null);
+  const [inspectorPending, setInspectorPendingState] = useState(false);
+  const inspectorPendingRef = useRef(false);
+  const setInspectorPending = useCallback((pending: boolean) => { inspectorPendingRef.current = pending; setInspectorPendingState(pending); }, []);
   const [loading, setLoading] = useState(false);
   const [loadError,setLoadError]=useState<string|null>(null);
   const [modelReadVersion,setModelReadVersion]=useState(0);
   const [aiPreview, setAiPreview] = useState<AiPreview | null>(null);
+  const [aiStatus,setAiStatus]=useState<string|null>(null);
   const [lastImpact, setLastImpact] = useState<ModelImpact | null>(null);
   const [layoutValidation, setLayoutValidation] = useState<StructuralLayoutValidation | null>(null);
   const [alternatives, setAlternatives] = useState<StructuralAlternative[]>([]);
   const [analysisResults, setAnalysisResults] = useState<StructuralAnalysisResult[]>([]);
   const validationSequence = useRef(0);
   const aiSequence = useRef(0);
+  const aiApproval = useRef<{sequence:number; source:EditableModelDocument; preview:AiPreview} | null>(null);
+  const consumedPrimitiveActions = useRef(new Set<string>());
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const undoRef = useRef<EditableModelDocument[]>([]);
   const redoRef = useRef<EditableModelDocument[]>([]);
@@ -87,19 +103,54 @@ export function useEditableModelEditor({
     if (!saveBlocked.current) setLocalSaveStatus("saving");
   }, [sandboxView]);
 
-  const [platformPreviewState, setPlatformPreview] = useState<{source: EditableModelDocument; document: EditableModelDocument; label?: string; proposal?:WorkspaceCommand} | null>(null);
+  const [platformPreviewState, setPlatformPreviewState] = useState<{source: EditableModelDocument; document: EditableModelDocument; label?: string; proposal?:WorkspaceCommand;specialist?:SpecialistCandidate;authoring?:AuthoringReview} | null>(null);
+  const specialistPending=useRef<object|null>(null),specialistApplied=useRef(new Set<string>()),specialistDraft=useRef<{binding:SpecialistBinding;document:EditableModelDocument;addedIds:string[]}|null>(null);
+  const authoringCancel=useRef<{id:string;token:object}|null>(null);
+  const platformLive=useRef(platformPreviewState);
+  const specialistRendered=useRef<string|null>(null);
+  const [specialistRenderedId,setSpecialistRenderedId]=useState<string|null>(null);
+  const setPlatformPreview=useCallback((p:typeof platformPreviewState)=>{const previous=platformLive.current;platformLive.current=p;specialistRendered.current=null;setSpecialistRenderedId(null);setPlatformPreviewState(p);if(!p){specialistPending.current=null;if(previous?.specialist)setAiStatus('Specialist preview canceled · no specialist changes applied');}},[]);
   const platformPreview = platformPreviewState?.source === document ? platformPreviewState : null;
   const scenarioId = scenario?.id ?? null;
+  const projectId = project?.id ?? null;
+  const editorScope = useMemo(() => ({projectId, scenarioId, localSandbox}), [projectId, scenarioId, localSandbox]);
+  const activeScope = useRef(editorScope);
+  useEffect(() => { activeScope.current = editorScope; }, [editorScope]);
+  const inputs = useRef({project, scenario});
+  useEffect(() => { inputs.current = {project, scenario}; }, [project, scenario]);
+  const scopeEpoch = useRef(0);
+  const draftVersion = useRef(0);
+  const draftSource = useRef<"manual_edit" | "ai_edit">("manual_edit");
+  const savingRequest = useRef<object | null>(null);
+  const invalidateRequests = useCallback(() => { scopeEpoch.current++; aiSequence.current++; validationSequence.current++;specialistPending.current=null; }, []);
+  useEffect(()=>{const p=platformPreview?.specialist;if(!p)return;const timer=setTimeout(()=>{if(platformLive.current?.specialist?.candidate_id===p.candidate_id){setPlatformPreview(null);setAiStatus('Specialist preview expired · request a fresh preview. Nothing applied or saved.');}},120000);return()=>clearTimeout(timer);},[platformPreview,setPlatformPreview]);
+  useEffect(()=>{const receive=(event:Event)=>{const value=(event as CustomEvent<{candidateId:string;projectId:number;scenarioId:number;revisionId:number;ok:boolean}>).detail,p=platformLive.current?.specialist;if(!value||!p||p.project_id!==editorScope.projectId||p.scenario_id!==editorScope.scenarioId||platformLive.current?.source!==document||value.candidateId!==p.candidate_id||value.projectId!==p.project_id||value.scenarioId!==p.scenario_id||value.revisionId!==baseRevision?.id)return;specialistRendered.current=value.ok===true?p.candidate_id:null;setSpecialistRenderedId(specialistRendered.current);};window.addEventListener('geoai:specialist-preview-rendered',receive);return()=>window.removeEventListener('geoai:specialist-preview-rendered',receive);},[document,baseRevision?.id,editorScope]);
+  useUnsavedChanges(!localSandbox && (dirty || inspectorPending || !!platformPreview || !!aiPreview));
 
   useEffect(() => {
     if (localSandbox) return;
+    scopeEpoch.current++;
+    const {project, scenario} = inputs.current;
     let cancelled = false;
+    aiSequence.current++;
+    validationSequence.current++;
+    savingRequest.current = null;
+    specialistDraft.current=null;specialistPending.current=null;
+    unconfirmedSave.current=false;
+    inspectorPendingRef.current = false;
+    draftSource.current = "manual_edit";
     undoRef.current = [];
     redoRef.current = [];
     queueMicrotask(() => {
       if (cancelled) return;
       setSelectedIds([]);
+      setDocument(null); setBaseRevision(null); setRevisions([]); setDirty(false);
+      setPlatformPreview(null); setSaveError(null); setSaveConflict(false);
+      setSaveUnconfirmed(false);
+      setSavedRevisionId(null); setRefreshWarning(null); setSaving(false); setLoadError(null);
+      setInspectorPendingState(false);
       setAiPreview(null);
+      setAiStatus(null);
       setComparison(null);
       setLayoutValidation(null);
       setAlternatives([]);
@@ -115,7 +166,7 @@ export function useEditableModelEditor({
         setRevisions([]);
         setDirty(false);
       });
-      return;
+      return () => { cancelled = true; invalidateRequests(); };
     }
     queueMicrotask(() => {
       if (!cancelled) {setLoading(true);setLoadError(null);}
@@ -125,6 +176,8 @@ export function useEditableModelEditor({
       api.get<RevisionList>(`/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions`),
     ]).then(([latest, list]) => {
       if (cancelled) return;
+      if (!Array.isArray(list.revisions) || list.revisions.some(r=>r.project_id!==project.id||r.scenario_id!==scenarioId)) throw Error("Revision history identity does not match the active project. Nothing loaded.");
+      if (latest && (!Number.isSafeInteger(latest.id) || latest.project_id !== project.id || latest.scenario_id !== scenarioId || !latest.document || latest.document.project_id !== project.id || latest.document.scenario_id !== scenarioId)) throw Error("Saved revision identity does not match the active project. Nothing loaded.");
       if(!latest&&scenario?.design_output_json?.editable_model_revision_id)throw Error('Saved revision is unavailable. No generated geometry substitute was loaded.');
       const fallback = scenario?.design_output_json?.geometry_spec
         ? documentFromGeometrySpec(project, scenarioId, scenario.design_output_json.geometry_spec)
@@ -137,15 +190,12 @@ export function useEditableModelEditor({
     }).catch((failure) => {
       if (cancelled) return;
       setBaseRevision(null);setLoadError(failure instanceof Error ? failure.message : "Saved revision request failed.");
-      const fallback = !scenario?.design_output_json?.editable_model_revision_id&&scenario?.design_output_json?.geometry_spec
-        ? documentFromGeometrySpec(project, scenarioId, scenario.design_output_json.geometry_spec)
-        : null;
-      setDocument(fallback);
-      setDirty(Boolean(fallback));
+      setDocument(null);
+      setDirty(false);
       setLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [project, scenario, scenarioId, localSandbox,modelReadVersion]);
+    return () => { cancelled = true; invalidateRequests(); };
+  }, [projectId, scenarioId, localSandbox,modelReadVersion,invalidateRequests,setPlatformPreview]);
 
   useEffect(() => {
     if (!localSandbox || !project || localInitialized.current) return;
@@ -222,20 +272,20 @@ export function useEditableModelEditor({
     };
   }, [localSandbox, document, saveLocal]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [dirty]);
+  useUnsavedChanges(localSandbox && (dirty || inspectorPending));
 
   const commit = useCallback((next: EditableModelDocument) => {
+    if (activeScope.current !== editorScope) return false;
+    if (loading || (!localSandbox && (loadError || next.project_id !== projectId || next.scenario_id !== scenarioId))) {
+      setEditError("Open the current project revision before editing. Nothing applied."); return false;
+    }
     const errors = validateAttachments(next);
     if (errors.length) { setEditError(errors.join(" ")); return false; }
     setEditError(null);
+    setAiStatus(null);
+    draftVersion.current++;
+    draftSource.current = "manual_edit";
+    setSavedRevisionId(null);
     setPlatformPreview(null);
     aiSequence.current += 1;
     validationSequence.current += 1;
@@ -255,10 +305,12 @@ export function useEditableModelEditor({
     setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
     setAiPreview(null);
     return true;
-  }, [document, localSandbox]);
+  }, [document, localSandbox, loading, loadError, projectId, scenarioId, editorScope,setPlatformPreview]);
 
   const stagedActions=useRef(new Set<string>());
   const stagePrimitivePreview=useCallback((command:WorkspaceCommand)=>{
+    if(activeScope.current!==editorScope||savingRequest.current||unconfirmedSave.current)throw Error('Workspace changed or save is in progress or unconfirmed. Nothing staged.');
+    if(inspectorPendingRef.current)throw Error('Apply or cancel pending component fields before preparing another preview.');
     if(!document||!baseRevision||localSandbox||loading||loadError||saving||dirty||aiPreview||comparison||platformPreview||JSON.stringify(document)!==JSON.stringify(baseRevision.document))throw Error('Open a clean saved primitive model and resolve other previews first.');
     const next=primitiveDocument(command,document,baseRevision.id);
     const key=`geoai:primitive:${command.actionId}`;
@@ -266,26 +318,30 @@ export function useEditableModelEditor({
     const errors=validateAttachments(next);if(errors.length)throw Error(errors.join(' '));
     sessionStorage.setItem(key,'reviewed');stagedActions.current.add(key);
     setPlatformPreview({source:document,document:next,label:`Proposed ${command.candidate?.category} · temporary · not applied or saved`,proposal:command});
-  },[document,baseRevision,localSandbox,loading,loadError,saving,dirty,aiPreview,comparison,platformPreview]);
+  },[document,baseRevision,localSandbox,loading,loadError,saving,dirty,aiPreview,comparison,platformPreview,editorScope,setPlatformPreview]);
   const applyPrimitivePreview=useCallback((actionId:string)=>{
     const p=platformPreview;
-    if(!p?.proposal||p.proposal.actionId!==actionId||p.source!==document||dirty||saving||loading||loadError||aiPreview||comparison||!baseRevision)throw Error('Preview is no longer current. Nothing applied.');
+    if(activeScope.current!==editorScope||unconfirmedSave.current||consumedPrimitiveActions.current.has(actionId)||inspectorPendingRef.current||savingRequest.current||!p?.proposal||p.proposal.actionId!==actionId||p.source!==document||dirty||saving||loading||loadError||aiPreview||comparison||!baseRevision)throw Error('Preview is no longer current. Nothing applied.');
     const next=primitiveDocument(p.proposal,document,baseRevision.id);
     if(!commit(next))throw Error('The existing editor rejected this addition.');
+    consumedPrimitiveActions.current.add(actionId);
+    draftSource.current = "ai_edit";
     setSelectedIds([p.proposal.candidate!.id]);
-  },[platformPreview,document,dirty,saving,loading,loadError,aiPreview,comparison,baseRevision,commit]);
+  },[platformPreview,document,dirty,saving,loading,loadError,aiPreview,comparison,baseRevision,commit,editorScope]);
 
-  const updateComponent = useCallback((id: string, changes: Partial<EditableModelComponent>) => {
-    if (!document) return;
+  const updateComponent = useCallback((id: string, changes: Partial<EditableModelComponent>, source:"manual_edit"|"ai_edit"="manual_edit") => {
+    if (!document) return false;
     const next = clone(document);
     const component = next.components.find((item) => item.id === id);
-    if (!component) return;
-    if (component.geometry.kind === "cad_mesh" && (changes.geometry || changes.metadata || changes.material || (changes.transform && changes.transform.scale.some(v => v !== 1)))) { setEditError("CAD supports rigid transforms only. Parameter/material edits require reviewed regeneration."); return; }
-    if (component.locked && Object.keys(changes).some(key => key !== "locked" && key !== "visible")) { setEditError("OBJECT LOCKED · Unlock to edit."); return; }
-    if (changes.transform && (!changes.transform.position.every(Number.isFinite) || !changes.transform.rotation_deg.every(Number.isFinite) || !changes.transform.scale.every(value => Number.isFinite(value) && value > 0))) { setEditError("Transform values must be finite; scale must be greater than zero."); return; }
+    if (!component) return false;
+    if (component.geometry.kind === "cad_mesh" && (changes.geometry || changes.metadata || changes.material || (changes.transform && changes.transform.scale.some(v => v !== 1)))) { setEditError("CAD supports rigid transforms only. Parameter/material edits require reviewed regeneration."); return false; }
+    if (component.locked && Object.keys(changes).some(key => key !== "locked" && key !== "visible")) { setEditError("OBJECT LOCKED · Unlock to edit."); return false; }
+    if (changes.transform && (!changes.transform.position.every(Number.isFinite) || !changes.transform.rotation_deg.every(Number.isFinite) || !changes.transform.scale.every(value => Number.isFinite(value) && value > 0))) { setEditError("Transform values must be finite; scale must be greater than zero."); return false; }
     setEditError(null);
     Object.assign(component, changes);
-    commit(next);
+    const accepted=commit(next);
+    if(accepted)draftSource.current=source;
+    return accepted;
   }, [commit, document]);
 
   const commitTransforms = useCallback((changes: { id: string; transform: EditableModelComponent["transform"] }[]) => {
@@ -337,9 +393,11 @@ export function useEditableModelEditor({
   }, [commit, document, selectedIds]);
 
   const undo = useCallback(() => {
+    setAiStatus(null);
     aiSequence.current += 1;
     const previous = undoRef.current.pop();
     if (!previous) return;
+    draftVersion.current++; setSavedRevisionId(null); setPlatformPreview(null);
     validationSequence.current += 1;
     setLayoutValidation(null);
     setLastImpact(null);
@@ -350,12 +408,14 @@ export function useEditableModelEditor({
     setDirty(!baseRevision?.document || JSON.stringify(previous) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
-  }, [document, localSandbox, baseRevision]);
+  }, [document, localSandbox, baseRevision,setPlatformPreview]);
 
   const redo = useCallback(() => {
+    setAiStatus(null);
     aiSequence.current += 1;
     const next = redoRef.current.pop();
     if (!next) return;
+    draftVersion.current++; setSavedRevisionId(null); setPlatformPreview(null);
     validationSequence.current += 1;
     setLayoutValidation(null);
     setLastImpact(null);
@@ -365,7 +425,7 @@ export function useEditableModelEditor({
     setDirty(!baseRevision?.document || JSON.stringify(next) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
-  }, [document, localSandbox, baseRevision]);
+  }, [document, localSandbox, baseRevision,setPlatformPreview]);
 
   const duplicateSelected = useCallback(() => {
     if (!document || !selectedIds.length) return;
@@ -403,42 +463,66 @@ export function useEditableModelEditor({
     if (next.components.length === document.components.length) return;
     commit(next);
     setSelectedIds([]);
-  }, [commit, document, selectedIds]);
+  }, [commit, document, selectedIds,setPlatformPreview]);
 
   const save = useCallback(async () => {
-    if (platformPreview) throw new Error("Apply or cancel the platform preview before saving.");
+    if (activeScope.current !== editorScope) throw new Error("Editor scope changed. No save requested.");
+    if (platformPreview || aiPreview || inspectorPendingRef.current) throw new Error("Apply or cancel pending component changes and previews before saving.");
     if (document) { const errors=validateAttachments(document); if(errors.length) throw new Error(errors.join(" ")); }
     if (localSandbox) { saveLocal(); return null; }
-    if (!project || !document || !scenarioId || localSandbox) return null;
+    if (!project || !document || !scenarioId || loading || loadError) throw new Error("Open a current project revision before saving.");
+    if (savingRequest.current) throw new Error("A save is already in progress.");
+    if (saveConflict) throw new Error("Revision conflict. Draft retained. Review or copy your edits, then explicitly reload the latest revision before retrying.");
+    if(unconfirmedSave.current)throw new Error("Previous Save is unconfirmed. Draft retained. Review server state and explicitly reload before another Save; no automatic retry.");
+    if (!dirty) return baseRevision;
+    if (document.project_id !== project.id || document.scenario_id !== scenarioId) throw new Error("Draft identity does not match the active project.");
+    const reviewedDraft=specialistDraft.current;
+    const specialist=reviewedDraft&&document.components.some(c=>reviewedDraft.addedIds.includes(c.id))?reviewedDraft:null;
+    if(specialist&&!sameSavedDocument(specialist.document,document))throw Error('Specialist candidate changed after Apply. Undo those edits or request a new reviewed candidate before saving.');
+    const request = {};
+    savingRequest.current = request;
+    const epoch = scopeEpoch.current, version = draftVersion.current;
+    const snapshot = clone(document);
+    const current = () => scopeEpoch.current === epoch && savingRequest.current === request;
     setSaving(true);
     setSaveError(null);
+    setSaveConflict(false); setRefreshWarning(null); setSavedRevisionId(null);
     try {
       const result = await api.post<SaveResult>(
         `/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions`,
         {
           base_revision_id: baseRevision?.id ?? null,
-          document,
-          source: aiPreview ? "ai_edit" : "manual_edit",
+          document: snapshot,
+          source: draftSource.current,
+          ...(specialist?{specialist_preview:specialist.binding}:{}),
         },
       );
+      if (!current()) throw new Error("The active project changed while saving. Reopen that project to confirm the saved revision.");
+      if (!result || !Number.isSafeInteger(result.id) || result.id <= 0 || result.id === baseRevision?.id || !Number.isSafeInteger(result.revision_number) || result.revision_number <= (baseRevision?.revision_number ?? 0) || result.project_id !== project.id || result.scenario_id !== scenarioId || !sameSavedDocument(snapshot,result.document)) {
+        unconfirmedSave.current=true;setSaveUnconfirmed(true);
+        throw new Error("Save response did not confirm the submitted model, project and revision. Draft retained. A server write may have occurred; review server state before reloading or retrying.");
+      }
       setBaseRevision(result);
-      setRevisions((current) => [result, ...current]);
-      setDocument(result.document);
+      specialistDraft.current=null;
+      setRevisions((items) => [result, ...items.filter(item=>item.id!==result.id)]);
+      const unchanged = draftVersion.current === version;
+      if (unchanged) setDocument(result.document);
       setLastImpact(result.impact);
-      setDirty(false);
+      setDirty(!unchanged);
+      if (unchanged) setSavedRevisionId(result.id);
+      if(unchanged&&draftSource.current==="ai_edit")setAiStatus(`AI changes saved in revision ${result.id} · no engineering approval granted`);
       setAiPreview(null);
-      undoRef.current = [];
-      redoRef.current = [];
-      setHistoryState({ canUndo: false, canRedo: false });
-      await onSaved();
+      if (unchanged) { undoRef.current = []; redoRef.current = []; setHistoryState({ canUndo: false, canRedo: false }); }
+      aiSequence.current++; validationSequence.current++;
+      try { await onSaved(); } catch { if (current()) setRefreshWarning("Revision saved, but project details could not refresh. Your saved revision is confirmed."); }
       return result;
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Save failed");
+      if (current()) { setSaveError(error instanceof Error ? error.message : "Save failed"); setSaveConflict(typeof error === "object" && error !== null && "status" in error && error.status === 409); }
       throw error;
     } finally {
-      setSaving(false);
+      if (current()) { savingRequest.current = null; setSaving(false); }
     }
-  }, [aiPreview, baseRevision, document, localSandbox, onSaved, project, scenarioId, saveLocal, platformPreview]);
+  }, [aiPreview, baseRevision, document, localSandbox, onSaved, project, scenarioId, saveLocal, platformPreview, loading, loadError, dirty, saveConflict, editorScope]);
   useEffect(()=>{
     if(localSandbox)return;
     const flush=()=>{void save().catch(()=>undefined);};
@@ -447,31 +531,116 @@ export function useEditableModelEditor({
   },[save,localSandbox]);
 
   const previewAiEdit = useCallback(async (prompt: string) => {
-    if (!project || !baseRevision || !scenarioId) return null;
+    if (activeScope.current !== editorScope) throw new Error("Editor scope changed. No proposal requested.");
+    if (!project || !document || !baseRevision || !scenarioId || loading || loadError || savingRequest.current || unconfirmedSave.current || platformPreview || comparison || inspectorPendingRef.current) throw new Error("Open a clean current revision and resolve other operations first.");
     if(dirty) throw new Error("Save the current draft before preparing a proposal.");
     const sequence=++aiSequence.current;
+    specialistPending.current=null;aiApproval.current=null; setAiPreview(null);setAiStatus("Requesting proposal · no draft changes");
+    try {
     const preview = await api.post<AiPreview>(
       `/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions/${baseRevision.id}/ai-edit`,
       { prompt },
     );
-    if(sequence!==aiSequence.current)throw new Error("The model changed while the proposal was being prepared. Request a new proposal.");
+    if(sequence!==aiSequence.current || activeScope.current!==editorScope || inspectorPendingRef.current || savingRequest.current)throw new Error("The model changed or the proposal identity is invalid. Request a new proposal.");
+    const candidate = validateAiEditPreview(preview,document,baseRevision.id);
+    preview.candidate_document=candidate;
+    aiApproval.current={sequence,source:document,preview:clone(preview)};
     setAiPreview(preview);
+    setAiStatus(preview.validation_errors.length?"Proposal rejected by validation · nothing applied":"Proposal validated for preview · explicit Apply required");
     return preview;
-  }, [baseRevision, project, scenarioId, dirty]);
+    } catch(e) { if(sequence===aiSequence.current)setAiStatus(e instanceof Error?e.message:"Proposal failed. Draft retained."); throw e; }
+  }, [baseRevision, project, scenarioId, dirty, loading, loadError, platformPreview, comparison, editorScope,document]);
 
   const acceptAiPreview = useCallback(() => {
-    if (!aiPreview || aiPreview.validation_errors.length || dirty || aiPreview.base_revision_id!==baseRevision?.id || !aiPreview.patch.length) return;
-    commit(aiPreview.candidate_document);
-    setLastImpact(aiPreview.impact_preview);
-  }, [aiPreview, commit, dirty, baseRevision]);
+    const approval=aiApproval.current;
+    if (!aiPreview || !approval || approval.sequence!==aiSequence.current || approval.source!==document || activeScope.current!==editorScope || unconfirmedSave.current || inspectorPendingRef.current || savingRequest.current || loading || loadError || comparison || platformPreview || aiPreview.validation_errors.length || dirty || aiPreview.base_revision_id!==baseRevision?.id) { setEditError("Proposal is invalid, stale or conflicts with pending work. Nothing applied."); return false; }
+    try {
+      const candidate=validateAiEditPreview(approval.preview,document!,baseRevision!.id);
+      if (JSON.stringify(aiPreview)!==JSON.stringify(approval.preview)) throw Error("Proposal changed after review. Nothing applied.");
+      if (!commit(candidate)) return false;
+      aiApproval.current=null;
+      setAiStatus("Proposal applied to draft · explicit Save required");
+      draftSource.current = "ai_edit";
+      // Provider estimates are not verified engineering-result provenance.
+      setLastImpact(null);
+      return true;
+    } catch(e) { setEditError(e instanceof Error?e.message:"Proposal rejected."); return false; }
+  }, [aiPreview, commit, dirty, baseRevision,document,editorScope,loading,loadError,comparison,platformPreview]);
+
+  const previewSpecialist=useCallback(async(version:string,hashes:Omit<SpecialistRequest,'scenario_id'|'source_revision_id'>)=>{
+    if(!/^[A-Za-z0-9_.:-]{1,128}$/.test(version)||activeScope.current!==editorScope||!project||!scenarioId||!document||document.project_id!==project.id||document.scenario_id!==scenarioId||!baseRevision||dirty||loading||loadError||savingRequest.current||unconfirmedSave.current||inspectorPendingRef.current||platformLive.current||aiPreview||comparison)throw Error('Open a clean saved revision and resolve pending work before specialist preview.');
+    const request={...hashes,scenario_id:scenarioId,source_revision_id:baseRevision.id,require_approved:false},epoch=scopeEpoch.current,versionAtRequest=draftVersion.current,token={};
+    aiSequence.current++;specialistPending.current=token;setAiStatus('Generating specialist candidate · no revision is being saved');
+    try{
+      const raw=await boundedSpecialistRequest(api.post<SpecialistCandidate>(`/api/projects/${project.id}/proposals/versions/${encodeURIComponent(version)}/draft-preview`,request));
+      if(specialistPending.current!==token||scopeEpoch.current!==epoch||draftVersion.current!==versionAtRequest||activeScope.current!==editorScope||savingRequest.current||inspectorPendingRef.current||platformLive.current)throw Error('Workspace changed or request canceled. Candidate discarded.');
+      const candidate=verifySpecialistCandidate(raw,document,baseRevision.id,version,request);
+      if(specialistApplied.current.has(candidate.candidate_id))throw Error('Candidate already applied. Request a new proposal version.');
+      setPlatformPreview({source:document,document:candidate.candidate_document,label:'Specialist candidate · preview only · not applied or saved',specialist:candidate});
+      setAiStatus('Specialist candidate ready · review differences and approve before Apply');
+      return candidate;
+    }catch(e){if(specialistPending.current===token)setAiStatus(e instanceof Error?e.message:'Candidate generation failed. Draft unchanged.');throw e;}
+    finally{if(specialistPending.current===token)specialistPending.current=null;}
+  },[project,scenarioId,document,baseRevision,dirty,loading,loadError,editorScope,aiPreview,comparison,setPlatformPreview]);
+  const applySpecialist=useCallback(async()=>{
+    const preview=platformLive.current,c=preview?.specialist;
+    if(!c||c.project_id!==editorScope.projectId||c.scenario_id!==editorScope.scenarioId||c.source_revision_id!==baseRevision?.id||specialistRendered.current!==c.candidate_id||preview!==platformPreview||preview.source!==document||activeScope.current!==editorScope||dirty||inspectorPendingRef.current||savingRequest.current||unconfirmedSave.current||specialistPending.current||specialistApplied.current.has(c.candidate_id))throw Error('Specialist preview is stale, not rendered or busy. Nothing applied.');
+    const token={},epoch=scopeEpoch.current,version=draftVersion.current;specialistPending.current=token;setAiStatus('Recording concept review and rechecking saved source · not applied');
+    const current=()=>specialistPending.current===token&&platformLive.current===preview&&scopeEpoch.current===epoch&&draftVersion.current===version&&!inspectorPendingRef.current&&!savingRequest.current;
+    try{
+      await boundedSpecialistRequest(api.post(`/api/projects/${c.project_id}/proposals/approve`,c.approval));
+      if(!current())throw Error('Review canceled or workspace changed. No draft change applied.');
+      const verified=await boundedSpecialistRequest(api.post<SpecialistCandidate>(`/api/projects/${c.project_id}/proposals/versions/${encodeURIComponent(c.proposal_version_id)}/draft-preview`,specialistRequest(c.binding,true)));
+      if(!current())throw Error('Workspace changed during review. Nothing applied.');
+      const v=verifySpecialistCandidate(verified,document!,c.source_revision_id,c.proposal_version_id,c.binding);
+      if(v.candidate_id!==c.candidate_id||v.candidate_hash!==c.candidate_hash||v.source_hash!==c.source_hash||!sameSavedDocument(v.candidate_document,c.candidate_document))throw Error('Candidate changed during review. Request a fresh preview.');
+      if(!commit(v.candidate_document))throw Error('Existing editor rejected the candidate.');
+      specialistApplied.current.add(c.candidate_id);specialistDraft.current={binding:c.binding,document:structuredClone(v.candidate_document),addedIds:[...c.added_component_ids]};draftSource.current='ai_edit';setAiStatus('Specialist candidate applied to draft · explicit Save required');return true;
+    }catch(e){if(current())setAiStatus(e instanceof Error?e.message:'Specialist Apply failed. Existing draft unchanged.');throw e;}
+    finally{if(specialistPending.current===token)specialistPending.current=null;}
+  },[platformPreview,document,editorScope,dirty,commit,baseRevision?.id]);
+  const rejectSpecialist=useCallback(()=>{specialistPending.current=null;setPlatformPreview(null);setAiStatus('Specialist preview rejected or canceled · existing model unchanged');},[setPlatformPreview]);
+  const clearOwnedPreview=useCallback((expected:NonNullable<typeof platformPreviewState>)=>{if(platformLive.current===expected)setPlatformPreview(null);},[setPlatformPreview]);
+  const previewAuthoredProposal=useCallback(async(request:AuthoringRequest,instruction?:string)=>{
+    if(activeScope.current!==editorScope||!projectId||!document||!baseRevision||request.scenario_id!==scenarioId||request.source_revision_id!==baseRevision.id||dirty||loading||loadError||savingRequest.current||unconfirmedSave.current||inspectorPendingRef.current||platformLive.current||aiPreview||comparison)throw Error('Open a clean saved revision and resolve other previews before authoring.');
+    const epoch=scopeEpoch.current,version=draftVersion.current,token={};specialistPending.current=token;authoringCancel.current={id:request.client_request_id,token};aiSequence.current++;
+    try{
+      let raw:AuthoringReview,confirmed=request;
+      if(instruction!==undefined){
+        const reply=await boundedSpecialistRequest(api.post<{request:AuthoringRequest;review:AuthoringReview;provider:string;model:string;persisted:boolean}>(`/api/projects/${projectId}/specialist-proposals/suggest`,{request,instruction}),55000,'AI review timed out. Inputs retained; no model applied or saved. Inspect the request before retrying.');
+        if(reply.provider!=='nebius'||reply.model!=='zai-org/GLM-5.3-Flash'||reply.persisted!==false||!reply.request)throw Error('AI review identity was not confirmed. Nothing applied.');
+        const stable=(r:AuthoringRequest)=>[r.client_request_id,r.scenario_id,r.source_revision_id,r.site_selection_version_id,r.site_profile_version_id,r.units,r.boxes.map(b=>[b.id,b.dimensions,b.center,b.heading_deg])];
+        if(JSON.stringify(stable(request))!==JSON.stringify(stable(reply.request)))throw Error('AI changed explicit geometry or source identity. Nothing applied.');
+        confirmed=reply.request;raw=reply.review;
+      }else raw=await boundedSpecialistRequest(api.post<AuthoringReview>(`/api/projects/${projectId}/specialist-proposals/validate`,request));
+      if(specialistPending.current!==token||scopeEpoch.current!==epoch||draftVersion.current!==version||activeScope.current!==editorScope||inspectorPendingRef.current||savingRequest.current||platformLive.current)throw Error('Authoring inputs or workspace changed. Review discarded.');
+      const review=verifyAuthoringReview(raw,document,confirmed),preview={source:document,document:review.candidate_document,label:instruction!==undefined?'AI-assisted explicit geometry review · no proposal or model saved':'Human-authored input review · no proposal version or model revision saved',authoring:review};setPlatformPreview(preview);return {review,preview,request:confirmed};
+    }finally{if(specialistPending.current===token)specialistPending.current=null;if(authoringCancel.current?.token===token)authoringCancel.current=null;}
+  },[editorScope,projectId,document,baseRevision,scenarioId,dirty,loading,loadError,aiPreview,comparison,setPlatformPreview]);
+  const createAuthoredProposal=useCallback(async(request:AuthoringRequest,reviewHash:string)=>{
+    const preview=platformLive.current,review=preview?.authoring;
+    if(activeScope.current!==editorScope||!projectId||!review||preview.source!==document||review.review_hash!==reviewHash||review.client_request_id!==request.client_request_id||request.scenario_id!==scenarioId||request.source_revision_id!==baseRevision?.id||dirty||inspectorPendingRef.current||savingRequest.current||specialistPending.current||unconfirmedSave.current)throw Error('Review the exact current authoring inputs before creating a proposal.');
+    const epoch=scopeEpoch.current,version=draftVersion.current,token={};specialistPending.current=token;authoringCancel.current={id:request.client_request_id,token};
+    try{
+      const result=await boundedSpecialistRequest(api.post<AuthoringCreated>(`/api/projects/${projectId}/specialist-proposals`,{...request,review_hash:reviewHash}),15000,'Proposal creation timed out. Proposal metadata may exist; retry this same creation key. No model Apply or Save was requested.');
+      if(specialistPending.current!==token||scopeEpoch.current!==epoch||draftVersion.current!==version||activeScope.current!==editorScope||platformLive.current!==preview)throw Error('Workspace changed or creation canceled. A proposal may exist in the original project; no model was applied.');
+      const view=result?.proposal;
+      if(result.project_id!==projectId||result.scenario_id!==scenarioId||result.source_revision_id!==baseRevision?.id||result.client_request_id!==request.client_request_id||result.model_persisted!==false||!view||view.id!==review.reserved_proposal_version_id||view.content?.context?.modelRevisionId!==String(baseRevision.id)||view.content?.context?.scenarioId!==String(scenarioId)||!['READY_FOR_REVIEW','APPROVED'].includes(view.status)||!view.current)throw Error('Proposal creation was not confirmed for the reviewed context. Keep this request key for recovery; no model was applied.');
+      setPlatformPreview(null);return result;
+    }finally{if(specialistPending.current===token)specialistPending.current=null;if(authoringCancel.current?.token===token)authoringCancel.current=null;}
+  },[editorScope,projectId,document,scenarioId,baseRevision,dirty,setPlatformPreview]);
 
   const select = useCallback((id: string | null, additive = false) => {
+    if ((!id && !selectedIds.length) || (!additive && id === selectedIds[0] && selectedIds.length === 1)) return;
+    // Additive clicking the active object removes it, changing the inspector's
+    // primary object just as selecting another object does.
+    if ((id !== selectedIds[0] || additive && id === selectedIds[0]) && inspectorPendingRef.current && !window.confirm("Discard pending component fields and change selection?")) return;
     if (!id) return setSelectedIds([]);
     if (!document?.components.some(c => c.id === id && c.visible)) return;
     setSelectedIds((current) => additive
       ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
       : [id]);
-  }, [document]);
+  }, [document, selectedIds]);
 
   const loadLayoutIntelligence = useCallback(async () => {
     if (!project || !scenarioId || !baseRevision) return null;
@@ -493,7 +662,8 @@ export function useEditableModelEditor({
     if (!project || !scenarioId || !document) throw new Error("Generate or open a layout first.");
     const sequence = ++validationSequence.current;
     const result = await api.post<StructuralLayoutValidation>(`/api/projects/${project.id}/scenarios/${scenarioId}/structural-layout/validate`, { document });
-    if (sequence === validationSequence.current) setLayoutValidation(result);
+    if (sequence !== validationSequence.current) throw new Error("Draft changed while validation was pending. Run checks again.");
+    setLayoutValidation(result);
     return result;
   }, [document, project, scenarioId]);
 
@@ -507,21 +677,28 @@ export function useEditableModelEditor({
   const importAnalysisResults = useCallback(async (file: File) => {
     if (!project || !scenarioId || !baseRevision || dirty) throw new Error("Open a saved revision before importing results.");
     if (file.size > 5 * 1024 * 1024) throw new Error("Analysis result must be smaller than 5 MB.");
+    const epoch = scopeEpoch.current, version = draftVersion.current;
     const payload: unknown = JSON.parse(await file.text());
+    if (scopeEpoch.current !== epoch || draftVersion.current !== version || activeScope.current !== editorScope) throw new Error("Model changed before import. Nothing submitted.");
     const result = await api.post<StructuralAnalysisResult>(`/api/projects/${project.id}/scenarios/${scenarioId}/structural-layout/${baseRevision.id}/analysis-results`, payload);
+    if (scopeEpoch.current !== epoch || draftVersion.current !== version) throw new Error("Model changed during import. Reopen the saved revision to inspect the result.");
     setAnalysisResults((current) => [result, ...current]);
-  }, [baseRevision, dirty, project, scenarioId]);
+  }, [baseRevision, dirty, project, scenarioId, editorScope]);
 
   const approveLayout = useCallback(async () => {
     if (!project || !scenarioId || !baseRevision || dirty) throw new Error("Save the current layout before approving it.");
+    const epoch = scopeEpoch.current, version = draftVersion.current;
     const result = await api.post<{ validation: StructuralLayoutValidation }>(`/api/projects/${project.id}/scenarios/${scenarioId}/structural-layout/${baseRevision.id}/approve`);
+    if (scopeEpoch.current !== epoch || draftVersion.current !== version) throw new Error("Model changed during the request. No current draft approval is displayed.");
     setLayoutValidation(result.validation);
     return result;
   }, [baseRevision, dirty, project, scenarioId]);
 
   const exportAnalysisPackage = useCallback(async () => {
     if (!project || !scenarioId || !baseRevision || dirty) throw new Error("Save and approve the current revision before export.");
+    const epoch = scopeEpoch.current, version = draftVersion.current;
     const result = await api.get(`/api/projects/${project.id}/scenarios/${scenarioId}/structural-layout/${baseRevision.id}/analysis-package`);
+    if (scopeEpoch.current !== epoch || draftVersion.current !== version) throw new Error("Model changed while preparing export. Nothing downloaded.");
     const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }));
     const link = window.document.createElement("a");
     link.href = url;
@@ -547,24 +724,31 @@ export function useEditableModelEditor({
   const selected = document?.components.find((item) => item.id === selectedIds[0]) ?? null;
   const revisionDocument = useCallback(async (id: number) => {
     if (!project || !scenarioId) throw new Error("Open a saved project revision first.");
+    const epoch = scopeEpoch.current;
     const result = await api.get<ModelRevision>(`/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions/${id}`);
-    if (!result.document) throw new Error("Revision document is unavailable.");
+    if (scopeEpoch.current !== epoch || activeScope.current !== editorScope) throw new Error("Project changed while reading the revision. Nothing restored.");
+    if (result.id !== id || result.project_id !== project.id || result.scenario_id !== scenarioId || !result.document || result.document.project_id !== project.id || result.document.scenario_id !== scenarioId) throw new Error("Revision document identity is unavailable or invalid.");
     const {placement} = await api.get<{placement:{longitude:number;latitude:number;elevation:number|null;offset:number;heading:number}|null}>(`/api/projects/${project.id}/engineering/placements/${id}`);
+    if (scopeEpoch.current !== epoch || activeScope.current !== editorScope) throw new Error("Project changed while reading placement. Nothing restored.");
     return placement && placement.elevation !== null ? { ...result.document, origin:{lng:placement.longitude,lat:placement.latitude,elevation_m:placement.elevation+placement.offset,heading_deg:placement.heading} } : result.document;
-  },[project,scenarioId]);
+  },[project,scenarioId,editorScope]);
 
   return {
-    document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))), tool, setTool,
+    document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))); }, tool, setTool,
     comparison, setComparison, revisionDocument, platformPreview, setPlatformPreview,
     coordinateMode, setCoordinateMode, pivotMode, setPivotMode, rotationSnap, setRotationSnap, scaleSnap, setScaleSnap, editError, setEditError, saveError,
-    snapMeters, setSnapMeters, dirty, saving, loading, loadError,retryModelLoad:()=>setModelReadVersion(v=>v+1), aiPreview, impact,
+    snapMeters, setSnapMeters, dirty, saving, loading, loadError, saveConflict, saveUnconfirmed, savedRevisionId, refreshWarning, inspectorPending, setInspectorPending,
+    retryModelLoad:()=>{if(saving)return; if((dirty||inspectorPending||platformPreview||aiPreview)&&!window.confirm("Discard the current draft and previews and load the latest saved revision?"))return; setModelReadVersion(v=>v+1);}, aiPreview, aiStatus, impact,
     updateComponent, nudgeSelected, transformSelected, duplicateSelected, deleteSelected,
     commitTransforms, replaceDocument, commit, sandboxView, setSandboxView, localSaveStatus, localSaveError, restoreError, localDraft,
     undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo,
-    save, previewAiEdit, acceptAiPreview, rejectAiPreview: () => { aiSequence.current++; setAiPreview(null); },
+    save, previewAiEdit, acceptAiPreview, rejectAiPreview: () => { aiSequence.current++; aiApproval.current=null; setAiPreview(null);setAiStatus("Proposal canceled · existing draft unchanged"); },
     layoutValidation, alternatives, loadLayoutIntelligence, approveLayout,
     addStructuralComponent,
     stagePrimitivePreview,applyPrimitivePreview,
+    previewSpecialist,applySpecialist,rejectSpecialist,
+    previewAuthoredProposal,createAuthoredProposal,clearOwnedPreview,cancelAuthoringRequest:(id:string)=>{const current=authoringCancel.current;if(current?.id===id&&specialistPending.current===current.token)specialistPending.current=null;},
+    specialistPreviewReady:!!platformPreview?.specialist&&specialistRenderedId===platformPreview.specialist.candidate_id,
     exportAnalysisPackage,
     validateDraft, updateRulePreset, importAnalysisResults, analysisResults,
     canPersist: Boolean(scenarioId && !localSandbox),

@@ -1,0 +1,74 @@
+{
+  "status": "ROUTE/PUBLICATION CONTRACT VERIFIED WITH WINDOWS FIXTURE; LINUX/STAGING BLOCKED",
+  "timestamp": "2026-10-27T22:06:08.2174260Z",
+  "changed": [
+    {
+      "path": "backend/app/api/routes/files.py",
+      "sha256": "BF4F33DB80303B2075413ABAD053F5475B6412944F8EFCFCAA9FB44B2CD40A38"
+    },
+    {
+      "path": "backend/app/services/private_publication.py",
+      "sha256": "DB6406F1AF811BBBA41B92459D21BF15734F344EE44AD45EB2728AB9EED9631F"
+    },
+    {
+      "path": "scripts/test_private_publication.py",
+      "sha256": "439B32104D794525A05B224FC6477DF45B3F35BB2DD4F316F3F850A90730981A"
+    }
+  ],
+  "route_before_sha256": "23424E26B7F6A92DDA0D71B8D5C549A3329F69DE6E83F51B729C90C1C85D4495",
+  "adapter_unchanged": true,
+  "adapter_sha256": "4AD78FE9CF746280405B8DC8658C96E20F997C4696295300CD9D9E89A936D183",
+  "preserved": [
+    {
+      "path": "backend/app/core/startup_security.py",
+      "sha256": "153D556BDE18D5AC0F30FF2E199DD9305D71E8EBEB8F0A5DFCA09CB94E5938C7",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_restricted_staging.py",
+      "sha256": "47BC4D9E075AA00EB6C08E4D575272BC904C8CBB9453061865A9C4A5F27022ED",
+      "unchanged": true
+    },
+    {
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json",
+      "sha256": "04530A0417E0D2D23795D58076E8E5C67C357277DF1FA53E3DC6BC37041F0FF1",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-synthetic-local.ps1",
+      "sha256": "676454171218DFB1122617774E0349BE060816BBABE1CC3DECA761A9C8881E86",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-restored-local.ps1",
+      "sha256": "8C5130E9959D241C232E2ADDCFF4F497E81DDA7B37D00E6F84B4C5B84049030F",
+      "unchanged": true
+    },
+    {
+      "path": "run-website.bat",
+      "sha256": "74E782DCF32B6CAB3D9A00E347F3D3244378C4B04644A9F4270DC6D0C888CFB0",
+      "unchanged": true
+    }
+  ],
+  "commands": [
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_private_publication.py",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_compute_trial_contracts.py",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_restricted_staging.py"
+  ],
+  "http_postgres_file_checks": 39,
+  "http_postgres_file_failures": 0,
+  "offline_unit_tests": 29,
+  "offline_unit_failures": 0,
+  "integration_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-02b64340562c48b793b45b05ffe31dbc/results.json",
+  "temporary_http_port": 8059,
+  "test_server_stopped": true,
+  "normal_launchers_changed": false,
+  "protected_data_accessed": false,
+  "remaining": [
+    "Independent Linux O_NOFOLLOW/dir_fd/permissions/fsync qualification",
+    "Staging factory admission and independent infrastructure requirements remain blocked",
+    "Legacy GLB/PDF publication callers remain unchanged and blocked in protected environments; require revision-transaction-aware migration",
+    "No real Linux symlink/permission tests or cloud runtime acceptance"
+  ],
+  "next": "Qualify the existing adapter on Linux, then migrate generated-file callers with explicit revision transaction boundaries; never use the legacy save_file helper as a protected fallback"
+}

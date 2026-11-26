@@ -1,0 +1,30 @@
+{
+  "status": "FULL_CAPTURED_SIMULATION_PARSER_REPLAY_PASS",
+  "evidence_archive_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+  "evidence_archive_members": 100,
+  "archive_safety": "UNIQUE_REGULAR_FILES_AND_DIRECTORIES_NO_TRAVERSAL_OR_LINKS",
+  "simulation_log_sha256": "360fade8740eb61d2a2380a4627431e6abeb3f3f450de5d365d5ec668bad5f1e",
+  "packages_before_tsv_sha256": "d1a59cf8aa3540d4118df2eef343239563e44970c3c048e14b581403d3f86c1e",
+  "simulation_exit": "0",
+  "apt_update_exit": "0",
+  "baseline_package_rows": 595,
+  "inst_lines": 77,
+  "accepted_selections": 77,
+  "trailing_empty_annotations": 1,
+  "summary": {
+    "upgraded": 0,
+    "newly_installed": 77,
+    "removed": 0,
+    "not_upgraded": 1
+  },
+  "six_roots": "EXACT_PIN_SATISFIED_SELECTED_OR_INSTALLED",
+  "pinned_cache_inventory_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+  "selected_name_version_matches_in_pinned_cache_inventory": 77,
+  "original_parser_unmatched_inst_lines": 1,
+  "captured_native_cache_closure_json_bytes": 0,
+  "actual_on_vm_cache_deb_sha256_and_dpkg_identity": "NOT_VERIFIED_BY_OFFLINE_REPLAY",
+  "archive_source_authentication": "USER_SUPPLIED_NO_INDEPENDENT_ORIGINAL_DIGEST",
+  "native_ubuntu_qualification": "NOT_RERUN",
+  "apt_update_warning_gate_replay": "PASS",
+  "captured_evidence_archive_copy_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02"
+}

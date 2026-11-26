@@ -1,0 +1,20 @@
+"use client";
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
+export function NumberField({ label, value, onChange, onPendingChange, step = 0.1, positive = false, min, hideLabel = false, disabled = false }: { label: string; value: number; onChange: (value: number) => void; onPendingChange?: (pending: boolean) => void; step?: number; positive?: boolean; min?: number; hideLabel?: boolean; disabled?: boolean }) {
+  const displayValue = (v:number) => Number(v.toFixed(6)).toString();
+  const [draft, setDraft] = useState(displayValue(value));
+  const [touched,setTouched]=useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = () => {
+    if(!touched)return;
+    const next = Number(draft);
+    if (!draft.trim() || !Number.isFinite(next) || positive && next <= 0 || min !== undefined && next < min) { setError(positive ? "Enter a value greater than zero." : min !== undefined ? `Enter a finite number of at least ${min}.` : "Enter a finite number."); return; }
+    setError(null);
+    setTouched(false);
+    if (next !== value) onChange(next);
+    onPendingChange?.(false);
+  };
+  return <label className="space-y-1 text-[10px] text-muted-foreground"><span className={hideLabel ? "sr-only" : undefined}>{label}</span><Input aria-label={label} aria-invalid={!!error} disabled={disabled} className="h-8 px-2 font-data text-xs" type="text" inputMode="decimal" data-step={step} value={touched ? draft : displayValue(value)} onChange={event => {setTouched(true);setDraft(event.target.value);onPendingChange?.(true);}} onBlur={confirm} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setDraft(displayValue(value)); setTouched(false); setError(null);onPendingChange?.(false); event.stopPropagation(); } }} />{error && <span role="alert" className="block text-destructive">{error}</span>}</label>;
+}
+

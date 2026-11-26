@@ -1,0 +1,42 @@
+[
+  {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-r3-final-20261031.tar",
+    "size": 174080,
+    "sha256": "93272b714c09880f92c927205cfface5c94de7fd10303f755431016f46f98f2d"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-trial04b-r3-1400-native-candidate.zip",
+    "size": 262288,
+    "sha256": "ce81c777fba033b4a601abb86f9aa7a8bc4f62c82589229d626d4ca21dfc0812"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\cutoff_v2.py",
+    "size": 5936,
+    "sha256": "e393fb08c5440ff00593f7e449ed1dfd2f6535e323a9c2d4666249975bbe20b4"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\cache_closure_v04b.py",
+    "size": 3402,
+    "sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\apt-inputs.json",
+    "size": 104293,
+    "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r3-posttrial-local-review\\R3-EVIDENCE-ACCEPTANCE.md",
+    "size": 12925,
+    "sha256": "990171f089fc8e44503809749870b4c7e2ee70537f06db1be5f3a74b77b77c6b"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r3-posttrial-local-review\\R3-CUTOFF-DEFECT.md",
+    "size": 5243,
+    "sha256": "3941485dfd6a1d54cb087ab35d57bdfffbc49d0982390aeb68c74141d39ff523"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r3-posttrial-local-review\\APPLICATION-QUALIFICATION-MATRIX.md",
+    "size": 5724,
+    "sha256": "53e671aa646ac0e65491c7d8a707ef0a9d80a9b76a08f59318dd287eeb6933fb"
+  }
+]

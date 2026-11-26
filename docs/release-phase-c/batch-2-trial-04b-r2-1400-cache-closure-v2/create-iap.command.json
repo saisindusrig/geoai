@@ -1,0 +1,16 @@
+[
+  "gcloud",
+  "compute",
+  "firewall-rules",
+  "create",
+  "struvocivil-b2i-20261030-04b-r2-1400-iap22",
+  "--project=struvocivil-918c9",
+  "--network=default",
+  "--direction=INGRESS",
+  "--action=ALLOW",
+  "--rules=tcp:22",
+  "--source-ranges=35.235.240.0/20",
+  "--target-tags=struvocivil-b2i-20261030-04b-r2-1400",
+  "--priority=800",
+  "--quiet"
+]

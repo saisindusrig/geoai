@@ -1,0 +1,13 @@
+{
+  "exit_code": 1,
+  "tests": [
+    "scripts/application_qualification_checks.py",
+    "scripts/test_compute_trial_contracts.py",
+    "scripts/test_saved_result_view.py",
+    "backend/tests/test_model_revisions.py",
+    "backend/tests/test_storage.py",
+    "backend/tests/test_engineering_evidence.py",
+    "backend/tests/test_calculators.py"
+  ],
+  "scope": "Offline SQLite / Windows file I/O / mocked Redis; no PostgreSQL or Linux qualification"
+}

@@ -1,0 +1,117 @@
+{
+  "python_parse": [
+    {
+      "file": "baseline-1100\\acl_bootstrap_v04b.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\cache_closure_v04b.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\cutoff_v2.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\gate_update.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\launch_bootstrap_v2.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\operator_ledger.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\prep_unit_gate_v3.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\repair_layout.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\test_operator_ledger.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\test_retained_contracts.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\test_v2_guards.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\test_v3_hardening.py",
+      "pass": true
+    },
+    {
+      "file": "baseline-1100\\test_v4_schedule.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\extract_native_copies.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\historical-verify-original.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\historical-verify-patched.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\offline_preflight.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\operator_step.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\patch_verifier.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\stage_verifier.py",
+      "pass": true
+    },
+    {
+      "file": "candidate\\test_offline_repair.py",
+      "pass": true
+    }
+  ],
+  "python_count": 21,
+  "python_failures": 0,
+  "shell": [
+    {
+      "file": "baseline-1100\\linux-bash-syntax-gate.sh",
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "cr_bytes": 0,
+      "nul_bytes": 0,
+      "windows_bash_path": "C:\\WINDOWS\\system32\\bash.EXE",
+      "windows_bash_n_exit": 1,
+      "windows_bash_stderr": "",
+      "git_bash_n_exit": 3221225794,
+      "git_bash_stderr": "      0 [main] bash (9964) C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n"
+    },
+    {
+      "file": "baseline-1100\\native_probe_v04b.sh",
+      "sha256": "08bb5d03398854f59fb031186f1183fc62bec72d36cd350faa0fecff2ca500b3",
+      "cr_bytes": 0,
+      "nul_bytes": 0,
+      "windows_bash_path": "C:\\WINDOWS\\system32\\bash.EXE",
+      "windows_bash_n_exit": 1,
+      "windows_bash_stderr": "",
+      "git_bash_n_exit": 3221225794,
+      "git_bash_stderr": "      0 [main] bash (19336) C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n"
+    }
+  ],
+  "genuine_linux_bash_n": "USER_SUPPLIED_AUDIT_REPORT_FOR_UNCHANGED_1100_ZIP; NO_CHANGED_SHELL_IN_NEW_CANDIDATE",
+  "native_ubuntu_runtime": "NOT_RUN",
+  "windows_bash_resolution": "system32 bash.exe is WSL stub and returned 1; wsl --list --quiet returned Wsl/E_ACCESSDENIED in sandbox; Git Bash is supplemental only."
+}

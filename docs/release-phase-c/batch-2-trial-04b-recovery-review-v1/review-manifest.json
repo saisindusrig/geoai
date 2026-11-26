@@ -1,0 +1,42 @@
+{
+  "review_version": "recovery-review-v1",
+  "candidate_code_modified": false,
+  "candidate_admission": "BLOCKED",
+  "execution_authorized": false,
+  "historical_candidate_manifest_sha256": "b393d6d29c3f46d4cdebdeddb161d59581047aa7d92d954b9c02b115db08c526",
+  "historical_candidate_SHA256SUMS_sha256": "5f57791cc989e4bd1cebfb7514dc6b83bd58a186405d959cebf019d5ee79cc06",
+  "prior_root_report_snapshot": "TRIAL-04B-READINESS.pre-recovery.md",
+  "note": "This review manifest records document revision and provenance only. It does not replace v1 code pins or admit execution. The original v1 root report hash resolves to the preserved snapshot, not the revised root document.",
+  "files": [
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\comparison-evidence.json",
+      "size": 5897,
+      "sha256": "d486ddc67b68db5c8f1177e415ee5d9f356972bb984381e561e63ef4980dda36"
+    },
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\COMPARISON.md",
+      "size": 15055,
+      "sha256": "6690b9e6d07ad49101a996b95a75562aa681a0779626fa916a510c56c4cfec18"
+    },
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\original-v1-to-v2.diff.txt",
+      "size": 327,
+      "sha256": "0a5a5087857ad6ec72320d311f7db5b55b2dc5d8d68e9ce3b2906f92979e004c"
+    },
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\preservation-checks.json",
+      "size": 19474,
+      "sha256": "096c47361a828aa2fd000eeac36c95b1ca5c92b52f6ae87ac2d7db91b1e23ef0"
+    },
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-recovery-review-v1\\TRIAL-04B-READINESS.pre-recovery.md",
+      "size": 23961,
+      "sha256": "93e0bb302544653f9353b8bf119c589643c67c70ba04796a501d6abdf3d7c20d"
+    },
+    {
+      "path": "D:\\layout project\\TRIAL-04B-READINESS.md",
+      "size": 30143,
+      "sha256": "660740d33fb61be5c79675aafbb9465df4fedd2698d2f4c065e72000ada721b1"
+    }
+  ]
+}

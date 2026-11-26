@@ -1,0 +1,142 @@
+{
+  "status": "SQL RECOVERY/ACCOUNTING AND MOCK REDIS CONTRACTS PASS; GENUINE REDIS/STAGING BLOCKED",
+  "timestamp_utc": "2026-10-27T22:46:11.1639550Z",
+  "source_files": [
+    {
+      "path": "backend/app/db/recovery_schema.py",
+      "sha256": "24DE5E8D21A3F0DA28AA4AE7F46AEA84897936B9BB6AF605605427E1EAA3E554",
+      "before_sha256": null
+    },
+    {
+      "path": "backend/alembic/versions/013_durable_recovery.py",
+      "sha256": "B35A9763D2D48FCCEB08FC738BE8F059CD01222D3FE53BF74083C847FF5A5C66",
+      "before_sha256": null
+    },
+    {
+      "path": "backend/app/db/models.py",
+      "sha256": "74ACBD2BB6C13538DB82A73C83AAFAA53C878818CEA235A869CB0EEEE84CAFB5",
+      "before_sha256": "E53F92D6008EF8EE5F623B5E566F8C3435713C5F6A8B6F64E02A41A4EE6CA00C"
+    },
+    {
+      "path": "backend/app/services/sql_recovery.py",
+      "sha256": "D14EF215AA8594C139CA098A575F54E752ABB0BF21C9678B23C107F409CE8685",
+      "before_sha256": null
+    },
+    {
+      "path": "backend/app/services/redis_recovery_gate.py",
+      "sha256": "D27045C18E6DE31E4DDB6F528206946DA4F19C9E5050E1344E70C2301140B75E",
+      "before_sha256": "6DEC268A52FC0B0597CAC6A8E0D00D15FCD05FBFCB7D6AF63CB56E59CD147AA3"
+    },
+    {
+      "path": "backend/app/services/shared_limiter.py",
+      "sha256": "58B838B6E577BB50626C0C89056719B338504B77663B2A7464B12E8D5BA7C033",
+      "before_sha256": "BF3E17320A151531E63AE4C194DB429DFAE5B7C59E8BBF4263E341B8BD6156BE"
+    },
+    {
+      "path": "backend/app/services/assistant/site_store.py",
+      "sha256": "8A1774DBA16316E61A8A1BC5AE00C2D9263A8F3C8A6BA86D4B1D125F43658E1C",
+      "before_sha256": "3CCB2177CDD910F4F9AC566AF6CDEE5B04515A00EE3207B4FAA14A2292F7C167"
+    },
+    {
+      "path": "scripts/check_sql_recovery.py",
+      "sha256": "CFE23EED08E851A1DB4561B2E183EA57C3630E2658AFFCE3B3A7D88FD182FD8F",
+      "before_sha256": null
+    },
+    {
+      "path": "scripts/test_private_publication.py",
+      "sha256": "E6E2AC479E68BEA1474F9BF744DE0B6F75AB2CC791A7BE1EDEC89422EC65F27E",
+      "before_sha256": "433A5A311A05B0CFF4CA058A7AEC8BEBD2D41DF602205A7B4B7DED9489726EC6"
+    },
+    {
+      "path": "scripts/test_compute_trial_contracts.py",
+      "sha256": "28601B447FDE741EEEEDFC97288F8CDE444100EE60B38CEEAC450EE0CF6F8E8F",
+      "before_sha256": "3E5ACF795B484F9081D7873BA7166D63D825A34F297A69C6406A65D78B08E56F"
+    }
+  ],
+  "preserved": [
+    {
+      "path": "backend/app/core/startup_security.py",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_restricted_staging.py",
+      "unchanged": true
+    },
+    {
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-synthetic-local.ps1",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-restored-local.ps1",
+      "unchanged": true
+    },
+    {
+      "path": "run-website.bat",
+      "unchanged": true
+    }
+  ],
+  "prior_postcommit_sources": [
+    {
+      "path": "backend/app/services/private_publication.py",
+      "unchanged": true
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "unchanged": true
+    },
+    {
+      "path": "backend/app/services/assistant/ai3d_executor.py",
+      "unchanged": true
+    },
+    {
+      "path": "backend/app/services/assistant/building_patch_execution.py",
+      "unchanged": true
+    },
+    {
+      "path": "backend/app/services/assistant/building_execution.py",
+      "unchanged": true
+    },
+    {
+      "path": "backend/app/experimental/cad_workspace.py",
+      "unchanged": true
+    }
+  ],
+  "sql_evidence": "D:\\layout project\\.local-development\\synthetic_20261027b0000001_restore_20261027203523_749b47\\redis-recovery-13b2d58bce1946f5910d7c1943ce57ce\\results.json",
+  "sql_http_mock_redis_checks": 43,
+  "sql_http_mock_redis_failures": 0,
+  "protected_file_regression_checks": 100,
+  "protected_file_regression_failures": 0,
+  "protected_file_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-8a0140e2a2fa473c99cb36981a83f039/results.json",
+  "offline_unit_tests": 30,
+  "offline_failures": 0,
+  "scoped_python_parse_checks": 10,
+  "migration": "013 executed through Alembic Operations against new disposable schema recovery_1c874176cc48400fb83c0d28f4e74c02; four new tables, existing public Alembic head unchanged",
+  "redis_availability": "No local 6379/6380 listener or redis-server.exe/Memurai process identified by read-only OS inspection. No other Redis endpoint authorized; all Redis behavior mocked.",
+  "schema_administration": "Synthetic bootstrap created only a new recovery_* schema owned by existing disposable runtime role. Test DDL/runtime role use does not qualify production least privilege.",
+  "durability": "PostgreSQL fsync/full_page_writes enabled and synchronous_commit on/remote_apply required. Real power-loss/reboot not tested.",
+  "accounting": "Existing protected assistant store contract dispatched to PostgreSQL; local SQLite behavior and original history untouched. Unknown/interrupted spending holds retained; manual reviewed conservative-hold acceptance never refunds. Provider usage remains an estimate, not actual billing.",
+  "admission": "SQL REVIEW commits first, namespace epoch SET NX never resets counters, mocked Redis identity/AOF/WAITAOF verified, SQL ADMITTED commits and is re-read. Expiry/restart/outage/unresolved tasks fail closed.",
+  "commands": [
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_private_publication.py --sql-recovery",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_private_publication.py --generated --postcommit",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_compute_trial_contracts.py",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_restricted_staging.py"
+  ],
+  "normal_sites_restarted": false,
+  "normal_launchers_changed": false,
+  "protected_original_data_accessed": false,
+  "temporary_http_servers_stopped": true,
+  "paid_ai_solver_live_firebase_cloud_activated": false,
+  "remaining": [
+    "Owner-approved genuine Redis >=7.2 with AOF appendfsync always/noeviction, TLS and ACLs; real WAITAOF, outage/restart and counter retention qualification",
+    "Separately qualified operator and runtime SQL roles, reviewed operator identity/evidence boundary; no operator API or automatic admission enabled",
+    "Public deployment migration 013 and source-design/infrastructure admission remain separate; normal databases were not migrated",
+    "No SQLite history/financial import performed; any budget/history transition needs separate approved reconciliation",
+    "Linux filesystem/crash, managed identity, ingress, encrypted backup/restore and staging independent qualification"
+  ],
+  "next": "Qualify genuine Redis and least-privilege SQL/Redis operator boundaries; keep protected startup blocked until independent requirements pass"
+}

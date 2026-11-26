@@ -1,0 +1,146 @@
+[
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 7,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/apt-inputs.json\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 13,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/gate_update.py\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 19,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/local-evidence.json\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 25,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/repair_layout.py\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 31,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/REPORT.md\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 37,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/TARGET-PROCEDURE.md\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "line": 43,
+    "text": "      \"destination\": \"/srv/struvocivil-approved-repair/test_repair_layout.py\",",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\repair_layout.py",
+    "line": 18,
+    "text": "DEST = Path('/srv/struvocivil-apt-b2i-20261029-02')",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\repair_layout.py",
+    "line": 19,
+    "text": "OLD = '/home/geoaiplan/struvocivil-apt-fix-20261028'",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\REPORT.md",
+    "line": 22,
+    "text": "Choose **Option B: a dedicated APT-only tree**, with named-user ACLs inside that tree. This combines separate data ownership with narrow `_apt` access. New fixed path: `/srv/struvocivil-apt-b2i-20261029-02`. No permission is changed on old private ancestors, package archives or application files. Root-owned files receive only named `_apt` read access; directories receive read/search; group and other entries are empty. Only list/cache `partial` directories are owned by `_apt`, mode0700. Root ownership prevents `_apt` changing repository/configuration permissions. No default ACLs or global changes are used.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 7,
+    "text": "Candidate run/VM/tag `b2i-20261029-02` / `struvocivil-b2i-20261029-02`; disk `struvocivil-b2i-20261029-02-boot`; firewall names `struvocivil-b2i-20261029-02-iap22` and `struvocivil-b2i-20261029-02-deny-in`. Recheck uniqueness before approval. Project struvocivil-918c9; asia-south1-a; e2-standard-8 (8vCPU/32GiB); Ubuntu24.04amd64 pinned approved image;100GiB pd-balanced auto-delete; no externalIP, service account/scopes or IPv6; OS Login/IAP access verified separately. Proposed tag-scoped allow TCP22 from35.235.240.0/20 priority900, deny other IPv4 ingress priority1000. No rule is created here; review effective existing rules and actual network before approving.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 18,
+    "text": "2. Admit the historical six-file rehearsal overlay and this separate repair-overlay manifest with out-of-band SHA256 pins. No recursive project transfer. Use private root-owned `/srv/struvocivil-approved-repair` for the new overlay, with only manifest-listed regular files; no links. This task has not transferred them.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 19,
+    "text": "3. The immutable native copy for repair input is `/srv/struvocivil-qualification/native-input/struvocivil-apt-fix-20261028`. Create source files0600/root and directories0700/root while safely extracting. Do not patch or regenerate this copy's `sources.list`: repair expects the exact archived bytes and rebases them itself. On a distinct private verification copy, verify SHA256SUMS.final, apply the previously admitted verifier patch, check its expected hash, run verifier/preflight without optimization. Archives remain unchanged. Do not run simulate.py against the new dedicated tree; it is not a relocated native script workspace.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 29,
+    "text": "python3 -I -B /srv/struvocivil-approved-repair/repair_layout.py \\",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 30,
+    "text": "  --inventory /srv/struvocivil-approved-repair/apt-inputs.json \\",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 32,
+    "text": "  --source /srv/struvocivil-qualification/native-input/struvocivil-apt-fix-20261028 --apply",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 39,
+    "text": "Set `APT_TREE=/srv/struvocivil-apt-b2i-20261029-02`. Record/hash generated sources, preferences and install.conf. Inspect effective `apt-config dump` under the same sanitized environment: sandbox _apt; real status; only five signed file sources; empty fragments/global trust; no insecure/freshness override or hooks. Capture network namespace evidence: distinct from host and loopback only. No fallback to host networking.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "line": 51,
+    "text": "python3 -I -B /srv/struvocivil-approved-repair/gate_update.py \\",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-rehearsal\\INSTALL-DESIGN.md",
+    "line": 17,
+    "text": "NATIVE_WORK=/srv/struvocivil-qualification/native-data/struvocivil-apt-fix-20261028",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-rehearsal\\RESULTS.md",
+    "line": 13,
+    "text": "Another failure is distinct: `evidence/apt-preparation-unit.log` shows `PermissionError: [Errno 13] Permission denied` when the systemd unit tried to execute `prepare_repository.py` from `/srv/struvocivil-qualification/native-data/struvocivil-apt-fix-20261028`. Unit exit was 1. The unit properties, path mount flags and exact executable permissions were not exported, so a definite cause cannot be assigned. This must be tested in the next unit's exact security context; do not remove systemd protections speculatively.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-rehearsal\\RESULTS.md",
+    "line": 37,
+    "text": "1. **Early preflight, before long transfer:** in the **same systemd unit or namespace intended for package preparation**, run `id`, `findmnt -T /tmp`, `findmnt -T /srv/struvocivil-qualification`, `stat -c '%U %a %n' /tmp /srv/struvocivil-qualification`, `python3 -c 'import tempfile,os; p=tempfile.TemporaryDirectory(dir=\"/tmp\"); f=open(p.name+\"/probe\",\"xb\"); f.write(b\"x\"); f.flush(); os.fsync(f.fileno()); f.close(); print(p.name,oct(os.stat(p.name).st_mode&0o777)); p.cleanup()'`, and a read-only `dpkg-deb --show` of an already present approved synthetic package. Fail on any nonzero exit, private-temp mode other than 0700, permission denial or unexpected mount. Check the unit can execute the verified preparation script from its actual path before transfer. This specifically catches both observed failures. Capture unit properties (`systemctl show`) and `/proc/self/mountinfo`; do not change sandbox flags as a workaround without review.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-approval\\REPORT.md",
+    "line": 7,
+    "text": "All six files were read from `D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal`. Sizes and complete SHA-256 digests were recalculated from disk. The five named entries in `SHA256SUMS` match the files, and the manifest itself matches the owner's independent reference `f46ec63e45a974c04a97c82317ef0b89d3bb556165ebefaef1c4260b5530173f`. This is the **only proposed overlay transfer allowlist**; destination is a new, exclusive, 0700 `/srv/struvocivil-qualification/approved-overlay/<RUN_ID>/` on the separately approved VM. Do not replace the historical 26-file Cloud Shell payload or its manifest.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-approval\\REPORT.md",
+    "line": 26,
+    "text": "The preserved preparation log confirms an `EACCES` / `PermissionError: [Errno 13]` in `prepare-observation.py`'s child launch with `cwd=PosixPath('/srv/struvocivil-qualification/native-data/struvocivil-apt-fix-20261028')`; **`prepare_repository.py` had not started**. The archive lacks that unit's definition, `systemctl show` output, mount flags, complete environment, and effective path permissions. The failing operation was the child process's requested working-directory transition, but **why it was denied remains undetermined**. A separate direct verifier attempt failed when `dpkg-deb` could not create a temporary directory on a read-only filesystem. The log does not prove which mount or effective `TMPDIR` caused it. These are distinct failures. No sandbox flag may be relaxed based on a guess.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  },
+  {
+    "file": "docs\\release-phase-c\\batch-2-installation-approval\\REPORT.md",
+    "line": 85,
+    "text": "3. Run an **inline no-package probe**, under the exact proposed preparation-unit UID, `WorkingDirectory`, `PrivateNetwork`, `PrivateTmp`, `ProtectHome`, cgroup and mount properties. The archived native TAR contains `prepare_repository.py` (mode 0664), `target_preflight.py`, `simulate.py`, `struvocivil-offline/verify.py` and the regular 100,872-byte `solver/cache/archives/adduser_3.137ubuntu1_all.deb` (with contained hardlink aliases). It does **not** contain the historical `/srv/struvocivil-qualification/prepare-observation.py`; that file is not needed. Use `/usr/bin/python3 -c` or stdin to perform `os.chdir(NATIVE_WORK)`, a harmless child `subprocess.run([sys.executable,'-c','pass'], cwd=NATIVE_WORK, check=True)`, `open`/`compile` of the actual preparation script without running it, a 0700 temp write/fsync probe, and read-only `/usr/bin/dpkg-deb --show` of the admitted `adduser` DEB. Capture path modes/ACLs, `namei`, `findmnt`, mountinfo, UID, unit properties, namespace and exit. Verify Ubuntu supplies `/usr/bin/python3`, `/usr/bin/dpkg-deb`, `namei`, `findmnt`, `stat` and systemd before invoking; a missing binary or failed exact-context check is a stop. There is no extra transfer or generated script dependency for the probe. The root cause of the old cwd denial remains pending native evidence.",
+    "treatment": "Historical immutable reference; see Trial 04B path matrix. Do not edit pins."
+  }
+]

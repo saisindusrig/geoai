@@ -1,0 +1,99 @@
+# Trial 04B v3 future execution sequence — not authorized or executed
+
+Use only after explicit owner admission and separate infrastructure/native-operation approval. Never invoke these commands during local preparation. The launcher and bootstrap intentionally fail on non-Linux, unavailable tool/property, mismatched hash or stale budget. Do not weaken a check during execution.
+
+## Names, artifacts and bounds
+
+Run/VM/tag: `struvocivil-b2i-20261029-04b-v3`; project `struvocivil-918c9`; zone `asia-south1-a`. Proposed boot disk adds `-boot`; unique firewall rules add `-iap22` and `-deny-in`. These are proposed names, not existing resources. Cleanup ledger must bind numeric IDs, creation times and self-links as well as names.
+
+Proposed resources remain one e2-standard-8 (8 vCPU/32 GiB), one auto-delete 100 GiB pd-balanced disk, immutable Ubuntu24.04 amd64 image awaiting owner selection; no external IP, service account/scopes, IPv6 or application ingress. Review effective tag-scoped IAP-only SSH rules separately. No new cloud action or spending is authorized. Budget up to two hours at fresh owner-approved VM/disk/ancillary/tax rates; credits are not a cap. Require >=8,589,934,592 free bytes plus growth reserve; the independent APT copies consume 459,570,649 bytes in addition to immutable archives/working copies/evidence.
+
+| Role | Path/unit |
+|---|---|
+| Overlay | `/srv/struvocivil-approved-04b-v3` |
+| Pinned ACL/libacl1 DEBs | `/srv/struvocivil-acl-offline-verified-04b` |
+| Immutable source | `/srv/struvocivil-qualification/native-input/struvocivil-apt-fix-20261028` |
+| Separate verifier working copy | `/srv/struvocivil-qualification/native-verify-04b-v3/struvocivil-apt-fix-20261028` |
+| New APT tree | `/srv/struvocivil-apt-b2i-20261029-04b-v3` |
+| Bootstrap evidence | `/srv/struvocivil-evidence-b2i-20261029-04b-v3-bootstrap` |
+| APT evidence | `/srv/struvocivil-evidence-b2i-20261029-04b-v3-apt` |
+| Controller evidence | `/srv/struvocivil-control-b2i-20261029-04b-v3` |
+| ACL unit | `struvocivil-b2i-20261029-04b-v3-acl.service` |
+| Preparation unit | `struvocivil-b2i-20261029-04b-v3-prep.service` |
+| External-to-trial-cgroups timer/action | `struvocivil-b2i-20261029-04b-v3-cutoff.timer` / `.service` |
+
+All newly created directories/units must be absent before first use. Do not overwrite/retry a partial run. Overlay/source/package directories are root-private; admit exact regular files and hashes before generating any runtime file. The source comparator's archived `/home/geoaiplan/...20261028` text is intentional and unchanged.
+
+## Fixed schedule and independent cleanup
+
+The SHA-pinned schedule proposal is `schedule.json`, digest `d5c522f601b52385a7d157b527bd35328eaed8d261475dd776a3aa61bfc2e33f`:
+
+| 30 October 2026 milestone | UTC | IST |
+|---|---|---|
+| Start | 04:30 | 10:00 |
+| Desired staging complete | 04:50 | 10:20 |
+| Desired bootstrap complete | 05:05 | 10:35 |
+| Absolute work stop | 05:45 | 11:15 |
+| Exported evidence verified | 06:00 | 11:30 |
+| Exact manual resource deletion | 06:15 | 11:45 |
+| Fixed VM DELETE backstop | 06:25 | 11:55 |
+| Independent exact absence checks | 06:30 | 12:00 |
+
+Bootstrap requires >=360 seconds remaining before work stop; its unit runtime is 300 seconds plus 30 stop grace. APT entry requires >=1860 seconds remaining for 1800 runtime plus stop/headroom. Schedule loading requires at least 900 seconds for export, another 900 for cleanup, 600 before VM deletion backstop and 300 for absence verification, all within 7200 seconds. Delays shorten work; no automatic rescheduling or extension. Native property verification must show the exact UTC next firing, active/waiting timer, expected trigger, one-second accuracy, zero randomized delay and exact stop action for only the two recorded units.
+
+The PID1 timer is outside the ACL/preparation cgroups but inside the VM. It is not a substitute for the external human operator and independently approved fixed cloud DELETE backstop. Keep the ledger, clock/schedule, evidence destination and operator acceptance outside the VM/session before creation. No VM reboot/restart or timer rearming is permitted to extend the run.
+
+## Admission and preparation
+
+1. Owner admits v3 SHA256SUMS digest and exact target records of candidate-manifest-v3.json. Revalidate historical packet/controls, original outer archive pin `9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c`, original/nested manifests and authenticated ACL package provenance at both ends. Recovery manifest pins do not replace signed Ubuntu metadata or actual DEB hash checks. No new downloads.
+2. Only under separately approved infrastructure/transfer scope, record resource IDs/image/cost cap and cleanup backstops. Safely extract to fresh private input and separate verifier copies. Validate traversal/duplicates/member types and the 461 approved contained hardlinks; never chmod their shared inodes. Verify original SHA256SUMS.final BEFORE applying the separately admitted historical verifier patch to the verifier copy only. Require patched result `363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6`. Do not regenerate native-input sources/preferences or run its old solver/status config.
+3. Before any ACL work, record initial services/chrony and verify package staging, binaries, space and approved immutable image. If future installation policy requires policy-rc.d, its separate approval and exclusive inode/hash-tracked creation precede launch. Preserve any existing policy and stop for review; never overwrite it. Historical exact policy bytes/hash and ownership controls remain unchanged. No policy is created by this packet.
+
+## Cutoff FIRST, then bootstrap
+
+After the above approvals, invoke the admitted launcher with the literal schedule digest:
+
+```bash
+sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C TMPDIR=/tmp \
+ /usr/bin/python3 -I -B /srv/struvocivil-approved-04b-v3/launch_bootstrap_v2.py \
+ --schedule-sha256 d5c522f601b52385a7d157b527bd35328eaed8d261475dd776a3aa61bfc2e33f \
+ --launch-approved
+```
+
+Only if the owner separately approves installation of the exact ACL DEB, append `--install-approved`. That flag cannot authorize itself. Without it, missing ACL yields `INSTALL_APPROVAL_REQUIRED_NOT_READY`; already-installed ACL must still pass chrony and native functional checks. Do not use the old direct v1 bootstrap command.
+
+The launcher creates the absolute OnCalendar timer before starting the ACL unit. It inspects the real timer/action/deadline and persists the proof BEFORE launch; creation, verification, evidence write or budget failure means no bootstrap start. The admitted `bootstrap_command` in launch_bootstrap_v2.py is the exact command source: root, PrivateNetwork/PrivateTmp/ProtectHome, NoNewPrivileges, control-group kill, SIGKILL escalation, 300-second runtime and 30-second stop grace, sanitized environment, exact script/package/schedule/evidence paths. Its filesystem permits dpkg writes only on the approved disposable VM; unlike preparation, it cannot use ProtectSystem=strict. The bootstrap checks its own PID/cgroup and observed properties, private loopback namespace, live cutoff and remaining budget before work, immediately before install and before readiness.
+
+Chrony must be fully installed, active/running and unchanged in package version/status, PID/unit properties, conffiles (including outside /etc/chrony), all /etc/chrony file hashes and unit fragment across install or no-op and functional probe. Changed, missing, linked or unexpected obsolete configuration fails conservatively. The native ACL probe records its owned synthetic path first, installs/verifies exact named `_apt` ACLs, then actually traverses/reads under `_apt` with zero supplementary groups and must be denied file writes/directory creation. No package-only success can issue the functional receipt. Preserve all failure evidence/probe paths; do not remove them to rerun.
+
+## APT preparation only after functional bootstrap acceptance
+
+Require `bootstrap-ready.json` with status `BOOTSTRAP_NATIVE_FUNCTIONAL_READY` and the correct schedule/boot/package-state binding. Preserve host namespace evidence as a new runtime file after overlay admission:
+
+```bash
+sudo sh -c 'set -C; umask 077; readlink /proc/self/ns/net > /srv/struvocivil-approved-04b-v3/host-netns'
+sudo systemd-run --unit=struvocivil-b2i-20261029-04b-v3-prep --service-type=exec --wait \
+ --property=User=root --property=Group=root --property=UMask=0077 \
+ --property=PrivateNetwork=yes --property=PrivateTmp=yes --property=ProtectHome=yes \
+ --property=ProtectSystem=strict --property=ReadWritePaths=/srv \
+ --property=NoNewPrivileges=yes --property=Delegate=no \
+ --property=KillMode=control-group --property=SendSIGKILL=yes \
+ --property=RuntimeMaxSec=1800 --property=TimeoutStopSec=30 \
+ --working-directory=/srv/struvocivil-qualification/native-input/struvocivil-apt-fix-20261028 \
+ /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C TMPDIR=/tmp \
+ /bin/bash /srv/struvocivil-approved-04b-v3/native_probe_v04b.sh
+```
+
+Capture launcher stdout/stderr/exit externally even if startup fails before local evidence creation. Never pipe away an exit code. The script first executes prep_unit_gate_v3.py and preserves raw unit/interface diagnostics. A pass requires actual MainPID/cgroup, strict filesystem and private namespace properties before any repository or APT command. It then checks the live cutoff, functional receipt, boot and unchanged packages; it cannot recreate/rearm the cutoff. It performs the original cwd/temp/dpkg-deb probe, patched signed-chain verification, repeated pre-APT staging, actual `_apt` ACL tests and five InRelease fingerprint checks. Inspect effective config, namespace/mount/unit evidence and current signed metadata identity/freshness; no insecure/freshness override is allowed.
+
+The exact update and simulation commands remain in native_probe_v04b.sh: update uses `--error-on=any` plus acquisition/gpgv debug evidence; its gate rejects all warnings, root fallback and nonzero/incomplete results. Simulation retains the six exact Redis/PG/PostGIS pins and `--simulate --no-download --no-remove --no-install-recommends`, real /var/lib/dpkg/status and five signed file repositories. Cache closure requires a hash/size/identity-matching cached DEB for every selected version and rejects existing-package operations/removals/chrony/timesyncd changes. Review every operation/origin against authenticated indexes. Never drop --simulate; service installation and application suites are outside Trial 04B.
+
+## Failure, evidence export and exact-resource cleanup
+
+Any failed check, unavailable/malformed evidence, unsupported property, EACCES, bad signature/expiry, cache gap, partial package state, hash difference, chrony/service change, insufficient space or expired budget is STOP/FAIL. No policy relaxation, package repair, dependency upgrade, retry over failed paths or automatic resumption. The timer remains armed if launcher/bootstrap fails. On interruption, use the independent operator/session immediately, preserve the fixed schedule and stop only the named trial cgroups. Record MainPID/ControlGroup/boot ID/Result/ExecMainStatus/journals; require recorded cgroup.events populated=0 and no owned descendants. If they cannot stop, preserve available evidence and delete only the authorized disposable VM by the fixed deadline.
+
+Capture all per-command JSON/stdout/stderr/exit/timeout records, package/chrony before/after/failure state, owned ACL probe paths/inodes, functional receipt, cutoff creation/verification, unit/namespace/ACL evidence, signed-index chain/fingerprints, update/simulation/cache closure, generated hashes, free bytes and service observations. On SIGKILL or abrupt interruption, an outside session collects missing post-state; absence of evidence is not PASS. Retain private evidence, exclude credentials, export only exact owned evidence/control paths, hash the archive and verify received SHA-256 off-VM before normal deletion. Evidence loss cannot extend cloud deadlines. Remove a separately created policy-rc.d only after descendants stop and inode/owner/hash still match.
+
+The named external operator must re-describe VM, boot disk and the two exact firewall rules immediately before deletion; compare numeric IDs/self-links/creation times/project/zone/tags against the external ledger. Never delete solely by name or wildcard. Delete only that authorized VM and exact rules; verify auto-delete boot disk absence or, if still present, recheck its exact identity before separate disk deletion. At the absolute absence deadline require explicit NOT_FOUND for all four resources; permission/network errors are not absence. Fixed cloud DELETE does not prove firewall/disk cleanup. Record all cleanup receipts outside the VM; preserve every historical archive and candidate packet.
+
+Relevant Ubuntu Noble semantics: [systemd timer scheduling](https://manpages.ubuntu.com/manpages/noble/man5/systemd.timer.5.html) and [transient systemd-run units](https://manpages.ubuntu.com/manpages/noble/man1/systemd-run.1.html). The external timer and bounded cgroup controls are complementary; their actual native operation must be observed in the future approved trial.

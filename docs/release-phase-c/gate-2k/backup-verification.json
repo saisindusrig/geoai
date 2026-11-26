@@ -1,0 +1,42 @@
+{
+  "backup": "E:\\backup\\layout project",
+  "source": "D:\\layout project",
+  "complete": false,
+  "counts": {
+    "files": 62077,
+    "bytes": 1203046978,
+    "directory_links": 0,
+    "backup_files_read": 62077
+  },
+  "issues": [
+    {
+      "path": ".gitignore",
+      "reason": "CONTENT_MISMATCH",
+      "source_bytes": 1685,
+      "backup_bytes": 1484,
+      "source_sha256": "56a98852093d6c0e4a3378956f2c3bc08bbdb9e4193d4e94d8d8fe13261f088e",
+      "backup_sha256": "576d83e593db2c501179ee5b49b880640815260a2c6235a0748018e4e089b23a",
+      "equal_after_newline_normalization": false
+    },
+    {
+      "path": "github-update.bat",
+      "reason": "CONTENT_MISMATCH",
+      "source_bytes": 4731,
+      "backup_bytes": 4515,
+      "source_sha256": "85ffb996a479f37c4b24ab0874c57ba964a46e2aa930dbbf272033fedfad7fb0",
+      "backup_sha256": "d0b90566be33447be773e839cdfbc60402d914023d08b74a8081d87c0fa8d07e",
+      "equal_after_newline_normalization": false
+    }
+  ],
+  "source_physical_files_hashed": 62077,
+  "elapsed_seconds": 185.13,
+  "new_gate2k_evidence_excluded": true,
+  "git_commands_executed": false,
+  "backup_writes": 0,
+  "status": "STOPPED_AFTER_CONFIRMED_CONTENT_MISMATCH",
+  "backup_qualified": false,
+  "reason": "Two current-folder files do not match owner backup; full traversal was stopped after the gate failed. Other differences may remain.",
+  "preparation_status_at_backup_checkpoint": "BLOCKED",
+  "non_destructive_new_data_prepared_after_checkpoint": true,
+  "cleanup_and_cutover_allowed": false
+}

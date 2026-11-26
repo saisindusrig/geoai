@@ -26,7 +26,7 @@ export default function ScenarioSelector({
 }: Props) {
   if (!scenarios.length) {
     return (
-      <p className="text-xs text-muted-foreground px-1">No design scenarios yet — generate one in AI Studio.</p>
+      <p className="text-xs text-muted-foreground px-1">No design scenarios yet — create a scenario in the workspace. Manual editing does not require AI.</p>
     );
   }
 

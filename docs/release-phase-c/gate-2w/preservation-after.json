@@ -1,0 +1,58 @@
+{
+  "backend/app/services/design/beam_flexure.py": {
+    "size": 10230,
+    "sha256": "52633089edd4018db3e9f3de7b87f90c4ec3d1bc51143b5dbb70a9a1773f7ddc"
+  },
+  "backend/app/services/design/foundation_system.py": {
+    "size": 23284,
+    "sha256": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008"
+  },
+  "backend/app/services/design/rc_flexure.py": {
+    "size": 9077,
+    "sha256": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd"
+  },
+  "backend/app/services/design/frame_loads.py": {
+    "size": 5122,
+    "sha256": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b"
+  },
+  "backend/app/api/routes/physical_frames.py": {
+    "size": 18259,
+    "sha256": "4b077585c5ad8c83c7731040f3bf6038ca4e8e846646daa13e8c4a721c8f78ad"
+  },
+  "frontend/components/model-editor/BeamFlexurePanel.tsx": {
+    "size": 8609,
+    "sha256": "702ccf143493252dc5a3d12c3e4f6f0153bb040969ed4dcd794f7297f7f155dd"
+  },
+  "frontend/components/model-editor/StructuralVisualPanel.tsx": {
+    "size": 15221,
+    "sha256": "a007cc8cfcec994c596fb02af30b18ff9a7c9a66f698d784c1e81423be755fd6"
+  },
+  "frontend/components/model-editor/BeamFlexurePanel.test.tsx": {
+    "size": 7055,
+    "sha256": "de86553b94255cdda73b39253c350e09a12cb3d2639ed3afb541f948b314c3d1"
+  },
+  "run-website.bat": {
+    "size": 3122,
+    "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9"
+  },
+  "start-copilot-review.ps1": {
+    "size": 3709,
+    "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255"
+  },
+  "docs/release-phase-c/gate-2v/RESULTS.md": {
+    "size": 11617,
+    "sha256": "7ab9486c53708a65ad939b8967495fe32337dae82c6778a0099ed9f17e1ae7b8"
+  },
+  "docs/release-phase-c/gate-2v/disposable/numerical-evidence.json": {
+    "size": 4775,
+    "sha256": "44194d1709e5455e554560d633b93809d1b6b8c5c5b2b879a62987a73e2bb1a3"
+  },
+  "docs/release-phase-c/gate-2v/backend-tests-final.log": {
+    "size": 3277,
+    "sha256": "88b407a016a42f26c94ed4e9fb08026c08230bb21162badf9e06ed838fca01eb"
+  },
+  "docs/release-phase-c/gate-2v/frontend-tests-complete.log": {
+    "size": 658,
+    "sha256": "c5e7ea8fc02563908c42c8cc963f868fe828297bda4a6cd92b61dd781aa5bbd5"
+  }
+}

@@ -21,6 +21,11 @@ function Scene({ editor, placement, onPlaced, fit }: Props) {
   const { camera, gl, scene } = useThree();
   const orbit = useRef<OrbitControls | null>(null);
   const rootRef = useRef<THREE.Group | null>(null);
+  const backgroundRef = useRef<THREE.Color | null>(null);
+
+  useEffect(() => {
+    backgroundRef.current?.setStyle(getComputedStyle(window.document.documentElement).getPropertyValue("--viewport-background").trim());
+  }, []);
 
   useEffect(() => {
     const controls = new OrbitControls(camera, gl.domElement);
@@ -226,7 +231,7 @@ function Scene({ editor, placement, onPlaced, fit }: Props) {
   }, [fit.sequence, camera]);
 
   return <>
-    <color attach="background" args={["#171d21"]} />
+    <color ref={backgroundRef} attach="background" args={[0]} />
     <ambientLight intensity={1.3} />
     <directionalLight position={[40, 65, 25]} intensity={2.2} />
     <gridHelper args={[200, 200, "#46544a", "#2a3438"]} position={[0, -0.02, 0]} />

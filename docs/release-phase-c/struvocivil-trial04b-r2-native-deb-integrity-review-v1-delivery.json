@@ -1,0 +1,17 @@
+{
+  "kind": "StruvoCivil Trial 04B R2 native DEB integrity review-only packet",
+  "generated_utc": "2026-10-30T15:50:21Z",
+  "status": "SOURCE_BYTES_PASS_NATIVE_CACHE_PENDING",
+  "packet_zip_sha256": "c04a9a9d6f60a571fa4c8ce26617bcbe24c81004e6701880dcee20551013ca48",
+  "packet_sha256sums_sha256": "e624ceccc7220354cc1e240b6f502a2cabd461f6285cf8b06dc54f9836d84867",
+  "source_integrity_json_sha256": "0044f30e7a08c0e66fa0faaab5def7a7b226c8a4bb93af285c222c0601de0c33",
+  "qualification_report_sha256": "c791f239d02381204e80a077a8473461554419cb995b202150c4994c0e6eb52a",
+  "source_preservation_sha256": "6ffee463c1bb8671d1dd61ff12b215a6276c0cbaa11fe0c42bef3ba091cac762",
+  "historical_v2_zip_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+  "historical_v2_report_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4",
+  "selected_archived_debs_hashed": 77,
+  "native_vm_cache_deb_integrity": "PENDING",
+  "archive_crc": "PASS",
+  "internal_manifest_entries": 3,
+  "internal_hashes": "PASS"
+}

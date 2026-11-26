@@ -1,0 +1,16 @@
+{
+  "url": "http://127.0.0.1:3027",
+  "preview": "RUNNING_READ_ONLY_UI_ONLY",
+  "all_fresh_rows_zero": true,
+  "private_files": 0,
+  "fresh_hashes_unchanged": true,
+  "normal_launchers_unchanged": true,
+  "backend_auth_adc_unchanged": true,
+  "normal_environment_files_modified": false,
+  "broad_tests_run": false,
+  "backup_audit_run": false,
+  "project_copied": false,
+  "live_firebase": false,
+  "full_backend": "BLOCKED_NOT_STARTED",
+  "public_launch": "BLOCKED"
+}

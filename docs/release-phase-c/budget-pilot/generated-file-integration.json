@@ -1,0 +1,112 @@
+{
+  "status": "ELIGIBLE GENERATED PUBLICATION CONTRACTS PASS; LINUX/STAGING BLOCKED",
+  "timestamp_utc": "2026-10-27T22:17:11.5498654Z",
+  "source_files": [
+    {
+      "path": "backend/app/core/config.py",
+      "sha256": "2B4E5459D232AF41BB78EB872D55A8092086E2408063001CBBEC1850F3FAECC2",
+      "before_sha256": "4B3E03073B9C2C7C931F9686B982BA5665646AD3BA55B0B528631CB5BA256EF3"
+    },
+    {
+      "path": "backend/app/services/private_publication.py",
+      "sha256": "EBF45953DBF685EFB1A824979080E5332BE536C14D8219F12A126966CFC88972",
+      "before_sha256": "DB6406F1AF811BBBA41B92459D21BF15734F344EE44AD45EB2728AB9EED9631F"
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "sha256": "97B257678824A43780408B229FB1E062DB70A9EFA13CC7A73D39CFC67E3F0F5E",
+      "before_sha256": "604BE5130B5A7CFCB9ECCE2ECD7B3957F7496A8E9AA5902F511DC5F6B12E111D"
+    },
+    {
+      "path": "backend/app/api/routes/exports.py",
+      "sha256": "5EAD1BFD7C98546294B4CD93340A02897F7A333AA20C787A73884C9537AE4C1F",
+      "before_sha256": "3B9FB67584C887B83A6337DDB42AA2FEAA2ACE2C1AF79B2D97B1B3A25E91D501"
+    },
+    {
+      "path": "backend/app/api/routes/files.py",
+      "sha256": "742ADBF07DBE27B8956B998717BE4443B000B54828F5A50A10034EDFC6E4066C",
+      "before_sha256": "BF4F33DB80303B2075413ABAD053F5475B6412944F8EFCFCAA9FB44B2CD40A38"
+    },
+    {
+      "path": "scripts/test_private_publication.py",
+      "sha256": "FB6321E8827F49E3D0820DA1CFD1009CC851B0D5A5D0278A3F2B6ED6AC0572FF",
+      "before_sha256": null
+    },
+    {
+      "path": "scripts/private_generated_checks.py",
+      "sha256": "F0EB6ED4137B863E8E5C3AF647B6DF45E189A33EA1A87858AF4E90AD663AFA3B",
+      "before_sha256": null
+    }
+  ],
+  "preservation": [
+    {
+      "path": "backend/app/core/startup_security.py",
+      "unchanged": true,
+      "sha256": "153D556BDE18D5AC0F30FF2E199DD9305D71E8EBEB8F0A5DFCA09CB94E5938C7"
+    },
+    {
+      "path": "scripts/check_restricted_staging.py",
+      "unchanged": true,
+      "sha256": "47BC4D9E075AA00EB6C08E4D575272BC904C8CBB9453061865A9C4A5F27022ED"
+    },
+    {
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json",
+      "unchanged": true,
+      "sha256": "04530A0417E0D2D23795D58076E8E5C67C357277DF1FA53E3DC6BC37041F0FF1"
+    },
+    {
+      "path": "scripts/start-synthetic-local.ps1",
+      "unchanged": true,
+      "sha256": "676454171218DFB1122617774E0349BE060816BBABE1CC3DECA761A9C8881E86"
+    },
+    {
+      "path": "scripts/start-restored-local.ps1",
+      "unchanged": true,
+      "sha256": "8C5130E9959D241C232E2ADDCFF4F497E81DDA7B37D00E6F84B4C5B84049030F"
+    },
+    {
+      "path": "run-website.bat",
+      "unchanged": true,
+      "sha256": "74E782DCF32B6CAB3D9A00E347F3D3244378C4B04644A9F4270DC6D0C888CFB0"
+    }
+  ],
+  "private_adapter_unchanged": true,
+  "http_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-1d7c9336c83b46adb6caae1e31c45963/results.json",
+  "commands": [
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_private_publication.py --generated",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_compute_trial_contracts.py",
+    "backend/.venv/Scripts/python.exe -I -S -B scripts/test_restricted_staging.py"
+  ],
+  "http_pg_file_assertions": 84,
+  "http_existing_regression_assertions": 39,
+  "http_generated_assertions": 45,
+  "http_failures": 0,
+  "offline_unit_tests_passed": 29,
+  "scoped_python_sources_parsed": 7,
+  "temporary_listener": "127.0.0.1:8059",
+  "temporary_server_stopped": true,
+  "storage_test_scope": "Disposable Windows file fixture, not Linux PrivateLocal runtime",
+  "authentication_test_scope": "Existing real local JWT/user/project authorization; no live Firebase",
+  "normal_instances_restarted": false,
+  "normal_launchers_changed": false,
+  "protected_original_data_accessed": false,
+  "linux_qualified": false,
+  "staging_qualified": false,
+  "ready_to_request_independent_linux_qualification": true,
+  "publication_order": [
+    "Revision plus PENDING file reservation commit in PostgreSQL",
+    "Independent PostgreSQL session confirms committed reservation",
+    "Exclusive immutable file write",
+    "SHA-256 and size verified by readback",
+    "PUBLISHED state commits before successful response"
+  ],
+  "limitations": [
+    "Linux dir_fd/O_NOFOLLOW/ownership/permissions/fsync and crash/power-loss tests remain unqualified",
+    "Outer-transaction commit=False callers fail closed until an explicit post-commit coordinator is qualified",
+    "Unbound latest-state planning PDFs are excluded in protected publication mode",
+    "Incomplete/missing objects require operator review; reconciliation never overwrites or fabricates missing bytes",
+    "Windows font parser emitted a non-fatal name-table warning; independent PDF visual/text acceptance was not performed",
+    "No unavailable PDF parser installed; PDF byte/header/database identity checked using existing builder"
+  ],
+  "guards": "Staging restrictions, live Firebase, cloud, paid AI and solver execution remain unchanged/off"
+}

@@ -1,0 +1,84 @@
+/* Workspace chrome follows the application palette; engineering drawing colors stay in the canvas. */
+.engineering-workspace {
+  --border: var(--palette-secondary);
+  --muted-foreground: var(--palette-muted);
+  --background-secondary: var(--card);
+  font-size: 13px;
+}
+.app-canvas:has(.engineering-workspace) .app-header {
+  height: 64px;
+  min-height: 64px;
+  padding: 8px 16px;
+  gap: 16px;
+  background: var(--card);
+}
+.app-canvas:has(.engineering-workspace) .app-header h1 {
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -.025em;
+}
+.app-canvas:has(.engineering-workspace) .app-header :is(button,a) { white-space: nowrap; }
+.app-canvas:has(.engineering-workspace) .app-header button,
+.app-canvas:has(.engineering-workspace) .app-header a:not([aria-label="StruvoCivil home"]) { min-height: 36px; border-radius: 8px; }
+.engineering-workspace [aria-label="Design workflow"] { min-height: 44px; gap: 8px; }
+.engineering-workspace [aria-label="Design workflow"]>button,
+.engineering-workspace [aria-label="Design workflow"]>details>summary { min-height: 36px; display: inline-flex; align-items: center; padding: 8px 12px; font-size: 12px; line-height: 1.4; border-radius: 8px; white-space: nowrap; }
+.engineering-workspace [aria-label="Design workflow"] [aria-current="step"] { background: var(--surface-active); color: var(--primary); border-color: var(--border-strong); }
+.engineering-workspace .workspace-toolrail {
+  width: 84px;
+  padding: 8px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  backdrop-filter: none;
+  box-shadow: 0 4px 16px #00000010;
+}
+.engineering-workspace .workspace-toolrail button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--foreground-secondary);
+  background: var(--background);
+  backdrop-filter: none;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.engineering-workspace .workspace-toolrail button:hover:not(:disabled) { color: var(--primary); background: var(--surface-hover); border-color: var(--border); }
+.engineering-workspace .workspace-toolrail button[aria-pressed="true"] { color: var(--primary); border-color: var(--border-strong); background: var(--surface-active); box-shadow: inset 2px 0 var(--primary); }
+.engineering-workspace .workspace-toolrail button:disabled { opacity: .4; }
+.engineering-workspace .workspace-toolrail span.col-span-2:not([aria-hidden]) { font-size: 9px; line-height: 1.5; letter-spacing: .07em; padding-block: 4px; }
+.engineering-workspace .workspace-toolrail span[aria-hidden="true"] { background: var(--border); margin-block: 4px; }
+.engineering-workspace .workspace-commandbar { padding: 4px; gap: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 4px 16px #00000010; }
+.engineering-workspace .workspace-commandbar>div>button:not(.workspace-generate-button) { width: 36px; height: 36px; border-radius: 6px; color: var(--foreground-secondary); background: transparent; backdrop-filter: none; }
+.engineering-workspace .workspace-commandbar>div>button:not(.workspace-generate-button):hover { color: var(--primary); background: var(--surface-hover); border-color: transparent; }
+.engineering-workspace .workspace-commandbar>details>summary { height: 36px; font-size: 12px; border-radius: 6px; background: var(--background); }
+.engineering-workspace [aria-label="Mouse navigation"] { left: 108px; bottom: 120px; padding: 4px; gap: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 4px 16px #00000010; }
+.engineering-workspace [aria-label="Mouse navigation"] :is(button,summary) { min-height: 32px; display: inline-flex; align-items: center; padding: 6px 8px; border-radius: 6px; font-size: 12px; }
+.engineering-workspace [aria-label="Mouse navigation"] button[aria-pressed="true"] { color: var(--primary); background: var(--surface-active); }
+.engineering-workspace [aria-label="Viewport presentation"] { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 4px 16px #00000010; }
+.engineering-workspace [aria-label="Viewport presentation"] :is(button,summary) { min-height: 32px; padding: 6px 8px; border-radius: 6px; font-size: 12px; }
+.engineering-workspace [aria-label="Viewport presentation"] button:hover:not(:disabled) { background: var(--surface-hover); }
+.engineering-workspace .workspace-inspector { background: var(--card); }
+.engineering-workspace .workspace-coordinate-readout { --tw-translate-x: 0px; left: 108px; top: 12px; bottom: auto; transform: none; translate: 0; min-height: 36px; border-color: var(--border); border-radius: 8px; background: var(--card); box-shadow: none; }
+.engineering-workspace .workspace-inspector [aria-label="Inspector views"][aria-orientation="vertical"] { background: var(--card); }
+.engineering-workspace .workspace-inspector [aria-label="Inspector views"] button { min-width: 36px; font-size: 11px; border-radius: 6px; transition: background 160ms ease, color 160ms ease; }
+.engineering-workspace .workspace-inspector [aria-label="Inspector views"] button[aria-selected="true"] { color: var(--primary); background: var(--surface-active); box-shadow: inset -2px 0 var(--primary); }
+.engineering-workspace .workspace-inspector [aria-label="Inspector views"] button:hover { background: var(--surface-hover); }
+.engineering-workspace .workspace-inspector button[aria-label="Close inspector"] { min-width: 32px; min-height: 32px; display: grid; place-items: center; border-radius: 6px; }
+.engineering-workspace .workspace-inspector button[aria-label="Close inspector"]:hover { background: var(--surface-hover); }
+.engineering-workspace .workspace-inspector [role="tabpanel"] { font-size: 13px; line-height: 1.6; padding-bottom: 80px; }
+.engineering-workspace .workspace-inspector [role="tabpanel"] p { line-height: 1.6; }
+.engineering-workspace .workspace-inspector [role="tabpanel"] input:not([type="checkbox"]):not([type="range"]),
+.engineering-workspace .workspace-inspector [role="tabpanel"] select { min-height: 36px; font-size: 13px; border-radius: 6px; }
+.engineering-workspace [aria-label="Engineering dock"] { padding: 8px 16px; background: var(--card); }
+.engineering-workspace [aria-label="Engineering dock"]>div { gap: 12px; }
+.engineering-workspace [aria-label="Engineering dock"]>div>div>button { min-height: 32px; border-radius: 8px; padding: 6px 10px; }
+.engineering-workspace [aria-label="Engineering dock"]>div>div>button span { font-size: 11px; letter-spacing: .02em; }
+@media(max-height:800px) {
+ .engineering-workspace .workspace-toolrail { gap: 2px; padding-block: 6px; }
+ .engineering-workspace .workspace-toolrail span.col-span-2:not([aria-hidden]) { padding-block: 2px; }
+}
+@media(prefers-reduced-motion:reduce) {
+ .engineering-workspace *, .engineering-workspace *::before, .engineering-workspace *::after { transition: none!important; animation: none!important; scroll-behavior: auto!important; }
+}

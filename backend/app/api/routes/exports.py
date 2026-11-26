@@ -1,6 +1,10 @@
 import json
+import hashlib
+from copy import deepcopy
+from types import SimpleNamespace
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.routes.estimates import latest_estimate
@@ -11,7 +15,7 @@ from app.db.models import DesignScenario, GeneratedFile, ModelRevision, SiteAnal
 from app.db.session import get_db
 from app.services.exports.csv_export import build_boq_csv
 from app.services.exports.geojson_export import build_geojson
-from app.services.exports.pdf_report import build_pdf
+from app.services.exports.pdf_report import build_pdf, build_revision_pdf, revision_report_snapshot
 from app.services.design.editable_model import document_to_geometry_spec
 from app.services.exports.gltf_export import generate_glb
 from app.services.storage import normalize_file_url
@@ -59,7 +63,6 @@ def export_model_glb(
 ):
     """Export an immutable editable-model revision as a semantic GLB."""
     get_owned_project(project_id, db, user.id)
-    _enforce_export(db, user, project_id, "export.glb", request=request)
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     if revision_id is not None:
         revision = query.filter(ModelRevision.id == revision_id).first()
@@ -70,11 +73,29 @@ def export_model_glb(
     if revision.document_json.get("structural_layout"):
         from app.api.routes.structural_layout import require_layout_approval
         require_layout_approval(db, revision)
-    data = generate_glb(document_to_geometry_spec(revision.document_json), quality="final")
+    from app.services.private_publication import generated_enabled, generated_export, document_digest
+    store=None
+    if generated_enabled():
+        from app.api.routes.files import private_store
+        store=private_store()
+    digest=document_digest(revision)
+    captured=deepcopy(revision.document_json)
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    receipt=None
+    if store is not None:
+        receipt,data=generated_export(db,user.id,project_id,revision.design_scenario_id,revision.id,'glb',digest,
+            lambda:generate_glb(document_to_geometry_spec(captured),quality='final'),store)
+    else:
+        data = generate_glb(document_to_geometry_spec(captured), quality="final")
     return Response(
         data,
         media_type="model/gltf-binary",
         headers={
+            'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+            'X-Struvo-Document-SHA256':digest,'X-Struvo-Revision-Id':str(revision.id),
+            'X-Struvo-File-SHA256':hashlib.sha256(data).hexdigest(),
+            'X-Struvo-Project-Id':str(project_id),'X-Struvo-Scenario-Id':str(revision.design_scenario_id),
+            **({'X-Struvo-File-Id':str(receipt.id),'Content-Location':receipt.file_url} if receipt else {}),
             "Content-Disposition": (
                 f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.glb"
             )
@@ -86,12 +107,19 @@ def export_model_glb(
 def export_csv(
     project_id: int,
     request: Request,
+    scenario_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     get_owned_project(project_id, db, user.id)
+    if scenario_id is not None:
+        scenario = db.query(DesignScenario).filter(DesignScenario.id == scenario_id, DesignScenario.project_id == project_id).first()
+        if scenario is None:
+            raise HTTPException(404, "Scenario not found")
+    estimate = latest_estimate(db, project_id, scenario_id)
+    if scenario_id is not None and estimate is None:
+        raise HTTPException(404, "No recorded estimate for the selected scenario")
     _enforce_export(db, user, project_id, "export.csv", request=request)
-    estimate = latest_estimate(db, project_id)
     if estimate is None:
         fallback = "item_name,quantity,unit,rate,amount,note\n"
         fallback += f'"No estimate available",0,ea,0,0,"{DISCLAIMER}"\n'
@@ -99,7 +127,9 @@ def export_csv(
                         headers={"Content-Disposition": f"attachment; filename=boq_project_{project_id}.csv"})
     data = build_boq_csv(estimate.line_items_json or [], DISCLAIMER)
     return Response(data, media_type="text/csv",
-                    headers={"Content-Disposition": f"attachment; filename=boq_project_{project_id}.csv"})
+                    headers={"Content-Disposition": f"attachment; filename=boq_project_{project_id}_scenario_{estimate.design_scenario_id}.csv",
+                             "X-Struvo-Project-Id": str(project_id), "X-Struvo-Scenario-Id": str(estimate.design_scenario_id),
+                             "X-Struvo-Estimate-Id": str(estimate.id)})
 
 
 @router.get("/json")
@@ -147,11 +177,13 @@ def export_json(
         } if estimate else None,
         "generated_files": [
             {
-                "file_type": f.file_type,
+                "file_type": f.metadata_json.get('generated_kind',f.file_type) if isinstance(f.metadata_json,dict) else f.file_type,
                 "file_url": normalize_file_url(f.file_url),
                 "metadata": f.metadata_json,
             }
             for f in files
+            if not isinstance(f.metadata_json,dict) or f.metadata_json.get('private_file_version')!=1
+               or f.metadata_json.get('publication_state')=='PUBLISHED'
         ],
     }
     return Response(json.dumps(payload, indent=2, default=str), media_type="application/json",
@@ -178,22 +210,69 @@ def export_pdf(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    mode: Literal["latest_saved", "exact_revision"] = "latest_saved",
+    scenario_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
+    revision_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
 ):
+    project = get_owned_project(project_id, db, user.id)
+    if mode == "exact_revision":
+        if scenario_id is None or revision_id is None:
+            raise HTTPException(422, "Exact export requires scenario_id and revision_id.")
+        scenario = db.query(DesignScenario).filter(DesignScenario.id == scenario_id, DesignScenario.project_id == project_id).first()
+        revision = db.query(ModelRevision).filter(ModelRevision.id == revision_id, ModelRevision.project_id == project_id,
+                                                 ModelRevision.design_scenario_id == scenario_id).first()
+        if scenario is None or revision is None:
+            raise HTTPException(404, "Requested report source is unavailable.")
+        try:
+            snapshot = revision_report_snapshot(project_id, scenario_id, revision)
+        except ValueError:
+            raise HTTPException(409, "Saved revision cannot provide a supported report snapshot.") from None
+        from app.services.private_publication import generated_enabled, generated_export
+        store=None
+        if generated_enabled():
+            from app.api.routes.files import private_store
+            store=private_store()
+        _enforce_export(db, user, project_id, "export.pdf", request=request)
+        if store is not None:
+            receipt,data=generated_export(db,user.id,project_id,scenario_id,revision_id,'pdf',snapshot['document_sha256'],
+                lambda:build_revision_pdf(snapshot),store)
+        else:
+            data = build_revision_pdf(snapshot)
+        return Response(data, media_type="application/pdf", headers={
+            "Content-Disposition": f"attachment; filename=project_{project_id}_scenario_{scenario_id}_revision_{revision_id}.pdf",
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "X-Struvo-Report-Mode": "exact_revision", "X-Struvo-Project-Id": str(project_id),
+            "X-Struvo-Scenario-Id": str(scenario_id), "X-Struvo-Revision-Id": str(revision_id),
+            "X-Struvo-Document-SHA256": snapshot["document_sha256"],
+            "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
+            **({'X-Struvo-File-Id':str(receipt.id),'Content-Location':receipt.file_url} if store is not None else {}),
+        })
+    if mode != "latest_saved" or revision_id is not None or scenario_id is not None:
+        raise HTTPException(422, "Latest-state export does not accept exact source identifiers.")
+    from app.services.private_publication import generated_enabled
+    if generated_enabled():
+        raise HTTPException(409,'Protected publication requires an exact saved revision; mutable planning reports are not revision snapshots')
     from app.services.project_validation import validate_project
 
-    project = get_owned_project(project_id, db, user.id)
     _enforce_export(db, user, project_id, "export.pdf", request=request)
     scenario = _latest_scenario(db, project_id)
     validation = validate_project(db, project)
+    # Copy report fields before rendering; no lazy relationship reads in builder.
+    def detached(row, fields):
+        return SimpleNamespace(**{key: deepcopy(getattr(row, key, None)) for key in fields}) if row is not None else None
+    captured_project = detached(project, ("id", "name", "project_type", "units", "location_name", "center_lat", "center_lng", "status", "accuracy_tier"))
+    captured_scenario = detached(scenario, ("id", "design_output_json", "assumptions_json"))
+    captured_analysis = detached(_latest_analysis(db, project_id), ("area_sqm", "perimeter_m", "elevation_min_m", "elevation_max_m", "slope_percent_estimate"))
+    captured_estimate = detached(latest_estimate(db, project_id), ("line_items_json",))
     data = build_pdf(
-        project,
-        _latest_analysis(db, project_id),
-        scenario,
-        latest_estimate(db, project_id),
-        validation=validation,
+        captured_project, captured_analysis, captured_scenario, captured_estimate,
+        validation=deepcopy(validation),
+        report_context={"mode":"latest_saved", "project_id":project_id, "scenario_id":captured_scenario.id if captured_scenario else None,
+                        "model_revision_id":"not bound", "scope":"project planning state; independent inputs, not an atomic model snapshot"},
     )
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f"attachment; filename=report_project_{project_id}.pdf"})
+                    headers={"Content-Disposition": f"attachment; filename=report_project_{project_id}_latest_saved.pdf",
+                             "Cache-Control":"private, no-store", "X-Struvo-Report-Mode":"latest_saved", "X-Struvo-Project-Id":str(project_id)})
 
 
 @router.get("/dxf")
@@ -286,10 +365,12 @@ def list_files(project_id: int, db: Session = Depends(get_db), user_id: int = De
     return [
         {
             "id": f.id,
-            "file_type": f.file_type,
+            "file_type": f.metadata_json.get('generated_kind',f.file_type) if isinstance(f.metadata_json,dict) else f.file_type,
             "file_url": normalize_file_url(f.file_url),
             "scenario_id": f.design_scenario_id,
             "created_at": f.created_at,
         }
         for f in files
+        if not isinstance(f.metadata_json,dict) or f.metadata_json.get('private_file_version')!=1
+           or f.metadata_json.get('publication_state')=='PUBLISHED'
     ]

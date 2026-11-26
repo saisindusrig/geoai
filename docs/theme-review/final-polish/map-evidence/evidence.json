@@ -1,0 +1,237 @@
+{
+  "composition": [
+    {
+      "tag": "CANVAS",
+      "class": "maplibregl-canvas",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "maplibregl-canvas-container maplibregl-interactive maplibregl-touch-drag-pan maplibregl-touch-zoom-rotate",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "absolute inset-0 maplibre-canvas-host maplibregl-map",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "relative w-full h-full bg-background",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "flex-1 relative min-h-[360px] bg-background",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "flex flex-1 flex-col lg:flex-row min-h-0",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "flex-1 min-h-0 flex flex-col overflow-hidden",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "app-canvas flex flex-1 flex-col min-h-0 bg-background pb-14 md:pb-0",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "flex-1 flex flex-col min-h-0",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "MAIN",
+      "class": "flex min-h-0 flex-1 flex-col overflow-hidden",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "app-canvas responsive-page flex h-screen overflow-hidden bg-background min-w-[1280px]",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "DIV",
+      "class": "contents",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "BODY",
+      "class": "flex h-full flex-col overflow-hidden bg-ambient font-sans",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    },
+    {
+      "tag": "HTML",
+      "class": "h-full antialiased geoai-system-sans geoai-system-mono dark",
+      "opacity": "1",
+      "filter": "none",
+      "clip": "none",
+      "mask": "none",
+      "blend": "normal"
+    }
+  ],
+  "responses": [
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30387/46893",
+      "status": 200,
+      "file": "tile-16-30387-46893.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30386/46893",
+      "status": 200,
+      "file": "tile-16-30386-46893.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30384/46893",
+      "status": 200,
+      "file": "tile-16-30384-46893.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30387/46894",
+      "status": 200,
+      "file": "tile-16-30387-46894.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30387/46892",
+      "status": 200,
+      "file": "tile-16-30387-46892.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30384/46894",
+      "status": 200,
+      "file": "tile-16-30384-46894.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30386/46894",
+      "status": 200,
+      "file": "tile-16-30386-46894.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30385/46893",
+      "status": 200,
+      "file": "tile-16-30385-46893.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30386/46895",
+      "status": 200,
+      "file": "tile-16-30386-46895.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30385/46894",
+      "status": 200,
+      "file": "tile-16-30385-46894.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30385/46892",
+      "status": 200,
+      "file": "tile-16-30385-46892.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30386/46892",
+      "status": 200,
+      "file": "tile-16-30386-46892.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30385/46895",
+      "status": 200,
+      "file": "tile-16-30385-46895.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30384/46892",
+      "status": 200,
+      "file": "tile-16-30384-46892.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30386/46891",
+      "status": 200,
+      "file": "tile-16-30386-46891.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30384/46895",
+      "status": 200,
+      "file": "tile-16-30384-46895.jpg"
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30385/46891",
+      "status": 200
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30387/46895",
+      "status": 200
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30387/46891",
+      "status": 200
+    },
+    {
+      "tile": "/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/30384/46891",
+      "status": 200
+    }
+  ]
+}

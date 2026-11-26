@@ -1,0 +1,73 @@
+{
+  "utc": "2026-10-29T19:24:05.146659+00:00",
+  "shell": [
+    {
+      "file": "linux-bash-syntax-gate.sh",
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "cr": 0,
+      "nul": 0,
+      "git_bash_n_exit": 3221225794,
+      "stderr": "      0 [main] bash (12304) C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n"
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "sha256": "cfc10cda0b78103bf91b85bb06c731d508b4277f91280fa3686adaeb8adc211d",
+      "cr": 0,
+      "nul": 0,
+      "git_bash_n_exit": 3221225794,
+      "stderr": "      0 [main] bash (20600) C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n"
+    }
+  ],
+  "python": [
+    {
+      "file": "acl_bootstrap_v04b.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "cache_closure_v04b.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "cutoff_v2.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "gate_update.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "launch_bootstrap_v2.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "prep_unit_gate_v3.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "repair_layout.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "test_retained_contracts.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "test_v2_guards.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "test_v3_hardening.py",
+      "syntax": "PASS"
+    },
+    {
+      "file": "test_v4_schedule.py",
+      "syntax": "PASS"
+    }
+  ],
+  "genuine_linux_bash": "UNAVAILABLE: WSL has no installed distributions; local Docker CLI/runtime unavailable; Git Bash is supplemental only",
+  "git_bash_unsandboxed": {
+    "native_probe_v04b.sh": 0,
+    "linux-bash-syntax-gate.sh": 0,
+    "note": "Supplemental Windows Git Bash only; sandboxed attempt failed with MSYS named-object access denied and is preserved above."
+  }
+}

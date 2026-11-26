@@ -1,0 +1,179 @@
+{
+  "typescript": {
+    "broaderLog": "workspace-typescript-broader.log",
+    "coreLog": "workspace-typescript-core.log",
+    "broaderCommand": "node node_modules/typescript/bin/tsc --project tsconfig.workspace.json --noEmit --incremental false",
+    "broader": "BLOCKED exit 2",
+    "coreCommand": "node node_modules/typescript/bin/tsc --project tsconfig.workspace-core.json --noEmit --incremental false",
+    "reason": "TS2732 lib/asset-types.ts imports asset-types.generated.json; JSON resolution remains disabled; no generated catalogue or historical fixture fabricated/read",
+    "core": "PASS exit 0"
+  },
+  "release": {
+    "engineeringBeta": "BLOCKED",
+    "internalPreview": "BLOCKED pending actual renderer/environment acceptance",
+    "paidPlatform": "BLOCKED",
+    "publicDemo": "BLOCKED"
+  },
+  "scope": "Engineering workspace frontend connections only; guarded synthetic tests and mocked transport",
+  "remaining": [
+    "Real browser Back/Forward and arbitrary programmatic/forced navigation remain unqualified. No global history interception or persistent private-draft cache introduced.",
+    "Reload and ordinary/scenario navigation warnings are browser-dependent; unsaved drafts are in-memory only.",
+    "Durable reopening, concurrent writes and file accounting require isolated real-backend acceptance.",
+    "PDF/project exports cannot be claimed exact selected model-revision engineering evidence; backend contract work needs separately qualified scope.",
+    "Production build, real browser/GPU and full generated-catalogue type graph remain blocked."
+  ],
+  "changedFiles": [
+    {
+      "sha256": "1eaad48ad72d1c62e51e156db6aa1abd6b784681d753c4838cdf227120b5fc20",
+      "path": "frontend/components/model-editor/ProfessionalModelEditor.tsx"
+    },
+    {
+      "sha256": "a8175c5866a4626eb0ebb84939a954c85b73e9030729f5e493f0e995be85eb9e",
+      "path": "frontend/components/model-editor/RevisionsPanel.tsx"
+    },
+    {
+      "sha256": "ad123331708e6479bd126c76ac74f411cf55bade558aa49a8ee0d78baaf95151",
+      "path": "frontend/components/model-editor/RevisionsPanel.test.tsx"
+    },
+    {
+      "sha256": "06f9e875534bd3a8b47f92de0d108b9455310bbea0713054964c50f312338313",
+      "path": "frontend/components/model-editor/EditorEmptyState.tsx"
+    },
+    {
+      "sha256": "79f23a1d0dc3187a62207e4898169173a44a9e6369deafc23a605526cc690c63",
+      "path": "frontend/components/model-editor/EditorEmptyState.test.tsx"
+    },
+    {
+      "sha256": "bb41215f816718c044cb9f845936893b4d62ba1fcde9e9b08da9f3fc18d66986",
+      "path": "frontend/components/model-editor/SceneLayersPanel.tsx"
+    },
+    {
+      "sha256": "76b6c6acbca79acbcb3eb8a13f2e318f890fd161ce8d7a5e4514cc85e79eee51",
+      "path": "frontend/components/model-editor/SceneLayersPanel.test.tsx"
+    },
+    {
+      "sha256": "2ce8a05e905526964932e88f9c8ca033a55ca91530a6d615b0550a57866362fc",
+      "path": "frontend/components/model-editor/EditorSaveStatus.tsx"
+    },
+    {
+      "sha256": "1a81c43a10c68aafc749722d814e3f1cf7a1eece685692ab4f2195fed5e39b75",
+      "path": "frontend/components/ui/download-button.tsx"
+    },
+    {
+      "sha256": "e52d63d6324a83a1b8aa76097887bdc5deaa803e24c5bb4891181a998c077073",
+      "path": "frontend/lib/download.ts"
+    },
+    {
+      "sha256": "864e124cf2260ebf34b39607dcc3d1b8261acc74cc1eaff88fa55abf545893a7",
+      "path": "frontend/lib/download.scope.test.tsx"
+    },
+    {
+      "sha256": "c69191186c05865ad8f4a4246872b5354a20a43f970e2c106c8bd3e9e7d15d2b",
+      "path": "frontend/lib/revision-comparison.ts"
+    },
+    {
+      "sha256": "e9a2bc546ac9c00d4bd807551c6ab2d8b4cd40ccfed62ada074803882f4bb2b6",
+      "path": "frontend/lib/revision-comparison.test.ts"
+    },
+    {
+      "sha256": "3974adf4006646f45e29a61b31aefb7cd5e91f55bae76c895e759a60ae5f3f84",
+      "path": "frontend/hooks/useUnsavedChanges.ts"
+    },
+    {
+      "sha256": "381f22a4e597b42915daff4769f6fdf4bae6d6f0f84d1e3cc49b41b5ed8dae59",
+      "path": "frontend/hooks/useUnsavedChanges.test.tsx"
+    },
+    {
+      "sha256": "766601830d45789eb6fdc8ae70247de243057d568436ce8d36df3953b2719895",
+      "path": "frontend/hooks/useEditableModelEditor.ts"
+    },
+    {
+      "sha256": "53cc260e9cee711762d06ce14d5bada8f5c6274fe67443d8147587246176f088",
+      "path": "frontend/hooks/useEditableModelEditor.workflow.test.tsx"
+    },
+    {
+      "sha256": "1b3857676fa1102c91cb969791fe4020fff83f3ead05b8df9796283de4eddb40",
+      "path": "frontend/app/projects/[id]/report/page.tsx"
+    },
+    {
+      "sha256": "18d5f071c7b66c4e4ab8a426d786087a2aac0dac83c0e10d4d33e903ceb6a5eb",
+      "path": "frontend/app/projects/[id]/report/page.test.tsx"
+    },
+    {
+      "sha256": "e88303e7e8e60ed20a245d1ba5688ada52762cd9de4f8993867b6d4a36b365f3",
+      "path": "frontend/vitest.workspace.config.mjs"
+    },
+    {
+      "sha256": "9ff7d7e33b73c85af4d688f81215f714b3e7cefc19207c76cfbed1f626adecfc",
+      "path": "frontend/tsconfig.workspace-core.json"
+    },
+    {
+      "sha256": "0101c2728f5f53c9ee3ef5d314a19d555b9616b3f2f45436ca01ba675d8aacf8",
+      "path": "frontend/tsconfig.workspace.json"
+    }
+  ],
+  "observedAt": "2026-10-25T20:30:17.300Z",
+  "lint": {
+    "configuration": "eslint.workflow.config.mjs",
+    "status": "PASS exit 0, zero warnings",
+    "scope": "19 explicit changed source/test files, React hooks and TypeScript rules; no engineering-import traversal",
+    "log": "workspace-eslint.log"
+  },
+  "exportReview": {
+    "sourceReviewOnly": [
+      "backend/app/api/routes/exports.py",
+      "backend/app/services/exports/pdf_report.py"
+    ],
+    "pdf": "Existing server route selects latest scenario; exact model-revision/selected-scenario export is not supported by this contract",
+    "standardsCertification": false,
+    "backendChanged": false,
+    "realDownloads": false,
+    "liveFilesRead": false,
+    "model": "Existing editor GLB path retains exact revision_id; tooltip distinguishes saved revision from pending work"
+  },
+  "preservation": {
+    "originalDataFingerprinted": false,
+    "selectedUnchangedBaselineFiles": 7,
+    "missionControlChanged": false,
+    "hyperVChanged": false,
+    "normalServicesRestarted": false,
+    "limitations": "No comprehensive present-time database/CAD integrity claim; protected stores were excluded from all inspection.",
+    "engineeringFormulasChanged": false,
+    "authenticationChanged": false,
+    "originalDataAccessed": false
+  },
+  "schemaVersion": 1,
+  "tests": {
+    "failed": 0,
+    "guardDeniedAttempt": "Root-cwd retest denied before test collection; original guard not weakened; corrected frontend cwd passed.",
+    "scope": "React/jsdom and pure contracts; renderer, HTTP ownership, database persistence and actual download files not exercised",
+    "passed": 97,
+    "jsdomWarning": "Navigation to another Document not implemented",
+    "affectedRetest": {
+      "passed": 24,
+      "log": "workspace-editor-retest-correct-cwd.log",
+      "failed": 0
+    },
+    "command": "node node_modules/vitest/vitest.mjs run --config vitest.workspace.config.mjs --configLoader=native",
+    "log": "workspace-tests-final.log",
+    "skipped": 0,
+    "cwd": "frontend",
+    "initialAttempt": {
+      "passed": 94,
+      "log": "workspace-tests-initial.log",
+      "cause": "Existing synthetic project-switch mocks returned the previous project history. Fixtures corrected to match requested project/scenario; strict application rejection retained.",
+      "failed": 3
+    },
+    "files": 18
+  },
+  "implemented": [
+    "Revision selectors derive valid defaults after async history loading; active revision identified",
+    "Comparison and restore require exact current context and reject stale or conflicting drafts",
+    "Component deltas include named fields, local positions, all rotation axes and unitless scale",
+    "Layer isolation snapshots are scoped by project/scenario; pending edits prevent conflicting visibility mutations",
+    "Downloads abort on scope changes and check cancellation after binary read; no automatic retries",
+    "Report assumption/survey responses and PDF preview state cannot carry over to a different project",
+    "Project-latest report scope is explicit and does not imply selected-scenario/revision binding",
+    "Empty model, loading and saved-source failure are distinguished with existing retry workflow"
+  ]
+}

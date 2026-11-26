@@ -1,0 +1,22 @@
+[
+  {
+    "Path": "/",
+    "Status": 200,
+    "Body": "Homepage served"
+  },
+  {
+    "Path": "/local-api/api/auth/config",
+    "Status": 200,
+    "Body": "{\"mode\": \"fresh_preview\", \"password_login_allowed\": false, \"registration_allowed\": false, \"firebase_project_id\": \"struvocivil-918c9\", \"firebase\": {\"enabled\": false, \"ready\": false, \"code\": \"FRESH_PREVIEW_AUTH_INACTIVE\", \"message\": \"Fresh local preview: no account authentication or workspace access is active.\"}}"
+  },
+  {
+    "Path": "/local-api/api/projects",
+    "Status": 200,
+    "Body": "[]"
+  },
+  {
+    "Path": "/local-api/api/projects/804",
+    "Status": 403,
+    "Body": "{\"detail\": \"Authentication inactive. Protected data, files, tools and analyses are unavailable.\"}"
+  }
+]

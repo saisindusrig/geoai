@@ -1,0 +1,1 @@
+21 current route screenshots from the local app. Open index.html to browse, or all-pages-overview.jpg for the contact sheet. Project routes use existing demo project 5. New project is the current creation dialog shown after /projects/new redirects to Dashboard. Screenshots capture the desktop viewport, including current local service warnings and empty states.

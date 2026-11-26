@@ -1,0 +1,110 @@
+{
+  "method": "IS456_2000_RECTANGULAR_BEAM_FLEXURE_LIMITED_V1",
+  "status": "WITHIN_LIMITED_CHECKS",
+  "inputs": {
+    "units": "MM_MPA_KNM",
+    "width_mm": 300.0,
+    "thickness_mm": 500.0,
+    "effective_depth_mm": 450.0,
+    "cube_strength_mpa": 25,
+    "steel_yield_mpa": 415,
+    "steel_modulus_mpa": 200000,
+    "provided_area_mm2": 1000.0,
+    "moment_knm": 100.0,
+    "classification": "SYNTHETIC_VERIFICATION",
+    "profile": "IS456_2000_LIMITED_BEAM_PROVISIONS",
+    "section_shape": "RECTANGULAR_SINGLY_REINFORCED",
+    "tension_face": "BOTTOM_POSITIVE_BENDING",
+    "axial_force_kn": 0,
+    "torsion_knm": 0,
+    "material_source": "Explicit synthetic M25 and Fe415 test materials, not site evidence",
+    "reinforcement_source": "Explicit synthetic tension area 1000 square millimetres",
+    "effective_depth_source": "Explicit synthetic effective depth 450 millimetres",
+    "factored_demand_source": "Independent synthetic factored moment 100 kNm; no solver or code combination",
+    "load_case": "Synthetic factored case A",
+    "reviewed_section_assumptions": true
+  },
+  "minimum_steel_mm2": 276.50602409638554,
+  "maximum_steel_mm2": 6000.0,
+  "minimum_check": "WITHIN",
+  "maximum_check": "WITHIN",
+  "provided_steel_mm2": 1000.0,
+  "required_steel_mm2": 671.8195361380153,
+  "flexural_steel_mm2": 671.8195361380153,
+  "provided_moment_knm": 142.1947285,
+  "limiting_moment_knm": 209.53209599999997,
+  "limiting_steel_mm2": 1615.2887411715828,
+  "trial_neutral_axis_mm": 133.72222222222223,
+  "neutral_axis_limit_mm": 216.0,
+  "inverse_moment_residual_knm": 0.0,
+  "force_residual_n": 0.0,
+  "clauses": {
+    "flexure": "IS456:2000 38.1 / Annex G; rounded Fe415 .48 / Fe500 .46 limits",
+    "minimum": "26.5.1.1(a): 0.85 b d / fy",
+    "maximum": "26.5.1.1(b): 0.04 b D; D is total depth"
+  },
+  "standards_status": "HISTORICAL_2000_PROVISIONS_CORROBORATED; COMPLETE_AMENDMENT_AND_SUPERSESSION_PACK_UNQUALIFIED",
+  "references": [
+    "https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m6l16.pdf",
+    "https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m3l5.pdf",
+    "https://fire.py.gov.in/sites/default/files/nbc-2016-volume-1.pdf"
+  ],
+  "assumptions": [
+    "Pure positive bending, bottom tension, rectangular singly reinforced section; no axial force/torsion",
+    "Factored action, effective depth, steel area and materials are explicit source declarations, not authenticated evidence",
+    "Rounded published neutral-axis limits with Es=200000 MPa; no extrapolation"
+  ],
+  "limitations": [
+    "Flexural section validation only, not complete beam adequacy or current IS compliance",
+    "Shear, deflection, cracking, anchorage, bar fit/spacing, ductile/seismic detailing, stability and whole-member design unqualified",
+    "No automatic reinforcement selection, Apply, Save or engineering approval"
+  ],
+  "demand_provenance": {
+    "status": "MANUAL_DECLARED_UNVERIFIED",
+    "factored_status": "DECLARED_FACTORED_NOT_VERIFIED",
+    "verified_saved_design_demand": false,
+    "source": "EXPLICIT_TYPED_VALUE",
+    "load_case": "Synthetic factored case A",
+    "moment_knm": 100.0,
+    "units": "kN m",
+    "supported_direction": "DECLARED_POSITIVE_BOTTOM_TENSION_ONLY",
+    "combination_qualification": "BLOCKED_NO_QUALIFIED_PROFILE",
+    "warning": "WITHIN_LIMITED_CHECKS describes arithmetic on supplied inputs, never verified saved demand"
+  },
+  "engineering_approval": "DISABLED",
+  "saved": false,
+  "binding": {
+    "project_id": 90001,
+    "model_revision_id": 70001,
+    "model_document_sha256": "be57b8eaa537aadd298cb5254f1f1f04a7d7ae3241051956d2082bc01971f055",
+    "component": {
+      "component_id": "synthetic-beam",
+      "component_sha256": "c95fb732d272fb412570ec4391f17988b2e616d3996db5907464d86b5d2fd9d9",
+      "length_m": 4.0,
+      "width_mm": 300.0,
+      "thickness_mm": 500.0,
+      "interpretation": "Local X length, Y width, Z depth; bottom tension under positive bending; no support span inferred"
+    },
+    "method_manifest": {
+      "method": "IS456_2000_RECTANGULAR_BEAM_FLEXURE_LIMITED_V1",
+      "files": {
+        "app.services.design.foundation_system": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008",
+        "app.services.design.rc_flexure": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd",
+        "app.services.design.frame_loads": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b",
+        "app.services.design.beam_demand": "d5504aff42c7fcf98fa07429d535624e06f6d53d1ad2a6a5be515e4c99b8877e",
+        "app.services.design.beam_flexure": "fd55348d45ee87a60a8dbd7ab7767d9d8f6c91954388b17f5ceaf9112cc390ff"
+      },
+      "sha256": "eaed5d20e43d30f698f97222341f6d1d86eaa2922da54c827ce9958c11547de4"
+    },
+    "section_input_sha256": "1bdbd37b00dab7e988b9f71c7ccb4306b12e94b932d868a1a54a137181435772",
+    "source_demand": {
+      "kind": "EXPLICIT_DECLARED_FACTORED_ACTION_NOT_AUTO_DERIVED",
+      "load_case": "Synthetic factored case A",
+      "source": "Independent synthetic factored moment 100 kNm; no solver or code combination",
+      "moment_knm": 100.0,
+      "sha256": "934f6ddf86d357292bc43dbe9899ee11de53162be29c1a2ac5389bb0a07dcf34"
+    },
+    "saved_reference": null
+  },
+  "result_sha256": "fe6c1fdf8c0daaddbfbb1a42cd2034dc956841a0ec3515e33f54e7528cf408aa"
+}

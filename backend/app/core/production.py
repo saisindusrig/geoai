@@ -6,6 +6,7 @@ import logging
 from urllib.parse import urlsplit
 
 from app.core.config import settings
+from app.core.startup_security import enforce_startup, is_secure_environment
 from app.core.sentry import sentry_enabled
 from app.db.session import IS_POSTGRES
 from app.services import jobs, storage
@@ -21,13 +22,14 @@ def _warning(code: str, message: str, *, severity: str = "warning") -> dict:
 
 
 def _is_production() -> bool:
-    return settings.ENVIRONMENT.lower() in ("production", "prod")
+    return is_secure_environment(settings.ENVIRONMENT)
 
 
 def enforce_production_security() -> None:
     """Fail before initializing any production data with development access."""
     if not _is_production():
         return
+    enforce_startup(settings)
     if not settings.AUTH_REQUIRE_JWT:
         raise RuntimeError('Production startup requires AUTH_REQUIRE_JWT=true.')
     if settings.APP_SECRET in DEV_SECRETS or len(settings.APP_SECRET.strip()) < 32:

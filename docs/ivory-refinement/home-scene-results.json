@@ -1,0 +1,14 @@
+{
+  "errors": [],
+  "checks": [
+    "Homepage WebGL rendered",
+    "No shader errors",
+    "Infrastructure tabs respond",
+    "No horizontal overflow at 1280 and 390"
+  ],
+  "widths": [
+    1440,
+    1280,
+    390
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "timestamp_utc": "2026-10-28T12:40:10.313087+00:00",
+  "probes": [
+    {
+      "host": "127.0.0.1",
+      "port": 5547,
+      "result": "TCP_REACHABLE_IDENTITY_NOT_ESTABLISHED"
+    },
+    {
+      "host": "127.0.0.1",
+      "port": 6379,
+      "result": "TimeoutError: timed out"
+    },
+    {
+      "host": "127.0.0.1",
+      "port": 6380,
+      "result": "TimeoutError: timed out"
+    }
+  ],
+  "service_mutations": false
+}

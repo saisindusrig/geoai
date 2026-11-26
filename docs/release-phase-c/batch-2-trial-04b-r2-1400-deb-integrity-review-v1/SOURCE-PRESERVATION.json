@@ -1,0 +1,44 @@
+{
+  "historical_cache_closure_v2_zip": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-trial04b-r2-1400-cache-closure-v2.zip",
+    "expected_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+    "actual_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+    "pass": true
+  },
+  "historical_cache_closure_v2_report": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-cache-closure-v2\\CACHE-CLOSURE-FIX-RESULTS.md",
+    "expected_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4",
+    "actual_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4",
+    "pass": true
+  },
+  "outer_transfer_payload": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+    "expected_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "actual_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "pass": true
+  },
+  "captured_evidence_original": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-04b-r2-1400-evidence.tgz",
+    "expected_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "actual_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "pass": true
+  },
+  "captured_evidence_v2_copy": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-cache-closure-v2\\CAPTURED-R2-EVIDENCE.tgz",
+    "expected_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "actual_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "pass": true
+  },
+  "v2_apt_inputs": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-cache-closure-v2\\apt-inputs.json",
+    "expected_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "actual_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "pass": true
+  },
+  "v2_parser": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-cache-closure-v2\\cache_closure_v04b.py",
+    "expected_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+    "actual_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+    "pass": true
+  }
+}

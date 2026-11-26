@@ -1,0 +1,2432 @@
+[
+  {
+    "path": "backend/alembic/env.py",
+    "bytes": 2112,
+    "sha256": "b77ff526390ea0dd5acd2d97d29da5effa337bedf4c9911a41241868a0190dc1"
+  },
+  {
+    "path": "backend/alembic/versions/001_initial.py",
+    "bytes": 962,
+    "sha256": "6971f1121d0e1edf2778262ef8695ba4db84c6e7bbf8527b569665c5459c22d0"
+  },
+  {
+    "path": "backend/alembic/versions/002_survey_schema.py",
+    "bytes": 12251,
+    "sha256": "fcbdb63b766a0dbf04193336e3428a8af92238b69baebf7d8947613275ac38ee"
+  },
+  {
+    "path": "backend/alembic/versions/003_auth_usage.py",
+    "bytes": 3448,
+    "sha256": "c050e7c2f74ba9a57e479975bda1cc9e3b1f8010ab39ad10abd4cc197980c83b"
+  },
+  {
+    "path": "backend/alembic/versions/004_project_folders.py",
+    "bytes": 2122,
+    "sha256": "2a16ce55d4f481bccd77481cb8153e1d48f7542fc86e49ce1148166b8fe60ef4"
+  },
+  {
+    "path": "backend/alembic/versions/005_model_revisions.py",
+    "bytes": 2865,
+    "sha256": "2935151f495e10e343d75e7338636e70e608093d6d7731393aefacea25555153"
+  },
+  {
+    "path": "backend/alembic/versions/006_engineering_evidence.py",
+    "bytes": 1585,
+    "sha256": "1af19f0541404f5d3ab2f9492acfd7fd671e13b081f017ed283e86b61bb45e2d"
+  },
+  {
+    "path": "backend/alembic/versions/007_building_plans.py",
+    "bytes": 1446,
+    "sha256": "08c518dd375907188827eb183f59ca7b0ee77976b8cefcf9f03b1e398fbe614f"
+  },
+  {
+    "path": "backend/alembic/versions/008_stage1_foundation.py",
+    "bytes": 1213,
+    "sha256": "557406e2f98b0aa661b8e27ec3118f3f18bd945c230b3dedb4fb8104e4837ec8"
+  },
+  {
+    "path": "backend/alembic/versions/009_placement_elevation_provenance.py",
+    "bytes": 1384,
+    "sha256": "1db142f989c44b0e4c50be88fc01c8890fc775fa8c1feda6ebaa870f42d7ec40"
+  },
+  {
+    "path": "backend/alembic/versions/010_site_workspace.py",
+    "bytes": 959,
+    "sha256": "2a4f1c6e6f3c8a73e9157fe9e110c93dd97d35f0cfcdd211914c33f7d3dd6ebf"
+  },
+  {
+    "path": "backend/alembic/versions/011_composition_relationships.py",
+    "bytes": 1927,
+    "sha256": "4686fcb2170738b3f3a27ef3144cc5e2c4e23efc11517e6b6b78204e1c14ad6f"
+  },
+  {
+    "path": "backend/alembic/versions/012_firebase_identity_links.py",
+    "bytes": 1071,
+    "sha256": "3a5f2ee40bb27436fac2b13832255919bfb65274fedc91dc57126e109a494009"
+  },
+  {
+    "path": "backend/alembic/versions/013_durable_recovery.py",
+    "bytes": 3512,
+    "sha256": "35ebf1837dd912db036f74f15cbb5269503434e872efeb6ee962c9c193d3bd5b"
+  },
+  {
+    "path": "backend/alembic.ini",
+    "bytes": 552,
+    "sha256": "c0545adf555df46655a12b3c79b9bf673d4008e54ae5bbed0e0623bbb730e01f"
+  },
+  {
+    "path": "backend/app/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/api/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/api/routes/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/api/routes/admin_usage.py",
+    "bytes": 2276,
+    "sha256": "e8404cf5cd456a0e07af13dc5b35f66ac7475522902732e57b4471b655c0e6fb"
+  },
+  {
+    "path": "backend/app/api/routes/ai.py",
+    "bytes": 824,
+    "sha256": "ee2884dd34095f46735ee941eef014d153867488fa9cec022ece9e0151806fb7"
+  },
+  {
+    "path": "backend/app/api/routes/analysis_capabilities.py",
+    "bytes": 10076,
+    "sha256": "5e452a9bac8200cb6d5d71aadb04379d2e5714a35ef9b13b8075d162b09075e7"
+  },
+  {
+    "path": "backend/app/api/routes/anchor_contacts.py",
+    "bytes": 7879,
+    "sha256": "8632cc651b77b88d8e990a00b748985d27fd319c1b66ca69942efa6bc1908074"
+  },
+  {
+    "path": "backend/app/api/routes/anchor_contacts_3d.py",
+    "bytes": 7382,
+    "sha256": "3316e3be63167e8f11ddf9963b8b760a163c72b7c604af61b7f0fc4147d77349"
+  },
+  {
+    "path": "backend/app/api/routes/audit.py",
+    "bytes": 1667,
+    "sha256": "8900a39abec77776725bb5de7ad26502ac880d931b260b7b0b6202ed5f748210"
+  },
+  {
+    "path": "backend/app/api/routes/auth.py",
+    "bytes": 5834,
+    "sha256": "7cfe62b17c8f9b75860003efb4e8ca46bf79987eefbcc44cca0c24f422f740e7"
+  },
+  {
+    "path": "backend/app/api/routes/bearing_capacity.py",
+    "bytes": 6190,
+    "sha256": "1c6ee3a3c427f620d9f93908c46007a87fd7cc7158c83d28644209e45f793ae9"
+  },
+  {
+    "path": "backend/app/api/routes/building_plans.py",
+    "bytes": 8612,
+    "sha256": "253e65dc7c0af0bd61bc9f98116ee711f0ceccfc246ee32e6e28d5ac86b97349"
+  },
+  {
+    "path": "backend/app/api/routes/cad_experimental.py",
+    "bytes": 8613,
+    "sha256": "cacb75486b71ef489c762db31365161aa0ac1f9868bc559537463a3ac6b3685d"
+  },
+  {
+    "path": "backend/app/api/routes/cad_frames.py",
+    "bytes": 6641,
+    "sha256": "8095bdc1e39ed45ec6d4ff25015b8f205799257b76da47162e1aad4be41e01a2"
+  },
+  {
+    "path": "backend/app/api/routes/cad_soil.py",
+    "bytes": 10637,
+    "sha256": "5409ef62c936c9f9ec8292a02fca0cdbdad35790820dd266bcc0f6d8271ab1c8"
+  },
+  {
+    "path": "backend/app/api/routes/civicspan.py",
+    "bytes": 1871,
+    "sha256": "5de24d04e5ebe65a966eb73741e2f24d0e3d2fd8317fdb522c806a770599b32a"
+  },
+  {
+    "path": "backend/app/api/routes/column_agent.py",
+    "bytes": 17932,
+    "sha256": "b8e4c2dffd7a7cc941a825b29500fb93144d22048c88576cfe292f58ef4f6576"
+  },
+  {
+    "path": "backend/app/api/routes/connection_inputs.py",
+    "bytes": 5944,
+    "sha256": "14ebbce6db114e14a44f76850e31b3082e2c18ac3f99afd5561cb40c60e83ffd"
+  },
+  {
+    "path": "backend/app/api/routes/coupled_floors.py",
+    "bytes": 7291,
+    "sha256": "96ea4be925c2e136e0c24919ebf1c79e90fce8ddf9fe389d03014dbe483b6cd0"
+  },
+  {
+    "path": "backend/app/api/routes/design_generate.py",
+    "bytes": 7367,
+    "sha256": "571dd4486b18be21b85bdc8c10aa32e35b522354c917b171866e68cf13c395b5"
+  },
+  {
+    "path": "backend/app/api/routes/drawing_cad.py",
+    "bytes": 6410,
+    "sha256": "e4c34aa96c4a10846d562c2b5bb8ceda1af2ef09a6bbf4354808c4e8ddf5192e"
+  },
+  {
+    "path": "backend/app/api/routes/elastic_frames.py",
+    "bytes": 10894,
+    "sha256": "1c1fdec4ee8824c86eb2dac1a98061d1bc849b7272330774d7831407d4a70a49"
+  },
+  {
+    "path": "backend/app/api/routes/engineering.py",
+    "bytes": 28595,
+    "sha256": "54f3fa641e00219875f9a5631d3282c6c7b8211a8645ad6b91914dbfed77511e"
+  },
+  {
+    "path": "backend/app/api/routes/engineering_study.py",
+    "bytes": 11838,
+    "sha256": "4c3b74ad50a7bb6c817743009c7f9e0fb80ededb91bd124728c271d9ea79cb62"
+  },
+  {
+    "path": "backend/app/api/routes/estimates.py",
+    "bytes": 4452,
+    "sha256": "01e41183c4d284988733324ba40c21cd4923fa90585d6a1b7b85c357dbfa9098"
+  },
+  {
+    "path": "backend/app/api/routes/exports.py",
+    "bytes": 18449,
+    "sha256": "5ead1bfd7c98546294b4cd93340a02897f7a333aa20c787a73884c9537ae4c1f"
+  },
+  {
+    "path": "backend/app/api/routes/files.py",
+    "bytes": 8195,
+    "sha256": "742adbf07dbe27b8956b998717be4443b000b54828f5a50a10034edfc6e4066c"
+  },
+  {
+    "path": "backend/app/api/routes/footing_flexure.py",
+    "bytes": 5661,
+    "sha256": "de70495abdfa4006c5dea220a288a4d72f4b62c4224eae9b0f2463019f765a2c"
+  },
+  {
+    "path": "backend/app/api/routes/footing_transport.py",
+    "bytes": 7426,
+    "sha256": "c5c264058d70e1e28d0402cfd02f2406b3d6d660976cf587b7b29964a80bd283"
+  },
+  {
+    "path": "backend/app/api/routes/foundation_interfaces.py",
+    "bytes": 8401,
+    "sha256": "e4058a90d1b27310123cc04eae79fbb6968879c2bb9fa733c2305715275ebd97"
+  },
+  {
+    "path": "backend/app/api/routes/foundation_system.py",
+    "bytes": 17834,
+    "sha256": "f4b936b289a8b1806a4a56d1de424ef0178c16f7ff478fad9cd33b7ba6d63327"
+  },
+  {
+    "path": "backend/app/api/routes/geocode.py",
+    "bytes": 779,
+    "sha256": "065587477f524f0cb1191c133eb344b3e8daeb3d8f825175c700c55e51f41e3d"
+  },
+  {
+    "path": "backend/app/api/routes/jobs.py",
+    "bytes": 1422,
+    "sha256": "e08ffddba526f8f23f91636fba13e4f02bdfa5df36506a4b2140c86a8223405e"
+  },
+  {
+    "path": "backend/app/api/routes/model_revisions.py",
+    "bytes": 15610,
+    "sha256": "3ac1ae02f1c087965705dc6b5ef13dcec5ab4c2310b234630a1e253f8586fa17"
+  },
+  {
+    "path": "backend/app/api/routes/opensees.py",
+    "bytes": 5137,
+    "sha256": "bf423cd47cf60b5c41f8243371036ee1c509d59e7ab880daca45f63374e3ed27"
+  },
+  {
+    "path": "backend/app/api/routes/physical_columns.py",
+    "bytes": 9431,
+    "sha256": "4f1a0975d491132b9a8ba548d080d59f04325fa5be145b6b09a64a7f789e013d"
+  },
+  {
+    "path": "backend/app/api/routes/physical_frames.py",
+    "bytes": 19125,
+    "sha256": "b7a33631fc1db30e74d5eb820a2eb100786312af68de4c8dafb118deaf75d78d"
+  },
+  {
+    "path": "backend/app/api/routes/project_folders.py",
+    "bytes": 3495,
+    "sha256": "07ef577527f01651dacae2fd169d8ec314caeb4dc86942acb142b4257487c499"
+  },
+  {
+    "path": "backend/app/api/routes/projects.py",
+    "bytes": 11741,
+    "sha256": "f8932232680c6cd294f7e70264927000a33a34a69f2c7eb993cf8d60d0d14fbd"
+  },
+  {
+    "path": "backend/app/api/routes/rates.py",
+    "bytes": 3061,
+    "sha256": "91ec034ab88a6e295ab67ae0810bc18eb0c4132facd316fcc3d853d1af189a9e"
+  },
+  {
+    "path": "backend/app/api/routes/rc_flexure.py",
+    "bytes": 6063,
+    "sha256": "6f647af8fc3c62b784ffc164281b93b92bcc35eccf1aea9c21e4e3be8d2c2458"
+  },
+  {
+    "path": "backend/app/api/routes/runtime_diagnostics.py",
+    "bytes": 6694,
+    "sha256": "e7387e26efde18fc631b8105355b0e62b4cb632c43df1d4a52c991250fab4d33"
+  },
+  {
+    "path": "backend/app/api/routes/site_analysis.py",
+    "bytes": 6674,
+    "sha256": "3d02c28ac56a65e47c9ff3a9fd702402e02cd37453b77257ae56693de18c0022"
+  },
+  {
+    "path": "backend/app/api/routes/site_assistant.py",
+    "bytes": 23120,
+    "sha256": "75a9d4c83108356d19010003e19858a15e55a4c844bc42f431260ddc4344d9e9"
+  },
+  {
+    "path": "backend/app/api/routes/site_suggestions.py",
+    "bytes": 4763,
+    "sha256": "3053ec20aaa1efd96c4d16299a90bd456bf939e9d5758d41443ca23836c70d8f"
+  },
+  {
+    "path": "backend/app/api/routes/site_workspace.py",
+    "bytes": 15755,
+    "sha256": "b580ed3a0efddf8d96dc3210ef3e190835404fec66cf47db0cc8fa3f999ff4e8"
+  },
+  {
+    "path": "backend/app/api/routes/slab_transfers.py",
+    "bytes": 11118,
+    "sha256": "41625c11ef7b878534a15148a367b749702ac65f5442a3769ba447bf72dfef66"
+  },
+  {
+    "path": "backend/app/api/routes/soil_contact.py",
+    "bytes": 5202,
+    "sha256": "db41e8b80e5b0f7e9dfd9f1c8184d32069d882395f10a1bc714ec8bed5c14f8a"
+  },
+  {
+    "path": "backend/app/api/routes/soil_profile.py",
+    "bytes": 7070,
+    "sha256": "5ed07025c11eec25e1799487180f22a28043740fef4f67a34fcff7487e8150df"
+  },
+  {
+    "path": "backend/app/api/routes/spatial_frames.py",
+    "bytes": 8563,
+    "sha256": "e0cea810ed6e7fea74539ef266850528811d391c09b4d778f42840fe09342315"
+  },
+  {
+    "path": "backend/app/api/routes/structural_layout.py",
+    "bytes": 8009,
+    "sha256": "54b8540ca1df791ac1959b9caa8ea0ae4fc1e5983515bc67d0fcc16197249a71"
+  },
+  {
+    "path": "backend/app/api/routes/survey.py",
+    "bytes": 14479,
+    "sha256": "469ae25b8ee9aba64d4edd092362389f00fbbac33cd592ae7426f99068cf4f67"
+  },
+  {
+    "path": "backend/app/api/routes/system.py",
+    "bytes": 4009,
+    "sha256": "cfb7b41ed337252393ec7e78e66afc652b507c71e3b0270587a0769083292a52"
+  },
+  {
+    "path": "backend/app/api/routes/templates.py",
+    "bytes": 3541,
+    "sha256": "ad2eac75115f37148aca8df625692eb900679756c39af9451e9cb29b7e62c017"
+  },
+  {
+    "path": "backend/app/api/routes/tiles.py",
+    "bytes": 1145,
+    "sha256": "f8bb06ff0feabdd7d31e414dd25bd7eca77103a9b457f6296d70e0f5feb6f8ca"
+  },
+  {
+    "path": "backend/app/api/routes/usage.py",
+    "bytes": 479,
+    "sha256": "2ba850d1d7443653b0ffe202593e90bfbe35bd350414e277c4c35f29555739a8"
+  },
+  {
+    "path": "backend/app/core/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/core/asset-types.json",
+    "bytes": 166081,
+    "sha256": "76b59357ea1257732bbf21ac5615c95c1b83cd3c54600a10b477c4940dcc4cd9"
+  },
+  {
+    "path": "backend/app/core/asset_families.py",
+    "bytes": 6240,
+    "sha256": "caddd918bba722fe7e03929e1cf19d493de10efa85e8f53a1ab600f2444f3c49"
+  },
+  {
+    "path": "backend/app/core/compute_identity_contract.py",
+    "bytes": 2010,
+    "sha256": "d77b74ee1d7ff84126293f9d80a26ccd134f8d4fe39daacd4b1080a2c070e3c8"
+  },
+  {
+    "path": "backend/app/core/config.py",
+    "bytes": 7834,
+    "sha256": "2b4e5459d232af41bb78eb872d55a8092086e2408063001cbbec1850f3faecc2"
+  },
+  {
+    "path": "backend/app/core/cors.py",
+    "bytes": 1058,
+    "sha256": "3bdc7ed9275204656e24c7c350b8b6317164524a62591e1684d22ee2a7b8ebb8"
+  },
+  {
+    "path": "backend/app/core/disclaimer.py",
+    "bytes": 501,
+    "sha256": "3e78f14d426de3913d65032001df279b2a35ac66d775cee6a34d26d2e049a2bd"
+  },
+  {
+    "path": "backend/app/core/exception_handlers.py",
+    "bytes": 2012,
+    "sha256": "eb7f3d1780e97370724bf967fd5a83143ad531a87c9dc2ecfa49660973f0f91c"
+  },
+  {
+    "path": "backend/app/core/firebase_auth.py",
+    "bytes": 10032,
+    "sha256": "c87f7f6b87e6c5f6cbac4336992bc94631cff8a1029505e247551da1330dd896"
+  },
+  {
+    "path": "backend/app/core/infrastructure.py",
+    "bytes": 4625,
+    "sha256": "ef889ce9d6358930b1b03634371ebb46982f10696733174e85573dba9f9b3406"
+  },
+  {
+    "path": "backend/app/core/logging.py",
+    "bytes": 297,
+    "sha256": "e3b89830e4835c2f4322f2b5cf37f6db2d2fcda481c0a450740ada4fecc84df6"
+  },
+  {
+    "path": "backend/app/core/managed_firebase.py",
+    "bytes": 13106,
+    "sha256": "7d2a472a17bb777affffe4944519e3b051e501825569bff70377c99bad5a5f84"
+  },
+  {
+    "path": "backend/app/core/passwords.py",
+    "bytes": 948,
+    "sha256": "37ebdddb25610661cd7d8de26c18c61c5d548e725e7ed27c967af00b660aa3a1"
+  },
+  {
+    "path": "backend/app/core/plans.py",
+    "bytes": 2359,
+    "sha256": "f6f4ee4fbdd504d5c7eaa856d8dbea802bfbc3f4bd971ba299e2c996a7aee9a1"
+  },
+  {
+    "path": "backend/app/core/production.py",
+    "bytes": 7405,
+    "sha256": "478cea06b2de771554e09a973bc234677ca234e020e02a7784f5d040ebe3918b"
+  },
+  {
+    "path": "backend/app/core/project_catalog.py",
+    "bytes": 1800,
+    "sha256": "dfaf4362d1547f3bca915d1320d5631c61aedfc25987ffca8fd1fe57a530140d"
+  },
+  {
+    "path": "backend/app/core/request_context.py",
+    "bytes": 845,
+    "sha256": "53ccf1785aaa6dd4ba8426f5f9e8ef0b295ede306c3bb250d1d3d139b3fe8f36"
+  },
+  {
+    "path": "backend/app/core/security.py",
+    "bytes": 3884,
+    "sha256": "3bb885519d559fa56c960598584a60ed5bae19b9685bff969b3769a5131ef066"
+  },
+  {
+    "path": "backend/app/core/sentry.py",
+    "bytes": 1264,
+    "sha256": "f73dbf542853e30a87b58fcdc495daafef0739ac39bd856e1f3d2464d41cb74c"
+  },
+  {
+    "path": "backend/app/core/startup_security.py",
+    "bytes": 14406,
+    "sha256": "153d556bde18d5ac0f30ff2e199dd9305d71e8ebeb8f0a5dfca09cb94e5938c7"
+  },
+  {
+    "path": "backend/app/db/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/db/demo_seed.py",
+    "bytes": 9590,
+    "sha256": "86985b9d4077ab4dc135642115a4a98a91b515bb6e2163e2c6a9972dfa094453"
+  },
+  {
+    "path": "backend/app/db/init_db.py",
+    "bytes": 10774,
+    "sha256": "0f5a8a9eb68c3e4f782c00609f1f258997ab20096c12846af81cc68920050a1a"
+  },
+  {
+    "path": "backend/app/db/models.py",
+    "bytes": 27646,
+    "sha256": "74acbd2bb6c13538db82a73c83aafaa53c878818cea235a869cb0eeee84cafb5"
+  },
+  {
+    "path": "backend/app/db/readiness.py",
+    "bytes": 6506,
+    "sha256": "e60da3abf6e398fae26e5a100c3f7ca2f5169d1dcecd7459df111dc30b986596"
+  },
+  {
+    "path": "backend/app/db/recovery_schema.py",
+    "bytes": 2667,
+    "sha256": "24de5e8d21a3f0da28aa4ae7f46aea84897936b9bb6af605605427e1eaa3e554"
+  },
+  {
+    "path": "backend/app/db/session.py",
+    "bytes": 2917,
+    "sha256": "6065ba2548fc0f2206d0fa607f2aef934dbf0b4e36d7af53055c4462c758191f"
+  },
+  {
+    "path": "backend/app/db/stage1_composition_schema.py",
+    "bytes": 703,
+    "sha256": "d258fb714db16fed960fedfec5619dce8f71fa8d4e59f3b03879dcabec85db64"
+  },
+  {
+    "path": "backend/app/db/stage1_elevation_v1.py",
+    "bytes": 3770,
+    "sha256": "8eb227b4f095d09f493298aff3dbb3a2b4fb2a9235f649cf9df307402041aecb"
+  },
+  {
+    "path": "backend/app/db/stage1_schema_v1.py",
+    "bytes": 14276,
+    "sha256": "2d5e9468f47094b45b3331b26bb16a21244fa48c59dafc90344e452981cd242e"
+  },
+  {
+    "path": "backend/app/db/stage1_workspace_schema.py",
+    "bytes": 1292,
+    "sha256": "91123c71539351dd4b34e7dfaf38e301baf238b083016ae312e98e281c3f3831"
+  },
+  {
+    "path": "backend/app/domain/__init__.py",
+    "bytes": 80,
+    "sha256": "b583c5be73859ab6881673f8f78939ab900a7dae4a557c25a13917c34ad39530"
+  },
+  {
+    "path": "backend/app/domain/ai3d.py",
+    "bytes": 4450,
+    "sha256": "d1072077bb22db07b63d2d9dbb08cb68d8b5359e0980bfe578f01c7a05fa51a3"
+  },
+  {
+    "path": "backend/app/domain/assistant_design_input.py",
+    "bytes": 1680,
+    "sha256": "8c5d822ce4037cd4d2345c655cc415753d7cae5de50a18fdd5ae8122a45bea7d"
+  },
+  {
+    "path": "backend/app/domain/assistant_runtime.py",
+    "bytes": 5497,
+    "sha256": "6fdbf08e4b389ea121089a0dd37841661cc17c46a0d4585d71ef6c70796a6921"
+  },
+  {
+    "path": "backend/app/domain/bim.py",
+    "bytes": 4337,
+    "sha256": "9768b36476ed81190ec09188816d9461bbb830944de3bcabb18ee9a44956b9c6"
+  },
+  {
+    "path": "backend/app/domain/bim_authoring.py",
+    "bytes": 4843,
+    "sha256": "b74bc1a0596ef65c8aa625a89c2c627d53528af06a4310a568f4b8362bf098ed"
+  },
+  {
+    "path": "backend/app/domain/building_patch.py",
+    "bytes": 1929,
+    "sha256": "2973c585657e047eb860a029e5e385b124d7f2ea7f8eda4616c5132c4698554d"
+  },
+  {
+    "path": "backend/app/domain/building_primitives.py",
+    "bytes": 1755,
+    "sha256": "5f16b57c014cd362f306aca6a6fba4691711d1e4bd3282287a0aeaf2e5e4795f"
+  },
+  {
+    "path": "backend/app/domain/building_specialist.py",
+    "bytes": 2117,
+    "sha256": "18c80be13407a11338b41b324d0f7a3d4937b02de241ca6df3fe0a1115687b0c"
+  },
+  {
+    "path": "backend/app/domain/composition.py",
+    "bytes": 3855,
+    "sha256": "9a494f153f8df036f47239659ae5f203346c4f3c780bc74843572a9a62aa9bcd"
+  },
+  {
+    "path": "backend/app/domain/model_frame.py",
+    "bytes": 1375,
+    "sha256": "25d777cd7d5688ec5df399d65b1288dcd1afa8273b27f7425bceaba3beb5a6ad"
+  },
+  {
+    "path": "backend/app/domain/scenario_assumptions.py",
+    "bytes": 544,
+    "sha256": "9a82cc14680767cfbf9926956c4f47f97274b76ff961ead7da40445877fe0938"
+  },
+  {
+    "path": "backend/app/domain/site_workspace.py",
+    "bytes": 12353,
+    "sha256": "da84474213411e87ee9fcff532f6e0e2e919f1a94217e55515ce0e9aa99de8f1"
+  },
+  {
+    "path": "backend/app/domain/specialist_metadata.py",
+    "bytes": 358,
+    "sha256": "ad610c924f83ed253192481ad4a1f29456f2c0a67051cd032e70b46e4acc1ea1"
+  },
+  {
+    "path": "backend/app/domain/specialist_preview.py",
+    "bytes": 2369,
+    "sha256": "173ab94692a42551fab3b44fbb2aaa0acfce92f80ed4990ee861cb40facf5d00"
+  },
+  {
+    "path": "backend/app/domain/stage1.py",
+    "bytes": 21168,
+    "sha256": "e02d6899cb6c01b721c8da729680e7fcf6c952650e6fbba621a4ba5628ba3331"
+  },
+  {
+    "path": "backend/app/experimental/__init__.py",
+    "bytes": 77,
+    "sha256": "62ae658f6abef882e25c38d5602caf68bb1c80412b2d621622280e37eacc7b73"
+  },
+  {
+    "path": "backend/app/experimental/bim_authoring.py",
+    "bytes": 31696,
+    "sha256": "ce8a305f3b919c01ca9c77833179361b50f27bb22c377835920dd04b4b0e4700"
+  },
+  {
+    "path": "backend/app/experimental/bim_authoring_fixtures.py",
+    "bytes": 7234,
+    "sha256": "68a01536a129364d164ade400c74bf37a67a443d0426c6f1892d34ed37048413"
+  },
+  {
+    "path": "backend/app/experimental/bim_cad.py",
+    "bytes": 8255,
+    "sha256": "98a94c293eaea730053ef25e959c60a363cb1dd36363e88e91914ae5ab522e84"
+  },
+  {
+    "path": "backend/app/experimental/bim_inference_profiles.py",
+    "bytes": 4833,
+    "sha256": "26e3b2f3ccc55abac6fcd10dd5c78e258f4efc38bfcaf623ff3249d22e144404"
+  },
+  {
+    "path": "backend/app/experimental/bim_live_comparison.py",
+    "bytes": 3067,
+    "sha256": "966cd58832b9383a6c8940cb4746029ee16fe8228c71d8e756adb636ba864654"
+  },
+  {
+    "path": "backend/app/experimental/bim_model_evaluation.py",
+    "bytes": 5679,
+    "sha256": "bdc6c48a2da51e006e9d91d38ae763c03a4a9ea1190ca2bc21ee5c54c0271686"
+  },
+  {
+    "path": "backend/app/experimental/bim_orchestration.py",
+    "bytes": 17155,
+    "sha256": "4c1408f3ecf96f243c23e7444a50a6d3110bb185bfe342d8732df6b7f2696ab5"
+  },
+  {
+    "path": "backend/app/experimental/bim_testing_budget.py",
+    "bytes": 6159,
+    "sha256": "51e576e19e7f188268631d73bb3c54a94907709fb07de2dc281c623abef389ec"
+  },
+  {
+    "path": "backend/app/experimental/cad_adapter.py",
+    "bytes": 2620,
+    "sha256": "40bc68affe142f0aad476b0e74194d7e420754581e4ad7d8e7c9c0bde749d94a"
+  },
+  {
+    "path": "backend/app/experimental/cad_artifacts.py",
+    "bytes": 8588,
+    "sha256": "fe346ef98485d80a32191fe0de1bb06f8a5f32084bf136f7ce96f3d4d2a74372"
+  },
+  {
+    "path": "backend/app/experimental/cad_capability.py",
+    "bytes": 937,
+    "sha256": "f7fdaadc4edd3e5797540cf21fa39de9e5c29842beca3f2d7692e454fff310f4"
+  },
+  {
+    "path": "backend/app/experimental/cad_contract.py",
+    "bytes": 11223,
+    "sha256": "28b0e2aae095326839d23e287cc14f7ac5ac984d34b6a60f0ac751fec7d784ec"
+  },
+  {
+    "path": "backend/app/experimental/cad_fixtures.py",
+    "bytes": 2944,
+    "sha256": "e8a749b57efa60767d398c8bbc9915c7fa693160b8fd1a9c50d9246439aba2c3"
+  },
+  {
+    "path": "backend/app/experimental/cad_geometry.py",
+    "bytes": 7824,
+    "sha256": "33ad0804471c395641a9cf959dace09b91a9738e9ffe1811ff685fa01e76a4c4"
+  },
+  {
+    "path": "backend/app/experimental/cad_review.html",
+    "bytes": 6418,
+    "sha256": "57ca734cf20d23243dabec13a70ce811379fc677d3b2dba0a599855c5e1bca63"
+  },
+  {
+    "path": "backend/app/experimental/cad_revision.py",
+    "bytes": 6094,
+    "sha256": "131f63208b3a1ab16a7c695071ab86be1e0633864db3a3dbcbbe0a55f6aa4869"
+  },
+  {
+    "path": "backend/app/experimental/cad_worker.py",
+    "bytes": 9822,
+    "sha256": "0acffa8c4f2e6ab73659fc1399838ac878f7f415fcdb225262a17e6230574ecc"
+  },
+  {
+    "path": "backend/app/experimental/cad_worker_bootstrap.py",
+    "bytes": 637,
+    "sha256": "28a00024258f4636b306b3a717eb2f6efb4dad53d32d05104ae55e54934f03c2"
+  },
+  {
+    "path": "backend/app/experimental/cad_worker_entry.py",
+    "bytes": 3190,
+    "sha256": "7fb6079ca812dca370a6325a50ebf6566e1345f5bd856d2db1ad18f062e05fb0"
+  },
+  {
+    "path": "backend/app/experimental/cad_workspace.py",
+    "bytes": 14187,
+    "sha256": "ccd9570a07604f6704bb3ecb7c1342d0d242c251e72bea14679e4f77c84ed24c"
+  },
+  {
+    "path": "backend/app/experimental/canary_execution.py",
+    "bytes": 8555,
+    "sha256": "c91d57442910dbb335091856fbbc76b5a914bf7736a1996b913a684add4d5244"
+  },
+  {
+    "path": "backend/app/experimental/platform_demo_provider.py",
+    "bytes": 998,
+    "sha256": "3861d6bf89ecd94fb64fbf9a6350857482b26560e0498e533e57e834f11c5e87"
+  },
+  {
+    "path": "backend/app/main.py",
+    "bytes": 6691,
+    "sha256": "382b6e0cc99b6968db3b8e99bc8d4f8b64d78f90d5c89234910f06937e6ebd55"
+  },
+  {
+    "path": "backend/app/middleware/request_logging.py",
+    "bytes": 3114,
+    "sha256": "499201d95010f754f501412f32d353a753239ddab6836c682653bf11cdd4a3f6"
+  },
+  {
+    "path": "backend/app/services/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/ai/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/ai/building_plan.py",
+    "bytes": 10640,
+    "sha256": "94be9d3c40d12e83205667c3873cd0e1f93087d58d05341c21909eef79d8a7e4"
+  },
+  {
+    "path": "backend/app/services/ai/civicspan.py",
+    "bytes": 11671,
+    "sha256": "e9fc8babf25a7e9345f5f64ccba180698a457717a70d6194415684a0591cd499"
+  },
+  {
+    "path": "backend/app/services/ai/column_agent.py",
+    "bytes": 15066,
+    "sha256": "b266fa715ea0cef8d7a85793b9a6a7dbbfee365265e2916f265aa18bc37022de"
+  },
+  {
+    "path": "backend/app/services/ai/copilot.py",
+    "bytes": 11210,
+    "sha256": "07e7b6b2741e976eed0d355e0873b00d0d64e69004d8fbe70b33d8fc085b4c44"
+  },
+  {
+    "path": "backend/app/services/ai/design_plan_schemas.py",
+    "bytes": 4274,
+    "sha256": "3299f8388980f4546b67635c563682585e6b38c8e341d17fec35ea88ca4c16c9"
+  },
+  {
+    "path": "backend/app/services/ai/design_planner.py",
+    "bytes": 14743,
+    "sha256": "bb7580351fe30dc827f42036f0cecf5db1eaf47faa9112cdabb619e30408636e"
+  },
+  {
+    "path": "backend/app/services/ai/nebius.py",
+    "bytes": 9124,
+    "sha256": "5e6039393ffc7e784d098241358b0ac9e090ce28a31d96e7399a9147a7300e39"
+  },
+  {
+    "path": "backend/app/services/ai/nebius_config.py",
+    "bytes": 5142,
+    "sha256": "30f4cfc2fec771ee5a57853fce0e239a998fe3795a37f9514ff99b16a98bf7ea"
+  },
+  {
+    "path": "backend/app/services/ai/ollama_client.py",
+    "bytes": 3776,
+    "sha256": "58d3d3e412e7f6a8fbeed9b42e8e03454d1ab660220e57b7525e06e105c6b9fe"
+  },
+  {
+    "path": "backend/app/services/ai/orchestrator.py",
+    "bytes": 26363,
+    "sha256": "961fbddda0782f8978ad8e5f664c1f0652bd6e6cec81a48f7791a3d333b4c961"
+  },
+  {
+    "path": "backend/app/services/ai/prompts.py",
+    "bytes": 1301,
+    "sha256": "fa32714aee8036fafaaccde0bd55778ea0fc9bf317d36e85397a8caab11292ac"
+  },
+  {
+    "path": "backend/app/services/ai/provider.py",
+    "bytes": 5027,
+    "sha256": "240bdc0b96f6f10474b7e7c8817526bb9be85b8b7aeb43fc6306c44972e86387"
+  },
+  {
+    "path": "backend/app/services/ai/providers.py",
+    "bytes": 15373,
+    "sha256": "050320c0a16c5b75ab45c8d4e563c5f770cd97dc9beaf2caeff4523167012fc3"
+  },
+  {
+    "path": "backend/app/services/ai/response_metadata.py",
+    "bytes": 3398,
+    "sha256": "19c9cd57c6257bc3dc05874da36f7c7302649c869f7a7610080f4cb57dd7235d"
+  },
+  {
+    "path": "backend/app/services/ai/safety_guardrails.py",
+    "bytes": 1578,
+    "sha256": "f0921a1de0ee5cdf35d147c661a4898a179e0d99ae5e5c222568eb4f28dca9e4"
+  },
+  {
+    "path": "backend/app/services/ai/schemas.py",
+    "bytes": 622,
+    "sha256": "a77ad0c7052c93f2d25f50197ee17b2a2b2bdfe2a76b17299d62dccf5205e4e1"
+  },
+  {
+    "path": "backend/app/services/assistant/__init__.py",
+    "bytes": 84,
+    "sha256": "ead42766718f4f2ced03bb4638a79243120cb887302b60f373fd5c604c2bccc2"
+  },
+  {
+    "path": "backend/app/services/assistant/accounting.py",
+    "bytes": 1339,
+    "sha256": "926c6e8b3a47789b38fabdac9ea8700a88c7c99351604898066c2c57f4c660b3"
+  },
+  {
+    "path": "backend/app/services/assistant/ai3d_building_translation.py",
+    "bytes": 1032,
+    "sha256": "34177b628f0498199935b3793a203fdb5187dc21d9344204c70dfba42e9356f9"
+  },
+  {
+    "path": "backend/app/services/assistant/ai3d_executor.py",
+    "bytes": 7848,
+    "sha256": "9cce15a49f8afcd53656a60ef89e657e68e5fac37a35a0dae1ee502ce93b0280"
+  },
+  {
+    "path": "backend/app/services/assistant/ai3d_geometry.py",
+    "bytes": 9311,
+    "sha256": "7ae7ea96011da6d7fea0933e4b78a6d6045ba4ac7a60231d00228a4ce11f0490"
+  },
+  {
+    "path": "backend/app/services/assistant/ai3d_validation.py",
+    "bytes": 9290,
+    "sha256": "5e29045b0f42648620b999c6a90480b0bf3e5dfae72bf51b3b42e2d83760f345"
+  },
+  {
+    "path": "backend/app/services/assistant/beam_proposal.py",
+    "bytes": 1701,
+    "sha256": "c7c0e9954bf34baa8865b080a6f3b1037f91dc7480c05edaa2c10c6cfb16a9e7"
+  },
+  {
+    "path": "backend/app/services/assistant/bim_foundation.py",
+    "bytes": 6950,
+    "sha256": "784721a6dad98ce4b54090ef1ace09b01e681dd5f44230f67a5e98dcbc634d52"
+  },
+  {
+    "path": "backend/app/services/assistant/building_execution.py",
+    "bytes": 11577,
+    "sha256": "91b1954921dcddddbed22bbac86631ac27d69a2d259599375d084835aefda454"
+  },
+  {
+    "path": "backend/app/services/assistant/building_patch.py",
+    "bytes": 9499,
+    "sha256": "4fe328e0c0db3cfdf79eb967af107f8c378ff51f5196f8f915bd5b1fecababb4"
+  },
+  {
+    "path": "backend/app/services/assistant/building_patch_execution.py",
+    "bytes": 4100,
+    "sha256": "5a10f7804cb0e5237662599ad11a2c865b73c8b88ce643115c5300a00223dda9"
+  },
+  {
+    "path": "backend/app/services/assistant/building_specialist.py",
+    "bytes": 10163,
+    "sha256": "d53f60cdfcd83266db3f54a3cf14648160d4fa801a7dda1bc77443f6a8d0a14b"
+  },
+  {
+    "path": "backend/app/services/assistant/clarification.py",
+    "bytes": 1413,
+    "sha256": "4198a731cfa4ceced421c2dcb4439bc1ef49662b8314605513b89009b7aa8734"
+  },
+  {
+    "path": "backend/app/services/assistant/composition.py",
+    "bytes": 4289,
+    "sha256": "1262942fcfbe195ed4fc11ce04fbe4f27e9e2a6668719f29bdcd6d38cf388e76"
+  },
+  {
+    "path": "backend/app/services/assistant/context.py",
+    "bytes": 5795,
+    "sha256": "b27b737640bb5b132a657eda44d3c5494d74177a1b968acbffde87e3169bf402"
+  },
+  {
+    "path": "backend/app/services/assistant/context_preflight.py",
+    "bytes": 930,
+    "sha256": "e4ba2f9658fd105bbdf6fbdf44eec14d869ae5b95c99aa7d50c8c9ed5a0f67a1"
+  },
+  {
+    "path": "backend/app/services/assistant/conversations.py",
+    "bytes": 12108,
+    "sha256": "823e8feb04e8dd9d52039ddeee805e7c363a637ca3b78530ba1432cebfbc8909"
+  },
+  {
+    "path": "backend/app/services/assistant/decomposition.py",
+    "bytes": 2122,
+    "sha256": "f27aae81a432925e2aceb214fa792e61166606fafc3a29912fbe1de9122b583b"
+  },
+  {
+    "path": "backend/app/services/assistant/decomposition_compatibility.py",
+    "bytes": 6087,
+    "sha256": "a4513cea70d63af49b5b64c7d6c6d7185d22af4f3a8dfbcf76e247fe27418cbb"
+  },
+  {
+    "path": "backend/app/services/assistant/design_flow.py",
+    "bytes": 6329,
+    "sha256": "d67894eb34fbc23d4388a80b11ded68cfddabe0d4b27853c033dbfa1e0ad39d8"
+  },
+  {
+    "path": "backend/app/services/assistant/draft_preview.py",
+    "bytes": 9825,
+    "sha256": "1716998e4a2156841b1d61c7bf971b4bfd4fac213b2fc36255dc34fb6333ffcc"
+  },
+  {
+    "path": "backend/app/services/assistant/engineering_guidance.py",
+    "bytes": 20014,
+    "sha256": "8b796b4aa71de61da7749f949824f215dd142c20f956b16cd05b0e49af00c66c"
+  },
+  {
+    "path": "backend/app/services/assistant/foundation.py",
+    "bytes": 4267,
+    "sha256": "0c9db28aed93900d364fdc0c823939230c356f76fd0297282a5d1d43ae304800"
+  },
+  {
+    "path": "backend/app/services/assistant/memory.py",
+    "bytes": 8088,
+    "sha256": "0adcb618c705b572328abe0796e092e6619aea723756010630c5e902912c5c9a"
+  },
+  {
+    "path": "backend/app/services/assistant/offline_platform.py",
+    "bytes": 4402,
+    "sha256": "1ed9ff1e6e83ffaccc7a30147aafe05f3d0a0e5a364a87b82d1f78e50984b38a"
+  },
+  {
+    "path": "backend/app/services/assistant/ownership.py",
+    "bytes": 3120,
+    "sha256": "c30d2dd0023f8baae068792b8c85bfa01f317e7a78441d7af391c277b22f6292"
+  },
+  {
+    "path": "backend/app/services/assistant/platform_template.py",
+    "bytes": 2183,
+    "sha256": "91c9cc1299dedc0340ab985356873122de207ca7efa60a6b87da5f3e7178b12a"
+  },
+  {
+    "path": "backend/app/services/assistant/policy.py",
+    "bytes": 4605,
+    "sha256": "2918de5555320b9a3c2b617309698f21dd6cfc6453a01326048c9f21bceb1e95"
+  },
+  {
+    "path": "backend/app/services/assistant/preview_parameters.py",
+    "bytes": 1041,
+    "sha256": "7c2222b4b4b1395522b825ca93ea8fc9903ffa60cc963928936b8fdc20fbea28"
+  },
+  {
+    "path": "backend/app/services/assistant/prompts.py",
+    "bytes": 6623,
+    "sha256": "65eddeb6e7ffaf03c55824200ef79ca305a98788de4119e31cb87e53224243bd"
+  },
+  {
+    "path": "backend/app/services/assistant/proposals.py",
+    "bytes": 31515,
+    "sha256": "7566329d0ec3af794d4198c3f00d4931bbc052f0629760a7405c00430e0ac957"
+  },
+  {
+    "path": "backend/app/services/assistant/reference_context.py",
+    "bytes": 2366,
+    "sha256": "94164965d338191d5bc147dce1559d3d4b8e90edcbf7abaed11e397728abf548"
+  },
+  {
+    "path": "backend/app/services/assistant/runtime.py",
+    "bytes": 20063,
+    "sha256": "c2011da407a35118ac66b1c7762b3a4a83f6a04a1e1c159a0efde41bab46be7c"
+  },
+  {
+    "path": "backend/app/services/assistant/selection_context.py",
+    "bytes": 1801,
+    "sha256": "fe8852f6250e96ffbddc75638cb9de4bdbc5cd568085048c38abe1b736be7413"
+  },
+  {
+    "path": "backend/app/services/assistant/site_provider.py",
+    "bytes": 6967,
+    "sha256": "dc80ce02fba800fecc69331644a1dfd66b6f5b5752889eb83a3a67e2e9605223"
+  },
+  {
+    "path": "backend/app/services/assistant/site_store.py",
+    "bytes": 8972,
+    "sha256": "8a1774dba16316e61a8a1bc5ae00c2d9263a8f3c8a6ba86d4b1d125f43658e1c"
+  },
+  {
+    "path": "backend/app/services/assistant/site_tools.py",
+    "bytes": 8568,
+    "sha256": "8ec80b95efed7bcfa950e5cfb5b28cfe6703eeedd0fdd1829494a5cff33f424b"
+  },
+  {
+    "path": "backend/app/services/assistant/specialist_authoring.py",
+    "bytes": 8808,
+    "sha256": "6cfff243325fc25d9c5f6ab8d077354fc7a6cf551157a464ec17f13eeeff9c88"
+  },
+  {
+    "path": "backend/app/services/assistant/specialist_suggestions.py",
+    "bytes": 7890,
+    "sha256": "b39ccf6583b210ca2bf5ad308ed9ffdf5988fb23bcc645030ca4da19a13a52b4"
+  },
+  {
+    "path": "backend/app/services/assistant/specialists.py",
+    "bytes": 4624,
+    "sha256": "5722673678345b7cb127f5cc22d67bbbcaecf53b9fb19d67a5b2f7bbece66790"
+  },
+  {
+    "path": "backend/app/services/assistant/storage.py",
+    "bytes": 2057,
+    "sha256": "f181f5f1d1c0658d5085805dbaed0fd6e171539bf17db654f8789ca6672e7365"
+  },
+  {
+    "path": "backend/app/services/assistant/tool_boundary.py",
+    "bytes": 3881,
+    "sha256": "a2397625fe45d800fde7d69f2ea44b0aa8ecee16ccfceaa1eaf9b8dfb7648860"
+  },
+  {
+    "path": "backend/app/services/assistant/tool_contracts.py",
+    "bytes": 1115,
+    "sha256": "a21d1b45c9a5ba13d187da521322a99a0c538c86e9a29d7fbc8c780909e80fd3"
+  },
+  {
+    "path": "backend/app/services/assistant/tools.py",
+    "bytes": 10736,
+    "sha256": "2e167f20139a7b1e302945c7574fc792bfe77b7d070710f739fc6c366fefac85"
+  },
+  {
+    "path": "backend/app/services/assistant/understanding.py",
+    "bytes": 4393,
+    "sha256": "51b0ee868a2b4dc76a3bfc280b462a7219932b71499080a16d402b51aa9f3cca"
+  },
+  {
+    "path": "backend/app/services/assistant/workspace_history.py",
+    "bytes": 1222,
+    "sha256": "a0945da0b1f5fff66a8a9f9db2dd8d090c5b3f12e5ad8894a62f13db0198533b"
+  },
+  {
+    "path": "backend/app/services/assistant/workspace_tools.py",
+    "bytes": 12715,
+    "sha256": "b9fd055b2d4d2e4383d53a8a9c82e9979696068b6e347a41acf6621186d7fe83"
+  },
+  {
+    "path": "backend/app/services/audit.py",
+    "bytes": 2574,
+    "sha256": "551acaea65d00faa25374b7eeafe4f44f4272ca450d27ac191938049c22c2e00"
+  },
+  {
+    "path": "backend/app/services/calculations/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/calculations/boq.py",
+    "bytes": 452,
+    "sha256": "011cdc968e843a8b51517fd1784be90688c6b523f66ac36de43151d57000fdfa"
+  },
+  {
+    "path": "backend/app/services/calculations/concrete.py",
+    "bytes": 2701,
+    "sha256": "23305833170107a33773ece0c63c6c65b8ad7e9ac95362f70e1f5bb2f59b24d1"
+  },
+  {
+    "path": "backend/app/services/calculations/cost.py",
+    "bytes": 1948,
+    "sha256": "42d56469b38295b0253bb3d9b4cad9837b6c607448ccdaf536a27bcee4a4aa65"
+  },
+  {
+    "path": "backend/app/services/calculations/earthwork.py",
+    "bytes": 882,
+    "sha256": "a23808b30f594dc39c3ad078e171b341ff74b336dda7c1f4bbb565b850ec21cf"
+  },
+  {
+    "path": "backend/app/services/calculations/steel.py",
+    "bytes": 729,
+    "sha256": "6aa8ea52271423e55d7a16f18f584dfef168548b16d2c222d3ed994c6529a155"
+  },
+  {
+    "path": "backend/app/services/calculations/timeline.py",
+    "bytes": 1034,
+    "sha256": "ed4c9cdcd0cea858e03b2037093a74b1d50ceda8c9375d192f0c9e7e2631a8ba"
+  },
+  {
+    "path": "backend/app/services/design/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/design/alignment_geometry.py",
+    "bytes": 7583,
+    "sha256": "c2bfac3824eae6edeb2e2471249bc33775ee943b5bf4a0314ae0a117c91ec5fa"
+  },
+  {
+    "path": "backend/app/services/design/anchor_contact.py",
+    "bytes": 8391,
+    "sha256": "93b00c77ca0ee1f7ddb9aceabe365ab9246ce314bf49f7ffedd73732e12e6053"
+  },
+  {
+    "path": "backend/app/services/design/anchor_contact_3d.py",
+    "bytes": 11658,
+    "sha256": "a8cfbac33db0c57f704700342dd9e13bd1f5f4295202229cf137bda78fd3e4f7"
+  },
+  {
+    "path": "backend/app/services/design/beam_demand.py",
+    "bytes": 9807,
+    "sha256": "d5504aff42c7fcf98fa07429d535624e06f6d53d1ad2a6a5be515e4c99b8877e"
+  },
+  {
+    "path": "backend/app/services/design/beam_flexure.py",
+    "bytes": 10000,
+    "sha256": "fd55348d45ee87a60a8dbd7ab7767d9d8f6c91954388b17f5ceaf9112cc390ff"
+  },
+  {
+    "path": "backend/app/services/design/bearing_capacity.py",
+    "bytes": 4915,
+    "sha256": "a64f057a288711e10c873b13d2e0170c35a60721f68a56cc2e230c7ecf57be44"
+  },
+  {
+    "path": "backend/app/services/design/building_generator.py",
+    "bytes": 4208,
+    "sha256": "43906dfbd1f71fc2651c5a7cca754f81c92140352ffa88951a7a0bd3ac5c898d"
+  },
+  {
+    "path": "backend/app/services/design/cad_frame.py",
+    "bytes": 4152,
+    "sha256": "27a7b9ed1c4f6b94a7e51e94b6978862ba97508b6ba4af628897ddc2e2fb53d9"
+  },
+  {
+    "path": "backend/app/services/design/connection_inputs.py",
+    "bytes": 11356,
+    "sha256": "0740f23763084af8140ec8850afa6a2111656702c54f5c0d6fdb2a56769edbce"
+  },
+  {
+    "path": "backend/app/services/design/coupled_floor.py",
+    "bytes": 12674,
+    "sha256": "5b77d33a62cfedb0568f0102baeafe9ca9808d07cf1056f63b3dcb1fbd0db0b0"
+  },
+  {
+    "path": "backend/app/services/design/coupled_ritz.py",
+    "bytes": 2635,
+    "sha256": "4f76efb701c186cdfeec2465e3d5d784990b39f7405dda6a9db5160419e28172"
+  },
+  {
+    "path": "backend/app/services/design/demand_transport.py",
+    "bytes": 2403,
+    "sha256": "b5eb52c7c3fab45c1738b054ea96ebe7ac70dbce256cda272b3774fe1e4950c6"
+  },
+  {
+    "path": "backend/app/services/design/design_review.py",
+    "bytes": 2252,
+    "sha256": "10044b436894e5623c1c762ae6f0c212e485f670b3238182129ba8238d170476"
+  },
+  {
+    "path": "backend/app/services/design/design_validator.py",
+    "bytes": 14724,
+    "sha256": "da9ad80c74f383db4ba4893e419424583a55a6c764056ca0d6550339da5bba8f"
+  },
+  {
+    "path": "backend/app/services/design/drawing_cad.py",
+    "bytes": 10771,
+    "sha256": "b2a1263bfeb54e09e8651f71be77fe18a9ee4a19b533e8ab36cd7a84e79a0a3e"
+  },
+  {
+    "path": "backend/app/services/design/drawing_review.py",
+    "bytes": 8359,
+    "sha256": "5bf3ff4aab387f96252dc0e8958cabffb6ee60e739cc89ea9e927359e2576247"
+  },
+  {
+    "path": "backend/app/services/design/eccentric_frame.py",
+    "bytes": 2501,
+    "sha256": "01df64fb95364c4c49af8a3b7812983784450aca0c23ce8b108f4b7a9db93c8e"
+  },
+  {
+    "path": "backend/app/services/design/editable_model.py",
+    "bytes": 16602,
+    "sha256": "c1389e31dd7f2e4aff58148755f806b36b6dce03b01b5be709c8e958e715625f"
+  },
+  {
+    "path": "backend/app/services/design/elastic_frame.py",
+    "bytes": 20182,
+    "sha256": "49e0ab3a507beb6f6c972022c7ac45e1764ab941d8e1d611d9ca9f5a013e8b49"
+  },
+  {
+    "path": "backend/app/services/design/elastic_settlement.py",
+    "bytes": 8992,
+    "sha256": "2da87ef8fa234d51ea7ef1f07bd3f3e12b7f6d8d2da2555878988d0582d8ae0b"
+  },
+  {
+    "path": "backend/app/services/design/elevation_profile.py",
+    "bytes": 7640,
+    "sha256": "086633db7fca6bde9db6fde58478cf6531fc6c46a428dadeffd4125bac85d15e"
+  },
+  {
+    "path": "backend/app/services/design/engineering_codes.py",
+    "bytes": 6452,
+    "sha256": "69d480e1eefa334bd335a177d31feb387c9a8683b4a1e0496eb3c4e4544d60b6"
+  },
+  {
+    "path": "backend/app/services/design/floor_transfer.py",
+    "bytes": 4500,
+    "sha256": "932ea26c89907902b0b9e9492955ccd98bf158b3c634d5195e9d3aaa47c5eea4"
+  },
+  {
+    "path": "backend/app/services/design/flyover_generator.py",
+    "bytes": 12972,
+    "sha256": "2186106c6425f2be5f33088733f2830d3404e5c1fa8e7c13578fd3f4f795c766"
+  },
+  {
+    "path": "backend/app/services/design/footing_bearing.py",
+    "bytes": 1807,
+    "sha256": "cd451f8a18e267d646697452827c443706bae3c67e65d39521bfec5bc8b1ec48"
+  },
+  {
+    "path": "backend/app/services/design/footing_flexure.py",
+    "bytes": 9326,
+    "sha256": "aab704d6649eaff2064914a99d58073daf8f4180c2023863924b159287306bff"
+  },
+  {
+    "path": "backend/app/services/design/foundation_interface.py",
+    "bytes": 14293,
+    "sha256": "51883af7bc4eeaea9aac0ad3ca1f08a720dee5be9dd41c83750f1fdc93a806cc"
+  },
+  {
+    "path": "backend/app/services/design/foundation_system.py",
+    "bytes": 23284,
+    "sha256": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008"
+  },
+  {
+    "path": "backend/app/services/design/frame_loads.py",
+    "bytes": 5122,
+    "sha256": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b"
+  },
+  {
+    "path": "backend/app/services/design/generation_cache.py",
+    "bytes": 1271,
+    "sha256": "4acbe4c13f49a861cefbfed9c3757265bf2bf625bd39260f3e9e8fe93128011b"
+  },
+  {
+    "path": "backend/app/services/design/geometry_metadata.py",
+    "bytes": 975,
+    "sha256": "d5b7eabe9663564ecf92c187552da7d3853d3271bf11bb1edb5b7e010fca5964"
+  },
+  {
+    "path": "backend/app/services/design/geometry_simplify.py",
+    "bytes": 2249,
+    "sha256": "b2c2cde2551bb3baeaeb0bf5e441801ea6f0a7e4ab57e00422a4a62ca821836e"
+  },
+  {
+    "path": "backend/app/services/design/geometry_utils.py",
+    "bytes": 2360,
+    "sha256": "ed1bf3d25785b04e6fc4a0561d39c3b7b85c5905dadd9339ac053103134a5cef"
+  },
+  {
+    "path": "backend/app/services/design/gravity_frame.py",
+    "bytes": 2301,
+    "sha256": "5e1f0449b1f8a78d6e6d14a3658c762eb26b794aa986ca9b4d9f02fcd4c242c9"
+  },
+  {
+    "path": "backend/app/services/design/opensees_benchmark.py",
+    "bytes": 10935,
+    "sha256": "a02057e24c5495a1cc9226d936d9963d84eb7ee4d9847f0120addabfb2c1de8f"
+  },
+  {
+    "path": "backend/app/services/design/physical_column.py",
+    "bytes": 6052,
+    "sha256": "56dfe555735c8b5bda559e4587ec672665b7b8277f08dbedb66d8d0845cca5a2"
+  },
+  {
+    "path": "backend/app/services/design/physical_frame.py",
+    "bytes": 16368,
+    "sha256": "8df52a27154fabd0e214c1a4b25161f565b7a94594199ac33c77982ef7a32672"
+  },
+  {
+    "path": "backend/app/services/design/pipeline_generator.py",
+    "bytes": 3956,
+    "sha256": "69b895f6a81bd6e9f76fcbac4473f88bb5173efd44484edb7a9b9f7d3af8e26d"
+  },
+  {
+    "path": "backend/app/services/design/planned_building.py",
+    "bytes": 4321,
+    "sha256": "8f9555cca0b56037c31676630d34c678dda74cbdb7a1ad2828805bd40b2426ec"
+  },
+  {
+    "path": "backend/app/services/design/plate_contact.py",
+    "bytes": 5459,
+    "sha256": "529e0b2a6fce461ab931657de9a1aeacd5f3b96c519f7fff9a206e8484004ea1"
+  },
+  {
+    "path": "backend/app/services/design/platform_attachments.py",
+    "bytes": 9571,
+    "sha256": "96c66a840db294ac4f6176cf2d825cbedbd84e984f442c7e30670956beb5b93e"
+  },
+  {
+    "path": "backend/app/services/design/rc_flexure.py",
+    "bytes": 9077,
+    "sha256": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd"
+  },
+  {
+    "path": "backend/app/services/design/rectangular_bearing.py",
+    "bytes": 5584,
+    "sha256": "7752afca846d94cdc34654333267f3ed16b092759f1e0df84e4536739c2a7567"
+  },
+  {
+    "path": "backend/app/services/design/road_generator.py",
+    "bytes": 10970,
+    "sha256": "3bcae67b77248338988794f33e47617cf83bd3e07100bb030e9bdd21cbb974b1"
+  },
+  {
+    "path": "backend/app/services/design/saved_result_view.py",
+    "bytes": 5963,
+    "sha256": "a18427c600c4313169ad46d0e9f2fdd11268570473a1102bea5d962cf12954f9"
+  },
+  {
+    "path": "backend/app/services/design/scenario_summary.py",
+    "bytes": 11097,
+    "sha256": "f0f205cf755d2019f474b4b2fad525d792fe3f83358c1debe05b55c1bfe7f0c2"
+  },
+  {
+    "path": "backend/app/services/design/slab_transfer.py",
+    "bytes": 14855,
+    "sha256": "f3fc1f999cea372639468c71d0e6f3d18fde81c58fcbfdaaba93bb68a0cf1192"
+  },
+  {
+    "path": "backend/app/services/design/soil_contact.py",
+    "bytes": 4751,
+    "sha256": "ff4d27d21c26692db4e4c007c5fcb80413908fe5be65d56b3b38208da0c1a599"
+  },
+  {
+    "path": "backend/app/services/design/spatial_frame.py",
+    "bytes": 14373,
+    "sha256": "0c601a02359044789d1ed9a80fc54905946b69bd04d0121e24869e42b0ae9e42"
+  },
+  {
+    "path": "backend/app/services/design/spatial_review.py",
+    "bytes": 4861,
+    "sha256": "f264aaa830aebedc0b2c71d47af9e63aa384dbae3c0d53efa162e52737238a22"
+  },
+  {
+    "path": "backend/app/services/design/structural_layout.py",
+    "bytes": 5804,
+    "sha256": "79d25ecef86a6a17365c046dd970ee8c19a6ab93de06114b931d23b74e91a63a"
+  },
+  {
+    "path": "backend/app/services/design/unequal_frame.py",
+    "bytes": 8510,
+    "sha256": "fe05ee4acd8218b49ad490c8683518649103b314e0589fd577e3ede3bfb150bb"
+  },
+  {
+    "path": "backend/app/services/design/validation_schemas.py",
+    "bytes": 947,
+    "sha256": "93f2e99bcdc0136469d20f5e8bbc8118ff37dd4ef2008244dc36169d6b2242c4"
+  },
+  {
+    "path": "backend/app/services/exports/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/exports/assets/struvocivil-main-light.png",
+    "bytes": 22241,
+    "sha256": "5ce9a8a81c3e349cf66b28c3abfc8a34d9be6a828d47a57a41163d655116bcb5"
+  },
+  {
+    "path": "backend/app/services/exports/csv_export.py",
+    "bytes": 853,
+    "sha256": "27a8f5120037f4a8f86f3d2942beec3fa39bf69a30196e6a9e4c89d55e9ac051"
+  },
+  {
+    "path": "backend/app/services/exports/geojson_export.py",
+    "bytes": 765,
+    "sha256": "c3c5a4c72acc04a58c9dc9c310dac896399ae69b68f9216f837787df603a84b8"
+  },
+  {
+    "path": "backend/app/services/exports/gltf_export.py",
+    "bytes": 3729,
+    "sha256": "e6f27169139de25a0b14cf96f7a64c0ace23ab4a5a77ac5002c8ff8ca5af79c8"
+  },
+  {
+    "path": "backend/app/services/exports/pdf_report.py",
+    "bytes": 17576,
+    "sha256": "40e81661bb2875be08af520a54d3453ad136247b44a5ddc52318e36eb439838e"
+  },
+  {
+    "path": "backend/app/services/generation_telemetry.py",
+    "bytes": 1303,
+    "sha256": "790ebb892d1639fdfc2c2ea5d6d8cdb8e8741bbd34c8d3c990b3345f8dc871cf"
+  },
+  {
+    "path": "backend/app/services/geospatial/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/services/geospatial/crs.py",
+    "bytes": 2220,
+    "sha256": "94d769b302b2ee4700cc3dfaa446c19f889980a6937b33e4ba436c33d25942e3"
+  },
+  {
+    "path": "backend/app/services/geospatial/geocoding.py",
+    "bytes": 2239,
+    "sha256": "e37ebf0af622e5a0a167a0fd4ed19cc444847ac41f99b7295175992ebe1c33a9"
+  },
+  {
+    "path": "backend/app/services/geospatial/osm_overpass.py",
+    "bytes": 3632,
+    "sha256": "cf823513e3bda39cffe4b0256f3d35302ef08d73b739227b0855a94737aab5a5"
+  },
+  {
+    "path": "backend/app/services/geospatial/spatial_analysis.py",
+    "bytes": 3255,
+    "sha256": "ef1fc1db4b87a6fa0fe9956c15c8cdb090343daecfb26b96d0a01cb294675dab"
+  },
+  {
+    "path": "backend/app/services/geospatial/terrain.py",
+    "bytes": 1052,
+    "sha256": "68ae405f077a780c08623cdd9da19dcf6db9164d91e2a77d76ce109995d4c6f8"
+  },
+  {
+    "path": "backend/app/services/geospatial/tiles.py",
+    "bytes": 2877,
+    "sha256": "d606b08c915cfc261a8b1e531148e1a02d433ea0986ee94c3aef6eed0bf85fae"
+  },
+  {
+    "path": "backend/app/services/identity_links.py",
+    "bytes": 2489,
+    "sha256": "5a751181ab5c20e6c3405fe32be34bb4ff6ef9e921c11ee659c7cd824c70df75"
+  },
+  {
+    "path": "backend/app/services/job_errors.py",
+    "bytes": 2660,
+    "sha256": "789563c257788a8b3f8e462599110a78cac0f3d210689be9db4134ff0e582804"
+  },
+  {
+    "path": "backend/app/services/jobs.py",
+    "bytes": 16323,
+    "sha256": "0e9f98c126054117583b716d45ed98198b27bf6bbb68f29c84e93b2d2e6b91ad"
+  },
+  {
+    "path": "backend/app/services/private_gcs.py",
+    "bytes": 5087,
+    "sha256": "c65926c5c594d34b26832ee3c3cdb315232d6a1a086167315e6e6aea39f120fc"
+  },
+  {
+    "path": "backend/app/services/private_local.py",
+    "bytes": 4847,
+    "sha256": "4ad78fe9cf746280405b8dc8658c96e20f997c4696295300cd9d9e89a936d183"
+  },
+  {
+    "path": "backend/app/services/private_publication.py",
+    "bytes": 14537,
+    "sha256": "d130fb66c6e87ec0b71206fe1b557a2aca7be30a902b403e4efe2d6ce5003c33"
+  },
+  {
+    "path": "backend/app/services/project_validation.py",
+    "bytes": 11894,
+    "sha256": "1e25ce88f38c2522539f33400014b05f02dcd181d0c510d0dcd3bab36506fa3e"
+  },
+  {
+    "path": "backend/app/services/rate_limit.py",
+    "bytes": 5772,
+    "sha256": "652e945383c94288247d6fbf38cccf1eddc5ad61bc8a2b2133d4683d985b165b"
+  },
+  {
+    "path": "backend/app/services/recovery_policy.py",
+    "bytes": 1648,
+    "sha256": "026af76daebe0f19e292661a297ae44a5d2bff71e0817cd824d5b03557e62ad3"
+  },
+  {
+    "path": "backend/app/services/redis_recovery_gate.py",
+    "bytes": 3077,
+    "sha256": "d27045c18e6de31e4ddb6f528206946da4f19c9e5050e1344e70c2301140b75e"
+  },
+  {
+    "path": "backend/app/services/shared_limiter.py",
+    "bytes": 5264,
+    "sha256": "58b838b6e577bb50626c0c89056719b338504b77663b2a7464b12e8d5ba7c033"
+  },
+  {
+    "path": "backend/app/services/site_profiles/__init__.py",
+    "bytes": 52,
+    "sha256": "ab3afc8a8e34cc5444877e8272c1951448601be184e58bad826d139f39d91180"
+  },
+  {
+    "path": "backend/app/services/site_profiles/derivation.py",
+    "bytes": 7497,
+    "sha256": "af19a0037d8db8ff739324cda6f7ec2005abdfe87a564ff5acf17ce20b8d18cd"
+  },
+  {
+    "path": "backend/app/services/site_profiles/evidence.py",
+    "bytes": 3315,
+    "sha256": "82f29383783b2b58a70b6df74833f7859a5c3cdcd87af622b1c03d4bece0999a"
+  },
+  {
+    "path": "backend/app/services/site_profiles/retrieval.py",
+    "bytes": 9516,
+    "sha256": "7bf84fe992de67a4a6c48863de2b42af113f8a3662728bfaa2920f12f43271b7"
+  },
+  {
+    "path": "backend/app/services/site_profiles/selection.py",
+    "bytes": 4437,
+    "sha256": "c4a978973cf8ada9414fb91c7f148b57a33a576acac28dd96074ab1a36a66c18"
+  },
+  {
+    "path": "backend/app/services/site_profiles/service.py",
+    "bytes": 20875,
+    "sha256": "b96b66f06d278149c4a8ec90cf1d8081cc5284587dd2284087f9473ebb77da6b"
+  },
+  {
+    "path": "backend/app/services/sql_recovery.py",
+    "bytes": 17161,
+    "sha256": "a25a8475ea6ca29faa03341e662242fbdfac6d59cf7944050dba578e58861d09"
+  },
+  {
+    "path": "backend/app/services/storage.py",
+    "bytes": 6414,
+    "sha256": "135d78eda10226135210dacd83a0865074d0541c4b57d68cbbcb28db1bc0fa1b"
+  },
+  {
+    "path": "backend/app/services/survey/__init__.py",
+    "bytes": 42,
+    "sha256": "c348732c46739819e8acdfb2a1ada6396ad8c77ed8b62e842f3ccf6e355257ae"
+  },
+  {
+    "path": "backend/app/services/survey/alpha_raster.py",
+    "bytes": 3863,
+    "sha256": "7329c9731646e4d7d79d609f4ab6b0c2510c4fff9ec2cf386eac0619c2906550"
+  },
+  {
+    "path": "backend/app/services/survey/constants.py",
+    "bytes": 878,
+    "sha256": "9f4a2605bafde9ecc07929eef3c827929e3b2d7de6fb8f490401ccbaf25e9578"
+  },
+  {
+    "path": "backend/app/services/survey/cut_fill.py",
+    "bytes": 3940,
+    "sha256": "fea3988fd8bc30e40d36a564146d16b2515d69a12520a35b0a3c095ce8360b46"
+  },
+  {
+    "path": "backend/app/services/survey/engineering_analysis.py",
+    "bytes": 4289,
+    "sha256": "90d6043c7a6c40ac871812feb9ce2413c2acd8f4e97bb3edb9d6e5b7ff8c4313"
+  },
+  {
+    "path": "backend/app/services/survey/engineering_evidence.py",
+    "bytes": 4288,
+    "sha256": "a54e31d2410d3bc87e43d5a218dcfe7d02d91b1fc0bf08ff297c7cd76d03bf4a"
+  },
+  {
+    "path": "backend/app/services/survey/gcp_adjustment.py",
+    "bytes": 5998,
+    "sha256": "09b0e64cf5d554bfd776f188d37a41dd5a5101a60023fe9ca4297eb38b4eb4bf"
+  },
+  {
+    "path": "backend/app/services/survey/ground_resolver.py",
+    "bytes": 2401,
+    "sha256": "adc67009e427f28cd2092444952a5a21fd66c358fd4fbb829c006d194fced3e7"
+  },
+  {
+    "path": "backend/app/services/survey/import_pipeline.py",
+    "bytes": 12081,
+    "sha256": "b379597687fc1a2ecefcc09e833e670c0f13f5cb841cbfcb46486ce1d0a1d39e"
+  },
+  {
+    "path": "backend/app/services/survey/legacy_sync.py",
+    "bytes": 1252,
+    "sha256": "f76f72730e1df1f2f0349fdda64a9fccff8b96706fe009c1defc5a248ac9f89b"
+  },
+  {
+    "path": "backend/app/services/survey/mesh_export.py",
+    "bytes": 5009,
+    "sha256": "cd53899efae98a21363f1c552f1ea81453d6e0b8fb3a48b8856f0e8e7bb55e5c"
+  },
+  {
+    "path": "backend/app/services/survey/project_helpers.py",
+    "bytes": 2369,
+    "sha256": "34da471576676151de7ca10261f4d48c02951ceaa62cebc793f37e91c88ac0dc"
+  },
+  {
+    "path": "backend/app/services/survey/terrain_activation.py",
+    "bytes": 3444,
+    "sha256": "afad8441b18b1a74fb7ff059adbd66917294231134c99c90021b776666ae24e2"
+  },
+  {
+    "path": "backend/app/services/survey/terrain_capabilities.py",
+    "bytes": 472,
+    "sha256": "2608cf530698679b68b581f9bd6e2b7727bf2a5217a63dd1b293a508498bf730"
+  },
+  {
+    "path": "backend/app/services/upload_limits.py",
+    "bytes": 3768,
+    "sha256": "17951af5ef6b660cf33c40aff108c2338bb9c2016b11923b4afd9b864570217f"
+  },
+  {
+    "path": "backend/app/services/usage.py",
+    "bytes": 7822,
+    "sha256": "0c4a331f02384e983100a723c5526941814732d39f1f6b6ad8c806b67afad24a"
+  },
+  {
+    "path": "backend/app/workers/__init__.py",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend/app/workers/tasks.py",
+    "bytes": 1766,
+    "sha256": "4a6dea0b3fa04b3a1dee62593483a1f4088d9a86ec094c790170a78d3553ea3b"
+  },
+  {
+    "path": "backend/requirements.txt",
+    "bytes": 534,
+    "sha256": "f90e1b936c5001d31b8759fd726c157be095cc75a2235c55304f349a3c8637ae"
+  },
+  {
+    "path": "backend/startup_tests/test_infrastructure_readiness.py",
+    "bytes": 11548,
+    "sha256": "e469695dd8ab7ec391c310f3d89fdaec3826d2cce782324aaeaeb7746abb4eac"
+  },
+  {
+    "path": "backend/startup_tests/test_managed_firebase.py",
+    "bytes": 20260,
+    "sha256": "e48d2f9149d28c7c25e160ad291bb61e1ea949210c8f1f08a105c656b2962bb5"
+  },
+  {
+    "path": "backend/startup_tests/test_startup_security.py",
+    "bytes": 19268,
+    "sha256": "99a828e1c7427bdd91f0d9003232600a807bb34db83db456ebe2002431176364"
+  },
+  {
+    "path": "backend/tests/conftest.py",
+    "bytes": 1442,
+    "sha256": "9b226f1fba90887f2fc1904fba74111b79e4376746bcaa5ef7474583bc20bf54"
+  },
+  {
+    "path": "backend/tests/test_admin_roles_audit.py",
+    "bytes": 8005,
+    "sha256": "73db2dc90e450f007e60d7d006b4c8fdc7cd27c03711430212800437045b4353"
+  },
+  {
+    "path": "backend/tests/test_ai3d_v1.py",
+    "bytes": 20448,
+    "sha256": "519e90b5cb51557d98679379c01a0ab2120dd94879b58ba8bb7418463e78660e"
+  },
+  {
+    "path": "backend/tests/test_ai_providers.py",
+    "bytes": 5795,
+    "sha256": "4e65b6b971feb4743b437e204fc58547cb4612809daa70507cfd67cb5a7fc562"
+  },
+  {
+    "path": "backend/tests/test_alignment_geometry.py",
+    "bytes": 4902,
+    "sha256": "6ee5485ab97b0a6d9af061a6b4bf7043677a953f901330299849a4a93121b5f8"
+  },
+  {
+    "path": "backend/tests/test_analysis_capabilities.py",
+    "bytes": 5800,
+    "sha256": "8a61c6fdca1a81a6559685a84bbd57824c1bf922b71f9c00f9c41b84e8a0af40"
+  },
+  {
+    "path": "backend/tests/test_anchor_contact.py",
+    "bytes": 2957,
+    "sha256": "f53fceb8ebc06d6e55203785617692714e3faf7984c0a926e35a8d829ec15b69"
+  },
+  {
+    "path": "backend/tests/test_anchor_contact_3d.py",
+    "bytes": 3922,
+    "sha256": "76c6fb462e2977cf38dda48998a5b5d13a97b3419fbc331e3ca8aff313d82129"
+  },
+  {
+    "path": "backend/tests/test_asset_catalogue.py",
+    "bytes": 2728,
+    "sha256": "ea3a992458aa56926e58a79b16b146672a92bbeb5c659396cdaa4f31345b97f7"
+  },
+  {
+    "path": "backend/tests/test_assistant_runtime.py",
+    "bytes": 17023,
+    "sha256": "cb6b6ad680b0ee97f2d7cad474fc3faaab90a6650e55b9e16201d986e3f5b5b8"
+  },
+  {
+    "path": "backend/tests/test_assistant_ui_status.py",
+    "bytes": 1185,
+    "sha256": "c2e973cc1df366d7004f1679ee78b1af07179ca8993ca986f17e6cb3268f9a8e"
+  },
+  {
+    "path": "backend/tests/test_auth_ownership.py",
+    "bytes": 6719,
+    "sha256": "11f5fd66b03696df40ce78b3b6e73c6007016f83b2e0baa43c5c6f47a5b90a1c"
+  },
+  {
+    "path": "backend/tests/test_bearing_capacity.py",
+    "bytes": 4356,
+    "sha256": "266cc3911fd2dc06e69cac439a95d05ddc1e3b42df99d1722088593dc811fd87"
+  },
+  {
+    "path": "backend/tests/test_bearing_capacity_api.py",
+    "bytes": 1503,
+    "sha256": "fcf080b439d3b89c7bc49e9fb24798d67c93e7a2ff5b2d83ea6e37a2456774fd"
+  },
+  {
+    "path": "backend/tests/test_beta_readiness.py",
+    "bytes": 4787,
+    "sha256": "9cd54e506a196320a53ff15ed3c4ead5973bff344fc1b5d06197496f03fd9394"
+  },
+  {
+    "path": "backend/tests/test_bim_authoring.py",
+    "bytes": 13966,
+    "sha256": "c1ac6640317011c7a307451b44d7e3c28f0c32f504b505dd292e1d74d82c936c"
+  },
+  {
+    "path": "backend/tests/test_bim_foundation.py",
+    "bytes": 5624,
+    "sha256": "78066bcc05f9b17950714a36c5754282b83bae296b1566e75162082797c4566b"
+  },
+  {
+    "path": "backend/tests/test_bim_inference_profiles.py",
+    "bytes": 4787,
+    "sha256": "c0c61fd5197c4fc827cb2ce07fbe6d18877f7fa80d63c4e10e4a195a588146c6"
+  },
+  {
+    "path": "backend/tests/test_bim_live_comparison.py",
+    "bytes": 3718,
+    "sha256": "c0c1469e426dca7a7fd7cca0346ce709b46315026c903e3d14665f60e75de8d2"
+  },
+  {
+    "path": "backend/tests/test_bim_model_evaluation.py",
+    "bytes": 3327,
+    "sha256": "27464114c5c8f65cf536c94ba1411f7d6bd42998ff598c510c91287188bcfd58"
+  },
+  {
+    "path": "backend/tests/test_bim_orchestration.py",
+    "bytes": 14995,
+    "sha256": "b9023ea20e3efdee8c43e443a31507cb5df5e0ac97a4b24b355cadc740afa2ae"
+  },
+  {
+    "path": "backend/tests/test_bim_packet_projection.py",
+    "bytes": 4939,
+    "sha256": "35931cfa0e959b940ff410c150c1d12716686eca715720ed2219ebb97cd14d81"
+  },
+  {
+    "path": "backend/tests/test_bim_testing_budget.py",
+    "bytes": 3330,
+    "sha256": "8d3b9e6baff29b153a1f9d748e3b51daa211de16751b2ab0a53a36f7ffab38a3"
+  },
+  {
+    "path": "backend/tests/test_building_assistant.py",
+    "bytes": 16302,
+    "sha256": "ba16dbc260e1b9dd7dfa864726ff270301a6d1fc107474b4f8cf63871646338a"
+  },
+  {
+    "path": "backend/tests/test_building_patch_v1.py",
+    "bytes": 10062,
+    "sha256": "7d9b176a27edb32aa13ca1015ea05ae7d263c7fe051e2741faaee1c8b5ecf586"
+  },
+  {
+    "path": "backend/tests/test_building_specialist_v1.py",
+    "bytes": 16003,
+    "sha256": "eceb9bec81c1fd989672cb8d35240d949878efd2deb8254448ff15aef3f7eedf"
+  },
+  {
+    "path": "backend/tests/test_building_workspace_acceptance.py",
+    "bytes": 2781,
+    "sha256": "9d98e4eae0e16b5b671fbbbd579405b10f3e5fec7fff2255b74b84f0fdb48c22"
+  },
+  {
+    "path": "backend/tests/test_cad_frame.py",
+    "bytes": 9956,
+    "sha256": "17644df051bc23ac16aef8ab99df8173c96876399121c8deb46735f377493bb5"
+  },
+  {
+    "path": "backend/tests/test_cad_integration.py",
+    "bytes": 12257,
+    "sha256": "433e6e5624b85321c11c175eba143c65b32beab6417905c8d20ea2b97fb119a6"
+  },
+  {
+    "path": "backend/tests/test_cad_proof.py",
+    "bytes": 8172,
+    "sha256": "acb342545f0231ed1092a20b62ff586e84b5817ee0a44c9d37dcb6d4f3aa2e29"
+  },
+  {
+    "path": "backend/tests/test_cad_slab_path.py",
+    "bytes": 6689,
+    "sha256": "45174e8f139d4ef8a6d920a5d3e4609f87e8eac5602a5cb3edfb68b7b043e799"
+  },
+  {
+    "path": "backend/tests/test_cad_soil.py",
+    "bytes": 2278,
+    "sha256": "54b190f7a1faf932c4e6d9b9cf8313c577243935a2f3d2f96bd87c78dce527c7"
+  },
+  {
+    "path": "backend/tests/test_cad_worker_deployment.py",
+    "bytes": 5106,
+    "sha256": "426637a007589fb8d13ed1daa475959ba57f87f7e531a1bb8b273cdd05d28172"
+  },
+  {
+    "path": "backend/tests/test_cad_workspace.py",
+    "bytes": 9889,
+    "sha256": "220ff351479f77dd696c59a678d1618a522b707ef9e96701dd7cd1e69b118bdf"
+  },
+  {
+    "path": "backend/tests/test_calculators.py",
+    "bytes": 1187,
+    "sha256": "0124393530971575277238ac0d791dd55e2a7847e94eaeb29d204b44169c4603"
+  },
+  {
+    "path": "backend/tests/test_canary_execution.py",
+    "bytes": 10845,
+    "sha256": "751c8552dfa476f7ef2bc2856fe2a0abb9a81758e814499785802d6adc96e97b"
+  },
+  {
+    "path": "backend/tests/test_civicspan.py",
+    "bytes": 748,
+    "sha256": "7c6ff9fbc8593019d74294b17c715e5d62daca93556ed84debe23e1bc60e26f5"
+  },
+  {
+    "path": "backend/tests/test_column_agent.py",
+    "bytes": 10598,
+    "sha256": "4996dfcb9ff2b398535be5b34ed6dc5242b257364c3332b7e15bec9905d65a6a"
+  },
+  {
+    "path": "backend/tests/test_composition_architecture.py",
+    "bytes": 8056,
+    "sha256": "5ff831ad100bb4256525f9ffd4f961bca1549d9ac8b873df348aba4d063ff1d2"
+  },
+  {
+    "path": "backend/tests/test_composition_export.py",
+    "bytes": 540,
+    "sha256": "76dc0d48ef0522d8c1128de9d55f1a0355518421369218b095a95935a57455db"
+  },
+  {
+    "path": "backend/tests/test_composition_migration.py",
+    "bytes": 4433,
+    "sha256": "320364b9eafcb2f0f462cd27823f1d83b234ce828dd64c1b7431d83484f3b624"
+  },
+  {
+    "path": "backend/tests/test_connection_inputs.py",
+    "bytes": 9020,
+    "sha256": "678aacb444a2e8fb7bb1c9eb1aca51f428a79c945f84a4155063e06487e7c36d"
+  },
+  {
+    "path": "backend/tests/test_cors.py",
+    "bytes": 1993,
+    "sha256": "227a1751dee50bbb45af653dd74108e6112712f2288bc19fdb46eae4d6168db4"
+  },
+  {
+    "path": "backend/tests/test_coupled_floor.py",
+    "bytes": 5711,
+    "sha256": "1b8688000d383040d5190063cd8cf8fde9c2d023bd4c81e5364367bb19873cfa"
+  },
+  {
+    "path": "backend/tests/test_demand_transport.py",
+    "bytes": 1145,
+    "sha256": "4221486e7684fd9f4962f11f33061ff250a505628cf08c4d9fd4644e9b84fce4"
+  },
+  {
+    "path": "backend/tests/test_deployment.py",
+    "bytes": 1812,
+    "sha256": "4c15a9dd4363c6d637d09155d934e31c4c7100d34c4c0398afd335cc1bc1f4e3"
+  },
+  {
+    "path": "backend/tests/test_design_planner.py",
+    "bytes": 6962,
+    "sha256": "8cd0c9a8984d137e72a96f2c44ae54946a72afaf44eb4f1cf2d02426e5a13725"
+  },
+  {
+    "path": "backend/tests/test_design_validator.py",
+    "bytes": 4263,
+    "sha256": "7f73670673450d78fc85274fca1aa53e07869e7da13770916b1d3c763cfa5fe0"
+  },
+  {
+    "path": "backend/tests/test_drawing_cad.py",
+    "bytes": 7777,
+    "sha256": "6060c26ad1a764d91856af68fef658279a7db5f4283eb0952073b8785676508b"
+  },
+  {
+    "path": "backend/tests/test_drawing_strength.py",
+    "bytes": 9111,
+    "sha256": "a1b268e06a66b9fb42c4c90b91585173482176365874f9b799f14784ececc8f4"
+  },
+  {
+    "path": "backend/tests/test_durability_readiness.py",
+    "bytes": 8419,
+    "sha256": "d95f51be0b9bbfe6e90a78ab4a9b760435445db68453e26c1363e83906f40db7"
+  },
+  {
+    "path": "backend/tests/test_eccentric_frame.py",
+    "bytes": 6777,
+    "sha256": "793662f1e50b1ca2464bb777a30e190ab3b5794c552b8939cfe67e96d254f952"
+  },
+  {
+    "path": "backend/tests/test_elastic_frame.py",
+    "bytes": 5249,
+    "sha256": "8f8e1bb465bc405c4f1d62c165a70fc5640db8843d89ccfd889278c002c5f84e"
+  },
+  {
+    "path": "backend/tests/test_elastic_settlement.py",
+    "bytes": 5249,
+    "sha256": "a977385a97829e82c8750f1f416c09bd3b6f66a3359986df14a4bae7e49e903f"
+  },
+  {
+    "path": "backend/tests/test_elevation_profile.py",
+    "bytes": 5210,
+    "sha256": "05f6948e5cb8904c31b32cadabb507125d60f6a49404184edb94316ba12e6321"
+  },
+  {
+    "path": "backend/tests/test_engineering_analysis.py",
+    "bytes": 2451,
+    "sha256": "fee198f945a5d00bb44a49feaeaf07975ba13a7244f472b74ea1f0d8394f5c5c"
+  },
+  {
+    "path": "backend/tests/test_engineering_api.py",
+    "bytes": 8225,
+    "sha256": "be7eae011499feaa68128303bb39438bfd70eb98b67f6275379d257ed8fd4739"
+  },
+  {
+    "path": "backend/tests/test_engineering_credentials.py",
+    "bytes": 751,
+    "sha256": "e556a7cdaeb2693a1a81713545d623ab8f2b4df1944729b045ccd1b083573371"
+  },
+  {
+    "path": "backend/tests/test_engineering_evidence.py",
+    "bytes": 2334,
+    "sha256": "796fd211235f30b60865ebf0322d368cf0131695222bea7b6c7f053dd2b7ef29"
+  },
+  {
+    "path": "backend/tests/test_engineering_guidance.py",
+    "bytes": 5907,
+    "sha256": "621a5a3fbc6bd58091ef170858bf6698a50615be21817617cff936f1ba5f2b72"
+  },
+  {
+    "path": "backend/tests/test_firebase_auth.py",
+    "bytes": 15511,
+    "sha256": "41c03b498c9e2b8dedda63f0980ca6675324c6ecf2f026abc4db805aeeedf39a"
+  },
+  {
+    "path": "backend/tests/test_firebase_keyless_gate.py",
+    "bytes": 3495,
+    "sha256": "f97e533b852f1a29128eb46624927997b0664fb3d08f252f6019165d7571b241"
+  },
+  {
+    "path": "backend/tests/test_floor_transfer.py",
+    "bytes": 3268,
+    "sha256": "5f00ba3bfdaba5320c7923f9f94dc8eb815c7c584cfc4aea29cc1edeaa55862e"
+  },
+  {
+    "path": "backend/tests/test_flow_stabilization.py",
+    "bytes": 14535,
+    "sha256": "871c2c07b35034c3e7595ab7dea266fb25e59ba059676f92b35a0c748d2f6942"
+  },
+  {
+    "path": "backend/tests/test_footing_bearing.py",
+    "bytes": 2049,
+    "sha256": "8d51a55c313405f3c957c4345ca35abb7bb6aae99148524a96b5909e24edf5e4"
+  },
+  {
+    "path": "backend/tests/test_footing_flexure.py",
+    "bytes": 4449,
+    "sha256": "464d948ca66c3928f11ea02580430c4ce0358d9d233247a301e872c2c6e3ec96"
+  },
+  {
+    "path": "backend/tests/test_footing_flexure_api.py",
+    "bytes": 1646,
+    "sha256": "64f4f0b27bc7044baddb738d40ed867f35f9fec8025874b8ab9893e217ca8228"
+  },
+  {
+    "path": "backend/tests/test_footing_transport.py",
+    "bytes": 3108,
+    "sha256": "b3aa14c5dfcfd8c3c5bb151d6e7147529aec8d88c99158d6ef85d1eb8d547e2b"
+  },
+  {
+    "path": "backend/tests/test_foundation_interface.py",
+    "bytes": 9544,
+    "sha256": "c3e7568b2a0b5b123bee7720acc0daa1c679a2d757127cc2f3c45a202113051d"
+  },
+  {
+    "path": "backend/tests/test_foundation_production_safety.py",
+    "bytes": 5670,
+    "sha256": "d4074b38ca6b614bbd311ad44a545f146391262a8e767f72453cafc022f6086a"
+  },
+  {
+    "path": "backend/tests/test_foundation_system.py",
+    "bytes": 6212,
+    "sha256": "163620611f88822cebba4eda774bc4224cb625216a416ae16ec1220ef38ae717"
+  },
+  {
+    "path": "backend/tests/test_foundation_system_api.py",
+    "bytes": 3934,
+    "sha256": "bdbc74ed46be56639eeb2f8587c3924dde17d3cdd26478e6a774bd7dc885b018"
+  },
+  {
+    "path": "backend/tests/test_foundation_visual_hardening.py",
+    "bytes": 1688,
+    "sha256": "6f600f00b5746f4ddf6530924afeaf8ca70c33ffa98757271af78089e1e0d66c"
+  },
+  {
+    "path": "backend/tests/test_geoai_core_v1.py",
+    "bytes": 9618,
+    "sha256": "cb6f28e0008969d78cc087bb3e0fb8fffc1bebef3cdf6cf131a7b00ca8b1dd52"
+  },
+  {
+    "path": "backend/tests/test_geoai_evals.py",
+    "bytes": 16743,
+    "sha256": "c79c41aec7e101a60cf5dfd264ececca528befb01ef68ec98b9ac3d91977c913"
+  },
+  {
+    "path": "backend/tests/test_geoai_grounding.py",
+    "bytes": 5705,
+    "sha256": "6c9d13fc771e8af67dd5b7cd10ebda17ca34312c875313e4618722a3990c00b3"
+  },
+  {
+    "path": "backend/tests/test_geoai_metadata.py",
+    "bytes": 5039,
+    "sha256": "ca1518f8240aef787a911788fe695ddd57ca82d52c6e51fdf7669724450d5591"
+  },
+  {
+    "path": "backend/tests/test_geoai_pilot_corrections.py",
+    "bytes": 8434,
+    "sha256": "0b6a759ee6dd51566d473cad36f5b3e6094d54458aa7cd9e56633a7eb4865761"
+  },
+  {
+    "path": "backend/tests/test_gravity_frame.py",
+    "bytes": 8347,
+    "sha256": "2907e3bb82d38e90bf00bf5b673feb5c64b089c1f455194df87b824210c0c926"
+  },
+  {
+    "path": "backend/tests/test_industrial_platform.py",
+    "bytes": 5881,
+    "sha256": "bed837752ac2048fff082ad019466bc8aeb8da87c9a90d00fb931367f52432c1"
+  },
+  {
+    "path": "backend/tests/test_job_reliability.py",
+    "bytes": 5220,
+    "sha256": "d6087358f0b41e57cdf9d4c41445005fba9123d5f0f81ec268e5eff879311bee"
+  },
+  {
+    "path": "backend/tests/test_live_ai3d_capture.py",
+    "bytes": 4028,
+    "sha256": "c164b05f376589eb3ea54666bc38664fb2e3c4326d6f7480a379332c998032c9"
+  },
+  {
+    "path": "backend/tests/test_migrations.py",
+    "bytes": 2763,
+    "sha256": "812b4bb29c296a66d10fcb45098dd9071c912ba1d1e6cfcee82e95505d6569fe"
+  },
+  {
+    "path": "backend/tests/test_model_revisions.py",
+    "bytes": 6289,
+    "sha256": "ec50d88f559f4e73ece93a86cb75fb49832ecaa985d5c9014445f72a0df45bae"
+  },
+  {
+    "path": "backend/tests/test_model_router.py",
+    "bytes": 2171,
+    "sha256": "1d40f9c7d7e3fbfe5d676a0d88a64b8513056b74b98b06582043bd6d86ec989e"
+  },
+  {
+    "path": "backend/tests/test_nebius_configuration.py",
+    "bytes": 5908,
+    "sha256": "0ff44852edd99b2f66d74edac157f084c9049bd8aa6e951c05f657832f1708ba"
+  },
+  {
+    "path": "backend/tests/test_nebius_diagnostics.py",
+    "bytes": 3257,
+    "sha256": "3ed9949a01ded586ee6ca7c12ab21ad39d594764772213b1a1997995d77703b1"
+  },
+  {
+    "path": "backend/tests/test_nebius_env_precedence.py",
+    "bytes": 2333,
+    "sha256": "fd5493493b8157f3895af7779c6d923828408dec62a547a9f420161f7bcf2b1a"
+  },
+  {
+    "path": "backend/tests/test_neutral_projects.py",
+    "bytes": 3233,
+    "sha256": "501376eac6800b8eee60727b7e1917bcf095a2c8853ead2570366950161f28da"
+  },
+  {
+    "path": "backend/tests/test_observability.py",
+    "bytes": 1743,
+    "sha256": "e1d93f6ef8be8e8c005cdf747f0e611a7e73fd79b63c3719c787aa5594f7ad06"
+  },
+  {
+    "path": "backend/tests/test_offline_platform.py",
+    "bytes": 7994,
+    "sha256": "56edfd781657eb13bf20b1772c956507d1dfaeecaca0ead8c25d259a623c3c44"
+  },
+  {
+    "path": "backend/tests/test_opensees_api.py",
+    "bytes": 3611,
+    "sha256": "a7027bae6f4d29e499526b9378751012b748704affe08a27d73dd96bd2c8b674"
+  },
+  {
+    "path": "backend/tests/test_opensees_benchmark.py",
+    "bytes": 5442,
+    "sha256": "bebd2444260146dea61c751d0cd4668f2b40f869ace71546a1d359d742e7885c"
+  },
+  {
+    "path": "backend/tests/test_physical_column.py",
+    "bytes": 8410,
+    "sha256": "11ae290711c18ab0530742c92755813b572809fb4886f3305f5a847b3a6a1c4f"
+  },
+  {
+    "path": "backend/tests/test_physical_frame.py",
+    "bytes": 7813,
+    "sha256": "a0fe918e0b0b7e80017bca4af8486a8653573e562be5ac8ac0bfee5cd317aa98"
+  },
+  {
+    "path": "backend/tests/test_plate_contact.py",
+    "bytes": 3845,
+    "sha256": "50eda79a364e274537ab2138fa790868743269b83d44605d79940d97e46a1ce4"
+  },
+  {
+    "path": "backend/tests/test_platform_attachments.py",
+    "bytes": 4979,
+    "sha256": "23c4c5d093794a3fc90b8921286999cf167acea157772e8c205908ba15d1c871"
+  },
+  {
+    "path": "backend/tests/test_platform_demo_provider.py",
+    "bytes": 1031,
+    "sha256": "33734541ceebad07885adea5cb9afb0570e3ff797ff4bdda61df295a7a4018c4"
+  },
+  {
+    "path": "backend/tests/test_private_beta_security.py",
+    "bytes": 11321,
+    "sha256": "5490ba9a35e7d628818f768a99f519dd5158e24aa2bdb77a2a8cde07a14b2301"
+  },
+  {
+    "path": "backend/tests/test_project_folders.py",
+    "bytes": 3383,
+    "sha256": "4ebde49d458917d32825680fb0daba474f291a0a1179391b3061d3a5ac5829b4"
+  },
+  {
+    "path": "backend/tests/test_project_validation.py",
+    "bytes": 1544,
+    "sha256": "82ae381b1aec41483f627269620aec62f6c229445e64bc272598dff3bf0e1e8b"
+  },
+  {
+    "path": "backend/tests/test_provisional_models.py",
+    "bytes": 5248,
+    "sha256": "11b9fed8f68a8d0530c2ff59ec0bd1c9adc92632ed7fbbf92d5d2fff91934339"
+  },
+  {
+    "path": "backend/tests/test_rc_flexure.py",
+    "bytes": 3618,
+    "sha256": "a0d5918bcdad1b01be2872d47bda2ff947a122d36ae1fe12ffe30d386abed968"
+  },
+  {
+    "path": "backend/tests/test_rc_flexure_api.py",
+    "bytes": 1437,
+    "sha256": "28b8349fd7f405dae039ff9b3b4f628e5d88af46ac0de56430d78519c850f662"
+  },
+  {
+    "path": "backend/tests/test_rectangular_bearing.py",
+    "bytes": 3670,
+    "sha256": "28a4ab2b8ac2960908807e35379c80fa7b5df721122b7a0d8b58d80aa95ec64d"
+  },
+  {
+    "path": "backend/tests/test_rectangular_bearing_api.py",
+    "bytes": 1374,
+    "sha256": "c4d6eecda0b29309d2f5a1c9ef4b3a7297c265b256ef30f4444b47e5d795abfd"
+  },
+  {
+    "path": "backend/tests/test_release_clean_boundary.py",
+    "bytes": 1261,
+    "sha256": "20e1da2845ad9a17f2994d6b88e979dabb60a9aaa3998bb90d4f8d8f1ae1113a"
+  },
+  {
+    "path": "backend/tests/test_release_phase_b.py",
+    "bytes": 9650,
+    "sha256": "01e9baa30571c3b4bd2fbe7095b1edbeba59744669354ce58663c22f0b2556d4"
+  },
+  {
+    "path": "backend/tests/test_runtime_diagnostics.py",
+    "bytes": 5654,
+    "sha256": "dce1630a67dbbc15a0299628d2d7cc989ee46e194b82c9d43502e83a4d818b7f"
+  },
+  {
+    "path": "backend/tests/test_runtime_hardening.py",
+    "bytes": 8504,
+    "sha256": "efc01b893a4835546659d3894a17abf38332303160f9245eba07db94db1789fa"
+  },
+  {
+    "path": "backend/tests/test_scenario_summary.py",
+    "bytes": 7610,
+    "sha256": "2eaabe583c1dddf7cc6ccb976aaecb5a2381f7bfdc4ec1dbb28c5e0dad9985ac"
+  },
+  {
+    "path": "backend/tests/test_security_release.py",
+    "bytes": 11659,
+    "sha256": "9ff04f7d31c880cdf57a7fc2b9889030c67a9782f14c37959290d58490195a5a"
+  },
+  {
+    "path": "backend/tests/test_site_assistant.py",
+    "bytes": 13123,
+    "sha256": "8c178c7ab2958174a84076789e573afa5ec724ee3521bf24c0c88e3092c0aae4"
+  },
+  {
+    "path": "backend/tests/test_site_assistant_quota.py",
+    "bytes": 11924,
+    "sha256": "40ba43bfcb68b860cb6eca647dcc068481b0c43c69904702beabc492c65374e9"
+  },
+  {
+    "path": "backend/tests/test_site_workspace.py",
+    "bytes": 21523,
+    "sha256": "4261997527e29882ea92a46c83573f220d6233307a73dd5b01081b577bf8f047"
+  },
+  {
+    "path": "backend/tests/test_site_workspace_migration.py",
+    "bytes": 2515,
+    "sha256": "31c79ae9f5e807188e3290deebbacd07481c8c734a8363bf3596a99e48d88380"
+  },
+  {
+    "path": "backend/tests/test_slab_transfer.py",
+    "bytes": 8168,
+    "sha256": "a2465e0c6dad16d036772f0ba8f8be27a3594925b07647537a0ba5dc7e4ad5da"
+  },
+  {
+    "path": "backend/tests/test_smoke.py",
+    "bytes": 3440,
+    "sha256": "83ff691f7423d3b50eb170eeb1e607edff8cf0d45f96190cfe15e3aed10b2765"
+  },
+  {
+    "path": "backend/tests/test_soil_contact.py",
+    "bytes": 2707,
+    "sha256": "77c91bbd2ffa92361cd966f1555c1ffef720bce3ac42a716132f079e5e075e20"
+  },
+  {
+    "path": "backend/tests/test_soil_contact_api.py",
+    "bytes": 1594,
+    "sha256": "a416a139c41f2a75e9a6a20026917c717c964dd6d8c4321b8d96df5c23f06b3b"
+  },
+  {
+    "path": "backend/tests/test_soil_profile_api.py",
+    "bytes": 3065,
+    "sha256": "3ba26d42322b3fcfa29d137e5cd591d963b956bde9420b930ab50dae73357507"
+  },
+  {
+    "path": "backend/tests/test_spatial_frame.py",
+    "bytes": 7790,
+    "sha256": "4d2898a53e20473b49799c0c2aff7d46db7cffd7580bcafba2c099fdce2178be"
+  },
+  {
+    "path": "backend/tests/test_stage1_contracts.py",
+    "bytes": 6041,
+    "sha256": "5dbdfb8943bcfa2be1eae74d6011b2e1871e828a9421c22d2a3e3c212032659b"
+  },
+  {
+    "path": "backend/tests/test_stage1_storage.py",
+    "bytes": 9972,
+    "sha256": "fda2f98ed189bf6d2a12a4cd560bf42b1a55c51085d9258502ded8b2f68ad7ba"
+  },
+  {
+    "path": "backend/tests/test_storage.py",
+    "bytes": 2259,
+    "sha256": "a127efc3e608cf2b780da35f7cfc33945a86f972cf0ceee5690977deebb3d5e8"
+  },
+  {
+    "path": "backend/tests/test_structural_layout.py",
+    "bytes": 5390,
+    "sha256": "a5ffdbd69cffa23e3e26aa419c759291e8670e8e42973c2d95ae23d5dd75b238"
+  },
+  {
+    "path": "backend/tests/test_supervised_beam.py",
+    "bytes": 5330,
+    "sha256": "57498371204260150ef0fe911a2296cc2ec09305a3127fae2fe589f8a28846eb"
+  },
+  {
+    "path": "backend/tests/test_supervised_primitive.py",
+    "bytes": 5494,
+    "sha256": "2872c3bc1e45c1ff4bb3222f52b2b3a4b90bea4b6f505341edda001d4176fc9f"
+  },
+  {
+    "path": "backend/tests/test_survey_import.py",
+    "bytes": 1324,
+    "sha256": "55cc476f60e6fccd93e7e31655ab74709a8d3428db529e6305aea80a5451139c"
+  },
+  {
+    "path": "backend/tests/test_unequal_frame.py",
+    "bytes": 5447,
+    "sha256": "8e88eb9c9a7c95ed4666100582d748561a53887b99cd58081b07f637e42db111"
+  },
+  {
+    "path": "backend/tests/test_unequal_gravity.py",
+    "bytes": 6619,
+    "sha256": "68b4c3cad687e1e02a0faec6e309680c27597b26ae8a98e3e1eca89e3414d1a1"
+  },
+  {
+    "path": "backend/tests/test_usage_limits.py",
+    "bytes": 7362,
+    "sha256": "88f893c59470f88a4fada77d84b23aeb0049363ec1a9496e915952bf4c842bfc"
+  },
+  {
+    "path": "backend/tests/test_workspace_assistant.py",
+    "bytes": 6577,
+    "sha256": "03a3e2ae32a45172c2a3aeea430b21b9ebcec3fdd20449b3e70c374ba6f982ad"
+  },
+  {
+    "path": "docs/release-phase-c/application-qualification/postgres-application-results.json",
+    "bytes": 10356,
+    "sha256": "d8c8c9001c6bd3ec8ddc9ca3c9cefde9c23044ec31281330a4a884c3568287b3"
+  },
+  {
+    "path": "docs/release-phase-c/application-qualification/postgres-role-results.json",
+    "bytes": 3757,
+    "sha256": "30a854efa228fc8650eddf6627f2a16beb7a30323677be0bd8dd13d77dc7672b"
+  },
+  {
+    "path": "docs/release-phase-c/application-qualification/report.md",
+    "bytes": 6860,
+    "sha256": "fb386dbe5e6dbea651a2b49307dd4d83baa5fd905872f8c1ce62d6d976029738"
+  },
+  {
+    "path": "docs/release-phase-c/application-qualification/summary.json",
+    "bytes": 1344,
+    "sha256": "03214e8cffa5e99aca590c5d610f956de39d6b361b0c42e938c68dea9983c50c"
+  },
+  {
+    "path": "docs/release-phase-c/application-qualification/trial2-verification.json",
+    "bytes": 349,
+    "sha256": "84d2aaa25b1385c355d25ea300c3ae1158fdd310a717fde20ed69146619d8e25"
+  },
+  {
+    "path": "docs/release-phase-c/budget-pilot/compute-trial-preparation.json",
+    "bytes": 7791,
+    "sha256": "f90d5edee6d8531b4ec80f4855b6ef729f769761290f14be42e6d1730fc056e3"
+  },
+  {
+    "path": "docs/release-phase-c/budget-pilot/profile.json",
+    "bytes": 11268,
+    "sha256": "286deb3d5087ecabe1b115b272e131e1f6d3f01c33f344248c844f5dbc2777cf"
+  },
+  {
+    "path": "scripts/application_qualification_checks.py",
+    "bytes": 12648,
+    "sha256": "aab1ebb446dfa0374fe53d9f0de2f1b3351c57c133d4cc5a7f12c52cd5769d2e"
+  },
+  {
+    "path": "scripts/check_compute_trial_preparation.py",
+    "bytes": 900,
+    "sha256": "b9d7ffddb63565b378011c456b04bd84a24b1924615dedaa620e1eaec9f58c48"
+  },
+  {
+    "path": "scripts/check_recovery_sql_roles.py",
+    "bytes": 17762,
+    "sha256": "de060fffdb70ed594957fff1d975459668f37fc4dbb26b06f6aff30c1ea19ab0"
+  },
+  {
+    "path": "scripts/linux_qualification/build_bundle.py",
+    "bytes": 9009,
+    "sha256": "ab800c1299411e9b2ca1f21b574fb9ad7830ada6a2d296de274731ef89e13e55"
+  },
+  {
+    "path": "scripts/linux_qualification/database.py",
+    "bytes": 7894,
+    "sha256": "6a9c28025da55470bedeed2ba0aff52161fdf83a18229b9c0f2ebd4a0df643a8"
+  },
+  {
+    "path": "scripts/linux_qualification/fixtures.py",
+    "bytes": 14822,
+    "sha256": "e841de02de54dde8ff4d355f4bd074bac7ba48b1ce6f7efd26e0588fe896003e"
+  },
+  {
+    "path": "scripts/linux_qualification/owned_process.py",
+    "bytes": 4994,
+    "sha256": "3f370a7f5d25ce620f132c125aec07f254657e3e9d9648b186c4a457fb8dd42d"
+  },
+  {
+    "path": "scripts/linux_qualification/runner.py",
+    "bytes": 8185,
+    "sha256": "bd9100b7b8dac91a5f4b580d71078f6d1e788b6acad51ba53d891a4b4e70be99"
+  },
+  {
+    "path": "scripts/linux_qualification/suites.py",
+    "bytes": 22671,
+    "sha256": "f52da36822457a7486e9e87d7784d695198a75e30abead881fa2438a5d6307d5"
+  },
+  {
+    "path": "scripts/linux_qualification/test_owned_process.py",
+    "bytes": 4069,
+    "sha256": "087ff18822c1c8ed5592ff44c755d38f14a6e44f5bc9289a0757e623af85c3d4"
+  },
+  {
+    "path": "scripts/linux_qualification/test_preparation.py",
+    "bytes": 3590,
+    "sha256": "698f869c1b3c646fcf9f205208dcffbb9929698a64e35a6fe9b5aeb15066c2f3"
+  },
+  {
+    "path": "scripts/linux_qualification/worker.py",
+    "bytes": 10556,
+    "sha256": "158363ebb2bf0fb06df37752463346d5eb3265922a2d225cf605ddc9d8f34bfd"
+  },
+  {
+    "path": "scripts/postcommit_checks.py",
+    "bytes": 8173,
+    "sha256": "0acba8a5a67d813688b6ae09109cced940e430cdd9847e25d5497f83453b2d73"
+  },
+  {
+    "path": "scripts/private_generated_checks.py",
+    "bytes": 13518,
+    "sha256": "f0eb6ed4137b863e8e5c3af647b6df45e189a33ea1a87858af4e90ad663afa3b"
+  },
+  {
+    "path": "scripts/qualify_batch1_migrations.py",
+    "bytes": 6765,
+    "sha256": "bbe2a8a8e5cc9c470c1ebca5e25bb01fdc499dc0f6d1242d2be1472a0391a1ae"
+  },
+  {
+    "path": "scripts/run_application_postgres_qualification.py",
+    "bytes": 16031,
+    "sha256": "067aa6ea2aa04870034bc4768d2bbf9c643b074f1c971d3333e5932734ee4b1d"
+  },
+  {
+    "path": "scripts/run_application_qualification.py",
+    "bytes": 5694,
+    "sha256": "4f99bd9e9fcdfee9702688d987961a7a500f8987452cd9d9363d12eb3f97e095"
+  },
+  {
+    "path": "scripts/run_application_sql_roles.py",
+    "bytes": 2148,
+    "sha256": "1f73851329be07133aaf6bb7923dcfa3b98cfbd66957940bd3de75193ef54237"
+  },
+  {
+    "path": "scripts/test_batch1_migration.py",
+    "bytes": 2182,
+    "sha256": "a9022c08ecda6dc2f10b85be8e82beb64a25e8a4d3312fdc4fa006356f8a4924"
+  },
+  {
+    "path": "scripts/test_compute_trial_contracts.py",
+    "bytes": 7820,
+    "sha256": "28601b447fde741eeeedfc97288f8cde444100ee60b38ceeac450ee0cf6f8e8f"
+  },
+  {
+    "path": "scripts/test_saved_result_view.py",
+    "bytes": 6612,
+    "sha256": "d7d45122d34d035516c86f7d0dcd3af7b2bc4de2a717e62a1a97a1bc573659cf"
+  }
+]

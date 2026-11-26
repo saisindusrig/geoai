@@ -1,0 +1,63 @@
+{
+  "local": [
+    {
+      "file": "acl_bootstrap_v04b.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "cache_closure_v04b.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "cutoff_v2.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "gate_update.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "launch_bootstrap_v2.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "prep_unit_gate_v3.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "repair_layout.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "test_retained_contracts.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "test_v2_guards.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "test_v3_hardening.py",
+      "python_parse": "PASS"
+    },
+    {
+      "file": "linux-bash-syntax-gate.sh",
+      "CRLF": 0,
+      "bare_CR": 0,
+      "LF_only": true
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "CRLF": 0,
+      "bare_CR": 0,
+      "LF_only": true
+    }
+  ],
+  "windows_git_bash_n": "PASS_SUPPLEMENTAL",
+  "real_linux_bash_n": "PASS_REPORTED_FOR_UNCHANGED_SHELL_HASHES",
+  "required_linux_gate": "linux-bash-syntax-gate.sh",
+  "independent_linux_bash_n": "PASS_REPORTED_LINUX_X86_64_GNU_BASH_5_2_37",
+  "independent_review": "C:/Users/ADMIN/Downloads/struvocivil-trial04b-v3-linux-review.txt",
+  "independent_review_sha256": "eea8e30de6e15457701edad0d068d9a9e23ba0f99f185d85917cb3eb9be714b8",
+  "scope": "Static syntax only; no native service/APT/systemd qualification"
+}

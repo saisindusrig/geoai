@@ -1,0 +1,7 @@
+# Batch 1 local admission v1 — GO/NO-GO
+
+**GO for independent review of this local static packet. NO-GO for Ubuntu application execution or release.**
+
+The packet selects one 486-row source set: verified Batch 1 backend/other source, five explicit live harness safety revisions, `owned_process.py` and a strict wrapper. The frontend is a separate 776-file archive with package/lock, source and required non-generated public assets. All local source, manifest, mixed-file and lock negative tests pass; all seven native suites remain PENDING. The R3/R4 preservation register rehashed **39/39**, and the four Batch 1 source/manifest/lock/audit inputs rehashed **4/4** after packet creation. [Differences](DIFFERENCE-REGISTER.md), [native checklist](NATIVE-CHECKLIST.md) and [test evidence](TEST-RESULTS.json) define the exact boundary.
+
+**Execution blockers:** genuine Ubuntu 24.04 loader/import and 357-object linkage; 11 system SONAMEs and SciPy RUNPATH; exact signed PostgreSQL/PostGIS/Redis/OS closure; full migration and seven suite evidence; frontend Node/npm/browser/package tarballs and production build; owner-approved duration-capable cutoff, resources, export, cleanup and gross-cost limits. The prior [application schedule](../APPLICATION-EXECUTION-SCHEDULE.md) is a relative proposal, not approval. No infrastructure candidate was created. No cloud, installer, application or protected service ran.

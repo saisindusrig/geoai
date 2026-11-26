@@ -1,0 +1,56 @@
+{
+  "status": "PASS_SEPARATE_CORRECTION",
+  "original_file_sha256": "61ebbc6cfab054a45f5ed6b8528fd9c003be65c76886b520e038d5a4b9f87a3c",
+  "corrections": [
+    {
+      "package": "libunwind8",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "old_artifact_present": false,
+      "old_verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent",
+      "correction": "Copied pre-acquisition fields were stale. This separate overlay supersedes presence labels only; original acquisition evidence unchanged.",
+      "artifact_present": true,
+      "actual_sha256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+      "actual_bytes": 55254
+    },
+    {
+      "package": "python3-pip-whl",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "old_artifact_present": false,
+      "old_verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent",
+      "correction": "Copied pre-acquisition fields were stale. This separate overlay supersedes presence labels only; original acquisition evidence unchanged.",
+      "artifact_present": true,
+      "actual_sha256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+      "actual_bytes": 1706638
+    },
+    {
+      "package": "python3-setuptools-whl",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "old_artifact_present": false,
+      "old_verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent",
+      "correction": "Copied pre-acquisition fields were stale. This separate overlay supersedes presence labels only; original acquisition evidence unchanged.",
+      "artifact_present": true,
+      "actual_sha256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+      "actual_bytes": 716284
+    },
+    {
+      "package": "python3.12-venv",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "old_artifact_present": false,
+      "old_verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent",
+      "correction": "Copied pre-acquisition fields were stale. This separate overlay supersedes presence labels only; original acquisition evidence unchanged.",
+      "artifact_present": true,
+      "actual_sha256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+      "actual_bytes": 5684
+    },
+    {
+      "package": "strace",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "old_artifact_present": false,
+      "old_verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent",
+      "correction": "Copied pre-acquisition fields were stale. This separate overlay supersedes presence labels only; original acquisition evidence unchanged.",
+      "artifact_present": true,
+      "actual_sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "actual_bytes": 584172
+    }
+  ]
+}

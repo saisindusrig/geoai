@@ -28,26 +28,32 @@ class Generic3DExecutor:
     def apply_patch(self,model,patch):raise ValueError("GENERIC_PATCH_UNAVAILABLE")
 
 
+def candidate_components(project, scenario, spec, summary, row, version_id, *, approved=True):
+    """Shared deterministic generator/converter. No session or persistence calls."""
+    geometry=Generic3DExecutor().generate(spec,summary)
+    generated=geometry_spec_to_document(project,scenario,geometry)["components"]
+    for raw,component in zip(geometry["objects"],generated):
+        component["id"]=raw["semantic"]["id"];component["quantity"]={"included":False}
+        component["metadata"]={**raw["semantic"],"assetId":row["asset_id"],"specificationId":row["id"],"specificationHash":row["content_hash"],
+            "specificationVersion":row["version"],"designVersion":row["version"],"designHash":row["content_hash"],
+            "generatorId":"generic-3d","generatorVersion":"1",**({"approvalId":identity(version_id,"approval")} if approved else {}),
+            "siteAnalysisSummary":summary,**row["payload"]["provenance"]}
+    return generated
+
+
 def execute_approved(db,project_id,version_id,view,row):
     from app.services.assistant.proposals import ProposalService
     from app.api.routes.model_revisions import persist_revision, RevisionCreate
     spec=AI3DDesign.model_validate(row["payload"]["ai3dDesign"])
     context=view["content"]["context"]
     summary,validation=validate_saved_design(db,project_id,context,spec)
-    try:geometry=Generic3DExecutor().generate(spec,summary)
+    try:generated=candidate_components(db.get(Project,project_id),db.get(DesignScenario,int(view["content"]["contract"]["sourceScenarioId"])),spec,summary,row,version_id)
     except Exception:error(422,"GENERIC_GENERATION_FAILED","The complete design could not be built; no revision was created.")
     source=spec.source_model_revision_id
     base=db.get(ModelRevision,int(source)) if source else None
     scenario=db.get(DesignScenario,int(view["content"]["contract"]["sourceScenarioId"]))
     project=db.get(Project,project_id)
     document=deepcopy(base.document_json) if base else geometry_spec_to_document(project,scenario,{"objects":[]})
-    generated=geometry_spec_to_document(project,scenario,geometry)["components"]
-    for raw,component in zip(geometry["objects"],generated):
-        component["id"]=raw["semantic"]["id"];component["quantity"]={"included":False}
-        component["metadata"]={**raw["semantic"],"assetId":row["asset_id"],"specificationId":row["id"],"specificationHash":row["content_hash"],
-            "specificationVersion":row["version"],"designVersion":row["version"],"designHash":row["content_hash"],
-            "generatorId":"generic-3d","generatorVersion":"1","approvalId":identity(version_id,"approval"),
-            "siteAnalysisSummary":summary,**row["payload"]["provenance"]}
     if view["content"]["contract"].get("parentVersionId"):
         document["components"]=[c for c in document["components"] if c.get("metadata",{}).get("assetId")!=row["asset_id"]]
     ids={c["id"] for c in document["components"]}
@@ -67,8 +73,10 @@ def execute_approved(db,project_id,version_id,view,row):
     if not base:document["structural_layout"]={"rule_preset":{},"assumptions":["Preliminary geometry; no engineering validation."]}
     approval=owned_row(db,"proposal_approvals",project_id,identity(version_id,"approval"))
     ProposalService().assert_build_current(db,project_id,version_id,source)
+    from app.services.private_publication import post_commit_coordinator
+    publication=post_commit_coordinator(db,approval['approved_by'],project_id)
     result=persist_revision(project_id,scenario.id,RevisionCreate(base_revision_id=int(source) if source else None,document=document,source="ai_generate"),
-        db,db.get(User,approval["approved_by"]),commit=False)
+        db,db.get(User,approval["approved_by"]),commit=False,publication=publication)
     revision=db.get(ModelRevision,result["id"])
     updated=deepcopy(revision.document_json)
     generated_ids={component["id"] for component in generated}
@@ -84,5 +92,8 @@ def execute_approved(db,project_id,version_id,view,row):
         insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,asset_id=row["asset_id"],
             proposal_version_id=version_id,specification_version_id=row["id"],model_revision_id=revision.id,object_id=component["id"],component_id=component["id"],
             generator_id="generic-3d",generator_version="1",payload=meta)
-    scenario.status="completed";ProposalService().transition(db,project_id,version_id,"BUILT");db.commit()
+    scenario.status="completed";ProposalService().transition(db,project_id,version_id,"BUILT")
+    if publication:publication.prepare()
+    db.commit()
+    if publication:publication.finish()
     return {"modelRevisionId":str(revision.id),"scenarioId":revision.design_scenario_id,"status":"BUILT"}

@@ -1,0 +1,12 @@
+{
+  "date_ist": "2026-11-01",
+  "scope": "isolated local synthetic tests; no native Ubuntu execution",
+  "normal": {"tests": 12, "passed": 12, "failures": 0, "errors": 0, "skips": 0, "seconds": 0.079},
+  "optimized": {"tests": 12, "passed": 12, "failures": 0, "errors": 0, "skips": 0, "seconds": 0.088},
+  "python_ast_parse": {"files": 3, "passed": 3},
+  "negative_cases": ["PENDING native result with process exit 0 rejected", "PENDING with nonzero exit rejected", "false PASS with nonzero exit rejected", "missing ELF linkage rejected", "failed SONAME rejected", "stale Cesium destination rejected", "mismatched Cesium worker rejected", "missing Cesium source rejected", "asset catalog mismatch rejected"],
+  "current_frontend_tree": {"prebuild_gate": "BLOCKED_EXPECTED_EXISTING_DESTINATION", "postbuild_gate": "BLOCKED_EXPECTED_STALE_BYTES", "source_files": 392, "destination_files": 392, "missing_names": 57, "extra_names": 57, "common_hash_mismatches": 58},
+  "native_suites": "PENDING_NOT_RUN",
+  "frontend_build": "PENDING_NOT_RUN",
+  "openpgp_signature_recheck": "UNAVAILABLE_GIT_GPGV_WINDOWS_SANDBOX"
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+    "sha256": "0f978d5914c5c7c18fa4b02997374a1ce511436f59cce19656b3de9ac4fe6c83"
+  },
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+    "sha256": "77a829484e3db631a01e5f2b6d1fdcd4bf903fec001408de326255ffb6b42971"
+  },
+  {
+    "path": "frontend/components/model-editor/NumberField.tsx",
+    "sha256": "31df95e46b1a589471c70cf09457fa239638c8aeb24dcee1155ab10f67cc9a2b"
+  },
+  {
+    "path": "frontend/components/model-editor/NumberField.test.tsx",
+    "sha256": "d7a17f57e6c7464a279e0078e4f160b3d18e4aa18dcee9d42a4da6cdad7b339e"
+  }
+]

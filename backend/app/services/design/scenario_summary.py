@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.project_catalog import project_type_family
 from app.db.models import DesignScenario, GeneratedFile, Project, QuantityEstimate
 from app.services.storage import normalize_file_url
+from app.domain.scenario_assumptions import summary_assumptions
 
 COMPARISON_DISCLAIMER = (
     "Scenario comparison is for preliminary planning only — not final engineering approval."
@@ -155,7 +156,7 @@ def build_scenario_summary(
         "model_url": model_url or preview_url,
         "preview_url": preview_url,
         "report_url": f"/api/projects/{project.id}/exports/pdf",
-        "key_assumptions": (scenario.assumptions_json or design.get("assumptions") or [])[:5],
+        "key_assumptions": summary_assumptions(scenario.assumptions_json or design.get("assumptions")),
         "duration_months": (calc.get("timeline") or {}).get("estimated_months_medium"),
     }
 

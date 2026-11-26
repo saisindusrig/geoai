@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "normal",
+    "tests": 76,
+    "exit_code": 0,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 0.407,
+    "log": "TEST-cache-closure-v2-normal.log"
+  },
+  {
+    "mode": "optimized",
+    "tests": 76,
+    "exit_code": 0,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 0.386,
+    "log": "TEST-cache-closure-v2-optimized.log"
+  }
+]

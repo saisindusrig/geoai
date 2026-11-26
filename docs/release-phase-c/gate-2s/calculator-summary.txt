@@ -1,0 +1,12 @@
+Public Google Cloud Pricing Calculator facts, observed 24 October 2026.
+Currency: INR. Billing-account linked pricing: not selected.
+Region: Mumbai asia-south1 for SQL, Redis, GCS and Run.
+Month convention: 730 hours; no committed-use discount.
+PostgreSQL Enterprise General purpose db-standard-1: 1 vCPU, 3.75 GiB, zonal, 20 GiB SSD, 10 GiB backup.
+SQL compute/RAM INR5682.82; SSD INR391.63; backup INR92.15; displayed SQL subtotal INR6166.61.
+Memorystore for Redis Standard, 1 GiB, 730 hours: INR7707.90.
+GCS regional Standard 10 GiB: INR22.08; input Class A/B each0.03 million, displayed operations INR12.00/INR0.00; subtotal INR34.08.
+Cloud Run custom request-billed service 1CPU/2GiB min0, Mumbai, 30417 monthly requests and1second/request, serial costing: INR84.67, displayed CPU70.07 andRAM14.60, request line0.
+Artifact Registry 2GiB: INR14.40.
+Displayed total: INR14007.65 per month before tax. Rounded component sum can differ by0.01.
+This public nonbinding estimate excludes extra networking, logs, secrets, PITR growth and a restore clone. See COST-QUOTATION.md for provisional allowances, GST and interval calculations.

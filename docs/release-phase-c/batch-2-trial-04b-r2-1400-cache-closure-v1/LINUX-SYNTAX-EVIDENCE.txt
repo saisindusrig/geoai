@@ -1,0 +1,26 @@
+StruvoCivil Trial 04B r2 14:00 Linux syntax proof
+Date: 2026-10-30
+Scope: exact user-uploaded ZIP; no Google Cloud operations
+Environment:
+Linux 6.18.57 x86_64
+GNU bash, version 5.2.37(1)-release (x86_64-pc-linux-gnu)
+Candidate ZIP SHA256:
+0274b14bc099769138446dde463c96aad8c6abb2bc4ff2ee65dbfbefdf609e87  /mnt/data/struvocivil-trial04b-r2-1400-candidate.zip
+Delivery receipt SHA256:
+2b63299d34e08116d46e303cd75143bca0e1cb55412ce685d9ed6e124d273f23  /mnt/data/struvocivil-trial04b-r2-1400-delivery.json
+Exact shell files SHA256:
+56027490d75b8645d859e03b7a55625ef13f17d74349eb4fafe00eb2c44dfa40  native_probe_v04b.sh
+6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d  linux-bash-syntax-gate.sh
+Candidate root SHA256SUMS SHA256:
+9a04df7df78b8dd087219b3394963afa51f296d34ccd17f3f835e46102543e4f  SHA256SUMS
+5b84e29723b47d7bb6f8540bf0decc83c3d337d2a287ff95bed5a07b33ca139f  schedule.json
+Linux /bin/bash -n native_probe_v04b.sh:
+PASS
+Linux /bin/bash -n linux-bash-syntax-gate.sh:
+PASS
+ZIP CRC:
+No errors detected in compressed data of /mnt/data/struvocivil-trial04b-r2-1400-candidate.zip.
+Manifest checked:
+entries_ok=62 entries_failed=0
+Status: PASS for Linux Bash syntax and uploaded ZIP integrity only.
+Not a cloud launch, cost, authorization, or native Ubuntu functional acceptance.

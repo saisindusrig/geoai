@@ -1,0 +1,105 @@
+{
+  "task": "AI workflow continuation: exact Save acknowledgment",
+  "observedAtUtc": "2026-10-25T22:03:31.2079532+00:00",
+  "modifiedFiles": [
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "26c83752a77d72aae7bb785e5bc6e3749d7afbd00a7bc3c5ddbe247f4963e419"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.workflow.test.tsx",
+      "sha256": "94d0be6e6d03b6e7e026e0dc791dc67273d09e35cc0decafe0503ab98dad3324"
+    },
+    {
+      "path": "frontend/lib/revision-comparison.ts",
+      "sha256": "c1b29e40d5bf8c9f41bcc7873b3d5ba10ca4c1f2738736dea4ae72471db390f2"
+    },
+    {
+      "path": "frontend/lib/revision-comparison.test.ts",
+      "sha256": "f8de1a524bfd9d9ad88bcb0ff849c4e7bde207a503501726d8d4641ad8e0be8a"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorSaveStatus.tsx",
+      "sha256": "2137e7f763dbcf4d83a2d138bebffe5de37a84f7a50d512b2f3b00a4b3190e7b"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorSaveStatus.test.tsx",
+      "sha256": "19348dc4e0ba1320ccb890178ef798f3e2e370875660f5da761385bf7f183d20"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+      "sha256": "e4f4e948619250e8ff6521d21a4de8d96ec714398dc9ff416200c919048cb10b"
+    },
+    {
+      "path": "frontend/components/model-editor/ProfessionalModelEditor.tsx",
+      "sha256": "6eceeb7595927b300725cde4a3e9a4b5a41e4ca010c880da703e8033a3bcb9ed"
+    },
+    {
+      "path": "frontend/components/model-editor/SupervisedPrimitiveControls.tsx",
+      "sha256": "8d72ed1e79d8486300c38adb88049c8fdb58c179d98357d9cb36cc3538402ce6"
+    },
+    {
+      "path": "frontend/tsconfig.ai-workflow.json",
+      "sha256": "fd6841a498cd5f7d22f6b69ac9bde66fb999da1b1bae7347c2e6a2b42062d6a5"
+    }
+  ],
+  "confirmedDefect": {
+    "proof": "save-confirmation-before.log",
+    "expectedRegressionFailures": 5,
+    "before": "Save accepted same-project/scenario responses whose document differed from the submitted snapshot",
+    "previousPassingTests": 35
+  },
+  "implementation": [
+    "Full model/provenance equality ignores object key order but preserves array order and finite values",
+    "Save acknowledgment must have valid new ID and advancing revision number",
+    "Mismatched acknowledgment retains original/newer draft and prior base revision",
+    "Unconfirmed Save blocks retry and new AI proposal/primitive staging until explicit confirmed reload",
+    "Existing toolbar and supervised Save controls expose unconfirmed state",
+    "Undo does not resolve uncertainty about an accepted server write"
+  ],
+  "tests": {
+    "typescript": {
+      "log": "save-confirmation-types.log",
+      "command": "node node_modules/typescript/bin/tsc --project tsconfig.ai-workflow.json --noEmit --incremental false",
+      "exitCode": 0
+    },
+    "eslint": {
+      "scope": "Nine changed TS/TSX files using eslint.workflow.config.mjs",
+      "log": "save-confirmation-lint.log",
+      "warnings": 0,
+      "exitCode": 0
+    },
+    "execution": "Portable Node 24.22.1, existing frontend-guard.cjs; mocked API, no database/network/native build or browser",
+    "testCorrection": "Explicitly flush inspector mount effects before synthetic internal position-preview handoff; final affected test passes",
+    "regression": {
+      "files": 25,
+      "failed": 0,
+      "log": "save-confirmation-tests.log",
+      "command": "node node_modules/vitest/vitest.mjs run --config vitest.ai-workflow.config.mjs --configLoader=native",
+      "passed": 208
+    },
+    "finalAffected": {
+      "note": "Overlaps regression run; includes two additional cases. Not a claim of 262 unique tests.",
+      "files": 3,
+      "log": "save-confirmation-affected-final.log",
+      "passed": 54,
+      "command": "node node_modules/vitest/vitest.mjs run --config vitest.ai-workflow.config.mjs --configLoader=native hooks/useEditableModelEditor.workflow.test.tsx components/model-editor/EditorWorkflow.test.tsx components/model-editor/EditorSaveStatus.test.tsx",
+      "failed": 0
+    }
+  },
+  "preservation": {
+    "protectedData": "Not accessed/stat/hash/copied/modified; no comprehensive protected-data integrity claim",
+    "normalServicesStarted": false,
+    "selectedNonDataFilesMatched": 7,
+    "comparison": "save-confirmation-preservation.json",
+    "backendModified": false,
+    "missionControlModified": false
+  },
+  "blockers": [
+    "Legacy specialist build contract returns an already-persisted revision; no authenticated nonpersisting candidate/snapshot contract was found in the reviewed frontend contracts. Not converted or invoked. Backend work needs separate authorization.",
+    "Real backend persistence, normalization behavior, ownership and revision durability acceptance remain unverified. Any legitimate server document normalization currently fails closed for review.",
+    "Real provider inference, authenticated browser and 3D runtime acceptance remain unverified.",
+    "Full production build, cloud deployment and public launch are not qualified."
+  ],
+  "launch": "Internal runtime acceptance, public demo, engineering beta and paid platform remain BLOCKED"
+}

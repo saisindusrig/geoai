@@ -1,0 +1,4 @@
+{
+ "extends":"./tsconfig.ai-workflow.json",
+ "include":["vitest.setup.ts","hooks/useEditableModelEditor.ts","hooks/useEditableModelEditor.specialist.test.tsx","lib/specialist-preview.ts","lib/specialist-preview.test.ts","lib/specialist-preview.test-fixture.ts","components/model-editor/AiEditReview.tsx","components/model-editor/AiEditReview.test.tsx","components/workspace/ProposalReview.tsx","components/workspace/ProposalReview.test.tsx","components/workspace/PersistentAssistant.tsx","components/workspace/PersistentAssistant.test.tsx","components/workspace/SpecialistDraftWorkflow.test.tsx"]
+}

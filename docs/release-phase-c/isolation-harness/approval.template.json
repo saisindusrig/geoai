@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "enabled": false,
+  "run_id": "REPLACE_WITH_32_LOWERCASE_HEX",
+  "vm_name": "StruvoCivil-TestVM",
+  "vm_id": "REPLACE_WITH_INDEPENDENTLY_WITNESSED_VM_GUID",
+  "operator_id": "",
+  "reviewer_id": "",
+  "issued_utc": "2000-01-01T00:00:00Z",
+  "expires_utc": "2000-01-01T00:00:00Z",
+  "input_sha256": "",
+  "helper_sha256": "",
+  "harness_sha256": "",
+  "host_before_receipt_sha256": "",
+  "host_listener_receipt_sha256": "",
+  "configuration_receipt_sha256": "",
+  "case_timeout_seconds": 20,
+  "supervisor_timeout_seconds": 25,
+  "output_limit_bytes": 65536,
+  "export_policy": "GUEST_LOCAL_ONLY",
+  "gates": {
+    "guest_identity_witnessed": false,
+    "input_media_and_hardlinks_accepted": false,
+    "input_acl_and_race_controls_accepted": false,
+    "helper_binary_reviewed": false,
+    "harness_source_reviewed": false,
+    "guest_writes_approved": false,
+    "process_tree_termination_approved": false,
+    "host_canaries_registered": false,
+    "host_listener_positive_control_verified": false,
+    "guest_listener_approved": false,
+    "configuration_attested": false,
+    "resource_limits_accepted": false
+  },
+  "management": {
+    "M01": {"outcome": "UNQUALIFIED", "evidence_sha256": ""},
+    "M02": {"outcome": "UNQUALIFIED", "evidence_sha256": ""},
+    "M03": {"outcome": "UNQUALIFIED", "evidence_sha256": ""}
+  }
+}

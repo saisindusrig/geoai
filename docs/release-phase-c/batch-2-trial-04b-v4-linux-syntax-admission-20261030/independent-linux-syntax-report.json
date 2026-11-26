@@ -1,0 +1,44 @@
+{
+  "purpose": "Independent offline inspection of user-uploaded StruvoCivil Trial 04B v4 manual-only draft, no execution or cloud changes",
+  "checked_utc": "2026-10-29T19:30:24.877254+00:00",
+  "zip_filename": "batch-2-trial-04b-candidate-v4-manual-draft.zip",
+  "zip_sha256": "40eb226fb493dab9ab075d1645792cb15417005a18e6aa2471279d378512a14c",
+  "zip_crc_test_pass": true,
+  "entries_checked_against_internal_SHA256SUMS": 44,
+  "entries_matched": 44,
+  "internal_sha256_failure_files": [],
+  "platform": "Linux x86_64 container, not production VM or Ubuntu target instance",
+  "bash_version": "GNU bash, version 5.2.37(1)-release (x86_64-pc-linux-gnu)",
+  "shell_script_syntax_checks": [
+    {
+      "file": "linux-bash-syntax-gate.sh",
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "linux_bash_n_exit": 0,
+      "stderr": "",
+      "cr_bytes": 0,
+      "nul_bytes": 0
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "sha256": "cfc10cda0b78103bf91b85bb06c731d508b4277f91280fa3686adaeb8adc211d",
+      "linux_bash_n_exit": 0,
+      "stderr": "",
+      "cr_bytes": 0,
+      "nul_bytes": 0
+    }
+  ],
+  "key_file_hashes": {
+    "READINESS.md": "e68d4e7367ab8bfd65dbf8327607a8460934f130682f9ff3c48db24f6b2797fb",
+    "candidate-manifest-v4.json": "9088ede01c7e8fabd9f16b24b59b03332a1b46afa7f9eee1e431dd287127297a",
+    "SHA256SUMS": "c4d2fe43b48d5736684e9d88759b0827efc60201d268c05d0e0147461a7c726f",
+    "schedule.json": "3ffcd2f0e527ed85c58bb8ca13691dfe3e9ed5792446c7569add10e0bf7fe350",
+    "native_probe_v04b.sh": "cfc10cda0b78103bf91b85bb06c731d508b4277f91280fa3686adaeb8adc211d",
+    "launch_bootstrap_v2.py": "b4b5d5b00543a234a122cb3d5c49af00987068a49cd9cb182d711a79b0431499"
+  },
+  "scope_limits": [
+    "/bin/bash -n parses scripts without executing them; cannot qualify runtime systemd, ACL, APT or sandbox properties.",
+    "Internal checksums establish consistency with co-packaged manifest, not independent provenance.",
+    "No cloud pricing, quota, firewall, OS Login, IAP or paid resource authorization validated.",
+    "02:00\u201304:00 IST 2026-10-30 schedule remains unapproved and expires if gates are open at its start."
+  ]
+}

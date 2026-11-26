@@ -9,10 +9,13 @@ type Mode='deformation'|'axial'|'shear'|'moment'|'reactions';
 const views=['Overview','Displacement','Axial Force','Shear','Bending Moment','Reactions','Evidence'];
 const modes:Record<string,Mode>={Displacement:'deformation','Axial Force':'axial',Shear:'shear','Bending Moment':'moment',Reactions:'reactions'};
 const fmt=(v:number)=>Math.abs(v)<1e-7&&v!==0?v.toExponential(3):v.toFixed(6);
-export default function EngineeringResultsPanel({result,stale,busy,editor,base,show,explain,selectCase,showLoads}:{result:RecordRow;stale:boolean;busy:boolean;editor:EditableModelEditor;base:string;show:(mode:Mode,fit?:boolean)=>void;explain?:()=>void;selectCase:(name:string)=>void;showLoads:()=>void}){
+type Props={result:RecordRow;stale:boolean;busy:boolean;editor:EditableModelEditor;base:string;show:(mode:Mode,fit?:boolean)=>void;explain?:()=>void;selectCase:(name:string)=>void;showLoads:()=>void};
+export default function EngineeringResultsPanel(props:Props){return <Content key={`${props.base}:${props.result.id}:${props.result.model_revision_id}:${props.result.result.case_name??''}`} {...props}/>;}
+function Content({result,stale,busy,editor,base,show,explain,selectCase,showLoads}:Props){
  const [view,setView]=useState('Overview'),[visible,setVisible]=useState(false),[activeMode,setActiveMode]=useState<Mode>('deformation'),[error,setError]=useState(''),[artifact,setArtifact]=useState<{file:string;contents:string;sha256:string}|null>(null);
- const r=result.result,g=r.physical_to_analytical_graph,valid=!stale&&result.status==='VERIFIED',mode=modes[view]??activeMode;
+ const r=result.result,g=r.physical_to_analytical_graph,binding=r as typeof r&{scenario_id?:number},valid=!stale&&!editor.dirty&&!editor.platformPreview&&!editor.aiPreview&&!editor.comparison&&result.status==='VERIFIED'&&result.model_revision_id===editor.baseRevision?.id&&binding.scenario_id===editor.baseRevision?.scenario_id&&!!r.inputs&&['SI','N-mm'].includes(r.inputs.units),mode=modes[view]??activeMode;
  useEffect(()=>{const clear=(event:Event)=>{if(!(event as CustomEvent).detail)setVisible(false);};window.addEventListener('geoai:elastic-results',clear);return()=>window.removeEventListener('geoai:elastic-results',clear);},[]);
+ useEffect(()=>{if(!valid)window.dispatchEvent(new CustomEvent('geoai:elastic-results',{detail:null}));},[valid]);
  useEffect(()=>{
    const navigate=()=>{const request=takeEngineeringResult(result.id,result.model_revision_id,valid&&!editor.dirty);if(!request)return;
      const panel=document.querySelector(`[data-analysis-record-id="${result.id}"]`);let ancestor=panel?.parentElement;while(ancestor){if(ancestor instanceof HTMLDetailsElement)ancestor.open=true;ancestor=ancestor.parentElement;}
@@ -25,6 +28,7 @@ export default function EngineeringResultsPanel({result,stale,busy,editor,base,s
  const caseQuery=r.case_name?`?case_name=${encodeURIComponent(r.case_name)}`:'';
  const download=async(file:string)=>{try{const data=await api.get<{contents:string}>(`${base}/${result.id}/artifacts/${file}${caseQuery}`);const url=URL.createObjectURL(new Blob([data.contents],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=file;a.click();URL.revokeObjectURL(url);}catch(e){setError(formatApiErrorMessage(e));}};
  const downloadReport=async()=>{try{const data=await api.get<unknown>(`${base}/${result.id}/report`);const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`frame_${result.id}_report.json`;a.click();URL.revokeObjectURL(url);}catch(e){setError(formatApiErrorMessage(e));}};
+ if(!valid)return <article data-analysis-record-id={result.id} aria-label="Computed saved frame results"><h3>Saved solver results</h3><p role="status">STALE / UNQUALIFIED — values, loads, diagrams and exports hidden. Select the matching saved scenario/revision with supported units and no draft or preview. No engineering approval.</p></article>;
  return <article data-analysis-record-id={result.id} aria-label="Computed saved frame results" className="space-y-3 rounded-lg border border-border bg-background/40 p-3 text-sm">
  <div><h3 className="font-semibold">Saved solver results</h3><p className={stale?'text-amber-200':'text-primary'}>{stale?'STALE — results hidden':result.status} · revision {result.model_revision_id}</p><p className="text-xs text-muted-foreground">OpenSees {r.solver_version} · numerical verification only · approval disabled</p></div>{r.error&&<p role="alert">{r.error}</p>}
  <button disabled={!valid||busy} onClick={()=>void downloadReport()}>Download saved frame report</button>

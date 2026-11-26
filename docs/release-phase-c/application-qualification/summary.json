@@ -1,0 +1,50 @@
+{
+  "date": "2026-10-28",
+  "timezone": "Asia/Calcutta",
+  "overall": "BLOCKED_LINUX_RUNTIME_QUALIFICATION",
+  "local_executed_checks": "PASS",
+  "postgres_application": {
+    "assertions_passed": 89,
+    "failed": 0,
+    "versions": {
+      "postgresql": "17.11",
+      "postgis": "3.6.2"
+    },
+    "evidence": "postgres-application-results.json"
+  },
+  "sql_roles": {
+    "assertions_passed": 36,
+    "failed": 0,
+    "evidence": "postgres-role-results.json"
+  },
+  "backend": {
+    "passed": 83,
+    "failed": 0,
+    "skipped": 0,
+    "junit": "offline-3ajxwj7n/results.xml"
+  },
+  "frontend": {
+    "executions_passed": 195,
+    "distinct_tests_passed": 170,
+    "failed": 0,
+    "suites": [
+      108,
+      87
+    ]
+  },
+  "redis": "BLOCKED; real Redis absent/unadmitted; recovery contracts mocked",
+  "linux_private_files": "BLOCKED; Windows byte fixture and mocked syscalls only",
+  "process_restart": "BLOCKED; failure injection and same-process fresh-session recovery only",
+  "cleanup": {
+    "application": {
+      "database_absent": true,
+      "roles_absent": true
+    },
+    "roles": "PASS"
+  },
+  "runtime_source_changes": false,
+  "cloud_changes": false,
+  "production_or_pilot_changes": false,
+  "public_launch_approved": false,
+  "engineering_certification_approved": false
+}

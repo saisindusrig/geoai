@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.workflow.json",
+  "include": [
+    "vitest.setup.ts",
+    "hooks/useEditableModelEditor.ts",
+    "hooks/useEditableModelEditor.workflow.test.tsx",
+    "hooks/useUnsavedChanges.ts",
+    "hooks/useUnsavedChanges.test.tsx",
+    "hooks/useWorkspaceAssistant.ts",
+    "hooks/useWorkspaceAssistant.test.tsx",
+    "components/model-editor/EditorSaveStatus.tsx",
+    "components/model-editor/EditorSaveStatus.test.tsx",
+    "components/model-editor/PropertiesPanel.tsx",
+    "components/model-editor/PropertiesPanel.test.tsx",
+    "components/model-editor/EditorWorkflow.test.tsx",
+    "components/model-editor/NumberField.tsx",
+    "components/model-editor/NumberField.test.tsx",
+    "components/dashboard/NewProjectDialog.tsx",
+    "components/dashboard/NewProjectDialog.test.tsx"
+  ]
+}

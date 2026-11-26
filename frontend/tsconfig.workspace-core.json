@@ -1,0 +1,32 @@
+{
+  "include": [
+    "vitest.setup.ts",
+    "hooks/useEditableModelEditor.ts",
+    "hooks/useEditableModelEditor.workflow.test.tsx",
+    "hooks/useUnsavedChanges.ts",
+    "hooks/useUnsavedChanges.test.tsx",
+    "hooks/useWorkspaceAssistant.ts",
+    "hooks/useWorkspaceAssistant.test.tsx",
+    "components/model-editor/EditorSaveStatus.tsx",
+    "components/model-editor/EditorSaveStatus.test.tsx",
+    "components/model-editor/PropertiesPanel.tsx",
+    "components/model-editor/PropertiesPanel.test.tsx",
+    "components/model-editor/EditorWorkflow.test.tsx",
+    "components/model-editor/NumberField.tsx",
+    "components/model-editor/NumberField.test.tsx",
+    "components/dashboard/NewProjectDialog.tsx",
+    "components/dashboard/NewProjectDialog.test.tsx",
+    "components/model-editor/RevisionsPanel.tsx",
+    "components/model-editor/RevisionsPanel.test.tsx",
+    "components/model-editor/EditorEmptyState.tsx",
+    "components/model-editor/EditorEmptyState.test.tsx",
+    "components/model-editor/SceneLayersPanel.tsx",
+    "components/model-editor/SceneLayersPanel.test.tsx",
+    "components/ui/download-button.tsx",
+    "lib/download.ts",
+    "lib/download.test.ts",
+    "lib/download.scope.test.tsx",
+    "lib/revision-comparison.test.ts"
+  ],
+  "extends": "./tsconfig.workflow-core.json"
+}

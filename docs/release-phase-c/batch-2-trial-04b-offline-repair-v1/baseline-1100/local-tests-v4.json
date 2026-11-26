@@ -1,0 +1,266 @@
+{
+  "utc": "2026-10-29T18:54:34.863104+00:00",
+  "runs": [
+    {
+      "suite": "batch-2-apt-security-repair",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-apt-security-repair",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 15,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_acl_least_privilege (test_repair_layout.RepairContracts.test_acl_least_privilege) ... ok\ntest_archived_signed_sources_legitimate_control (test_repair_layout.RepairContracts.test_archived_signed_sources_legitimate_control) ... ok\ntest_create_repeat_tamper_and_interruption_mocked_posix (test_repair_layout.RepairContracts.test_create_repeat_tamper_and_interruption_mocked_posix) ... ok\ntest_exit_zero_root_fallback_is_rejected (test_repair_layout.RepairContracts.test_exit_zero_root_fallback_is_rejected) ... ok\ntest_explicit_real_status_and_no_host_sources (test_repair_layout.RepairContracts.test_explicit_real_status_and_no_host_sources) ... ok\ntest_external_or_insecure_sources_rejected (test_repair_layout.RepairContracts.test_external_or_insecure_sources_rejected) ... ok\ntest_inventory_bad_hash (test_repair_layout.RepairContracts.test_inventory_bad_hash) ... ok\ntest_inventory_coverage (test_repair_layout.RepairContracts.test_inventory_coverage) ... ok\ntest_optimized_validation (test_repair_layout.RepairContracts.test_optimized_validation) ... ok\ntest_pins_and_timesyncd_not_requested (test_repair_layout.RepairContracts.test_pins_and_timesyncd_not_requested) ... ok\ntest_subprocess_failure_propagates (test_repair_layout.RepairContracts.test_subprocess_failure_propagates) ... ok\ntest_symlink_and_special_file_rejected_mock (test_repair_layout.RepairContracts.test_symlink_and_special_file_rejected_mock) ... ok\ntest_unexpected_paths (test_repair_layout.RepairContracts.test_unexpected_paths) ... ok\ntest_untrusted_ownership_rejected_mock (test_repair_layout.RepairContracts.test_untrusted_ownership_rejected_mock) ... ok\ntest_windows_cannot_apply (test_repair_layout.RepairContracts.test_windows_cannot_apply) ... ok\n\n----------------------------------------------------------------------\nRan 15 tests in 0.713s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-apt-security-repair",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-apt-security-repair",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 15,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_acl_least_privilege (test_repair_layout.RepairContracts.test_acl_least_privilege) ... ok\ntest_archived_signed_sources_legitimate_control (test_repair_layout.RepairContracts.test_archived_signed_sources_legitimate_control) ... ok\ntest_create_repeat_tamper_and_interruption_mocked_posix (test_repair_layout.RepairContracts.test_create_repeat_tamper_and_interruption_mocked_posix) ... ok\ntest_exit_zero_root_fallback_is_rejected (test_repair_layout.RepairContracts.test_exit_zero_root_fallback_is_rejected) ... ok\ntest_explicit_real_status_and_no_host_sources (test_repair_layout.RepairContracts.test_explicit_real_status_and_no_host_sources) ... ok\ntest_external_or_insecure_sources_rejected (test_repair_layout.RepairContracts.test_external_or_insecure_sources_rejected) ... ok\ntest_inventory_bad_hash (test_repair_layout.RepairContracts.test_inventory_bad_hash) ... ok\ntest_inventory_coverage (test_repair_layout.RepairContracts.test_inventory_coverage) ... ok\ntest_optimized_validation (test_repair_layout.RepairContracts.test_optimized_validation) ... ok\ntest_pins_and_timesyncd_not_requested (test_repair_layout.RepairContracts.test_pins_and_timesyncd_not_requested) ... ok\ntest_subprocess_failure_propagates (test_repair_layout.RepairContracts.test_subprocess_failure_propagates) ... ok\ntest_symlink_and_special_file_rejected_mock (test_repair_layout.RepairContracts.test_symlink_and_special_file_rejected_mock) ... ok\ntest_unexpected_paths (test_repair_layout.RepairContracts.test_unexpected_paths) ... ok\ntest_untrusted_ownership_rejected_mock (test_repair_layout.RepairContracts.test_untrusted_ownership_rejected_mock) ... ok\ntest_windows_cannot_apply (test_repair_layout.RepairContracts.test_windows_cannot_apply) ... ok\n\n----------------------------------------------------------------------\nRan 15 tests in 0.711s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-installation-rehearsal",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-installation-rehearsal",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 7,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_copy_patch_and_original_preservation (test_patch_verifier.TestVerifierOverlay.test_copy_patch_and_original_preservation) ... ok\ntest_install_config_binds_real_status_and_local_sources (test_patch_verifier.TestVerifierOverlay.test_install_config_binds_real_status_and_local_sources) ... ok\ntest_mismatch_fails_without_touching_file (test_patch_verifier.TestVerifierOverlay.test_mismatch_fails_without_touching_file) ... ok\ntest_optimized_python_rejects_invalid_package (test_patch_verifier.TestVerifierOverlay.test_optimized_python_rejects_invalid_package) ... ok\ntest_original_pin_and_single_change (test_patch_verifier.TestVerifierOverlay.test_original_pin_and_single_change) ... ok\ntest_private_temp_and_failure_propagation_with_synthetic_package (test_patch_verifier.TestVerifierOverlay.test_private_temp_and_failure_propagation_with_synthetic_package) ... ok\ntest_unsafe_temp_and_failed_patching (test_patch_verifier.TestVerifierOverlay.test_unsafe_temp_and_failed_patching) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.764s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-installation-rehearsal",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-installation-rehearsal",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 7,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_copy_patch_and_original_preservation (test_patch_verifier.TestVerifierOverlay.test_copy_patch_and_original_preservation) ... ok\ntest_install_config_binds_real_status_and_local_sources (test_patch_verifier.TestVerifierOverlay.test_install_config_binds_real_status_and_local_sources) ... ok\ntest_mismatch_fails_without_touching_file (test_patch_verifier.TestVerifierOverlay.test_mismatch_fails_without_touching_file) ... ok\ntest_optimized_python_rejects_invalid_package (test_patch_verifier.TestVerifierOverlay.test_optimized_python_rejects_invalid_package) ... ok\ntest_original_pin_and_single_change (test_patch_verifier.TestVerifierOverlay.test_original_pin_and_single_change) ... ok\ntest_private_temp_and_failure_propagation_with_synthetic_package (test_patch_verifier.TestVerifierOverlay.test_private_temp_and_failure_propagation_with_synthetic_package) ... ok\ntest_unsafe_temp_and_failed_patching (test_patch_verifier.TestVerifierOverlay.test_unsafe_temp_and_failed_patching) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.822s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 9,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_trial04b.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_trial04b.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_trial04b.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_trial04b.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_trial04b.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_trial04b.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_trial04b.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_trial04b.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_trial04b.Trial04B.test_residual_and_mismatch) ... ok\n\n----------------------------------------------------------------------\nRan 9 tests in 0.004s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 9,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_trial04b.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_trial04b.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_trial04b.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_trial04b.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_trial04b.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_trial04b.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_trial04b.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_trial04b.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_trial04b.Trial04B.test_residual_and_mismatch) ... ok\n\n----------------------------------------------------------------------\nRan 9 tests in 0.005s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v2",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v2",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 39,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\n\n----------------------------------------------------------------------\nRan 39 tests in 0.042s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v2",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v2",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 39,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\n\n----------------------------------------------------------------------\nRan 39 tests in 0.044s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v3",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v3",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 45,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\ntest_all_linux_shell_scripts_are_lf_only (test_v3_hardening.Hardening.test_all_linux_shell_scripts_are_lf_only) ... ok\ntest_every_required_property_fails_closed (test_v3_hardening.Hardening.test_every_required_property_fails_closed) ... ok\ntest_gate_precedes_repository_and_apt (test_v3_hardening.Hardening.test_gate_precedes_repository_and_apt) ... ok\ntest_property_output_rejects_missing_duplicate_unknown_malformed (test_v3_hardening.Hardening.test_property_output_rejects_missing_duplicate_unknown_malformed) ... ok\ntest_valid_isolation (test_v3_hardening.Hardening.test_valid_isolation) ... ok\ntest_wrong_pid_cgroup_namespace_and_interfaces (test_v3_hardening.Hardening.test_wrong_pid_cgroup_namespace_and_interfaces) ... ok\n\n----------------------------------------------------------------------\nRan 45 tests in 0.052s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v3",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v3",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 45,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\ntest_all_linux_shell_scripts_are_lf_only (test_v3_hardening.Hardening.test_all_linux_shell_scripts_are_lf_only) ... ok\ntest_every_required_property_fails_closed (test_v3_hardening.Hardening.test_every_required_property_fails_closed) ... ok\ntest_gate_precedes_repository_and_apt (test_v3_hardening.Hardening.test_gate_precedes_repository_and_apt) ... ok\ntest_property_output_rejects_missing_duplicate_unknown_malformed (test_v3_hardening.Hardening.test_property_output_rejects_missing_duplicate_unknown_malformed) ... ok\ntest_valid_isolation (test_v3_hardening.Hardening.test_valid_isolation) ... ok\ntest_wrong_pid_cgroup_namespace_and_interfaces (test_v3_hardening.Hardening.test_wrong_pid_cgroup_namespace_and_interfaces) ... ok\n\n----------------------------------------------------------------------\nRan 45 tests in 0.048s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v4-manual-draft",
+      "optimized": false,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 48,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\ntest_all_linux_shell_scripts_are_lf_only (test_v3_hardening.Hardening.test_all_linux_shell_scripts_are_lf_only) ... ok\ntest_every_required_property_fails_closed (test_v3_hardening.Hardening.test_every_required_property_fails_closed) ... ok\ntest_gate_precedes_repository_and_apt (test_v3_hardening.Hardening.test_gate_precedes_repository_and_apt) ... ok\ntest_property_output_rejects_missing_duplicate_unknown_malformed (test_v3_hardening.Hardening.test_property_output_rejects_missing_duplicate_unknown_malformed) ... ok\ntest_valid_isolation (test_v3_hardening.Hardening.test_valid_isolation) ... ok\ntest_wrong_pid_cgroup_namespace_and_interfaces (test_v3_hardening.Hardening.test_wrong_pid_cgroup_namespace_and_interfaces) ... ok\ntest_manual_only_runbook_has_no_cloud_termination_command (test_v4_schedule.DraftSchedule.test_manual_only_runbook_has_no_cloud_termination_command) ... ok\ntest_old_window_is_fixture_only (test_v4_schedule.DraftSchedule.test_old_window_is_fixture_only) ... ok\ntest_template_cannot_be_admitted_or_launched (test_v4_schedule.DraftSchedule.test_template_cannot_be_admitted_or_launched) ... ok\n\n----------------------------------------------------------------------\nRan 48 tests in 0.046s\n\nOK\n"
+    },
+    {
+      "suite": "batch-2-trial-04b-candidate-v4-manual-draft",
+      "optimized": true,
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "executions": 48,
+      "skips": 0,
+      "stdout": "",
+      "stderr": "test_closure_rejects_upgrade_warning_removal_or_missing_summary (test_retained_contracts.Trial04B.test_closure_rejects_upgrade_warning_removal_or_missing_summary) ... ok\ntest_exact_dependencies (test_retained_contracts.Trial04B.test_exact_dependencies) ... ok\ntest_hash_rejection (test_retained_contracts.Trial04B.test_hash_rejection) ... ok\ntest_inventory_query_is_fail_closed (test_retained_contracts.Trial04B.test_inventory_query_is_fail_closed) ... ok\ntest_missing_and_installed (test_retained_contracts.Trial04B.test_missing_and_installed) ... ok\ntest_only_acl_may_change (test_retained_contracts.Trial04B.test_only_acl_may_change) ... ok\ntest_partial_and_error_states (test_retained_contracts.Trial04B.test_partial_and_error_states) ... ok\ntest_relocation_is_only_layout_source_change (test_retained_contracts.Trial04B.test_relocation_is_only_layout_source_change) ... ok\ntest_residual_and_mismatch (test_retained_contracts.Trial04B.test_residual_and_mismatch) ... ok\ntest_acl_child_rejects_root_groups_and_permission_failures (test_v2_guards.ACLTests.test_acl_child_rejects_root_groups_and_permission_failures) ... ok\ntest_acl_child_traverses_reads_and_denies_writes (test_v2_guards.ACLTests.test_acl_child_traverses_reads_and_denies_writes) ... ok\ntest_acl_listing_requires_named_identity_and_effective_traversal (test_v2_guards.ACLTests.test_acl_listing_requires_named_identity_and_effective_traversal) ... ok\ntest_failed_probe_retains_owned_directory_and_evidence (test_v2_guards.ACLTests.test_failed_probe_retains_owned_directory_and_evidence) ... ok\ntest_native_probe_uses_named_acl_and_dropped_credentials (test_v2_guards.ACLTests.test_native_probe_uses_named_acl_and_dropped_credentials) ... ok\ntest_chrony_snapshot_requires_active_running_and_config (test_v2_guards.ChronyTests.test_chrony_snapshot_requires_active_running_and_config) ... ok\ntest_configuration_add_change_remove_detected (test_v2_guards.ChronyTests.test_configuration_add_change_remove_detected) ... ok\ntest_bootstrap_command_is_isolated_and_pinned (test_v2_guards.CutoffTests.test_bootstrap_command_is_isolated_and_pinned) ... ok\ntest_context_rejects_wrong_pid_cgroup_or_isolation (test_v2_guards.CutoffTests.test_context_rejects_wrong_pid_cgroup_or_isolation) ... ok\ntest_creation_failure_never_launches (test_v2_guards.CutoffTests.test_creation_failure_never_launches) ... ok\ntest_evidence_persistence_failure_prevents_launch (test_v2_guards.CutoffTests.test_evidence_persistence_failure_prevents_launch) ... ok\ntest_remaining_execution_budget_and_expiry (test_v2_guards.CutoffTests.test_remaining_execution_budget_and_expiry) ... ok\ntest_schedule_hash_and_cleanup_budgets (test_v2_guards.CutoffTests.test_schedule_hash_and_cleanup_budgets) ... ok\ntest_timer_creation_and_verification_precede_launch (test_v2_guards.CutoffTests.test_timer_creation_and_verification_precede_launch) ... ok\ntest_timer_verification_failures_never_launch (test_v2_guards.CutoffTests.test_timer_verification_failures_never_launch) ... ok\ntest_absent_mismatch_is_not_missing (test_v2_guards.StateTests.test_absent_mismatch_is_not_missing) ... ok\ntest_empty_or_failed_whole_inventory_is_not_absence (test_v2_guards.StateTests.test_empty_or_failed_whole_inventory_is_not_absence) ... ok\ntest_residual_partial_and_malformed_rejected (test_v2_guards.StateTests.test_residual_partial_and_malformed_rejected) ... ok\ntest_two_clean_absence_forms (test_v2_guards.StateTests.test_two_clean_absence_forms) ... ok\ntest_chrony_change_fails_install_and_noop (test_v2_guards.WorkflowTests.test_chrony_change_fails_install_and_noop) ... ok\ntest_final_chrony_change_after_probe_fails (test_v2_guards.WorkflowTests.test_final_chrony_change_after_probe_fails) ... ok\ntest_guard_failures_stop_before_install (test_v2_guards.WorkflowTests.test_guard_failures_stop_before_install) ... ok\ntest_install_is_between_guard_and_acceptance (test_v2_guards.WorkflowTests.test_install_is_between_guard_and_acceptance) ... ok\ntest_missing_without_approval_never_ready (test_v2_guards.WorkflowTests.test_missing_without_approval_never_ready) ... ok\ntest_native_acl_failure_preserved_no_readiness (test_v2_guards.WorkflowTests.test_native_acl_failure_preserved_no_readiness) ... ok\ntest_noop_acl_desired_state_change_is_rejected (test_v2_guards.WorkflowTests.test_noop_acl_desired_state_change_is_rejected) ... ok\ntest_noop_still_checks_chrony_and_native_acl (test_v2_guards.WorkflowTests.test_noop_still_checks_chrony_and_native_acl) ... ok\ntest_preinstall_chrony_failure_stops_install (test_v2_guards.WorkflowTests.test_preinstall_chrony_failure_stops_install) ... ok\ntest_timeout_preserves_output (test_v2_guards.WorkflowTests.test_timeout_preserves_output) ... ok\ntest_unrelated_package_change_and_partial_acl_fail (test_v2_guards.WorkflowTests.test_unrelated_package_change_and_partial_acl_fail) ... ok\ntest_all_linux_shell_scripts_are_lf_only (test_v3_hardening.Hardening.test_all_linux_shell_scripts_are_lf_only) ... ok\ntest_every_required_property_fails_closed (test_v3_hardening.Hardening.test_every_required_property_fails_closed) ... ok\ntest_gate_precedes_repository_and_apt (test_v3_hardening.Hardening.test_gate_precedes_repository_and_apt) ... ok\ntest_property_output_rejects_missing_duplicate_unknown_malformed (test_v3_hardening.Hardening.test_property_output_rejects_missing_duplicate_unknown_malformed) ... ok\ntest_valid_isolation (test_v3_hardening.Hardening.test_valid_isolation) ... ok\ntest_wrong_pid_cgroup_namespace_and_interfaces (test_v3_hardening.Hardening.test_wrong_pid_cgroup_namespace_and_interfaces) ... ok\ntest_manual_only_runbook_has_no_cloud_termination_command (test_v4_schedule.DraftSchedule.test_manual_only_runbook_has_no_cloud_termination_command) ... ok\ntest_old_window_is_fixture_only (test_v4_schedule.DraftSchedule.test_old_window_is_fixture_only) ... ok\ntest_template_cannot_be_admitted_or_launched (test_v4_schedule.DraftSchedule.test_template_cannot_be_admitted_or_launched) ... ok\n\n----------------------------------------------------------------------\nRan 48 tests in 0.044s\n\nOK\n"
+    }
+  ],
+  "executions": 326,
+  "failed_runs": 0,
+  "skips": 0
+}

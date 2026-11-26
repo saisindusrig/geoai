@@ -1,0 +1,29 @@
+{
+  "kind": "Trial 04B R2 captured simulation offline replay evidence addendum",
+  "generated_utc": "2026-10-30T15:33:43Z",
+  "status": "REPLAY_PASS_EXECUTION_NO_GO",
+  "baseline_zip_sha256": "157f6b897b28ac24f3402014d4cad00c268e101789f554c170e7009233d68f90",
+  "baseline_receipt_sha256": "a5246a7a2eddec895fa9941577efc69f51143257a24339c673cf3fc82cd1c9af",
+  "original_evidence_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+  "candidate_zip_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+  "candidate_manifest_sha256": "2eade1017bd08b25dd1f0acb103c609b729ce3eaeddfbaf715e6ab7c357a3e30",
+  "candidate_sha256sums_sha256": "826b8c73ced5c32ca579c185ae632def634abe87490095f669403ebc3d6b2afc",
+  "cache_closure_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+  "captured_replay_test_sha256": "398f9f85e2c8564ff9359a495448ebf2e283782556e9e446f7d813d54c84875f",
+  "replay_receipt_sha256": "a5136b682e529b9024466de2d856a219c081659d0b0c46b97cc15a655dd6301c",
+  "schedule_sha256": "5b84e29723b47d7bb6f8540bf0decc83c3d337d2a287ff95bed5a07b33ca139f",
+  "zip_crc": "PASS",
+  "internal_manifest_entries": 77,
+  "internal_hashes": "PASS",
+  "tests": {
+    "normal": 76,
+    "optimized": 76,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "historical_preservation_pins_passed": 7,
+  "captured_77_package_replay": "PASS_STATIC_PARSER_AND_PINNED_INDEX",
+  "native_cache_deb_hash_and_dpkg_identity": "NOT_REPLAYED",
+  "native_ubuntu_runtime": "NOT_RERUN"
+}

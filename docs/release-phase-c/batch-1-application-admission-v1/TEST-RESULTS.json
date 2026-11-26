@@ -1,0 +1,15 @@
+{
+  "date_ist": "2026-10-31",
+  "scope": "local isolated tests only; no service or native qualification",
+  "admission_tests_normal": {"executions": 13, "passed": 13, "failed": 0, "errors": 0, "skipped": 0, "seconds": 9.251},
+  "admission_tests_optimized": {"executions": 13, "passed": 13, "failed": 0, "errors": 0, "skipped": 0, "seconds": 9.776},
+  "candidate_preparation": {"executions": 10, "passed": 10, "failed": 0, "errors": 0, "skipped": 0, "seconds": 0.065},
+  "candidate_plan_only": {"exit": 0, "source_files_verified": 486, "suite_pending": 7, "services_started": false, "minimum_runtime_seconds": 11101},
+  "packet_validation": {"sha256sum_entries": 16, "zip_members": 17, "zip_crc_errors": 0, "extracted_packet_verify_exit": 0},
+  "historical_preservation": {"r3_r4_register": "39/39 exact size and SHA-256", "batch1_source_manifest_lock_audit": "4/4 exact SHA-256"},
+  "migration_013_in_memory": {"executions": 5, "passed": 5, "failed": 0, "errors": 0, "skipped": 0, "seconds": 0.097,
+    "environment": "Windows Python 3.13; SQLAlchemy 2.0.42 already present; Alembic 1.18.4, Mako 1.3.12, MarkupSafe 3.0.3 and Pygments 2.20.0 imported directly from hash-pinned wheel files without installation; SQLite :memory: only",
+    "boundary": "Does not run PostgreSQL 17.11 or the full 001-013 chain"},
+  "native_ubuntu_suites": "PENDING_NOT_RUN",
+  "frontend_production_build": "PENDING_NOT_RUN"
+}

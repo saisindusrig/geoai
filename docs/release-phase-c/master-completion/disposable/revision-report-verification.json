@@ -1,0 +1,146 @@
+{
+  "blockers": [
+    "Full engineering-result report for an exact model revision remains unsupported: persistence lacks immutable qualified snapshots binding scenario inputs, assumptions, saved calculation outputs, method, load case, units and validation to that document hash. Exact mode exports a limited model record with explicit exclusions.",
+    "Latest planning report is independently sourced project state, not an atomic scenario/model engineering snapshot.",
+    "Real route/database ownership, concurrent/deleted-record behavior, durable snapshot guarantees, HTTP header propagation, real PDF preview/download and browser cancellation need approved isolated integration acceptance.",
+    "Cross-origin deployments must expose identity headers or use the existing same-origin proxy; unreadable headers fail closed. No CORS security configuration altered.",
+    "Production build/full generated-input TypeScript, real browser/GPU, authentication and infrastructure acceptance remain outside this task."
+  ],
+  "launch": {
+    "publicDemo": "BLOCKED",
+    "paidPlatform": "BLOCKED",
+    "internal3DPreview": "BLOCKED pending real renderer/environment acceptance",
+    "engineeringBeta": "BLOCKED"
+  },
+  "verification": {
+    "typescript": {
+      "broaderStatus": "BLOCKED exit 2 TS2732 generated asset catalogue; no substitute generated or read",
+      "status": "PASS exit 0",
+      "command": "node node_modules/typescript/bin/tsc --project tsconfig.report-export.json --noEmit --incremental false",
+      "broaderCommand": "node node_modules/typescript/bin/tsc --project tsconfig.workspace.json --noEmit --incremental false"
+    },
+    "backend": {
+      "scope": "Existing guard installed before imports. AST-extracted actual export route body with mocked owner/query/accounting. Actual snapshot/PDF service executed including in-memory ReportLab rendering. No DB engine or HTTP server; not genuine database ownership/transaction acceptance.",
+      "log": "report-backend-tests-final.log",
+      "failed": 0,
+      "command": "backend\\.venv\\Scripts\\python.exe -B docs\\release-phase-c\\master-completion\\run_report_checks.py",
+      "passed": 26
+    },
+    "warning": "Existing jsdom document navigation warning, not browser navigation proof",
+    "lint": {
+      "scope": "Nine exact changed frontend source/test files; React hooks and TypeScript rules",
+      "status": "PASS exit 0, zero warnings",
+      "configuration": "eslint.workflow.config.mjs"
+    },
+    "frontend": {
+      "scope": "Synthetic React/jsdom, pure response checks, mocked APIs/downloads and existing workflow regressions; no actual browser or file download",
+      "cwd": "frontend",
+      "skipped": 0,
+      "failed": 0,
+      "files": 20,
+      "log": "report-frontend-tests-final.log",
+      "passed": 122,
+      "command": "node node_modules/vitest/vitest.mjs run --config vitest.report-export.config.mjs --configLoader=native"
+    }
+  },
+  "schemaVersion": 1,
+  "next": "Qualify exact export against a new isolated database and browser, then define/persist qualified immutable calculation-result bindings before enabling a full revision-bound engineering report.",
+  "observedAt": "2026-10-25T20:50:31.316Z",
+  "contract": {
+    "snapshot": "Deep-copied immutable document plus row identity, saved timestamp and source; sorted-json-utf8-v1 SHA256",
+    "response": "Project/scenario/revision/mode/document-digest headers, identity-specific filename, private no-store",
+    "accounting": "Existing authorized usage enforcement retained after valid exact snapshot admission. Tests mock it; no real accounting writes. Client cancellation does not undo accepted server accounting or stop server rendering.",
+    "endpoint": "/api/projects/{project_id}/exports/pdf",
+    "default": "latest_saved preserves existing calls, now labels model_revision_id not bound",
+    "exact": "?mode=exact_revision&scenario_id=positive-int&revision_id=positive-int",
+    "client": "Exact response identity, digest format, PDF MIME and magic checked before download; preview uses same source and validates identity",
+    "unsupported": "409 unsupported/mismatched saved document, no latest fallback",
+    "invalid": "422 invalid/missing identifiers or exact identifiers passed to latest mode",
+    "unavailable": "404 generic source-unavailable for wrong project/scenario/revision combinations after existing owned-project authorization"
+  },
+  "implemented": [
+    "Existing official ownership and revision tables reused, no database models/migrations",
+    "Exact model record includes saved geometry/transforms, generator inputs, origin, unqualified layout assumptions/rules and source metadata",
+    "Mutable site analysis, scenario calculation/assumption state, estimates, engineering validation and current placement never substituted in exact mode",
+    "Latest planning inputs detached before rendering, labelled independent sources and not an atomic model snapshot",
+    "Existing report engine and text-escaping/table formatters reused; no solver or calculation changes",
+    "Scenario selector reuses existing selection hook; revision choice explicit with no default latest substitution",
+    "Stale history responses, scope changes and cancellation cannot deliver old-context success or preview"
+  ],
+  "scope": "Explicit latest planning versus exact saved model-revision PDF; no real persistence/service acceptance",
+  "files": [
+    {
+      "sha256": "c59032461078b86b1ed3f77d62e9b450620bb856ec8f11df8336a34a17a94cc1",
+      "path": "backend/app/api/routes/exports.py"
+    },
+    {
+      "sha256": "de34c912197938c8c13e7727213df5be06d7ebb380f13c8265412b792a3ecb05",
+      "path": "backend/app/services/exports/pdf_report.py"
+    },
+    {
+      "sha256": "4ad95a8d33f64bfe03840cb7efe6be22cda38f21e187decda70f0b4772e44504",
+      "path": "frontend/app/projects/[id]/report/page.tsx"
+    },
+    {
+      "sha256": "5f9206c2d00bd04217ef220edb553124fa4eeb747c066dac4db317047d61658c",
+      "path": "frontend/app/projects/[id]/report/page.test.tsx"
+    },
+    {
+      "sha256": "a3ee74ed2aca8cd85e2206a8d1c71801dd2c3ec7b63d182d950d21df111fcc9b",
+      "path": "frontend/components/project-results/RevisionReportExport.tsx"
+    },
+    {
+      "sha256": "263a163d217865b4d839baa1d129e3bb853d7c4da6e60e2f01f06838af49c80a",
+      "path": "frontend/components/project-results/RevisionReportExport.test.tsx"
+    },
+    {
+      "sha256": "25542c54977d88cd07ba5c054b1d6e7888ffbe8e01e27af71f6ce1846647708b",
+      "path": "frontend/components/project-results/ProtectedPdfPreview.tsx"
+    },
+    {
+      "sha256": "27820e090dfe8d145dbba3b379160b323396c6d19a7507774ad1b21a88cd4a00",
+      "path": "frontend/lib/report-export.ts"
+    },
+    {
+      "sha256": "201958063ed181c38aa3526178a3ebd74ee593f918d38c3e5dafa71ac00c8765",
+      "path": "frontend/lib/report-export.test.ts"
+    },
+    {
+      "sha256": "8597056f9f4a2a321b84147e72f005b50ee0f51bcc56e2c5f678ad484459ce43",
+      "path": "frontend/lib/download.ts"
+    },
+    {
+      "sha256": "33772c320f11991b034e1d0d2065f148582498c4c3efd67ce57f46f063194ff2",
+      "path": "frontend/lib/download.scope.test.tsx"
+    },
+    {
+      "sha256": "7aa6db8c46bdd83180d07d7781105f33fe689b328cab3bb97a3a6a2e9a3870eb",
+      "path": "frontend/vitest.report-export.config.mjs"
+    },
+    {
+      "sha256": "961a83afd4f43945376eecfc2548d71748278f590db7cce5ca9213da8993a3f9",
+      "path": "frontend/tsconfig.report-export.json"
+    },
+    {
+      "sha256": "e3cf3340dd98cbadca3d1c081c24409b8a6ef3acd4a9bfae172ff1c6b2837a98",
+      "path": "docs/release-phase-c/master-completion/run_report_checks.py"
+    },
+    {
+      "sha256": "d8a0134afdb7c111407e675bb7e780af9a202608959ccedc48810b385522898b",
+      "path": "docs/release-phase-c/master-completion/test_revision_report.py"
+    }
+  ],
+  "preservation": {
+    "selectedBaselineMatches": 7,
+    "limitations": "Original database/CAD/result/accounting integrity not freshly queried; files excluded rather than inspected.",
+    "engineeringFormulasChanged": false,
+    "databaseEngineCreated": false,
+    "protectedDataHashed": false,
+    "backendOrFrontendStarted": false,
+    "protectedDataRead": false,
+    "missionControlTouched": false,
+    "authenticationChanged": false,
+    "solverExecuted": false,
+    "evidence": "report-preservation.json"
+  }
+}

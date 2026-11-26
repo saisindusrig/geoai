@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:struvocivil:offline:rc-flexure-ui-proposal:v1",
+  "$comment": "Proposed UI-consumer schema only. Not backend engineering validation. Existing rc-flexure-fixture.json was NOT read. Replacement and generation BLOCKED until separate approval. No reference URL is fetched by this source.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["section_width_mm","thickness_mm","concrete_fc_mpa","steel_fy_mpa","steel_E_mpa","cover_mm","end_cover_mm","bar_diameter_mm","bar_count","effective_depth_mm","declared_steel_strain_limit","declared_action_knm","concrete_source","steel_source","steel_E_source","cover_source","bar_source","effective_depth_source","arrangement_source","strain_model_source","design_action_source","load_path_source","country","standard","jurisdiction","edition","footing_id","demand_result_id","reviewed_assumptions"],
+  "properties": {
+    "section_width_mm": {"type":"number","exclusiveMinimum":0,"maximum":100000},
+    "thickness_mm": {"type":"number","exclusiveMinimum":0,"maximum":100000},
+    "concrete_fc_mpa": {"type":"number","minimum":20,"maximum":28},
+    "steel_fy_mpa": {"type":"number","exclusiveMinimum":0,"maximum":2000},
+    "steel_E_mpa": {"type":"number","exclusiveMinimum":0,"maximum":1000000},
+    "cover_mm": {"type":"number","minimum":0,"maximum":10000},
+    "end_cover_mm": {"type":"number","minimum":0,"maximum":10000},
+    "bar_diameter_mm": {"type":"number","exclusiveMinimum":0,"maximum":200},
+    "bar_count": {"type":"integer","minimum":2,"maximum":1000},
+    "effective_depth_mm": {"type":"number","exclusiveMinimum":0,"maximum":100000},
+    "declared_steel_strain_limit": {"type":"number","exclusiveMinimum":0,"maximum":1},
+    "declared_action_knm": {"type":"number","exclusiveMinimum":0,"maximum":1000000000},
+    "concrete_source": {"$ref":"#/$defs/source"}, "steel_source": {"$ref":"#/$defs/source"}, "steel_E_source": {"$ref":"#/$defs/source"}, "cover_source": {"$ref":"#/$defs/source"}, "bar_source": {"$ref":"#/$defs/source"}, "effective_depth_source": {"$ref":"#/$defs/source"}, "arrangement_source": {"$ref":"#/$defs/source"}, "strain_model_source": {"$ref":"#/$defs/source"}, "design_action_source": {"$ref":"#/$defs/source"}, "load_path_source": {"$ref":"#/$defs/source"},
+    "country": {"enum":["UNSELECTED","INDIA","UNITED_STATES"]},
+    "standard": {"enum":["NONE","IS456","ACI318"]},
+    "jurisdiction": {"type":"string","minLength":1,"maxLength":200},
+    "edition": {"type":"string","minLength":1,"maxLength":200},
+    "footing_id": {"type":"string","pattern":"^synthetic-[A-Za-z0-9_-]+$","maxLength":120},
+    "demand_result_id": {"type":"integer","minimum":1},
+    "reviewed_assumptions": {"type":"boolean","const":false}
+  },
+  "$defs": {"source":{"type":"string","minLength":20,"maxLength":1000,"pattern":"SYNTHETIC"}},
+  "x-independentRelationalChecksRequired": [
+    "effective_depth_mm = thickness_mm - cover_mm - bar_diameter_mm/2 within declared tolerance",
+    "0 < effective_depth_mm < thickness_mm; 2*end_cover_mm < declared footing length",
+    "bar count/diameter/cover fit explicit footing width; no zero spacing denominator",
+    "demand_result_id is an isolated synthetic identity, never a real backend lookup",
+    "explicit source text identifies every manufactured input; context is not code approval"
+  ],
+  "x-constraintsQualification": "Finite preparation bounds are proposed safety limits, not authenticated engineering-domain requirements. Cylinder strength range and strain-model description are UI statements; backend rules need independent review.",
+  "x-unobservableMetadata": "UI uses typeof fixture and spreads the source object. Unobserved original-only keys and backend-required fields cannot be inferred. This is complete for directly observed UI fields, not proof of complete backend compatibility."
+}

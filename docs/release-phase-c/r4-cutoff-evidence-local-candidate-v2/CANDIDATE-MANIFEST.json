@@ -1,0 +1,88 @@
+{
+  "files": {
+    "EVIDENCE-CAPTURE-CONTRACT-v1.md": {
+      "bytes": 7265,
+      "sha256": "ff367bc9d7cf95c53279cdc08b9cb92678c869cadea3f3a4e9171a598924f8a2"
+    },
+    "IMPLEMENTATION-RESULTS.md": {
+      "bytes": 8184,
+      "sha256": "581d23b11f73a23c3754b230ccbb1321903f8068c53e3bfcee1b81d858e7c817"
+    },
+    "LINUX-APPLICATION-QUALIFICATION-PLAN-v1.md": {
+      "bytes": 5784,
+      "sha256": "d79f5f4f1a3ee078ee4b1638e6921bf7704bf45e2fcf24c6bcad50068e1d34cd"
+    },
+    "PRESERVATION-AFTER.json": {
+      "bytes": 3920,
+      "sha256": "b5a5932f2ff1fa3620e6a887f9847a6a5c4ce638fb6102651a8491a35c65dc16"
+    },
+    "PRESERVATION-BEFORE.json": {
+      "bytes": 3920,
+      "sha256": "b5a5932f2ff1fa3620e6a887f9847a6a5c4ce638fb6102651a8491a35c65dc16"
+    },
+    "PRESERVATION-COMPARISON.json": {
+      "bytes": 165,
+      "sha256": "fb05127d55b4f1e162e7d75a04177cabd7b4c06e77c49cf413a4e3a913965911"
+    },
+    "TEST-RESULTS.json": {
+      "bytes": 1172,
+      "sha256": "e4a9ab58b96696486e417abbae269213f1f9329afeb9b36244c6e2b92303547d"
+    },
+    "TEST-normal.log": {
+      "bytes": 98,
+      "sha256": "2811935b18032cd3e4d2c7a95d6c958b5d8e77ad3ccbc555be15edd486a40133"
+    },
+    "TEST-optimized.log": {
+      "bytes": 98,
+      "sha256": "0c31f82ef75a1a483e28bbcf098b6ffeaee666db97445927b2fb5c7a27626700"
+    },
+    "TOCTOU-AND-ARCHIVE-REVIEW.md": {
+      "bytes": 4180,
+      "sha256": "35045c40d5620eccf8e369a82a8614c852860b3c6991fda2764fed985a921edd"
+    },
+    "UBUNTU-SYSTEMD-INTEGRATION-PLAN.md": {
+      "bytes": 5817,
+      "sha256": "e740f2f1b5b3f83e1ceff3bee31a5e4115c176724c6a1f3d015753bbee0edf76"
+    },
+    "cache_receipt_v1.py": {
+      "bytes": 5517,
+      "sha256": "46a14bc17548d37a65343a4a8314cbb065bae01072524a925b04ac6af6511259"
+    },
+    "cutoff_helper_v4.py": {
+      "bytes": 16354,
+      "sha256": "3938b620a3881b48ca538831b7a248b2e1fb905e72a7a8ef0df8920b58e63226"
+    },
+    "launch_registry_v1.py": {
+      "bytes": 15034,
+      "sha256": "332324ec472450c6a7031986ba40ab0efb8267c139c0f0a383045eb0fa35db3c"
+    },
+    "test_cache_receipt_v1.py": {
+      "bytes": 4962,
+      "sha256": "4a3d68b31def2afad63e87e060ac09c9da24bdfcca876e996de2393eadbca840"
+    },
+    "test_cutoff_helper_v4.py": {
+      "bytes": 9920,
+      "sha256": "4072a435dfde287d65570a487a3c01ec6fb5dbc06621576bcb701949bfb4ce5c"
+    },
+    "test_r4_registry_timer.py": {
+      "bytes": 11205,
+      "sha256": "b4eac13a8c92939c1730ab8bfd16e6a821402c0c7486dbf49eed167b305056db"
+    },
+    "timer_binding_v1.py": {
+      "bytes": 7632,
+      "sha256": "7910303ef9ce4e34c6f3b928d47bb05729eaf19f6a6e0154e2825f19c2447d7c"
+    }
+  },
+  "kind": "StruvoCivil R4 cutoff reliability local candidate v2",
+  "local_tests": {
+    "errors": 0,
+    "failures": 0,
+    "normal": 35,
+    "optimized": 35,
+    "skips": 0
+  },
+  "native_systemd": "NOT_RUN",
+  "preservation_pins": 17,
+  "schedule": "NOT_BOUND",
+  "status": "REVIEW_ONLY_NATIVE_EXECUTION_NO_GO"
+}

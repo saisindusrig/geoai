@@ -1,0 +1,18 @@
+{
+  "status": "INACTIVE_REVIEW_ONLY_NOT_AN_ENV_FILE",
+  "data_root": "D:\\layout project\\.fresh-local\\gate2k",
+  "application_database": "D:\\layout project\\.fresh-local\\gate2k\\application.db",
+  "assistant_history_database": "D:\\layout project\\.fresh-local\\gate2k\\assistant-history.db",
+  "private_storage": "D:\\layout project\\.fresh-local\\gate2k\\private-files",
+  "firebase_auth_enabled": false,
+  "auth_require_jwt": true,
+  "backend_adc_changed": false,
+  "legacy_authentication_allowed": false,
+  "database_fallback_allowed": false,
+  "automatic_seeding_allowed": false,
+  "nebius_inference_enabled": false,
+  "startup_entry_point": null,
+  "startup_admission": "BLOCKED",
+  "schema_method": "Existing ORM metadata/guards, local SQLite only; not Alembic/PostGIS qualified",
+  "normal_environment_files_loaded": false
+}

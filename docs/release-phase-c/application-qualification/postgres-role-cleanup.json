@@ -1,0 +1,9 @@
+{
+  "database": "struvocivil_roletrial_60ca99ecabd0",
+  "roles": [
+    "sc_migration_60ca99ecabd0",
+    "sc_runtime_60ca99ecabd0",
+    "sc_operator_60ca99ecabd0"
+  ],
+  "result": "PASS"
+}

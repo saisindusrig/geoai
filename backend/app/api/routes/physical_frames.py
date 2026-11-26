@@ -14,6 +14,7 @@ from app.services.design import physical_frame as solver,elastic_frame as elasti
 from app.services.ai import column_agent as agent
 from app.api.routes.column_agent import invoke
 from app.api.routes.cad_frames import source_provenance
+from app.services.design import beam_flexure
 
 router=APIRouter(prefix='/api/projects/{project_id}/engineering/assembly',tags=['engineering'])
 INPUT='PHYSICAL_FRAME_INPUT';PROPOSAL='AI_ASSEMBLY_PROPOSAL';RUN='OPENSEES_PHYSICAL_FRAME';EXPLANATION='AI_ASSEMBLY_EXPLANATION'
@@ -54,7 +55,9 @@ def out(row,db,user):
  except HTTPException:status='STALE'
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=r)
 def owned(pid,rid,kind,db,user):
- get_owned_project(pid,db,user);row=db.query(EngineeringAnalysis).filter_by(id=rid,project_id=pid,analysis_type=kind).first()
+ get_owned_project(pid,db,user);query=db.query(EngineeringAnalysis).filter_by(id=rid,project_id=pid)
+ query=query.filter(EngineeringAnalysis.analysis_type.in_(kind)) if isinstance(kind,tuple) else query.filter_by(analysis_type=kind)
+ row=query.first()
  if not row:raise HTTPException(404,'Evidence not found')
  return row
 @router.get('')
@@ -62,6 +65,10 @@ def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_cu
  get_owned_project(project_id,db,user_id)
  rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,PROPOSAL,RUN,EXPLANATION])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
  records=[out(row,db,user_id) for row in rows]
+ # Reuse persisted elastic results in the existing viewer, never copy or solve.
+ from app.api.routes import elastic_frames
+ records.extend(r for r in elastic_frames.history(project_id,db,user_id)['records'] if r['result'].get('inputs',{}).get('kind')=='cantilever' and r['result'].get('physical_to_analytical_graph') and r['result'].get('run_id'))
+ records.sort(key=lambda r:r['id'],reverse=True)
  if compact:
   for record in records:
    full=record['result'];record['result']={k:v for k,v in full.items() if k not in ('verification_suite','rigid_offset_verification_suite','uniform_load_verification_suite','independent_reference')}
@@ -141,7 +148,11 @@ async def explain(project_id:int,proposal_id:int,db:Session=Depends(get_db),user
  return out(record(project_id,p.model_revision_id,EXPLANATION,'EXPLANATION_UNVERIFIED',result,db,user_id),db,user_id)
 @router.get('/{analysis_id}/artifacts/{filename}')
 def artifact(project_id:int,analysis_id:int,filename:str,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id),case_name:str|None=None):
- row=owned(project_id,analysis_id,RUN,db,user_id)
+ row=owned(project_id,analysis_id,(RUN,'OPENSEES_ELASTIC_FRAME'),db,user_id)
+ if row.analysis_type=='OPENSEES_ELASTIC_FRAME':
+  if row.result_json.get('inputs',{}).get('kind')!='cantilever' or not row.result_json.get('physical_to_analytical_graph') or case_name not in (None,'Saved case'):raise HTTPException(404,'Evidence not found')
+  from app.api.routes import elastic_frames
+  return elastic_frames.artifact(project_id,analysis_id,filename,db,user_id)
  if filename not in solver.FILES:raise HTTPException(404,'Unknown artifact')
  result=row.result_json
  if case_name is not None:
@@ -153,14 +164,14 @@ def artifact(project_id:int,analysis_id:int,filename:str,db:Session=Depends(get_
 
 @router.get('/{analysis_id}/report')
 def report(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- row=owned(project_id,analysis_id,RUN,db,user_id)
+ row=owned(project_id,analysis_id,(RUN,'OPENSEES_ELASTIC_FRAME'),db,user_id)
+ if getattr(row,'analysis_type',RUN)=='OPENSEES_ELASTIC_FRAME':
+  if row.result_json.get('inputs',{}).get('kind')!='cantilever' or not row.result_json.get('physical_to_analytical_graph'):raise HTTPException(404,'Evidence not found')
+  from app.api.routes import elastic_frames
+  return elastic_frames.report(project_id,analysis_id,db,user_id)
  current=out(row,db,user_id)
- if current['status']!='VERIFIED':raise HTTPException(409,'Current numerically verified saved evidence required; refresh stale analysis first')
- payload=dict(report_version=1,project_id=project_id,analysis_id=row.id,model_revision_id=row.model_revision_id,
-              algorithm_version=row.algorithm_version,status=current['status'],limitations=solver.LIMITS,
-              engineering_approval='DISABLED',code_checks='DISABLED',evidence=row.result_json)
- return Response(json.dumps(payload,indent=2,allow_nan=False),media_type='application/json',
-                 headers={'Content-Disposition':f'attachment; filename=project_{project_id}_frame_{analysis_id}_report.json'})
+ from app.services.design.saved_result_view import saved_result_report_response
+ return saved_result_report_response(project_id,row,current['status'],solver.LIMITS)
 
 class Preview(BaseModel):
  allow_rigid_offsets:bool=False
@@ -172,3 +183,30 @@ def preview(project_id:int,payload:Preview,db:Session=Depends(get_db),user_id:in
  rev,_=context(project_id,payload.model_revision_id,db,user_id)
  try:return solver.geometry(rev.document_json,payload.component_ids,allow_rigid_offsets=payload.allow_rigid_offsets)
  except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error))
+
+@router.get('/beam-flexure-context')
+def beam_flexure_context(project_id:int,model_revision_id:int,component_id:str,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
+ rev,_=context(project_id,model_revision_id,db,user_id)
+ try:
+  return dict(model_revision_id=rev.id,model_document_sha256=common.digest(rev.document_json),geometry=beam_flexure.geometry(rev.document_json,component_id),method_manifest=beam_flexure.manifest())
+ except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error)) from error
+
+@router.post('/beam-flexure-validate')
+def validate_beam_flexure(project_id:int,payload:beam_flexure.Review,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
+ # Read-only arithmetic: existing owned/current-revision gates; never record/solve.
+ rev,_=context(project_id,payload.model_revision_id,db,user_id)
+ reference=None
+ if payload.source_result_id is not None:
+  row=owned(project_id,payload.source_result_id,RUN,db,user_id)
+  if row.model_revision_id!=rev.id or row.result_json.get('model_revision_id')!=rev.id or out(row,db,user_id)['status']!='VERIFIED' or common.digest(row.result_json)!=payload.source_result_sha256:
+   raise HTTPException(409,'Exact current saved reference result required; no stale substitution')
+  try:
+   reference=dict(result_id=row.id,result_sha256=payload.source_result_sha256,source_algorithm=row.algorithm_version,**beam_flexure.saved_reference(row.result_json,payload.component_id,payload.source_load_case,rev.document_json))
+  except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error)) from error
+ try:
+  result=beam_flexure.review(rev.document_json,payload,project_id,reference)
+  from pathlib import Path
+  result['binding']['adapter_sha256']=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+  result['result_sha256']=common.digest({k:v for k,v in result.items() if k!='result_sha256'})
+  return result
+ except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error)) from error

@@ -1,0 +1,12 @@
+import {cleanup,render,screen,waitFor} from '@testing-library/react';
+import {afterEach,it,expect,vi} from 'vitest';
+import ElasticFramePanel from './ElasticFramePanel';
+import type {EditableModelEditor} from '@/hooks/useEditableModelEditor';
+const get=vi.hoisted(()=>vi.fn());
+vi.mock('@/lib/api',()=>({api:{get,post:vi.fn()},formatApiErrorMessage:(e:Error)=>e.message}));
+afterEach(()=>{cleanup();vi.resetAllMocks();});
+const editor=()=>({baseRevision:{id:13,project_id:7,scenario_id:8},document:{metadata:{elastic_benchmark:{kind:'cantilever',length_m:3,height_m:3}}},dirty:false} as unknown as EditableModelEditor);
+const row=()=>({id:8,model_revision_id:13,status:'VERIFIED',result:{scenario_id:8,inputs:{units:'SI'},nodes:[{id:2,position_m:[3,0],displacement_m:[0,-.0003375,-.00016875]}],reactions:[],elements:[],solver_version:'SYNTHETIC_DISPLAY_ONLY'}});
+it('displays saved normalized displacement for exact identity only',async()=>{get.mockResolvedValue({records:[row()]});render(<ElasticFramePanel editor={editor()} projectId={7}/>);expect(await screen.findByRole('article',{name:'Computed elastic frame results'})).toHaveTextContent('uy -0.3375000 mm');});
+it.each(['draft','scenario','revision','units','failed'] as const)('hides numeric and download content on %s',async kind=>{const e=editor(),r=row();if(kind==='draft')e.dirty=true;if(kind==='scenario')r.result.scenario_id=999;if(kind==='revision')r.model_revision_id=999;if(kind==='units')r.result.inputs.units='kN-mm';if(kind==='failed')r.status='FAILED';get.mockResolvedValue({records:[r]});render(<ElasticFramePanel editor={e} projectId={7}/>);await screen.findByText(/elastic values, diagrams and exports hidden/);expect(screen.queryByRole('article',{name:'Computed elastic frame results'})).not.toBeInTheDocument();});
+it('remounts scope immediately rather than retaining another project result during loading',async()=>{get.mockResolvedValue({records:[row()]});const e=editor(),h=render(<ElasticFramePanel editor={e} projectId={7}/>);await screen.findByRole('article',{name:'Computed elastic frame results'});get.mockImplementation(()=>new Promise(()=>{}));h.rerender(<ElasticFramePanel editor={{...e,baseRevision:{...e.baseRevision!,id:14,project_id:9}}} projectId={9}/>);await waitFor(()=>expect(screen.queryByRole('article',{name:'Computed elastic frame results'})).not.toBeInTheDocument());});

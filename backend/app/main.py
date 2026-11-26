@@ -7,6 +7,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.startup_security import enforce_startup
+enforce_startup(settings)  # Admission before importing DB/storage/services.
 from app.core.cors import build_cors_origin_regex, build_cors_origins
 from app.core.disclaimer import DISCLAIMER
 from app.core.exception_handlers import (
@@ -25,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    enforce_startup(settings)  # Recheck before any initialization if settings changed.
     setup_logging()
     enforce_production_security()
     init_sentry()
@@ -70,7 +73,8 @@ logger.info(
 )
 
 # Local storage files are served via authenticated route (see app.api.routes.files)
-Path(settings.LOCAL_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
+if settings.ENVIRONMENT.strip().lower() == 'development':
+    Path(settings.LOCAL_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
 
 
 @app.get("/health")

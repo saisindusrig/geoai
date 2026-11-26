@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "805" }) }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "805" }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 vi.mock("@/components/project-results/ProjectResultShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/hooks/useProjectData", () => ({ useProjectData: vi.fn() }));
@@ -13,7 +13,7 @@ import EstimatePage from "./[id]/estimate/page";
 import ScenarioPage from "./[id]/scenarios/page";
 
 beforeEach(() => {
-  vi.mocked(useProjectData).mockReturnValue({ project: { id: 805, name: "Review" }, design: {}, scenarios: [], scenarioSummaries: [], loading: false, error: null, load: vi.fn(), summaryStats: {}, selectScenario: vi.fn() } as unknown as ReturnType<typeof useProjectData>);
+  vi.mocked(useProjectData).mockReturnValue({ project: { id: 805, name: "Review" }, design: {}, scenario: { id: 12 }, scenarios: [], scenarioSummaries: [], loading: false, error: null, load: vi.fn(), summaryStats: {}, selectScenario: vi.fn() } as unknown as ReturnType<typeof useProjectData>);
   vi.mocked(api.getOptional).mockResolvedValue(null);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

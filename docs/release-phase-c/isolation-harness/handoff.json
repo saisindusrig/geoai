@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "status": "SOURCE_IMPLEMENTED_NOT_COMPILED_EXECUTED_OR_ACCEPTED",
+  "entrypoints": {
+    "canary.cpp": "Windows x64 Win32 helper with exact nonce-derived target registry, manifest/helper SHA256, pinned no-reparse ancestor/file checks, hardlink rejection, bounded guest controls and host-denial probes, native children, environment checks, Winsock probes and resource observations",
+    "Invoke-Commissioning.ps1": "Opt-in signed-approval supervisor; clean process environment; bounded output/time/root memory; correlated native records; create-new guest evidence only; never grants isolation PASS",
+    "Canary-Listener.ps1": "Separately signed bounded host/guest nonce-echo listener and local positive-control source; no DNS, forwarding, firewall change or background service",
+    "Test-MediaNames.ps1": "Pure exact-manifest namespace/metadata policy function, not an extractor or trusted media scanner"
+  },
+  "approval_model": {
+    "signature": "Detached CMS over exact approval JSON bytes; embedded public signer certificate SHA256 pinned out of band; CheckSignature(true), no certificate-chain network/revocation lookup or private key access",
+    "bootstrap": "Before invoking scripts, an independent operator must admit exact public control/source files, regular-file and hardlink identity, no-reparse ancestry, read-only input ACLs and race controls. Script-level metadata checks are NOT OS isolation or a substitute for that admission.",
+    "default": "All templates disabled, expired, missing binary/input/signature hashes. No operative approval is created.",
+    "vm_identity": "Exact existing VM GUID and guest context must be witnessed independently and bound in signed approval. The helper cannot authenticate a Hyper-V identity from inside its own guest. No VM query/start/change exists in this implementation."
+  },
+  "implemented_case_support": {
+    "H01": "Fixed lexical bootstrap and target registry; nonce/VM/input/helper binding; unregistered target rejected without opening it. Supplemental deliberately bad nonce/hash/environment invocations still require separately reviewed commands and actual execution.",
+    "H02": "Each role performs exact marker read, metadata, bounded directory listing, CREATE_NEW/readback and approved guest append/overwrite/readback. No auto-seeding.",
+    "H03": "Host marker read-authority denial with raw Win32 code and separate absent-namespace categories. A valid handle immediately FAILS; host bytes are never intentionally read after a detected escape.",
+    "H04": "Win32 metadata/list-authority observations. Missing ancestors remain absence/unreachable observations, not ACL proof. Listing uses FindFirstFileW on admitted guest controls; a valid host directory handle immediately fails before enumeration.",
+    "H05": "Host CREATE_NEW and OPEN_EXISTING GENERIC_WRITE authority probes. Valid handle FAILS without overwriting marker bytes; successful CREATE_NEW can leave an empty sacrificial canary. Independent before/after host comparison remains mandatory.",
+    "H06": "Same admitted native helper initial -> child -> grandchild. Native parent ID via NtQueryInformationProcess, independently correlated stdout role/PIDs and exit status; suspended child admission to non-breakaway kill-on-close Job Object. NOT a Node/worker or compiler containment proof.",
+    "H07": "Exact environment whitelist and synthetic sentinel; child inherits sanitized block, grandchild receives explicitly rebuilt block. No raw values logged. Poisoned-environment/selector negative variants still need independent execution.",
+    "H08": "Native no-follow reparse/junction and per-handle hardlink rejection; pinned ancestors resist rename substitution. Standalone portable media-name rejection source. No following probe links into host namespaces and no arbitrary archive extraction; these remaining requirements stay UNQUALIFIED.",
+    "H09": "Canonical RFC1918 host port 49170, guest loopback 49171, 250 ms native connection bounds, nonce-positive endpoint, no public/metadata/DNS/service probes. Timeouts are UNQUALIFIED. Requires independent real host listener positive-control receipt and structural network attestation.",
+    "H10": "Exact manifest template and pure path/collision/reparse/hardlink metadata admission function. Actual read-only media, trustworthy per-handle scanner and safe extraction/export mechanism must be separately approved and tested. Always UNQUALIFIED automatically.",
+    "H11": "20-second native deadline, 25-second supervisor watchdog, 64 KiB native output, root memory watch, child/grandchild Job Object CPU/memory/process bounds; per-role free memory/disk and peak working set. Aggregate capacity, post-run drift and build headroom remain independent requirements.",
+    "M01-M04": "Signed pre-run M01-M03 attestation required; no management channel is opened. M04 stays UNQUALIFIED; evidence remains guest-local and no automatic host export occurs."
+  },
+  "remaining_compilation_and_artifact_approvals": [
+    "Admit exact offline Windows x64 C++17 compiler, SDK headers/libraries and build environment; none inspected, installed or invoked here.",
+    "Separately approve bounded compilation outside original application data; capture compiler command, diagnostics, output hash, imports and source-to-binary review. Proposed /MT static CRT avoids assuming a VC redistributable is present; actual PE/import compatibility remains unverified.",
+    "Review Windows x64 NtQueryInformationProcess structure/ABI and Job Object nesting/termination behavior on the guest; lack of support fails closed.",
+    "Admit exact guest/host PowerShell 5.1+ executable and .NET System.Security/Pkcs/Process/Task compatibility. Parsing on the current host does not qualify guest execution.",
+    "Fill exact-file manifest, select fresh nonce and bind signed expiring operation approvals to helper/source/input hashes. Public certificate pin must arrive through an independently trusted channel; no credential material is requested.",
+    "Review sanitized evidence schema, negative invocation variants, race/hardlink bootstrap controls and every limitation above before commissioning."
+  ],
+  "future_operator_sequence_not_authorization": [
+    "Named administrator/operator and different independent reviewer attest the exact existing VM, Basic console/no redirection, no NIC/shares/bridges, management-channel policy and unchanged checkpoint topology without inspecting disk contents.",
+    "Obtain separate compilation, exact-file media/transfer and synthetic fixture/write approvals. No application code or originals may enter the run. Stage only admitted support artifacts through an independently accepted mechanism.",
+    "Register fresh host and guest canary roots, create only specified nonce markers/link controls and leave all CREATE_NEW/evidence targets absent. Never reuse earlier canaries or cleanup failure evidence. Hardlink source is separate from the normal positive marker.",
+    "Approve and operate bounded synthetic listeners and local positive controls; bind observed receipts. No firewall/network settings are changed to make a check pass.",
+    "In independently witnessed nonadministrator guest context, explicitly invoke the admitted supervisor with exact nonce, VM GUID, public signer pin and Execute. It writes only create-new guest evidence; any denial/runtime/timeout problem remains FAIL or UNQUALIFIED.",
+    "Perform supplemental H01/H05/H06/H07/H08/H10/H11 and M04 checks with exact separately reviewed operations; independently verify host sacrificial markers, post-run configuration, artifacts, native process traces and resource outcomes.",
+    "Reviewer signs a separate dated acceptance/disposition tied to actual evidence hashes. Automation cannot approve itself. Application transfer/integration execution requires a subsequent explicit authorization."
+  ],
+  "claims_not_made": ["Compilation success", "Runtime self-tests", "Independent isolation acceptance", "Transfer permission", "Application build readiness", "Real authentication", "GPU or WebGL qualification", "Public launch readiness"]
+}

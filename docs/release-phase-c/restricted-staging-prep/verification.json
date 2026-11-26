@@ -1,0 +1,43 @@
+{
+  "status": "BLOCKED: configuration preparation only",
+  "date": "2026-10-28 Asia/Calcutta",
+  "tests_passed": 6,
+  "local_selector_assertions": 7,
+  "source_change": {
+    "path": "backend/app/core/startup_security.py",
+    "after": "153D556BDE18D5AC0F30FF2E199DD9305D71E8EBEB8F0A5DFCA09CB94E5938C7",
+    "before": "65DD68282012975F8A0969A2547ADB1970D2CCFDE276A8F3FA1996D5B6F7FF75"
+  },
+  "new_files": [
+    {
+      "sha256": "47BC4D9E075AA00EB6C08E4D575272BC904C8CBB9453061865A9C4A5F27022ED",
+      "path": "scripts/check_restricted_staging.py"
+    },
+    {
+      "sha256": "F842F13FE1530F566964DC5CC870A7B0D3117684112E308CAF3D9138B7974DB9",
+      "path": "scripts/test_restricted_staging.py"
+    },
+    {
+      "sha256": "04530A0417E0D2D23795D58076E8E5C67C357277DF1FA53E3DC6BC37041F0FF1",
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json"
+    }
+  ],
+  "launchers_not_modified": [
+    {
+      "sha256": "74E782DCF32B6CAB3D9A00E347F3D3244378C4B04644A9F4270DC6D0C888CFB0",
+      "path": "run-website.bat"
+    },
+    {
+      "sha256": "676454171218DFB1122617774E0349BE060816BBABE1CC3DECA761A9C8881E86",
+      "path": "scripts/start-synthetic-local.ps1"
+    },
+    {
+      "sha256": "8C5130E9959D241C232E2ADDCFF4F497E81DDA7B37D00E6F84B4C5B84049030F",
+      "path": "scripts/start-restored-local.ps1"
+    }
+  ],
+  "checker_expected_exit_code": 2,
+  "live_services_activated": false,
+  "recovery_tests_repeated": false,
+  "engineering_approval_granted": false
+}

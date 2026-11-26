@@ -32,6 +32,35 @@ class CompareScenariosRequest(BaseModel):
     scenario_ids: list[int] = Field(min_length=2, max_length=4)
 
 
+class ManualScenarioRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.post('/scenarios', status_code=201)
+def create_manual_scenario(project_id: int, payload: ManualScenarioRequest,
+                          request: Request, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """Create a blank conceptual editing context, never a calculation/job.
+
+    The empty geometry is a draft starter, not a saved model revision. The
+    existing explicit model Save route is still the only revision publisher.
+    """
+    project = get_owned_project(project_id, db, user.id)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(422, 'Enter a scenario name')
+    enforce_usage_limit(db, user, 'scenario.created', project_id=project.id, request=request)
+    scenario = DesignScenario(project_id=project.id, name=name, status='draft',
+        input_parameters_json={}, assumptions_json=['Conceptual geometry only; no engineering analysis performed.'],
+        design_output_json={'geometry_spec': {'objects': []}, 'source': 'manual_scenario'})
+    db.add(scenario)
+    db.commit()
+    db.refresh(scenario)
+    record_usage_event(db, user_id=user.id, event_type='scenario.created', project_id=project.id)
+    return {'id': scenario.id, 'project_id': project.id, 'name': scenario.name,
+            'status': scenario.status, 'model_saved': False, 'calculation_performed': False}
+
+
 @router.post("/design/generate")
 async def generate_design(
     project_id: int,

@@ -1,0 +1,166 @@
+{
+  "version": "batch1-frontend-binary-acquisition-v2",
+  "status": "REVIEW_ONLY_NO_DOWNLOAD",
+  "target": "Ubuntu 24.04 amd64 glibc",
+  "node": {
+    "version": "24.12.0",
+    "npm_bundled": "11.6.2",
+    "archive": "node-v24.12.0-linux-x64.tar.xz",
+    "url": "https://nodejs.org/download/release/v24.12.0/node-v24.12.0-linux-x64.tar.xz",
+    "sha256": "bdebee276e58d0ef5448f3d5ac12c67daa963dd5e0a9bb621a53d1cefbc852fd",
+    "shasums_url": "https://nodejs.org/download/release/v24.12.0/SHASUMS256.txt",
+    "signed_shasums_signature": "PENDING_LOCAL_VERIFICATION",
+    "archive_bytes": "MISSING_LOCAL"
+  },
+  "npm_linux_binaries": [
+    {
+      "name": "@esbuild/linux-x64",
+      "version": "0.27.7",
+      "resolved": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.27.7.tgz",
+      "sri_sha512": "sha512-hzznmADPt+OmsYzw1EE33ccA+HPdIqiCRq7cQeL1Jlq2gb1+OyWBkMCrYGBJ+sxVzve2ZJEVeePbLM2iEIZSxA==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.4",
+      "resolved": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.4.tgz",
+      "sri_sha512": "sha512-GJ//SSXbnwSDes02umB3nDJLFcQzw8a18V8fyhqr6tV515tOEMdImjjxj1AoafMRz56F3PHgftnj1QEKSU1zkw==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@img/sharp-linux-x64",
+      "version": "0.35.5",
+      "resolved": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.5.tgz",
+      "sri_sha512": "sha512-SxFtLTeJInhAA9Q836kux2vZNeOBQEx658qvbboZScr0wIARym3IcGmW7KpVD5sbVg0Ojy+udFQdayYIZyoNog==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@next/swc-linux-x64-gnu",
+      "version": "16.4.2",
+      "resolved": "https://registry.npmjs.org/@next/swc-linux-x64-gnu/-/swc-linux-x64-gnu-16.4.2.tgz",
+      "sri_sha512": "sha512-N9cDUOCGtkJG5PNKDFZUF3xXndrJJcpLp121uAGjIGvO/U2p9tfdNOM9htj7+5f72l0m8rMw/cvYacUJBQoudg==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@rollup/rollup-linux-x64-gnu",
+      "version": "4.62.0",
+      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.62.0.tgz",
+      "sri_sha512": "sha512-7SDIalKeIpG0Ifogbbdn58HmSotYMlf23K3dCJEmiVd9Fg36Vmni82iPQec27N3wY4Bvbxftkxz6vSx9OcouTg==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@tailwindcss/oxide-linux-x64-gnu",
+      "version": "4.3.0",
+      "resolved": "https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-gnu/-/oxide-linux-x64-gnu-4.3.0.tgz",
+      "sri_sha512": "sha512-DRNdQRpSGzRGfARVuVkxvM8Q12nh19l4BF/G7zGA1oe+9wcC6saFBHTISrpIcKzhiXtSrlSrluCfvMuledoCTQ==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-x64-gnu",
+      "version": "1.12.2",
+      "resolved": "https://registry.npmjs.org/@unrs/resolver-binding-linux-x64-gnu/-/resolver-binding-linux-x64-gnu-1.12.2.tgz",
+      "sri_sha512": "sha512-mPsUhunKKDih5O96Y6enDQyHc1SqBPlY1E/SfMWDM3EdJ95Z9CArPeCVwCCqbP45ljvivdEk8Fxn+SIb1rDAJQ==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    },
+    {
+      "name": "lightningcss-linux-x64-gnu",
+      "version": "1.32.0",
+      "resolved": "https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.32.0.tgz",
+      "sri_sha512": "sha512-V7Qr52IhZmdKPVr+Vtw8o+WLsQJYCTd8loIfpDaMRWGUZfBOYEJeyJIkqGIDMZPwPx24pUMfwSxxI8phr/MbOA==",
+      "status": "MISSING_LOCAL_CACHE_NO_DOWNLOAD"
+    }
+  ],
+  "browser": {
+    "playwright_version": "1.61.1",
+    "revision": "1228",
+    "browser_version": "149.0.7827.55",
+    "metadata_sha256": "ee39bc924bc3d1bd895626c2910f1292d109bbfeeb5abd113acb45e1951cc942",
+    "registry_code_sha256": "6be5c2ea035554e9b184b1dbc7aa5e7f1fb428dd1b5c202022858dcfae9bee27",
+    "chromium_url": "https://cdn.playwright.dev/builds/cft/149.0.7827.55/linux64/chrome-linux64.zip",
+    "headless_shell_url": "https://cdn.playwright.dev/builds/cft/149.0.7827.55/linux64/chrome-headless-shell-linux64.zip",
+    "chromium_sha256": null,
+    "headless_shell_sha256": null,
+    "binary_status": "MISSING_LOCAL_NO_DOWNLOAD",
+    "hash_admission": "Both ZIP digests must be established by an independently reviewed acquisition receipt, then compared on transfer; no upstream digest is embedded in Playwright browsers.json."
+  },
+  "ubuntu_browser_dependencies": {
+    "source": "SRI-verified playwright-core 1.61.1 coreBundle.js ubuntu24.04-x64 tools+chromium",
+    "tools": [
+      "xvfb",
+      "fonts-noto-color-emoji",
+      "fonts-unifont",
+      "libfontconfig1",
+      "libfreetype6",
+      "xfonts-cyrillic",
+      "xfonts-scalable",
+      "fonts-liberation",
+      "fonts-ipafont-gothic",
+      "fonts-wqy-zenhei",
+      "fonts-tlwg-loma-otf",
+      "fonts-freefont-ttf"
+    ],
+    "chromium": [
+      "libasound2t64",
+      "libatk-bridge2.0-0t64",
+      "libatk1.0-0t64",
+      "libatspi2.0-0t64",
+      "libcairo2",
+      "libcups2t64",
+      "libdbus-1-3",
+      "libdrm2",
+      "libgbm1",
+      "libglib2.0-0t64",
+      "libnspr4",
+      "libnss3",
+      "libpango-1.0-0",
+      "libx11-6",
+      "libxcb1",
+      "libxcomposite1",
+      "libxdamage1",
+      "libxext6",
+      "libxfixes3",
+      "libxkbcommon0",
+      "libxrandr2"
+    ],
+    "count": 33,
+    "offline_archive_present": [
+      "libdbus-1-3",
+      "libfontconfig1",
+      "libfreetype6",
+      "libglib2.0-0t64",
+      "libnspr4",
+      "libnss3"
+    ],
+    "offline_archive_absent": [
+      "fonts-freefont-ttf",
+      "fonts-ipafont-gothic",
+      "fonts-liberation",
+      "fonts-noto-color-emoji",
+      "fonts-tlwg-loma-otf",
+      "fonts-unifont",
+      "fonts-wqy-zenhei",
+      "libasound2t64",
+      "libatk-bridge2.0-0t64",
+      "libatk1.0-0t64",
+      "libatspi2.0-0t64",
+      "libcairo2",
+      "libcups2t64",
+      "libdrm2",
+      "libgbm1",
+      "libpango-1.0-0",
+      "libx11-6",
+      "libxcb1",
+      "libxcomposite1",
+      "libxdamage1",
+      "libxext6",
+      "libxfixes3",
+      "libxkbcommon0",
+      "libxrandr2",
+      "xfonts-cyrillic",
+      "xfonts-scalable",
+      "xvfb"
+    ],
+    "exact_signed_revisions": "PENDING_TARGET_INSTALLED_STATE_AND_REPOSITORY_ADMISSION"
+  },
+  "lock_sha256": "e605d53157e892817a7d06837f33547a4202982ed5afd2b8c7b0373d07c98416"
+}

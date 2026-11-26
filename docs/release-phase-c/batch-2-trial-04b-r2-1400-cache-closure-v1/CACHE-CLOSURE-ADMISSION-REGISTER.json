@@ -1,0 +1,30 @@
+{
+  "baseline_zip_sha256": "5dcac8ea4d9266a73f2407fcfc5c6551b0c2ff1db2ca7a4d3f45cb0a379c9183",
+  "baseline_delivery_receipt_sha256": "587a2674239b69e2e1967370f231dfe71ea7ab74eec0ade33d487917ad213017",
+  "changed_files": {
+    "cache_closure_v04b.py": {
+      "baseline_sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+      "candidate_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b"
+    },
+    "GO-NOGO.md": {
+      "baseline_sha256": "ad9911a21d20fd90dcb8590a6af4c9a418e3a7ce139522c484804afce89efc42",
+      "candidate_sha256": "eff58bba32bd3c2607d15407d0b6fa97844c50524ef8ac203221c34b59de90b4"
+    },
+    "RESULTS.md": {
+      "baseline_sha256": "c4b2845a1c0571dfd75179962b9ca036cce786cdb98ab6dc0aec72bf4c53306e",
+      "candidate_sha256": "24a649336c70a5696bf842a2711a5cca277da5cc703d1a68f631ba5bc1f9febd"
+    }
+  },
+  "added_files": {
+    "CACHE-CLOSURE-FIX-RESULTS.md": "0d4ba0810958881bc78d75495f46d54a59fe0475b0f7d0fe72ed2ed6ab6c4706",
+    "CACHE-CLOSURE-TEST-RESULTS.json": "a4950440994c279d6ce84968817fea51bb63099bf54fdd52a127550ecb637eb9",
+    "TEST-cache-closure-normal.log": "e83f3480fdc9c28a076017a184a7b40f5fea7ae11dfdc1e0719e5487722352d1",
+    "TEST-cache-closure-optimized.log": "3d9b29e21ee1d2eb52c325a77e79368e0a04f05856bd19821d48be43c6a3e8f5",
+    "test_cache_closure_annotation.py": "63d28494ef8b418ed8c6b7bb22ebc8dba257794f95bf076ae00d8cf6c6658126"
+  },
+  "unchanged_baseline_files_count": 61,
+  "historical_preservation_pins_passed": 7,
+  "full_captured_77_package_replay": "NOT_RUN_LOG_NOT_LOCALLY_AVAILABLE",
+  "schedule_status": "EXPIRED_2026-10-30_16:00_IST",
+  "native_ubuntu_qualification": "NOT_RUN"
+}

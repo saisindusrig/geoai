@@ -1,0 +1,10 @@
+{
+  "run-website.bat": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+  "start-copilot-review.ps1": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+  "frontend/next-env.d.ts": "f946f794b06f0f17d1dc6d49715cf7efc9ad5b7a2cb0577332dfc668dd88a70e",
+  "frontend/tsconfig.json": "c3528c2bf3bfe07c6f4331b6bbcf7445eb37fbbab9584aee4d61c8fd3fd24f11",
+  "backend/app/core/firebase_auth.py": "c108c8059d44597bea677a337a692a49c88d1cb8a8a85d0e874814e725084064",
+  "backend/app/core/security.py": "b216b68b63bbe8984394e7834e43a191cf325c5ab1ece388ba3f5df78ce724c5",
+  ".fresh-local/gate2k/application.db": "e683822578dccb0f16c8d8eaf194fba36b77b9359b014c8f8dc9e0746d63d33e",
+  ".fresh-local/gate2k/assistant-history.db": "567a584413fb5f999272fe237c35f643dc1225c871f90eafd40e06e8c3b7ce41"
+}

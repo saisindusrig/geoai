@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "status": "PLANNING_ONLY_NOT_TRANSFER_APPROVED",
+  "originalJsonRead": false,
+  "fixturesGenerated": false,
+  "applicationJson": [
+    {
+      "path": "frontend/lib/asset-types.generated.json",
+      "classification": "GUEST_GENERATED_APPLICATION_CATALOGUE",
+      "procedure": "The admitted unchanged sync-asset-catalogue.js reads only the separately reviewed backend/app/core/asset-types.json and generates this output inside the guest during normal prebuild. Do not copy historical generated output."
+    },
+    {
+      "path": "frontend/components/model-editor/rc-flexure-fixture.json",
+      "classification": "UNAPPROVED_APPLICATION_INPUT_CONTENTS_UNKNOWN",
+      "readOrStatPerformed": false,
+      "blocker": "Referenced by RCFlexurePanel source and typeof fixture. Filename does not establish synthetic provenance. Requires separate bounded provenance classification or approved guest-only synthetic specification; no automatic copying or removal.",
+      "sourceObservedFields": [
+        "section_width_mm",
+        "thickness_mm",
+        "concrete_fc_mpa",
+        "steel_fy_mpa",
+        "steel_E_mpa",
+        "cover_mm",
+        "end_cover_mm",
+        "bar_diameter_mm",
+        "bar_count",
+        "effective_depth_mm",
+        "declared_steel_strain_limit",
+        "declared_action_knm",
+        "concrete_source",
+        "steel_source",
+        "steel_E_source",
+        "cover_source",
+        "bar_source",
+        "effective_depth_source",
+        "arrangement_source",
+        "strain_model_source",
+        "design_action_source",
+        "load_path_source",
+        "footing_id"
+      ],
+      "schemaComplete": false
+    }
+  ],
+  "historicalDependencies": [
+    {
+      "guestDestination": "docs/analysis-workflow/frame-input-fixture.json",
+      "requirements": [
+        "New synthetic model_revision_id and consistent physical_to_analytical_graph members/component IDs",
+        "Declared FrameInputs sections/joints/supports/SI loads and named combinations",
+        "Matching synthetic capability and history identities; no solver invocation"
+      ]
+    },
+    {
+      "guestDestination": "docs/coupled-floor/validated-result.json",
+      "requirements": [
+        "New manufactured SpatialCase/CoupledCase wrapper and 256 shell display polygons",
+        "Selection identities shell1000/shell1050 and coupled-panel",
+        "More than ten display colors and declared pressure-area arithmetic for -80kN label",
+        "No mock VERIFIED label represented as mechanical validation"
+      ]
+    },
+    {
+      "guestDestination": "docs/floor-system/floor-evidence.json",
+      "requirements": [
+        "New synthetic FloorEvidence cases, graph/slab/strip/node-balance fields",
+        "Exact synthetic analysis/document/run/case binding to spatial fixture",
+        "Static display animation only; historical download684 excluded",
+        "Declared residual fields are display inputs, not solver proof"
+      ]
+    },
+    {
+      "guestDestination": "docs/foundation-system/api-results.json",
+      "requirements": [
+        "New History fixture/source_service_column_kn/records and result.inputs.inputs/computed/reaction_link/proposal_sha256 wrappers",
+        "Explicit synthetic materials/actions/soil/profile/source declarations and alternatives array covering indices3 and5",
+        "Existing display contracts:16 bars,8 per direction,20mm,1.05m length,cover75mm,1.2x1.2x0.45m footing",
+        "Bar-depth and971/375mm labels,5.563mm settlement and16.20kN weight are test-display requirements, not validated foundation calculations"
+      ]
+    },
+    {
+      "guestDestination": "docs/release-phase-c/gate-2v/disposable/numerical-evidence.json",
+      "requirements": [
+        "New synthetic BeamFlexureResult binding project90001/revision70001/component synthetic-beam",
+        "Declared display inputs width300/depth500/M100/As1000, minimum276.506 and maximum6000",
+        "Synthetic method/document hashes and rejected-domain null-capacity variants",
+        "No recreation or copying of historical numerical evidence"
+      ]
+    },
+    {
+      "guestDestination": "docs/release-phase-c/gate-2w/demand-disposable/evidence.json",
+      "requirements": [
+        "New independent/manual provenance wrappers, reference80001, declared synthetic hash and caseD",
+        "REFERENCE_ONLY, verified_saved_design_demand false and unqualified factored-status warning",
+        "Explicitly resolve -40/+80 display-test requirement versus earlier -2/+3 illustrative specification",
+        "Manual100 demand must remain distinct from verified saved demand"
+      ]
+    },
+    {
+      "guestDestination": "docs/spatial-frame/demo.json",
+      "requirements": [
+        "New array with at least two entries, synthetic fixture.inputs nodes/members/slabs and at least three cases",
+        "Consistent sample index8 and floors at Up3/6m",
+        "Explicit topology satisfying recorded15-ID/17-path floor and six fixed-base paths, including18-node branch where required",
+        "Finite declared local axes/actions/displacements and consistent cross-fixture identities, no mechanics authenticity claim"
+      ]
+    },
+    {
+      "guestDestination": "docs/structural-visual/project-793.json",
+      "requirements": [
+        "New components/rows with synthetic revision103 branch",
+        "Three-member graph, sample index3, reactions and two declared rigid arms",
+        "Linear sum/Horizontal/Gravity/Self weight display cases",
+        "New provenance sidecar; statuses are display branches only"
+      ]
+    },
+    {
+      "guestDestination": "docs/structural-visual/project-794.json",
+      "requirements": [
+        "New components/rows with synthetic revision105 branch",
+        "Two frames, six unique component identities and two North origins",
+        "Consistent synthetic slab-transfer strips/polygons and declared applied-load arithmetic",
+        "No original project reconstruction or historical data access"
+      ]
+    }
+  ],
+  "allSyntheticInputs": {
+    "status": "SPECIFICATIONS_INCOMPLETE_NOT_GENERATED",
+    "requiredBeforeAdmission": [
+      "Complete every accessed field/type against reviewed consumer source",
+      "Independent synthetic provenance sidecar and explicit display-only labels",
+      "Exact generated output hashes and cross-fixture identities",
+      "No executable content, original IDs used as actual lookup destinations, external URLs, tokens or account authority",
+      "No solver execution or claims of independently validated calculations"
+    ]
+  },
+  "disabledGateway": {
+    "status": "REQUIRES_SEPARATE_IMPLEMENTATION_AND_EXECUTION_APPROVAL",
+    "allowOnly": [
+      {
+        "method": "GET",
+        "path": "/api/auth/config",
+        "response": {
+          "mode": "fresh_preview",
+          "password_login_allowed": false,
+          "registration_allowed": false,
+          "firebase_project_id": null,
+          "firebase": {
+            "enabled": false,
+            "ready": false,
+            "code": "SYNTHETIC_OFFLINE_DISABLED",
+            "message": "Offline synthetic preview; authentication disabled"
+          }
+        }
+      }
+    ],
+    "deny": [
+      "All other API paths and methods unless separately admitted",
+      "Authentication/me/login/register/reset/popup/token operations",
+      "Demo project lookup/seeding",
+      "Assistant history/context/turn/tool operations",
+      "Project/results/files/download/upload/export operations",
+      "Solver/generation/calculation/approval endpoints",
+      "Host, metadata, DNS, external and cloud connections"
+    ],
+    "failureBehavior": "Unknown request is denied and logged with bounded synthetic metadata, never forwarded. Invalid or unavailable public configuration leaves SessionBoundary unavailable; never legacy/development fallback.",
+    "staticResources": "Only exact admitted guest application/static resources; no broad proxy. Browser interception alone cannot constrain SSR/native traffic.",
+    "identityAuthority": "NONE"
+  },
+  "nextTypes": {
+    "status": "UNQUALIFIED_UNTIL_APPROVED_GUEST_BUILD",
+    "requirement": "Normal unchanged Next build must generate guest declarations and resolve generated next-env references. Do not copy .next-phase1/dev/types or historical outputs, invent stubs, reduce tsconfig or suppress failures.",
+    "fullTypeScript": "Normal tsconfig includes tests; fresh-preview tsconfig exclusions are not full verification. No checks executed."
+  },
+  "independentIsolationStillRequired": [
+    "Management-channel and operator policy",
+    "Synthetic initial/native child/grandchild positive and negative filesystem controls",
+    "Approved Node child/worker extension",
+    "Guest-only environment and host-network denial with positive controls",
+    "Safe exact-file media/extraction/link policy",
+    "Resource headroom and sanctioned guest writes respecting checkpoint restrictions",
+    "Sanitized evidence export",
+    "Separate transfer and execution approval"
+  ],
+  "vmOperations": "NONE_VM_MUST_REMAIN_OFF",
+  "admissionDecisions": {
+    "historicalInputs": "EXCLUDED_NEVER_COPY",
+    "rcApplicationJson": "BLOCKED_SEPARATE_PROVENANCE_DECISION_NO_READ_OR_REPLACEMENT",
+    "syntheticGeneration": "NOT_AUTHORIZED_NOT_PERFORMED",
+    "scope": "TYPE_AND_DISPLAY_INPUTS_ONLY_NO_MECHANICS_VERIFICATION",
+    "crossFixtureRules": [
+      "New explicit project/revision/result/component IDs, never live lookup destinations",
+      "Each reference to document/result/run hash must agree across capabilities, rows, cases and overlays",
+      "Exact named load cases, SI/metric units and local-axis declarations; no inferred factored status",
+      "Required array cardinalities and shell/member/path identities must match reviewed assertions",
+      "Every mock VERIFIED string is synthetic display-branch input, never saved engineering authenticity",
+      "Sidecar records synthetic provenance, consumer source identity and expected display fields without claiming solver output"
+    ],
+    "missingBeforeGenerationApproval": [
+      "Complete machine-readable schemas for every accessed nested field; current requirements list is not full JSON Schema",
+      "Explicit synthetic topology/field-generation specifications and known-answer arithmetic review",
+      "Resolve -40/+80 versus -2/+3 specification mismatch in favor of a stated reviewed consumer contract",
+      "Declare which unchanged full-TypeScript sources require each fixture; do not remove tests to hide requirements",
+      "Review generator source and input manifest separately without reading historical JSON",
+      "Approve generation location and resulting per-file hashes; never supply fixture project IDs to real APIs"
+    ],
+    "gatewayDecision": {
+      "contract": "FINAL_REQUIREMENTS_IMPLEMENTATION_NOT_ADMITTED",
+      "identity": "NONE",
+      "onlyApi": "GET /api/auth/config with the existing disabled fresh_preview response",
+      "unknown": "Deny and fail test; never proxy or forward",
+      "prohibited": [
+        "auth/me/login/register/recovery/popup/token",
+        "projects/demo and all project/result/file operations",
+        "assistant history/context/turn/tool",
+        "solver/generation/approval/import/export/upload/download",
+        "metadata/host/DNS/cloud/external network"
+      ],
+      "failure": "Invalid or unavailable config leaves SessionBoundary unavailable; no development fallback",
+      "static": "Only independently admitted application/static resources on guest loopback",
+      "logging": "Bounded sanitized request metadata; no tokens, profiles or original data",
+      "review": "Exact implementation, API-origin/proxy environment and SSR/native confinement still require approval"
+    }
+  }
+}

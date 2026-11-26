@@ -1,0 +1,142 @@
+{
+  "run-website.bat": {
+    "size": 3122,
+    "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9"
+  },
+  "start-copilot-review.ps1": {
+    "size": 3709,
+    "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255"
+  },
+  "start-fresh-preview.ps1": {
+    "size": 346,
+    "sha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db"
+  },
+  "backend/app/main.py": {
+    "size": 6691,
+    "sha256": "382b6e0cc99b6968db3b8e99bc8d4f8b64d78f90d5c89234910f06937e6ebd55"
+  },
+  "backend/app/core/config.py": {
+    "size": 7036,
+    "sha256": "2f0b142701716c7d2e21b41d92136daa20e5b170a100c4a06bdb88e6df6663a7"
+  },
+  "backend/app/core/firebase_auth.py": {
+    "size": 8388,
+    "sha256": "de14167b08f6450ef4626c942f571b15cf9b806a405f33fade46b768972e41d5"
+  },
+  "backend/app/core/security.py": {
+    "size": 3884,
+    "sha256": "3bb885519d559fa56c960598584a60ed5bae19b9685bff969b3769a5131ef066"
+  },
+  "backend/app/core/production.py": {
+    "size": 7405,
+    "sha256": "478cea06b2de771554e09a973bc234677ca234e020e02a7784f5d040ebe3918b"
+  },
+  "backend/app/db/session.py": {
+    "size": 2029,
+    "sha256": "acf5896d970fc6872de8c53aedbd6e86cb7d0b3ea4e5f88499eb43718dfce592"
+  },
+  "backend/app/db/init_db.py": {
+    "size": 9526,
+    "sha256": "55c1cf03c724adefa2ba4d460cfb8fe46f01cedc9ae03fff559b0c5aca02d5a0"
+  },
+  "backend/app/services/storage.py": {
+    "size": 6414,
+    "sha256": "135d78eda10226135210dacd83a0865074d0541c4b57d68cbbcb28db1bc0fa1b"
+  },
+  "backend/app/services/identity_links.py": {
+    "size": 2489,
+    "sha256": "5a751181ab5c20e6c3405fe32be34bb4ff6ef9e921c11ee659c7cd824c70df75"
+  },
+  "frontend/lib/firebase-auth.ts": {
+    "size": 13387,
+    "sha256": "a7c408c0440619510a6f526222fc45008e6e5009d94f4c9f3d2c185d7793f6c3"
+  },
+  "frontend/lib/api.ts": {
+    "size": 12215,
+    "sha256": "73227dc244b74f5e8b77935b2cfb36f508396f324da7a8e6727d31fc872f1529"
+  },
+  "frontend/next.config.ts": {
+    "size": 2315,
+    "sha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d"
+  },
+  "scripts/fresh_preview_gateway.py": {
+    "size": 5859,
+    "sha256": "e8454dd2045dc1f41dd47d3b4ba78960961a04572317ad6cd7f466ac06d10ec7"
+  },
+  "scripts/run_fresh_preview.py": {
+    "size": 4153,
+    "sha256": "d647fa3c5a7b4c65ddf125587e6b17cbf409c6798bc2bcfadf06ae0bdd2c7959"
+  },
+  "backend/planning.db": {
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "backend/assistant-history.db": {
+    "size": 77824,
+    "sha256": "a8d039d16e3e933b86ffbec670e75d0a30effbec0f8b9bbb8ea54ce1751cefb5"
+  },
+  ".fresh-local/gate2k/application.db": {
+    "size": 1142784,
+    "sha256": "e683822578dccb0f16c8d8eaf194fba36b77b9359b014c8f8dc9e0746d63d33e"
+  },
+  ".fresh-local/gate2k/assistant-history.db": {
+    "size": 12288,
+    "sha256": "567a584413fb5f999272fe237c35f643dc1225c871f90eafd40e06e8c3b7ce41"
+  },
+  "backend/app/db/demo_seed.py": {
+    "size": 9590,
+    "sha256": "86985b9d4077ab4dc135642115a4a98a91b515bb6e2163e2c6a9972dfa094453"
+  },
+  "backend/app/api/routes/auth.py": {
+    "size": 5764,
+    "sha256": "c9bfe79cff83cc0c6aeb487fc8cd35cb08f73cb1abc70c663e167c5e20636b55"
+  },
+  "backend/app/api/routes/projects.py": {
+    "size": 11741,
+    "sha256": "f8932232680c6cd294f7e70264927000a33a34a69f2c7eb993cf8d60d0d14fbd"
+  },
+  "backend/app/services/rate_limit.py": {
+    "size": 5772,
+    "sha256": "652e945383c94288247d6fbf38cccf1eddc5ad61bc8a2b2133d4683d985b165b"
+  },
+  "backend/app/services/assistant/site_store.py": {
+    "size": 8271,
+    "sha256": "3ccb2177cdd910f4f9ac566af6cdee5b04515a00ee3207b4faa14a2292f7c167"
+  },
+  "backend/app/services/assistant/workspace_history.py": {
+    "size": 1222,
+    "sha256": "a0945da0b1f5fff66a8a9f9db2dd8d090c5b3f12e5ad8894a62f13db0198533b"
+  },
+  "backend/app/services/design/engineering_codes.py": {
+    "size": 6452,
+    "sha256": "69d480e1eefa334bd335a177d31feb387c9a8683b4a1e0496eb3c4e4544d60b6"
+  },
+  "backend/app/core/infrastructure.py": {
+    "size": 4625,
+    "sha256": "ef889ce9d6358930b1b03634371ebb46982f10696733174e85573dba9f9b3406"
+  },
+  "backend/app/core/startup_security.py": {
+    "size": 9659,
+    "sha256": "896ed68a642fbdc6345173fb1ad79eadbedd15d1351555caf2042af57570fad1"
+  },
+  "backend/tests/test_firebase_auth.py": {
+    "size": 15511,
+    "sha256": "41c03b498c9e2b8dedda63f0980ca6675324c6ecf2f026abc4db805aeeedf39a"
+  },
+  "backend/app/core/managed_firebase.py": {
+    "size": 13106,
+    "sha256": "7d2a472a17bb777affffe4944519e3b051e501825569bff70377c99bad5a5f84"
+  },
+  "backend/app/api/routes/files.py": {
+    "size": 3255,
+    "sha256": "23424e26b7f6a92dda0d71b8d5c549a3329f69de6e83f51b729c90c1c85d4495"
+  },
+  "scripts/run_gate2p_checks.py": {
+    "size": 6041,
+    "sha256": "76165539d3fc27ebb087761fa126c1fc6f05e24b88c42f6e926deb73f0c7ac54"
+  },
+  "backend/app/services/jobs.py": {
+    "size": 16323,
+    "sha256": "0e9f98c126054117583b716d45ed98198b27bf6bbb68f29c84e93b2d2e6b91ad"
+  }
+}

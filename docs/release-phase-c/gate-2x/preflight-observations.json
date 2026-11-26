@@ -1,0 +1,40 @@
+{
+  "date": "2026-10-24",
+  "method": "Read-only PowerShell command discovery, service status, current-user WSL registration metadata, Hyper-V inventory attempt, OS binary existence and token role membership. No discovered executable was launched.",
+  "powershell": "7.6.5",
+  "powershellEdition": "Core",
+  "process64bit": true,
+  "os64bit": true,
+  "administrator": false,
+  "hyperVAdministratorsRole": false,
+  "commands": [
+    {"name": "docker", "foundOnPath": false},
+    {"name": "podman", "foundOnPath": false},
+    {"name": "wsl", "foundOnPath": true, "path": "C:\\WINDOWS\\system32\\wsl.exe", "launched": false},
+    {"name": "WindowsSandbox", "foundOnPath": false},
+    {"name": "Get-VM", "available": true, "module": "Hyper-V"},
+    {"name": "Get-WindowsOptionalFeature", "available": true, "module": "Dism", "invoked": false}
+  ],
+  "services": [
+    {"name": "vmcompute", "present": true, "status": "Running"},
+    {"name": "vmms", "present": true, "status": "Running"},
+    {"name": "com.docker.service", "present": false},
+    {"name": "LxssManager", "present": false},
+    {"name": "WslService", "present": true, "status": "Running"},
+    {"name": "hns", "present": true, "status": "Running"}
+  ],
+  "currentUserRegisteredWslDistributions": 0,
+  "wslRegistryScope": "HKCU only; no guest filesystem or other-user inventory accessed",
+  "hyperVInventory": {
+    "status": "unavailable",
+    "exceptionType": "Microsoft.HyperV.PowerShell.VirtualizationException",
+    "category": "NotSpecified",
+    "errorId": "Unspecified,Microsoft.HyperV.PowerShell.Commands.GetVM",
+    "cause": "Not established; do not infer a specific permission or hypervisor failure from this generic error"
+  },
+  "windowsSandboxSystem32BinaryPresent": false,
+  "qualifiedIsolationBoundary": false,
+  "canaryProof": "NOT RUN: no candidate enforceable execution boundary was established",
+  "applicationProcessesLaunched": false,
+  "decision": "BLOCKED"
+}

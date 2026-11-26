@@ -1,0 +1,854 @@
+{
+  "schemaVersion": 1,
+  "node": {
+    "nodeZipHasLibnodeDll": 0,
+    "decompressionCrcAndExecutableAuthenticity": "NOT_VERIFIED",
+    "signatureVerification": "NOT_VERIFIED",
+    "npmVersion": "11.19.1",
+    "zipStructuralIssues": [],
+    "zipEntryCount": 2459,
+    "hashMatchesRecorded": true
+  },
+  "packages": {
+    "lockedNonRootEntries": 919,
+    "absentOptionalWasmChild": 1,
+    "limits": [
+      "No registry tarball comparison; version match does not prove untampered package",
+      "Four credentials.d.ts declaration paths excluded without content read; type closure unresolved",
+      "Generated .bin wrappers excluded; guest-safe wrapper regeneration or explicit admission needed",
+      "Unlisted .vite and resolve nested test package excluded",
+      "File hashes are snapshots, not hardlink/race-resistant filesystem admission",
+      "Exports/wildcard/dynamic import and runtime compatibility not executed or fully resolved"
+    ],
+    "retainedVersionMatches": 795,
+    "bytes": 1124147646,
+    "metadataLicenseAbsent": [
+      "node_modules/@mapbox/jsonlint-lines-primitives",
+      "node_modules/json-bignum"
+    ],
+    "boundedStop": false,
+    "packagesWithoutRecognizedNoticeFile": [
+      "node_modules/@cesium/wasm-splats",
+      "node_modules/@esbuild/win32-x64",
+      "node_modules/@firebase/ai",
+      "node_modules/@firebase/analytics",
+      "node_modules/@firebase/analytics-compat",
+      "node_modules/@firebase/analytics-types",
+      "node_modules/@firebase/app",
+      "node_modules/@firebase/app-check",
+      "node_modules/@firebase/app-check-compat",
+      "node_modules/@firebase/app-check-interop-types",
+      "node_modules/@firebase/app-check-types",
+      "node_modules/@firebase/app-compat",
+      "node_modules/@firebase/app-types",
+      "node_modules/@firebase/auth-compat",
+      "node_modules/@firebase/auth-compat/node_modules/@firebase/auth",
+      "node_modules/@firebase/auth-interop-types",
+      "node_modules/@firebase/auth-types",
+      "node_modules/@firebase/component",
+      "node_modules/@firebase/data-connect",
+      "node_modules/@firebase/database",
+      "node_modules/@firebase/database-compat",
+      "node_modules/@firebase/database-types",
+      "node_modules/@firebase/firestore",
+      "node_modules/@firebase/firestore-compat",
+      "node_modules/@firebase/firestore-types",
+      "node_modules/@firebase/functions",
+      "node_modules/@firebase/functions-compat",
+      "node_modules/@firebase/functions-types",
+      "node_modules/@firebase/installations",
+      "node_modules/@firebase/installations-compat",
+      "node_modules/@firebase/installations-types",
+      "node_modules/@firebase/logger",
+      "node_modules/@firebase/messaging",
+      "node_modules/@firebase/messaging-compat",
+      "node_modules/@firebase/messaging-interop-types",
+      "node_modules/@firebase/performance",
+      "node_modules/@firebase/performance-compat",
+      "node_modules/@firebase/performance-types",
+      "node_modules/@firebase/remote-config",
+      "node_modules/@firebase/remote-config-compat",
+      "node_modules/@firebase/remote-config-types",
+      "node_modules/@firebase/storage",
+      "node_modules/@firebase/storage-compat",
+      "node_modules/@firebase/storage-types",
+      "node_modules/@firebase/util",
+      "node_modules/@firebase/webchannel-wrapper",
+      "node_modules/@humanfs/types",
+      "node_modules/@mapbox/jsonlint-lines-primitives",
+      "node_modules/@napi-rs/wasm-runtime",
+      "node_modules/@next/bundle-analyzer",
+      "node_modules/@next/env",
+      "node_modules/@next/eslint-plugin-next",
+      "node_modules/@next/swc-win32-x64-msvc",
+      "node_modules/@nodable/entities",
+      "node_modules/@polka/url",
+      "node_modules/@react-three/fiber",
+      "node_modules/@rollup/rollup-win32-x64-gnu",
+      "node_modules/@rollup/rollup-win32-x64-msvc",
+      "node_modules/@tybys/wasm-util",
+      "node_modules/@types/json5",
+      "node_modules/@unrs/resolver-binding-win32-x64-msvc",
+      "node_modules/bitmap-sdf",
+      "node_modules/brotli",
+      "node_modules/client-only",
+      "node_modules/cursor-style",
+      "node_modules/draco3d",
+      "node_modules/eslint-config-next",
+      "node_modules/esrecurse",
+      "node_modules/firebase",
+      "node_modules/firebase/node_modules/@firebase/auth",
+      "node_modules/imurmurhash",
+      "node_modules/keyv",
+      "node_modules/language-subtag-registry",
+      "node_modules/language-tags",
+      "node_modules/lerc",
+      "node_modules/lz4js",
+      "node_modules/mersenne-twister",
+      "node_modules/murmurhash-js",
+      "node_modules/natural-compare",
+      "node_modules/ogl",
+      "node_modules/readable-stream/node_modules/isarray",
+      "node_modules/saxes",
+      "node_modules/sirv",
+      "node_modules/stable-hash",
+      "node_modules/stackback",
+      "node_modules/terra-draw",
+      "node_modules/terra-draw-maplibre-gl-adapter",
+      "node_modules/unrs-resolver",
+      "node_modules/xml-naming",
+      "node_modules/zstd-codec"
+    ],
+    "otherPlatformMissing": 123,
+    "fileCount": 63956,
+    "absentOptionalWasmChildQualification": "Only beneath absent wasm32 parent; not identified as missing Windows x64 runtime dependency",
+    "allCandidateFileHashesRecorded": true,
+    "rawInventoryExceptions": [
+      {
+        "path": "node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/.vite",
+        "status": "UNEXPECTED_PACKAGE_NOT_READ"
+      },
+      {
+        "path": "node_modules/@firebase/firestore/dist/lite/firestore/src/api/credentials.d.ts",
+        "status": "SENSITIVE_NAME_EXCLUDED_NO_HASH"
+      },
+      {
+        "path": "node_modules/@firebase/firestore/dist/intermediate/lite/firestore/src/api/credentials.d.ts",
+        "status": "SENSITIVE_NAME_EXCLUDED_NO_HASH"
+      },
+      {
+        "path": "node_modules/@firebase/firestore/dist/intermediate/firestore/src/api/credentials.d.ts",
+        "status": "SENSITIVE_NAME_EXCLUDED_NO_HASH"
+      },
+      {
+        "path": "node_modules/@firebase/firestore/dist/firestore/src/api/credentials.d.ts",
+        "status": "SENSITIVE_NAME_EXCLUDED_NO_HASH"
+      },
+      {
+        "path": "node_modules/@loaders.gl/gis/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/@loaders.gl/mvt/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/@maplibre/vt-pbf/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/@typescript-eslint/typescript-estree/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/is-bun-module/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/maplibre-gl/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/resolve/test/shadowed_core/node_modules/util",
+        "status": "UNEXPECTED_PACKAGE_NOT_READ"
+      },
+      {
+        "path": "node_modules/resolve/test/resolver/symlinked/_/node_modules/foo.js",
+        "status": "UNEXPECTED_CONTAINER_FILE"
+      },
+      {
+        "path": "node_modules/sharp/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      },
+      {
+        "path": "node_modules/tsconfig-paths/node_modules/.bin",
+        "status": "GENERATED_BIN_WRAPPERS_NOT_ADMITTED"
+      }
+    ],
+    "entrypointChecks": [
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "./dist/server/next.js",
+        "manifestMatches": [
+          "frontend/node_modules/next/dist/server/next.js",
+          "frontend/node_modules/next/dist/server/next.js",
+          "frontend/node_modules/next/dist/server/next.js",
+          "frontend/node_modules/next/dist/server/next.js"
+        ],
+        "package": "node_modules/next"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "index.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/next/index.d.ts",
+          "frontend/node_modules/next/index.d.ts",
+          "frontend/node_modules/next/index.d.ts",
+          "frontend/node_modules/next/index.d.ts"
+        ],
+        "package": "node_modules/next"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "./dist/bin/next",
+        "manifestMatches": [
+          "frontend/node_modules/next/dist/bin/next",
+          "frontend/node_modules/next/dist/bin/next",
+          "frontend/node_modules/next/dist/bin/next",
+          "frontend/node_modules/next/dist/bin/next"
+        ],
+        "package": "node_modules/next"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/react/index.js",
+          "frontend/node_modules/react/index.js",
+          "frontend/node_modules/react/index.js",
+          "frontend/node_modules/react/index.js"
+        ],
+        "package": "node_modules/react"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/react-dom/index.js",
+          "frontend/node_modules/react-dom/index.js",
+          "frontend/node_modules/react-dom/index.js",
+          "frontend/node_modules/react-dom/index.js"
+        ],
+        "package": "node_modules/react-dom"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "./build/three.cjs",
+        "manifestMatches": [
+          "frontend/node_modules/three/build/three.cjs",
+          "frontend/node_modules/three/build/three.cjs",
+          "frontend/node_modules/three/build/three.cjs",
+          "frontend/node_modules/three/build/three.cjs"
+        ],
+        "package": "node_modules/three"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "./build/three.module.js",
+        "manifestMatches": [
+          "frontend/node_modules/three/build/three.module.js",
+          "frontend/node_modules/three/build/three.module.js",
+          "frontend/node_modules/three/build/three.module.js",
+          "frontend/node_modules/three/build/three.module.js"
+        ],
+        "package": "node_modules/three"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "dist/react-three-fiber.cjs.js",
+        "manifestMatches": [
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js"
+        ],
+        "package": "node_modules/@react-three/fiber"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "dist/react-three-fiber.esm.js",
+        "manifestMatches": [
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.esm.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.esm.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.esm.js",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.esm.js"
+        ],
+        "package": "node_modules/@react-three/fiber"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "dist/react-three-fiber.cjs.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.d.ts",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.d.ts",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.d.ts",
+          "frontend/node_modules/@react-three/fiber/dist/react-three-fiber.cjs.d.ts"
+        ],
+        "package": "node_modules/@react-three/fiber"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.cjs",
+        "manifestMatches": [
+          "frontend/node_modules/cesium/index.cjs",
+          "frontend/node_modules/cesium/index.cjs",
+          "frontend/node_modules/cesium/index.cjs",
+          "frontend/node_modules/cesium/index.cjs"
+        ],
+        "package": "node_modules/cesium"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "./Source/Cesium.js",
+        "manifestMatches": [
+          "frontend/node_modules/cesium/Source/Cesium.js",
+          "frontend/node_modules/cesium/Source/Cesium.js",
+          "frontend/node_modules/cesium/Source/Cesium.js",
+          "frontend/node_modules/cesium/Source/Cesium.js"
+        ],
+        "package": "node_modules/cesium"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "./Source/Cesium.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/cesium/Source/Cesium.d.ts",
+          "frontend/node_modules/cesium/Source/Cesium.d.ts",
+          "frontend/node_modules/cesium/Source/Cesium.d.ts",
+          "frontend/node_modules/cesium/Source/Cesium.d.ts"
+        ],
+        "package": "node_modules/cesium"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js"
+        ],
+        "package": "node_modules/@cesium/engine"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js",
+          "frontend/node_modules/@cesium/engine/index.js"
+        ],
+        "package": "node_modules/@cesium/engine"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "index.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/engine/index.d.ts",
+          "frontend/node_modules/@cesium/engine/index.d.ts",
+          "frontend/node_modules/@cesium/engine/index.d.ts",
+          "frontend/node_modules/@cesium/engine/index.d.ts"
+        ],
+        "package": "node_modules/@cesium/engine"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js"
+        ],
+        "package": "node_modules/@cesium/widgets"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js",
+          "frontend/node_modules/@cesium/widgets/index.js"
+        ],
+        "package": "node_modules/@cesium/widgets"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "index.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/@cesium/widgets/index.d.ts",
+          "frontend/node_modules/@cesium/widgets/index.d.ts",
+          "frontend/node_modules/@cesium/widgets/index.d.ts",
+          "frontend/node_modules/@cesium/widgets/index.d.ts"
+        ],
+        "package": "node_modules/@cesium/widgets"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "types/types.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/playwright-core/types/types.d.ts",
+          "frontend/node_modules/playwright-core/types/types.d.ts",
+          "frontend/node_modules/playwright-core/types/types.d.ts",
+          "frontend/node_modules/playwright-core/types/types.d.ts"
+        ],
+        "package": "node_modules/playwright-core"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "cli.js",
+        "manifestMatches": [
+          "frontend/node_modules/playwright-core/cli.js",
+          "frontend/node_modules/playwright-core/cli.js",
+          "frontend/node_modules/playwright-core/cli.js",
+          "frontend/node_modules/playwright-core/cli.js"
+        ],
+        "package": "node_modules/playwright-core"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "index.js",
+        "manifestMatches": [
+          "frontend/node_modules/playwright/index.js",
+          "frontend/node_modules/playwright/index.js",
+          "frontend/node_modules/playwright/index.js",
+          "frontend/node_modules/playwright/index.js"
+        ],
+        "package": "node_modules/playwright"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "cli.js",
+        "manifestMatches": [
+          "frontend/node_modules/playwright/cli.js",
+          "frontend/node_modules/playwright/cli.js",
+          "frontend/node_modules/playwright/cli.js",
+          "frontend/node_modules/playwright/cli.js"
+        ],
+        "package": "node_modules/playwright"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "cli.js",
+        "manifestMatches": [
+          "frontend/node_modules/@playwright/test/cli.js",
+          "frontend/node_modules/@playwright/test/cli.js",
+          "frontend/node_modules/@playwright/test/cli.js",
+          "frontend/node_modules/@playwright/test/cli.js"
+        ],
+        "package": "node_modules/@playwright/test"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "./lib/typescript.js",
+        "manifestMatches": [
+          "frontend/node_modules/typescript/lib/typescript.js",
+          "frontend/node_modules/typescript/lib/typescript.js",
+          "frontend/node_modules/typescript/lib/typescript.js",
+          "frontend/node_modules/typescript/lib/typescript.js"
+        ],
+        "package": "node_modules/typescript"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "typings",
+        "declaredTarget": "./lib/typescript.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/typescript/lib/typescript.d.ts",
+          "frontend/node_modules/typescript/lib/typescript.d.ts",
+          "frontend/node_modules/typescript/lib/typescript.d.ts",
+          "frontend/node_modules/typescript/lib/typescript.d.ts"
+        ],
+        "package": "node_modules/typescript"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "./bin/tsc",
+        "manifestMatches": [
+          "frontend/node_modules/typescript/bin/tsc",
+          "frontend/node_modules/typescript/bin/tsc",
+          "frontend/node_modules/typescript/bin/tsc",
+          "frontend/node_modules/typescript/bin/tsc"
+        ],
+        "package": "node_modules/typescript"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "./bin/tsserver",
+        "manifestMatches": [
+          "frontend/node_modules/typescript/bin/tsserver",
+          "frontend/node_modules/typescript/bin/tsserver",
+          "frontend/node_modules/typescript/bin/tsserver",
+          "frontend/node_modules/typescript/bin/tsserver"
+        ],
+        "package": "node_modules/typescript"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "lib/main.js",
+        "manifestMatches": [
+          "frontend/node_modules/esbuild/lib/main.js",
+          "frontend/node_modules/esbuild/lib/main.js",
+          "frontend/node_modules/esbuild/lib/main.js",
+          "frontend/node_modules/esbuild/lib/main.js"
+        ],
+        "package": "node_modules/esbuild"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "lib/main.d.ts",
+        "manifestMatches": [
+          "frontend/node_modules/esbuild/lib/main.d.ts",
+          "frontend/node_modules/esbuild/lib/main.d.ts",
+          "frontend/node_modules/esbuild/lib/main.d.ts",
+          "frontend/node_modules/esbuild/lib/main.d.ts"
+        ],
+        "package": "node_modules/esbuild"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "bin",
+        "declaredTarget": "bin/esbuild",
+        "manifestMatches": [
+          "frontend/node_modules/esbuild/bin/esbuild",
+          "frontend/node_modules/esbuild/bin/esbuild",
+          "frontend/node_modules/esbuild/bin/esbuild",
+          "frontend/node_modules/esbuild/bin/esbuild"
+        ],
+        "package": "node_modules/esbuild"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "./dist/index.cjs",
+        "manifestMatches": [
+          "frontend/node_modules/sharp/dist/index.cjs",
+          "frontend/node_modules/sharp/dist/index.cjs",
+          "frontend/node_modules/sharp/dist/index.cjs",
+          "frontend/node_modules/sharp/dist/index.cjs"
+        ],
+        "package": "node_modules/sharp"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "module",
+        "declaredTarget": "./dist/index.mjs",
+        "manifestMatches": [
+          "frontend/node_modules/sharp/dist/index.mjs",
+          "frontend/node_modules/sharp/dist/index.mjs",
+          "frontend/node_modules/sharp/dist/index.mjs",
+          "frontend/node_modules/sharp/dist/index.mjs"
+        ],
+        "package": "node_modules/sharp"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "types",
+        "declaredTarget": "./dist/index.d.mts",
+        "manifestMatches": [
+          "frontend/node_modules/sharp/dist/index.d.mts",
+          "frontend/node_modules/sharp/dist/index.d.mts",
+          "frontend/node_modules/sharp/dist/index.d.mts",
+          "frontend/node_modules/sharp/dist/index.d.mts"
+        ],
+        "package": "node_modules/sharp"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "next-swc.win32-x64-msvc.node",
+        "manifestMatches": [
+          "frontend/node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node",
+          "frontend/node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node",
+          "frontend/node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node",
+          "frontend/node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node"
+        ],
+        "package": "node_modules/@next/swc-win32-x64-msvc"
+      },
+      {
+        "status": "RETAINED_ENTRYPOINT",
+        "field": "main",
+        "declaredTarget": "tailwindcss-oxide.win32-x64-msvc.node",
+        "manifestMatches": [
+          "frontend/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node",
+          "frontend/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node",
+          "frontend/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node",
+          "frontend/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node"
+        ],
+        "package": "node_modules/@tailwindcss/oxide-win32-x64-msvc"
+      }
+    ]
+  },
+  "cesium": {
+    "resourceFiles": 392,
+    "runtimeFiles": 3,
+    "widgets": 67,
+    "thirdParty": 7,
+    "status": "EXACT_RETAINED_FILE_INVENTORY_NOT_RUNTIME_QUALIFIED",
+    "assets": 205,
+    "resourceBytes": 22289643,
+    "workers": 110
+  },
+  "browser": {
+    "source": "frontend/node_modules/playwright-core/lib/coreBundle.js",
+    "sourceSha256": "6be5c2ea035554e9b184b1dbc7aa5e7f1fb428dd1b5c202022858dcfae9bee27",
+    "playwrightVersion": "1.61.1",
+    "browserVersion": "149.0.7827.55",
+    "chromiumRevision": "1228",
+    "retainedBrowserLocation": "NOT_SUPPLIED_NOT_SEARCHED",
+    "binariesInspected": false,
+    "chromium": {
+      "expectedRelativeExecutable": "chromium-1228/chrome-win64/chrome.exe",
+      "archiveName": "chrome-win64.zip",
+      "distributionPath": "builds/cft/149.0.7827.55/win64/chrome-win64.zip"
+    },
+    "headless": {
+      "expectedRelativeExecutable": "chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe",
+      "archiveName": "chrome-headless-shell-win64.zip",
+      "distributionPath": "builds/cft/149.0.7827.55/win64/chrome-headless-shell-win64.zip"
+    },
+    "ffmpeg": {
+      "expectedRelativeExecutable": "ffmpeg-1011/ffmpeg-win64.exe",
+      "required": "Depends on approved video/test profile",
+      "archiveName": "ffmpeg-win64.zip",
+      "revision": "1011"
+    },
+    "winldd": {
+      "expectedRelativeExecutable": "winldd-1007/PrintDeps.exe",
+      "required": "Dependency-check support; not executed",
+      "archiveName": "winldd-win64.zip",
+      "revision": "1007"
+    },
+    "artifactAdmission": "BLOCKED"
+  },
+  "native": {
+    "specialRequirements": [
+      "Resolver binding imports VCRUNTIME140.dll and VCRUNTIME140_1.dll",
+      "GNU Rollup variant imports libnode.dll; no such member in inspected Node ZIP",
+      "Sharp addon has delay imports; full delay/dynamic resolution remains unqualified"
+    ],
+    "allObservedMachines": "AMD64 0x8664",
+    "peFiles": 13,
+    "signatureVerification": "NOT_VERIFIED",
+    "runtimeDllAvailability": "NOT_INSPECTED"
+  },
+  "prohibitedActions": {
+    "archiveExtraction": false,
+    "networkCalls": false,
+    "browserSearch": false,
+    "packageExecution": false,
+    "originalDataAccess": false,
+    "vmOperations": false
+  },
+  "decision": "TRANSFER_AND_EXECUTION_NOT_APPROVED",
+  "remainingOperatorActions": [
+    "Supply retained Chromium/headless/support exact paths for separate artifact verification",
+    "Supply independent trusted Node release checksum/signature evidence",
+    "Review excluded declaration-name and .bin wrapper admission plan",
+    "Review native runtime DLL prerequisites and package provenance/licenses",
+    "Complete synthetic input and generated-type/gateway contract approvals",
+    "Independently accept VM management/filesystem/process/network/media/resource controls before transfer or execution"
+  ],
+  "admissionClosure": {
+    "cacheEvidence": "browser-cache-verification.json",
+    "browserAbsent": [
+      "chromium-1228",
+      "chromium_headless_shell-1228"
+    ],
+    "supportPresent": [
+      "ffmpeg-1011",
+      "winldd-1007"
+    ],
+    "signatureFinding": "Neither support EXE has an embedded certificate table; catalog signatures/trust not checked",
+    "wrapperPlan": {
+      "mandatory": [
+        {
+          "implementation": "Review a deterministic guest-only CMD shim that calls the exact admitted portable node.exe and quoted relative target, forwards arguments and returns exit status; fail if runtime absent. Never PATH-fallback to system Node.",
+          "target": "frontend/node_modules/next/dist/bin/next",
+          "purpose": "Unchanged npm run build/start resolves next",
+          "path": "frontend/node_modules/.bin/next.cmd"
+        }
+      ],
+      "conditional": [
+        {
+          "target": "frontend/node_modules/typescript/bin/tsc",
+          "path": "frontend/node_modules/.bin/tsc.cmd"
+        },
+        {
+          "target": "frontend/node_modules/playwright/cli.js",
+          "path": "frontend/node_modules/.bin/playwright.cmd"
+        }
+      ],
+      "optionalAlternative": "Approved checks may invoke the exact Node executable and package CLI directly; this does not replace unchanged npm run build",
+      "notNeeded": "tsserver or nested package shims are not required merely to build the homepage; admit only if a reviewed command requires them",
+      "safety": "No npm install/rebuild/npx download, postinstall or vendor scripts executed; current host wrappers not copied",
+      "status": "RECONSTRUCTION_SPECIFICATION_REQUIRES_APPROVAL"
+    },
+    "vendorDeclarations": {
+      "classification": "VENDOR_TYPE_DECLARATION_CANDIDATES_NOT_ACTUAL_CREDENTIAL_FINDING",
+      "contentsRead": false,
+      "hashesComputed": false,
+      "paths": [
+        "node_modules/@firebase/firestore/dist/lite/firestore/src/api/credentials.d.ts",
+        "node_modules/@firebase/firestore/dist/intermediate/lite/firestore/src/api/credentials.d.ts",
+        "node_modules/@firebase/firestore/dist/intermediate/firestore/src/api/credentials.d.ts",
+        "node_modules/@firebase/firestore/dist/firestore/src/api/credentials.d.ts"
+      ],
+      "decision": "Remain excluded pending owner-approved admission evidence. Names alone cannot establish secret content or safe contents. Resolve via narrowly authorized provenance/hash classification or independently supplied trusted package-file evidence; do not invent replacement declarations.",
+      "effect": "Type/dependency closure not fully established; not a confirmed missing runtime secret"
+    },
+    "unexpected": {
+      "cache": "node_modules/.vite excluded regenerable cache; no cleanup",
+      "testPackage": "node_modules/resolve/test/shadowed_core/node_modules/util excluded unlisted test subtree",
+      "testContainer": "node_modules/resolve/test/resolver/symlinked/_/node_modules/foo.js excluded test-container file",
+      "decision": "No evidence these are runtime requirements; exclude from candidate selection, do not delete. If a later approved check depends on them, stop for review."
+    },
+    "nativeSelection": {
+      "selected": [
+        "node_modules/@next/swc-win32-x64-msvc",
+        "node_modules/@tailwindcss/oxide-win32-x64-msvc",
+        "node_modules/@esbuild/win32-x64",
+        "node_modules/@img/sharp-win32-x64",
+        "node_modules/@unrs/resolver-binding-win32-x64-msvc",
+        "node_modules/lightningcss-win32-x64-msvc",
+        "node_modules/@rollup/rollup-win32-x64-msvc"
+      ],
+      "excluded": [
+        "node_modules/@rollup/rollup-win32-x64-gnu"
+      ],
+      "reason": "GNU variant imports libnode.dll absent from admitted Node ZIP; MSVC runtime selection must be confirmed in guest without forcing unsupported fallback",
+      "guestChecks": [
+        "Approved guest AMD64/Node identity and exact native file hashes",
+        "VCRUNTIME140.dll and VCRUNTIME140_1.dll guest OS availability/version/architecture/trust; no arbitrary host DLL copying",
+        "Sharp .node plus libvips-42.dll and libvips-cpp-8.18.7.dll co-location/hash and Windows loader prerequisites",
+        "Approved Node process native loading only after isolation and execution approval; no test now",
+        "No network fetch/install if loader fails"
+      ]
+    },
+    "licenseProvenance": {
+      "missingMetadata": [
+        "node_modules/@mapbox/jsonlint-lines-primitives",
+        "node_modules/json-bignum"
+      ],
+      "noticeHeuristic": "90 packages lack recognized notice filename; informational screening finding, not proof of missing license",
+      "technicalBuild": "License metadata absence is not established as a compiler/runtime failure",
+      "release": "Rights, attribution and provenance resolution required before redistribution/public release; no release clearance",
+      "localTrial": "Independent owner/reviewer must accept the private-test copy selection and available license evidence; no blanket rejection or acceptance inferred",
+      "unsigned": "Unsigned binaries are not automatically incompatible; trusted provenance/digest evidence is required. Signature checks alone are insufficient."
+    },
+    "independentAcceptanceMatrix": [
+      {
+        "recorded": "OWNER_REPORTED_COMPLETED_NOT_REPEATED",
+        "required": "Independent signed review of recorded evidence and configuration scope; no Codex self-signoff",
+        "control": "Power off/no NIC/GSI-KVP-VSS disabled/Basic console"
+      },
+      {
+        "recorded": "REPORTED_COMPLETED",
+        "required": "Review exact command/results and working endpoint/guest positive control; timeout alone insufficient",
+        "control": "Synthetic host-network denial"
+      },
+      {
+        "recorded": "UNQUALIFIED",
+        "required": "Effective host capability and Basic connection policy, no redirection during commissioning/build",
+        "control": "Enhanced Session/clipboard/device redirection"
+      },
+      {
+        "recorded": "UNQUALIFIED",
+        "required": "Operator/privilege/session policy, no active unapproved channels; no credentials supplied to Codex",
+        "control": "PowerShell Direct/VMBus management"
+      },
+      {
+        "recorded": "INITIAL_SMOKE_REPORTED_ONLY",
+        "required": "Initial/native child/grandchild and separately approved Node worker positive/negative synthetic evidence, ancestry/hash/exit code; crashes not PASS",
+        "control": "Native descendants and Node workers"
+      },
+      {
+        "recorded": "UNQUALIFIED_FULL_SCOPE",
+        "required": "Synthetic read/write/stat/list denial, guest positives, clean PATH/TEMP/profile and link/hardlink/traversal controls",
+        "control": "Filesystem/environment/link controls"
+      },
+      {
+        "recorded": "NOT_AUTHORIZED",
+        "required": "Exact selected manifest and digest, safe read-only media, no extras/autorun/links, guest extraction validation and sanitized outputs",
+        "control": "Media/extraction/export"
+      },
+      {
+        "recorded": "NOT_AUTHORIZED",
+        "required": "Explicitly allow guest build/profile/temp/generated outputs on guest filesystem. Ordinary guest writes change active differencing disk bytes; preserving chain topology cannot mean byte-immutable active disk. No checkpoint/merge/reset/mount/disk manipulation.",
+        "control": "Guest writes and checkpoint preservation"
+      },
+      {
+        "recorded": "4GB_4VCPU_80GB_OWNER_REPORTED",
+        "required": "Later approved bounded guest headroom check and OOM/time limits; WebGL capability checked only in approved browser phase",
+        "control": "RAM/disk/WebGL"
+      }
+    ],
+    "authorizationConditions": {
+      "transfer": [
+        "Independent human approves selected manifest/exclusions/provenance and synthetic/gateway inputs",
+        "Independent isolation/media/extraction/write policy accepted",
+        "Separate explicit packaging/transfer approval; no execution implied",
+        "Browser payload can be deferred; no claim complete browser transfer"
+      ],
+      "productionBuild": [
+        "Application RC JSON disposition, catalogue/types procedure and necessary synthetic/type inputs resolved",
+        "Package selection/shims/vendor declaration treatment and native prerequisites accepted",
+        "Independent isolation and explicit VM start/guest write/build execution approvals",
+        "Chromium not a prerequisite to Node/Next build"
+      ],
+      "browserWebGL": [
+        "Approved retained Chromium archive or directory provenance/hash/file closure",
+        "Successful production build and reviewed disabled guest gateway",
+        "Independent guest graphics/resources/network confinement acceptance",
+        "Separate desktop browser execution approval at1280x900 and1600x900"
+      ]
+    },
+    "decision": "NO_TRANSFER_BUILD_BROWSER_OR_LAUNCH_APPROVAL",
+    "vmState": "NOT_ACCESSED_OR_CHANGED_MUST_REMAIN_OFF"
+  }
+}

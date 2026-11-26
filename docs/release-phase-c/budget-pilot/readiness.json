@@ -1,0 +1,29 @@
+{
+  "status": "BLOCKED",
+  "activation_authorized": false,
+  "offline_configuration_errors": [],
+  "cost_comparison": [
+    {
+      "provider": "OVHcloud VPS-1",
+      "conditional_envelope_inr": 840.6,
+      "within_budget": true,
+      "recurring_quote_verified": false
+    },
+    {
+      "provider": "Hetzner CX23 EU",
+      "conditional_envelope_inr": 1122.5,
+      "within_budget": false,
+      "recurring_quote_verified": false
+    }
+  ],
+  "blockers": [
+    "Protected self-hosted storage adapter and download qualification missing",
+    "Durable local Redis recovery admission missing",
+    "Real owner-approved app identity/session lifecycle not qualified",
+    "Existing strict managed-cloud startup rejects this topology; separate reviewed pilot runtime composition NOT implemented",
+    "Linux prebuilt artifact admission, peak resource test and offsite encryption/restore missing",
+    "Origin/Access JWT/proxy/CSRF/CSP security and live deny tests missing",
+    "No complete binding recurring quote including region/renewal/tax/payment/domain fees within1000INR",
+    "Owner/provider/account/domain/backup and operator approvals absent"
+  ]
+}

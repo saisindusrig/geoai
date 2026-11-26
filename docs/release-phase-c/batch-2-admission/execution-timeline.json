@@ -1,0 +1,72 @@
+{
+  "status": "PLANNED_NOT_EXECUTED",
+  "recorded_minimum_seconds": 11101,
+  "allocated_sequential_alarm_seconds": 14580,
+  "exact_alarm_schedule": [
+    {
+      "stage": "startup",
+      "alarm_seconds": 300,
+      "cumulative_allocated_start_seconds": 0,
+      "cumulative_allocated_end_seconds": 300
+    },
+    {
+      "stage": "native-files",
+      "alarm_seconds": 300,
+      "cumulative_allocated_start_seconds": 300,
+      "cumulative_allocated_end_seconds": 600
+    },
+    {
+      "stage": "migration-chain",
+      "alarm_seconds": 300,
+      "cumulative_allocated_start_seconds": 600,
+      "cumulative_allocated_end_seconds": 900
+    },
+    {
+      "stage": "postgres-domain",
+      "alarm_seconds": 300,
+      "cumulative_allocated_start_seconds": 900,
+      "cumulative_allocated_end_seconds": 1200
+    },
+    {
+      "stage": "postgres-roles",
+      "alarm_seconds": 180,
+      "cumulative_allocated_start_seconds": 1200,
+      "cumulative_allocated_end_seconds": 1380
+    },
+    {
+      "stage": "application-http",
+      "alarm_seconds": 300,
+      "cumulative_allocated_start_seconds": 1380,
+      "cumulative_allocated_end_seconds": 1680
+    },
+    {
+      "stage": "process-recovery",
+      "alarm_seconds": 900,
+      "cumulative_allocated_start_seconds": 1680,
+      "cumulative_allocated_end_seconds": 2580
+    },
+    {
+      "stage": "redis-runtime",
+      "alarm_seconds": 12000,
+      "cumulative_allocated_start_seconds": 2580,
+      "cumulative_allocated_end_seconds": 14580
+    }
+  ],
+  "milestone_schedule": [
+    "At end of startup, real begin_recovery commits not_before=C+3600 and expires_at=C+7200.",
+    "First six suites run sequentially while initial 3600-second cooldown elapses; process case waits actual 301-second lease age.",
+    "Redis suite requires early admission refusal before first not_before; then waits until C+3600. If prior stages exceed cooldown this early-refusal assertion may fail rather than prove that condition.",
+    "After initial admission and genuine EVAL/WAITAOF operations, owned Redis is SIGKILLed and restarted. A new review at R sets not_before=R+3600 and expires_at=R+7200.",
+    "Wait until R+3600 for genuine re-admission, then until R+7200 for actual expiry refusal. No backdated SQL or fake clock.",
+    "Owned-child cleanup and sanitized evidence export occur after suites, separately from any VM/disk deletion."
+  ],
+  "nominal_execution": "About 3h plus startup/operations; retain recorded conservative 3h05m01s. Not a measured runtime.",
+  "planning_window": {
+    "preparation_and_transfer_minutes": 60,
+    "allocated_suite_alarm_minutes": 243,
+    "cleanup_and_export_minutes": 30,
+    "contingency_minutes": 27,
+    "total_minutes": 360
+  },
+  "warning": "4h03m is an allocation, not an OS-enforced global upper bound. Python signal delivery/native calls and engine disposal can delay cleanup. Recommend separate 6h owner-approved lifetime rather than a four-hour reuse; no infrastructure authorized here."
+}

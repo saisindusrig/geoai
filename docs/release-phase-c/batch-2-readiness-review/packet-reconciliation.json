@@ -1,0 +1,13 @@
+{
+  "status": "PASS_BYTES_ONLY",
+  "listed_files": 120,
+  "manifest_self_entry": 1,
+  "checksum_self_entry": 1,
+  "tar_entries": 122,
+  "payload_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+  "payload_bytes": 743219200,
+  "payload_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+  "remote_availability": "UNVERIFIED",
+  "source_unchanged": true,
+  "checksum_line_endings": "Embedded TRANSFER-SHA256SUMS is LF; loose Windows counterpart is CRLF. Logical entries match; use extracted embedded file at destination."
+}

@@ -1,0 +1,56 @@
+{
+  "status": "READY_FOR_SEPARATELY_AUTHORIZED_TRANSFER",
+  "scope": "Exactly five authenticated package additions; does not replace historical packet or assert target installability",
+  "entries": [
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\libunwind8_1.6.2-3build1.1_amd64.deb",
+      "bytes": 55254,
+      "sha256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+      "package": "libunwind8",
+      "version": "1.6.2-3build1.1",
+      "architecture": "amd64",
+      "proposed_destination": "/srv/struvocivil-qualification/incoming/native-additions/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "bytes": 1706638,
+      "sha256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+      "package": "python3-pip-whl",
+      "version": "24.0+dfsg-1ubuntu1.3",
+      "architecture": "all",
+      "proposed_destination": "/srv/struvocivil-qualification/incoming/native-additions/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "bytes": 716284,
+      "sha256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+      "package": "python3-setuptools-whl",
+      "version": "68.1.2-2ubuntu1.2",
+      "architecture": "all",
+      "proposed_destination": "/srv/struvocivil-qualification/incoming/native-additions/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "bytes": 5684,
+      "sha256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+      "package": "python3.12-venv",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "proposed_destination": "/srv/struvocivil-qualification/incoming/native-additions/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\strace_6.8-0ubuntu2_amd64.deb",
+      "bytes": 584172,
+      "sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "package": "strace",
+      "version": "6.8-0ubuntu2",
+      "architecture": "amd64",
+      "proposed_destination": "/srv/struvocivil-qualification/incoming/native-additions/strace_6.8-0ubuntu2_amd64.deb",
+      "transfer_authorized": false
+    }
+  ]
+}

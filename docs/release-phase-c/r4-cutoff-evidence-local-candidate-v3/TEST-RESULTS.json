@@ -1,0 +1,34 @@
+{
+  "normal": {
+    "errors": 0,
+    "failures": 0,
+    "log_sha256": "63c61dea6faa9fcc55656a9dc88c72f7f12910eab6f8c550571b3e50b4ab24e6",
+    "ok": true,
+    "skips": 0,
+    "tests": 52
+  },
+  "optimized": {
+    "errors": 0,
+    "failures": 0,
+    "log_sha256": "adc659ba36a3e8526992accdf11b32b32832929796d5980f83c4f43e9f178832",
+    "ok": true,
+    "skips": 0,
+    "tests": 52
+  },
+  "python_ast": {
+    "cache_receipt_v1.py": "AST_PASS",
+    "cutoff_helper_v4.py": "AST_PASS",
+    "dummy_workload_v1.py": "AST_PASS",
+    "launch_registry_v1.py": "AST_PASS",
+    "linux_systemd_backend_v1.py": "AST_PASS",
+    "systemd_show_v1.py": "AST_PASS",
+    "test_cache_receipt_v1.py": "AST_PASS",
+    "test_cutoff_helper_v4.py": "AST_PASS",
+    "test_linux_backend_v1.py": "AST_PASS",
+    "test_r4_registry_timer.py": "AST_PASS",
+    "test_systemd_show_v1.py": "AST_PASS",
+    "test_trial_coordinator_v1.py": "AST_PASS",
+    "timer_binding_v1.py": "AST_PASS",
+    "trial_coordinator_v1.py": "AST_PASS"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "status": "PENDING_VERIFIED_ACCOUNT_QUOTE",
+  "project": "struvocivil-918c9",
+  "quote_utc": "OWNER_OPERATOR_TO_FILL",
+  "account_sku_source": "OWNER_OPERATOR_TO_FILL",
+  "gross_inr_before_credits": null,
+  "tax_included": false,
+  "ancillary_included": false,
+  "contingency_included": false,
+  "owner_acknowledged_cap": false
+}

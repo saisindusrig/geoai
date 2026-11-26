@@ -16,6 +16,7 @@ def test_development_file_credential_overrides_parent(tmp_path,monkeypatch):
 def test_production_keeps_process_credential(tmp_path,monkeypatch):
     path=tmp_path/'local.env';path.write_text('NEBIUS_API_KEY=file-test-key\n',encoding='utf-8')
     monkeypatch.setenv('NEBIUS_API_KEY','parent-test-key')
+    monkeypatch.setenv('ENVIRONMENT','production')
     assert Settings(_env_file=path,ENVIRONMENT='production').NEBIUS_API_KEY=='parent-test-key'
 
 

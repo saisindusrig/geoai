@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from app.domain.specialist_preview import SpecialistSaveBinding
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -36,6 +37,7 @@ class RevisionCreate(BaseModel):
     document: dict[str, Any]
     source: str = Field(default="manual_edit", pattern="^(manual_edit|ai_edit|ai_generate|import)$")
     prompt: str | None = Field(default=None, max_length=4000)
+    specialist_preview: SpecialistSaveBinding | None = None
 
 
 class AiEditRequest(BaseModel):
@@ -119,7 +121,8 @@ def save_revision(
     return persist_revision(project_id, scenario_id, payload, db, user)
 
 
-def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True, lineage_updates=None, cad_publication=False):
+def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True, lineage_updates=None, cad_publication=False, publication=None):
+    from app.services.private_publication import generated_enabled, document_digest, reserve_generated, finish_generated
     from app.services.assistant.storage import lock_project
     lock_project(db, project_id)
     project = get_owned_project(project_id, db, user.id)
@@ -134,6 +137,22 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
                 "latest_revision_id": latest_id,
             },
         )
+    private_store = None
+    if generated_enabled():
+        # Outer-transaction callers need an explicit post-commit publication
+        # coordinator; never commit their transaction implicitly.
+        if not commit:
+            from app.services.private_publication import PostCommitPublication
+            if not isinstance(publication,PostCommitPublication):raise HTTPException(503,'Protected generated publication requires a qualified post-commit coordinator')
+            publication.validate(db,user.id,project_id)
+        else:
+            if publication is not None:raise HTTPException(503,'Outer publication coordinator cannot be used with implicit commit')
+            from app.api.routes.files import private_store as make_store
+            private_store=make_store()
+    verified_specialist = None
+    if payload.specialist_preview is not None:
+        from app.services.assistant.draft_preview import verify_candidate_save
+        verified_specialist=verify_candidate_save(db,project_id,scenario_id,payload.specialist_preview,payload.document,payload.base_revision_id)
     errors = validate_document(
         payload.document,
         project_id=project_id,
@@ -167,6 +186,19 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     )
     db.add(revision)
     db.flush()
+
+    if verified_specialist is not None:
+        # Only the exact server-regenerated, approved candidate supplies lineage.
+        # Client metadata and ordinary manually introduced IDs remain untrusted.
+        from app.services.assistant.storage import insert, identity
+        for component in verified_specialist["candidate_document"]["components"]:
+            if component["id"] not in verified_specialist["added_component_ids"]:continue
+            meta=deepcopy(component["metadata"])
+            meta["generationModelRevisionId"]=revision.id
+            insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,
+                asset_id=meta["assetId"],proposal_version_id=verified_specialist["proposal_version_id"],
+                specification_version_id=meta["specificationId"],model_revision_id=revision.id,
+                object_id=component["id"],component_id=component["id"],generator_id="generic-3d",generator_version="1",payload=meta)
 
     if latest:
         # Identity follows retained objects across snapshots. Trust persisted
@@ -220,22 +252,30 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     # CAD meshes are fetched through authorized private references by the editor.
     # The ordinary export contains only non-CAD objects; no private mesh bytes
     # or B-reps enter its legacy file URL.
-    glb = generate_glb(spec, quality="final")
-    file_url = save_file(
-        f"projects/{project_id}/scenario_{scenario_id}/revision_{revision_number}/model.glb",
-        glb,
-        "model/gltf-binary",
-    )
-    db.add(
-        GeneratedFile(
-            project_id=project_id,
-            design_scenario_id=scenario_id,
-            model_revision_id=revision.id,
-            file_type="glb",
-            file_url=file_url,
-            metadata_json={"frame": "local_meters", "revision_number": revision_number},
+    deferred=generated_enabled() and not commit
+    glb = None if deferred else generate_glb(spec, quality="final")
+    if deferred:
+        file_url=None  # No downloadable or successful publication before commit.
+    elif private_store is not None:
+        pending=reserve_generated(db,user.id,project_id,scenario_id,revision.id,'glb',document_digest(revision),glb)
+        private_key=pending.metadata_json['key']
+        file_url=pending.file_url
+    else:
+        file_url = save_file(
+            f"projects/{project_id}/scenario_{scenario_id}/revision_{revision_number}/model.glb",
+            glb,
+            "model/gltf-binary",
         )
-    )
+        db.add(
+            GeneratedFile(
+                project_id=project_id,
+                design_scenario_id=scenario_id,
+                model_revision_id=revision.id,
+                file_type="glb",
+                file_url=file_url,
+                metadata_json={"frame": "local_meters", "revision_number": revision_number},
+            )
+        )
     design = dict(scenario.design_output_json or {})
     design["geometry_spec"] = spec
     design["editable_model_revision_id"] = revision.id
@@ -244,9 +284,15 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     if commit:
         db.commit()
         db.refresh(revision)
+        if private_store is not None:
+            finish_generated(db,user.id,project_id,private_key,glb,private_store)
     else:
         db.flush()
-    return {**revision_out(revision), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
+    result={**revision_out(revision), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
+    if deferred:
+        result['publication_state']='UNCOMMITTED'
+        publication.stage(revision,result)
+    return result
 
 
 @router.get("/{revision_id}")

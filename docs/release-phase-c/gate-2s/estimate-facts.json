@@ -1,0 +1,61 @@
+{
+  "date": "2026-10-24",
+  "status": "PLANNING_ONLY_NO_AUTHORIZATION",
+  "currency": "INR",
+  "public_calculator_region": "asia-south1",
+  "calculator_month_hours": 730,
+  "calculator_displayed_month_total_pretax": 14007.65,
+  "public_month_components": {
+    "sql_compute": 5682.82,
+    "sql_ssd": 391.63,
+    "sql_backup": 92.15,
+    "redis": 7707.9,
+    "gcs_capacity": 22.08,
+    "gcs_operations": 12,
+    "run": 84.67,
+    "registry": 14.4
+  },
+  "provisional_usd_conversion_inr": 100,
+  "recurring_supplement_month_inr": 259,
+  "one_restore_allowance_inr": 50,
+  "periods": [
+    {
+      "hours": 48,
+      "public_core_prorated_inr": 921.0509589041097,
+      "provisional_supplements_inr": 67.03013698630137,
+      "pretax_inr": 988.0810958904111,
+      "gst_reserve_18pct": 177.854597260274,
+      "editing_with_tax_inr": 1165.935693150685,
+      "auth_only_with_tax_inr": 1163.2914586301372,
+      "editing_plus_30pct_margin": 1515.7164010958904,
+      "proposed_operating_budget_inr": 1600
+    },
+    {
+      "hours": 168,
+      "public_core_prorated_inr": 3223.6783561643842,
+      "provisional_supplements_inr": 109.6054794520548,
+      "pretax_inr": 3333.283835616439,
+      "gst_reserve_18pct": 599.9910904109589,
+      "editing_with_tax_inr": 3933.2749260273977,
+      "auth_only_with_tax_inr": 3924.0201052054795,
+      "editing_plus_30pct_margin": 5113.257403835617,
+      "proposed_operating_budget_inr": 5200
+    },
+    {
+      "hours": 720,
+      "public_core_prorated_inr": 13815.764383561645,
+      "provisional_supplements_inr": 305.45205479452056,
+      "pretax_inr": 14121.216438356167,
+      "gst_reserve_18pct": 2541.81895890411,
+      "editing_with_tax_inr": 16663.035397260275,
+      "auth_only_with_tax_inr": 16623.371879452057,
+      "editing_plus_30pct_margin": 21661.94601643836,
+      "proposed_operating_budget_inr": 22000
+    }
+  ],
+  "incident_status": "UNRESOLVED_DEVELOPMENT_DATA_EXCEPTION_CARRIED_FROM_REPORTS_ONLY",
+  "database_access": false,
+  "tests_run": false,
+  "application_changes": false,
+  "cloud_actions": false
+}

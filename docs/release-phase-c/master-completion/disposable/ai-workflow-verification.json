@@ -1,0 +1,158 @@
+{
+  "task": "AI-assisted project workflow",
+  "observedAtUtc": "2026-10-25T21:28:10.0463735+00:00",
+  "scope": "Frontend source and guarded synthetic tests only",
+  "modifiedFiles": [
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "2473dbf134d8467f8c2f55383ca6b3fdf67190c314415a19ce099308b8ec5a68"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.workflow.test.tsx",
+      "sha256": "01141db42ce6c10dc737bd9d25b9fbf38fb45fb0842e83f1ca393e63392fa563"
+    },
+    {
+      "path": "frontend/hooks/useWorkspaceAssistant.ts",
+      "sha256": "7b0544182fc8540c7eac9a6474739730586421af7c45979142e516af2b7eda5e"
+    },
+    {
+      "path": "frontend/hooks/useWorkspaceAssistant.test.tsx",
+      "sha256": "f63d77852dd8172efc989694beb7a9ff42407028a3b307d456166f630eda3eec"
+    },
+    {
+      "path": "frontend/hooks/useAssistantPositionPreview.ts",
+      "sha256": "dea1731bdc521817548c4f30a68cfd1152a4c20253fff1f53ccf715cda68532e"
+    },
+    {
+      "path": "frontend/hooks/useAssistantPositionPreview.test.tsx",
+      "sha256": "5e7ce69aec9c89a0d935f95ecc890604bcf28853e9884462af25decec34a1c7e"
+    },
+    {
+      "path": "frontend/lib/ai-edit-preview.ts",
+      "sha256": "a63c356b584a53c4bcce4e86ced4243e81e91455a1ba1cc485b5cf82f90d8db6"
+    },
+    {
+      "path": "frontend/components/model-editor/AiEditReview.tsx",
+      "sha256": "b804c3e11eb05b5d457779bdd8b5b8c8302a96854f88a45432d6c35254c12365"
+    },
+    {
+      "path": "frontend/components/model-editor/AiEditReview.test.tsx",
+      "sha256": "8131adff220b35ff36dd01c4ff213966e07187292ed512a6df82c96dd2dba213"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+      "sha256": "0f978d5914c5c7c18fa4b02997374a1ce511436f59cce19656b3de9ac4fe6c83"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+      "sha256": "77a829484e3db631a01e5f2b6d1fdcd4bf903fec001408de326255ffb6b42971"
+    },
+    {
+      "path": "frontend/components/model-editor/ProfessionalModelEditor.tsx",
+      "sha256": "0019214812b4b37984784514dd46683af2058c5643034a206a2201bd1098af46"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+      "sha256": "ff3eca59fad346bc340f9376d98e913f8a0fd58542b743161c39a4faef773161"
+    },
+    {
+      "path": "frontend/components/model-editor/SupervisedPrimitiveControls.tsx",
+      "sha256": "4d59649c8e757e5226fe45b4ebf20268cd4d735262dad2353bd871d95e3fa0d7"
+    },
+    {
+      "path": "frontend/components/model-editor/SupervisedPrimitiveControls.workflow.test.tsx",
+      "sha256": "f87eae6fae94859255e1f14169d66167914f2003acc56345a83b5ef7d4a4c01d"
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.tsx",
+      "sha256": "37558b3af06c1bdefd5c09a439e899a388b5116d4355b2f0fa3122b988f23d21"
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.test.tsx",
+      "sha256": "3d85b12173dec8ab7dcc5a221abf6479d45a366fe12876a8bf89cc9a9a970f4e"
+    },
+    {
+      "path": "frontend/components/ai/SiteAssistant.tsx",
+      "sha256": "c7f20e69e62fd3e45ef3558cb2531702bbed474d94a6516e4d9e2fdac953bbbb"
+    },
+    {
+      "path": "frontend/components/ai/SiteAssistant.test.tsx",
+      "sha256": "808f2179e7ef26e0273bff5a484a45ec035b31a99b503784ee78f15721757f58"
+    },
+    {
+      "path": "frontend/vitest.ai-workflow.config.mjs",
+      "sha256": "8fe0e46f4e126fe1cb2445ecd135251a28023798b930cb4de7bac28e6ab11c95"
+    },
+    {
+      "path": "frontend/tsconfig.ai-workflow.json",
+      "sha256": "0944ac6a6d9c3dee9229d811321b276243f40a19eb0fbf549b82c28f06a6201c"
+    }
+  ],
+  "testResults": {
+    "log": "ai-workflow-tests-final.log",
+    "command": "node node_modules/vitest/vitest.mjs run --config vitest.ai-workflow.config.mjs --configLoader=native",
+    "filesPassed": 25,
+    "testsSkipped": 0,
+    "testsFailed": 0,
+    "durationSeconds": 95.49,
+    "testsPassed": 189
+  },
+  "typescript": {
+    "exitCode": 0,
+    "scope": "Explicit AI/editor source roots; full production graph not qualified",
+    "command": "node node_modules/typescript/bin/tsc --project tsconfig.ai-workflow.json --noEmit --incremental false",
+    "log": "ai-workflow-types.log"
+  },
+  "lint": {
+    "exitCode": 0,
+    "warnings": 0,
+    "scope": "19 changed TS/TSX source and test files",
+    "config": "eslint.workflow.config.mjs",
+    "log": "ai-workflow-lint.log"
+  },
+  "execution": {
+    "networkAllowed": false,
+    "nativeChildrenAllowed": false,
+    "node": "Portable Node 24.22.1",
+    "provider": "Mocked only",
+    "databaseUsed": false,
+    "guard": "docs/release-phase-c/master-completion/frontend-guard.cjs",
+    "fixtures": "New in-source synthetic objects; no original historical JSON read"
+  },
+  "verifiedBehavior": [
+    "Candidate must match declared patch and original project/scenario/revision",
+    "Unsupported or protected edits rejected; no AI engineering metadata or approval authority",
+    "Explicit Apply consumes review once; explicit Save remains separate",
+    "Position preview context rechecked after async source validation; canceled and superseded responses discarded",
+    "Pending inspector values retained on rejected Apply",
+    "AI edit provenance carried to separate Save",
+    "Primitive action replay rejected; validation identity checked before Apply",
+    "Project/version changes reset proposal acknowledgments",
+    "Saved-result observer cannot deliver to a changed draft",
+    "Assistant cancellation does not claim to undo accepted geometry"
+  ],
+  "preservation": {
+    "comparison": "ai-workflow-preservation.json",
+    "noBackendOrLauncherChanges": true,
+    "protectedData": "Not accessed, inspected or fingerprinted; no comprehensive protected-data integrity claim",
+    "noMissionControlChanges": true,
+    "allMatched": true,
+    "selectedFilesCompared": 7
+  },
+  "limitations": [
+    "No genuine provider inference or live authentication acceptance",
+    "Persistence and ownership are mocked; real isolated backend/HTTP/database acceptance remains required",
+    "No real 3D rendering/browser/GPU or native build acceptance",
+    "Legacy specialist generation endpoint remains a separate server-persisted workflow; not converted to an editor draft API in this frontend task",
+    "Proposal cancellation discards late responses; it does not cancel a provider or server operation already accepted",
+    "Generic model-edit review provides explicit before/after values; live visual scene acceptance remains unqualified",
+    "Full application TypeScript/build closure remains subject to existing generated catalogue input requirements",
+    "Existing jsdom navigation warning is not real Back/Forward browser acceptance"
+  ],
+  "launch": {
+    "paidPlatform": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "publicDemo": "BLOCKED",
+    "internal3DPreview": "BLOCKED pending isolated runtime acceptance"
+  }
+}

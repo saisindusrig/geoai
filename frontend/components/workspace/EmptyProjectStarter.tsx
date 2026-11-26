@@ -43,5 +43,6 @@ export default function EmptyProjectStarter({ projectId, active, hasSite, childr
       <button type="button" className="rounded border border-border px-3 py-2 text-xs text-primary" onClick={() => start("geoai:open-copilot")}>Ask StruvoCivil Assistant</button>
       <button type="button" className="rounded border border-border px-3 py-2 text-xs" onClick={() => start("geoai:open-drawing")}>Draw / select site</button>
     </div>
-  </section>{children}</>;
+    <div className="pointer-events-auto mt-3">{children}</div>
+  </section></>;
 }

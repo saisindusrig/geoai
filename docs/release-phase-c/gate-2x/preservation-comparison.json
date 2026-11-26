@@ -1,0 +1,86 @@
+[
+  {
+    "path": "run-website.bat",
+    "size": 3122,
+    "baselineSha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+    "currentSha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "start-copilot-review.ps1",
+    "size": 3709,
+    "baselineSha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+    "currentSha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "start-fresh-preview.ps1",
+    "size": 346,
+    "baselineSha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+    "currentSha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "frontend/package.json",
+    "size": 2167,
+    "baselineSha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+    "currentSha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "frontend/package-lock.json",
+    "size": 471174,
+    "baselineSha256": "e605d53157e892817a7d06837f33547a4202982ed5afd2b8c7b0373d07c98416",
+    "currentSha256": "e605d53157e892817a7d06837f33547a4202982ed5afd2b8c7b0373d07c98416",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "frontend/next.config.ts",
+    "size": 2315,
+    "baselineSha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+    "currentSha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/services/design/beam_demand.py",
+    "size": 9807,
+    "baselineSha256": "d5504aff42c7fcf98fa07429d535624e06f6d53d1ad2a6a5be515e4c99b8877e",
+    "currentSha256": "d5504aff42c7fcf98fa07429d535624e06f6d53d1ad2a6a5be515e4c99b8877e",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/db/readiness.py",
+    "size": 5247,
+    "baselineSha256": "fe5fbf310b3ef6a6f75708913105a20003f0bf1889bd5836fad8db1432a01175",
+    "currentSha256": "fe5fbf310b3ef6a6f75708913105a20003f0bf1889bd5836fad8db1432a01175",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/core/managed_firebase.py",
+    "size": 13106,
+    "baselineSha256": "7d2a472a17bb777affffe4944519e3b051e501825569bff70377c99bad5a5f84",
+    "currentSha256": "7d2a472a17bb777affffe4944519e3b051e501825569bff70377c99bad5a5f84",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/core/firebase_auth.py",
+    "size": 8388,
+    "baselineSha256": "de14167b08f6450ef4626c942f571b15cf9b806a405f33fade46b768972e41d5",
+    "currentSha256": "de14167b08f6450ef4626c942f571b15cf9b806a405f33fade46b768972e41d5",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/core/infrastructure.py",
+    "size": 4625,
+    "baselineSha256": "ef889ce9d6358930b1b03634371ebb46982f10696733174e85573dba9f9b3406",
+    "currentSha256": "ef889ce9d6358930b1b03634371ebb46982f10696733174e85573dba9f9b3406",
+    "status": "UNCHANGED"
+  },
+  {
+    "path": "backend/app/core/startup_security.py",
+    "size": 9659,
+    "baselineSha256": "896ed68a642fbdc6345173fb1ad79eadbedd15d1351555caf2042af57570fad1",
+    "currentSha256": "896ed68a642fbdc6345173fb1ad79eadbedd15d1351555caf2042af57570fad1",
+    "status": "UNCHANGED"
+  }
+]

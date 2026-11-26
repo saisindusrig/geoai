@@ -1,0 +1,18 @@
+{
+  "status": "UNAPPROVED_UNEXECUTED_TEMPLATE",
+  "executionAuthorized": false,
+  "independentIsolationAccepted": false,
+  "browserArtifactsAccepted": false,
+  "productionBuildAccepted": false,
+  "syntheticGatewayAccepted": false,
+  "instrumentationAccepted": false,
+  "operatorReference": "NOT_APPROVED",
+  "reviewerReference": "NOT_APPROVED",
+  "isolationEvidenceReference": "NOT_APPROVED",
+  "browserManifestReference": "NOT_APPROVED",
+  "buildManifestReference": "NOT_APPROVED",
+  "runId": "NOT_ASSIGNED",
+  "expiresUtc": "NOT_ASSIGNED",
+  "chromiumExecutable": "NOT_ADMITTED",
+  "staticTargets": []
+}

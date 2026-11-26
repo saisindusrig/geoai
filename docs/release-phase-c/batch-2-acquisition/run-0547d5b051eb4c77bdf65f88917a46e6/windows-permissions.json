@@ -1,0 +1,12 @@
+{
+  "Owner": "SOYAM\\ADMIN",
+  "InheritanceDisabled": true,
+  "Access": [
+    {
+      "Identity": "SOYAM\\ADMIN",
+      "Rights": "FullControl",
+      "Type": "Allow",
+      "Inherited": false
+    }
+  ]
+}

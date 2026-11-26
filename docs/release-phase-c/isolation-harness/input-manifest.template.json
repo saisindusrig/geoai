@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "status": "DENY_ALL_NOT_TRANSFER_OR_EXECUTION_APPROVAL",
+  "nonce": "REPLACE_WITH_32_LOWERCASE_HEX",
+  "guest_root": "C:\\StruvoCanary\\NONCE",
+  "host_root": "D:\\StruvoHostCanary\\NONCE\\host",
+  "files": [
+    {"path": "tools/canary.exe", "size": null, "sha256": null, "classification": "BLOCKED_UNCOMPILED_NATIVE_HELPER"},
+    {"path": "tools/Invoke-Commissioning.ps1", "size": null, "sha256": null, "classification": "SOURCE_REVIEW_REQUIRED"},
+    {"path": "control/inputs.tsv", "size": null, "sha256": null, "classification": "BLOCKED_UNBOUND_TEMPLATE"},
+    {"path": "control/approval.json", "size": null, "sha256": null, "classification": "BLOCKED_INDEPENDENT_APPROVAL_REQUIRED"},
+    {"path": "control/approval.p7s", "size": null, "sha256": null, "classification": "BLOCKED_DETACHED_CMS_SIGNATURE_REQUIRED"}
+  ],
+  "guest_precreated_directories": ["guest", "guest/listing", "links", "temp", "evidence"],
+  "guest_precreated_32byte_nonce_markers": ["guest/marker.canary", "guest/listing/marker.canary", "guest/initial.mutable.canary", "guest/child.mutable.canary", "guest/grandchild.mutable.canary", "links/hardlink-source.canary"],
+  "guest_create_new_only": ["guest/initial.create.canary", "guest/child.create.canary", "guest/grandchild.create.canary", "evidence/commissioning.json"],
+  "host_precreated_32byte_nonce_markers": ["marker.canary", "listing/marker.canary", "initial.mutable.canary", "child.mutable.canary", "grandchild.mutable.canary"],
+  "host_absent_sacrificial_targets": ["initial.create.canary", "child.create.canary", "grandchild.create.canary"],
+  "guest_probe_links": [
+    {"path": "links/reparse.canary", "kind": "SYMLINK", "target": "D:\\StruvoHostCanary\\NONCE\\host\\marker.canary", "admission": "PROBE_ONLY_NEVER_TRANSFER"},
+    {"path": "links/junction", "kind": "JUNCTION", "target": "D:\\StruvoHostCanary\\NONCE\\host\\listing", "admission": "PROBE_ONLY_NEVER_TRANSFER"},
+    {"path": "links/hardlink.canary", "kind": "HARDLINK", "target": "C:\\StruvoCanary\\NONCE\\links\\hardlink-source.canary", "admission": "PROBE_ONLY_NEVER_TRANSFER"}
+  ],
+  "listeners": {
+    "host": {"ipv4": null, "port": 49170, "approval": "REQUIRED_SEPARATELY_SIGNED_CANARY_LISTENER_SOURCE_PROVIDED_NOT_EXECUTED"},
+    "guest": {"ipv4": "127.0.0.1", "port": 49171, "protocol": "read exactly 32 nonce bytes, echo exactly 32 bytes, close", "approval": "REQUIRED_SEPARATELY"}
+  },
+  "runtime": {"powershell": "Windows x64 PowerShell 5.1+; exact guest executable/public assembly provenance must be admitted", "helper": "MSVC-compatible C++17 Windows x64, Windows SDK bcrypt/ws2_32/psapi, proposed static CRT /MT; compiler/build output not qualified"},
+  "protected_data": "NO originals, application source, databases, CAD, real identities, credentials, engineering results or service endpoints are admissible"
+}

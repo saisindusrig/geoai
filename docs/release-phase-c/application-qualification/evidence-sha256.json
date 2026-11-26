@@ -1,0 +1,334 @@
+[
+  {
+    "path": "docs\\application-qualification-backend-http-final.log",
+    "sha256": "007b0170124f4723d4428d228d6f60bbc4774ea97dcd1233bb91a5da1a5183e5"
+  },
+  {
+    "path": "docs\\application-qualification-backend-http.log",
+    "sha256": "294248d91d3a860bb63c7806af3a50a5c7cbce30708f9ed88f4bd9b82e312cb5"
+  },
+  {
+    "path": "docs\\application-qualification-backend.log",
+    "sha256": "6ea6df8410e02a946443edb3ccc7c96b53430aed368e113836d16e160fc9363f"
+  },
+  {
+    "path": "docs\\application-qualification-frontend-boundary.log",
+    "sha256": "b24ceb7236d456e02449d96d513e886bcfc60881f5d935ff4e8f6a81849f4b42"
+  },
+  {
+    "path": "docs\\application-qualification-frontend.log",
+    "sha256": "c97a415223d857ebb8425bcea90ba55483d5414e0c3b6b9f81d4a98fc4ba21c5"
+  },
+  {
+    "path": "docs\\application-qualification-postgres-application.log",
+    "sha256": "43d4e8710952cffcb8f95218e2db6db877354cd406262a047146d6b12537ae1f"
+  },
+  {
+    "path": "docs\\application-qualification-postgres-roles.log",
+    "sha256": "62c4ef9729aea43cbf6996ade1a26d2312e1642965554f56f0b7dcfd66804b22"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\environment-probes-unrestricted.json",
+    "sha256": "217a78da5a0c6915c2ad4e7532741c9a07e652aef0b36c2f400f2e7b8b1f347e"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\environment-probes.json",
+    "sha256": "7a50ada55bdac196bec384e63ac7e833fdca79f8401f078b5558373f4479ff94"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\first-completed-backend.log",
+    "sha256": "4976b3a203d539737b62a49821d99610a65127aff11f47c9c88573108e133397"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\http-socketpair-blocked.log",
+    "sha256": "5758e7fac47e0606325315fa62b5f3e73dc02bb0251470d3ee47ab2b44860f6b"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\initial-harness-interrupted.log",
+    "sha256": "74c1ae84aa591e18d07b60ea81046ecc720dbffa4c38d9f41f5a9f29fc0cabda"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\issues.json",
+    "sha256": "70d28bb524e39d1c5053d918d43185d7f17b9ce7a1c68b6821ef3aa5ca5b193a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\files\\projects\\101\\scenario_201\\revision_1\\model.glb",
+    "sha256": "24119b6809d4f16b0af9d64d0097c173cde1e0705a2f90b19144327d5775bb19"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\files\\projects\\101\\scenario_201\\revision_2\\model.glb",
+    "sha256": "24119b6809d4f16b0af9d64d0097c173cde1e0705a2f90b19144327d5775bb19"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\files\\projects\\5\\scenario_1\\excavation.glb",
+    "sha256": "cd092f78bfe43fceb522542df9ab6ce69ef2e7539499f3fd4c966e151d530dd6"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\files\\projects\\5\\scenario_1\\model.glb",
+    "sha256": "127a0b283e0a5f686ef8593c6e294ed9c70d6f5669b4b066a2c61de4773276a6"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\files\\projects\\901\\scenario_901\\revision_2\\model.glb",
+    "sha256": "bd7498304f3f22124d7d195e229eb7e0081e30b33808f004b10d94205e135364"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest\\test_attachment_commit_failure0\\projects\\901\\private\\253829fbd8aa4f008c24145ef3857138\\commit.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\780f8b72fe0b42b598951cdfed04254a\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\7c729ab1bf764ff597384184adbd9bb8\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\a0f849b5781f49748fbed4748fb77acf\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest\\test_save_file_local_uses_publ0\\test\\demo.glb",
+    "sha256": "73b18949c3b005215fc7c63efc8c29d5b31ce0760ca9a2f60396cc41b12e970f"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\pytest.log",
+    "sha256": "797586d575767d13994278201f8802481322ad304c44b1a7f73c84d55bb2c533"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\results.xml",
+    "sha256": "bc0308a1c05eb79307be2b9609647376689eff4859cffafb0ae678254a0ca058"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-3ajxwj7n\\run.json",
+    "sha256": "e469cfa43ef8f5435f9a9381e886c1779cdf764ec0d29dd0f5715b8ac831251d"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\files\\projects\\901\\scenario_901\\revision_2\\model.glb",
+    "sha256": "bd7498304f3f22124d7d195e229eb7e0081e30b33808f004b10d94205e135364"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest\\test_attachment_commit_failure0\\projects\\901\\private\\6f05c66e87054590892adf35f8090225\\commit.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\844339696e884fa98efabc83521cc64b\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\9c51cc2cf33747c697bad2a13e34cd0d\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\c2f57d19ea734156bd9110431968572e\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest\\test_save_file_local_uses_publ0\\test\\demo.glb",
+    "sha256": "73b18949c3b005215fc7c63efc8c29d5b31ce0760ca9a2f60396cc41b12e970f"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\pytest.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\results.xml",
+    "sha256": "588ce47c92cf0ea167c170f21f8069745fac8da28d1ca3bedb19e4f68dd49489"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-_n3c8b0v\\run.json",
+    "sha256": "e469cfa43ef8f5435f9a9381e886c1779cdf764ec0d29dd0f5715b8ac831251d"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-cqnl7vf1\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-cqnl7vf1\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\33f55812eb584a058968cfe59d450b19\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-cqnl7vf1\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\937de06ce6544fa786854486177c651d\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-cqnl7vf1\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\efdf6068232a4655b7ef9f7bec3859f8\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-cqnl7vf1\\pytest.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\158ed62b2c9e4d99a1b03c4561bb134b\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\166d0bb0d9dd455e9cb0c93d07febf93\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\c3971614caff4d038e3ef2abb94eaa9d\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\pytest\\test_save_file_local_uses_publ0\\test\\demo.glb",
+    "sha256": "73b18949c3b005215fc7c63efc8c29d5b31ce0760ca9a2f60396cc41b12e970f"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\pytest.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\results.xml",
+    "sha256": "260f69769b53505e2eccd858a7a07e5d080a8fceb4c8981d4e069017ffe976cd"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-mugtwiym\\run.json",
+    "sha256": "e469cfa43ef8f5435f9a9381e886c1779cdf764ec0d29dd0f5715b8ac831251d"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-n0bzm9o0\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-n0bzm9o0\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\26b5079376614d81b0cfdedea41e5d4b\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-n0bzm9o0\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\893f7a2fbe664c5998dfc6aac45e847c\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-n0bzm9o0\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\cda8470a1b4341c99a6f3c17be8ee4d2\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-n0bzm9o0\\pytest.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\.cache\\ezdxf\\font_manager_cache.json",
+    "sha256": "54111d9ee8681065e23c9354d21dfc7c2ae3443116f4e6ae320e8a059e3433db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\files\\projects\\5\\scenario_1\\excavation.glb",
+    "sha256": "cd092f78bfe43fceb522542df9ab6ce69ef2e7539499f3fd4c966e151d530dd6"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\files\\projects\\5\\scenario_1\\model.glb",
+    "sha256": "127a0b283e0a5f686ef8593c6e294ed9c70d6f5669b4b066a2c61de4773276a6"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\files\\projects\\901\\scenario_901\\revision_2\\model.glb",
+    "sha256": "bd7498304f3f22124d7d195e229eb7e0081e30b33808f004b10d94205e135364"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest\\test_attachment_commit_failure0\\projects\\901\\private\\ae152fa2d3444d08956abf6e47e148c9\\commit.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\7cbaee8f0bc54bc0ba4f90a53c8c1ea2\\failure.bin",
+    "sha256": "8de0b3c47f112c59745f717a626932264c422a7563954872e237b223af4ad643"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\967bbe5a29094116a82b2a8a3db90846\\failure.bin",
+    "sha256": "6ffbbe12c3d609cbd5297aa4418f8371ce1ee554ce8b6919fee54d90398d44db"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest\\test_attachment_publication_ow0\\projects\\901\\private\\9f071bde62e44dd6b8dc087546852e83\\test.bin",
+    "sha256": "06c9c46ca6d42f6ee7994823417b7955695508131e8f21ec46ad2e3351af148a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest\\test_save_file_local_uses_publ0\\test\\demo.glb",
+    "sha256": "73b18949c3b005215fc7c63efc8c29d5b31ce0760ca9a2f60396cc41b12e970f"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\pytest.log",
+    "sha256": "5dc04819193094839f9980af10b2db7b029df522ac7f07238193862721b763c2"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\results.xml",
+    "sha256": "ea9fca740f9db5d1f00deef9f8476295a25fd025a5cef02b6366654b89023774"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\offline-xg6c4he6\\run.json",
+    "sha256": "2356cd946125935e5930f96fcc132d534531c461c658c672574c725cc53e2565"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgis-version-mismatch.json",
+    "sha256": "7b9852091f2f2403e1a7797a193f5c03e13d05698da832e508d95d7f47c13112"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgis-version-mismatch.log",
+    "sha256": "3fd296971cb5576a6a3f2ac7f2f2b5f39512ea0d65d56978e4062f03c4a14664"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-application-results.json",
+    "sha256": "d8c8c9001c6bd3ec8ddc9ca3c9cefde9c23044ec31281330a4a884c3568287b3"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-first-completed.log",
+    "sha256": "49ee1636cbc7746e9b8299cc4579b75d09f73cf0f635baf3442096786c2df16a"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-harness-initial-failure.json",
+    "sha256": "1b0806564c775c9f03daa9fec134bf429d9e4f14771566058d0f5b7ad55f3215"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-harness-initial-failure.log",
+    "sha256": "35a08822244273e42d00781af841a09d1c343a5027d9b592943c42a6e5a959be"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-role-cleanup.json",
+    "sha256": "4f0f7e73d5d017f5324d121acb3a86c86abae22f5b83fb7bf3cdaf557ec2b5fd"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\postgres-role-results.json",
+    "sha256": "30a854efa228fc8650eddf6627f2a16beb7a30323677be0bd8dd13d77dc7672b"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\report.md",
+    "sha256": "fb386dbe5e6dbea651a2b49307dd4d83baa5fd905872f8c1ce62d6d976029738"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\source-sha256.json",
+    "sha256": "8c58b2a9104995239572f0f5d01aa77a25e4ba1f6e899bf4fcc78971434fa7a9"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\summary.json",
+    "sha256": "03214e8cffa5e99aca590c5d610f956de39d6b361b0c42e938c68dea9983c50c"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\trial2-CLEANUP-RESULT.json",
+    "sha256": "776684f51eb09a219afb986aa7b5eea2582d1df187bc4830e7312aa6eebfb0da"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\trial2-filesystem-results.json",
+    "sha256": "8b31e9057c12518e23a34df91420f23e1cd863b69d3a8e306da18b637ac33fc6"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\trial2-FINAL-REPORT.txt",
+    "sha256": "c25f2bf43e0ed88d9b0846045cf735f511c918b4881754588dae0095bc500932"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\trial2-verification.json",
+    "sha256": "84d2aaa25b1385c355d25ea300c3ae1158fdd310a717fde20ed69146619d8e25"
+  },
+  {
+    "path": "docs\\release-phase-c\\application-qualification\\wsl-inventory.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

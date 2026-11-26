@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "note": "Temporary copies removed after check; future operator must recreate and reverify before paid creation",
+  "extraction": {
+    "status": "TWO_CLEAN_INDEPENDENT_COPIES",
+    "manifest": {
+      "manifest_sha256": "5eb8bd3c14f6d08964fd9d6d44031047c6e8e1f3171e3861eb13a5ec5b9934ec",
+      "entries": 881,
+      "hardlinks": 461,
+      "hardlink_materialization": "independent-regular-copies"
+    }
+  },
+  "patch_sha256": "363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6",
+  "reverification": {
+    "entries": 881,
+    "patched_verifier_sha256": "363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6"
+  }
+}

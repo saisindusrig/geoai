@@ -18,7 +18,7 @@ def test_production_registration_has_identical_rejection_before_lookup(monkeypat
     with pytest.raises(HTTPException) as error:
         auth.register(auth.RegisterRequest(name='Synthetic',email=email,password='synthetic-password'),Request({'type':'http'}),db)
     assert error.value.status_code==403
-    assert error.value.detail=='Legacy registration is unavailable in production'
+    assert error.value.detail=='Legacy authentication is unavailable in staging/production'
     assert not db.method_calls
 
 
@@ -112,11 +112,11 @@ def test_native_parser_error_does_not_echo_internal_details(monkeypatch):
     assert error.value.status_code==503 and 'synthetic-private' not in str(error.value.detail)
     db.commit.assert_not_called()
 
-def test_configuration_disables_only_production_registration(monkeypatch):
+def test_configuration_disables_protected_legacy_auth_but_preserves_development(monkeypatch):
     monkeypatch.setattr(settings,'FIREBASE_AUTH_ENABLED',False)
     monkeypatch.setattr(settings,'ENVIRONMENT','production')
     assert auth.auth_configuration()['registration_allowed'] is False
-    assert auth.auth_configuration()['password_login_allowed'] is True
+    assert auth.auth_configuration()['password_login_allowed'] is False
     monkeypatch.setattr(settings,'ENVIRONMENT','development')
     assert auth.auth_configuration()['registration_allowed'] is True
 

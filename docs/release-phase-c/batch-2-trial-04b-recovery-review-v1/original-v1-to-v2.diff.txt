@@ -1,0 +1,11 @@
+--- archive:acl-native.sh
++++ archive:acl-native-v2.sh
+@@ -27,7 +27,7 @@
+ sudo -n true
+ 
+ STATUS="$(dpkg-query -W -f='${Status}' acl 2>/dev/null || true)"
+-test -z "$STATUS" || {
++[[ -z "$STATUS" || "$STATUS" == "unknown ok not-installed" ]] || {
+   echo "STOP: ACL package state differs from expected"
+   exit 1
+ }

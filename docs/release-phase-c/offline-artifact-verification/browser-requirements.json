@@ -1,0 +1,39 @@
+{
+  "source": "frontend/node_modules/playwright-core/lib/coreBundle.js",
+  "sourceSha256": "6be5c2ea035554e9b184b1dbc7aa5e7f1fb428dd1b5c202022858dcfae9bee27",
+  "playwrightVersion": "1.61.1",
+  "browserVersion": "149.0.7827.55",
+  "chromiumRevision": "1228",
+  "retainedBrowserLocation": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright",
+  "binariesInspected": false,
+  "chromium": {
+    "expectedRelativeExecutable": "chromium-1228/chrome-win64/chrome.exe",
+    "archiveName": "chrome-win64.zip",
+    "distributionPath": "builds/cft/149.0.7827.55/win64/chrome-win64.zip",
+    "retainedStatus": "ABSENT"
+  },
+  "headless": {
+    "expectedRelativeExecutable": "chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe",
+    "archiveName": "chrome-headless-shell-win64.zip",
+    "distributionPath": "builds/cft/149.0.7827.55/win64/chrome-headless-shell-win64.zip",
+    "retainedStatus": "ABSENT"
+  },
+  "ffmpeg": {
+    "expectedRelativeExecutable": "ffmpeg-1011/ffmpeg-win64.exe",
+    "required": "Depends on approved video/test profile",
+    "archiveName": "ffmpeg-win64.zip",
+    "revision": "1011",
+    "retainedStatus": "PRESENT_HASHED_NOT_ADMITTED"
+  },
+  "winldd": {
+    "expectedRelativeExecutable": "winldd-1007/PrintDeps.exe",
+    "required": "Dependency-check support; not executed",
+    "archiveName": "winldd-win64.zip",
+    "revision": "1007",
+    "retainedStatus": "PRESENT_HASHED_NOT_ADMITTED"
+  },
+  "artifactAdmission": "BLOCKED",
+  "cacheVerificationEvidence": "browser-cache-verification.json",
+  "buildImpact": "Chromium absence blocks browser/WebGL testing, not a separately approved Node/Next build",
+  "cacheMarkers": "Host DEPENDENCIES_VALIDATED and INSTALLATION_COMPLETE marker files are not proof of guest runtime compatibility. Do not reuse the host dependency-validation marker as guest acceptance evidence; any guest installation-marker reconstruction requires the approved cache preparation procedure."
+}

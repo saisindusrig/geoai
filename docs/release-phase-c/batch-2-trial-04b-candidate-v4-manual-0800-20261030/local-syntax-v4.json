@@ -1,0 +1,58 @@
+[
+  {
+    "file": "acl_bootstrap_v04b.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "cache_closure_v04b.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "cutoff_v2.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "gate_update.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "launch_bootstrap_v2.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "prep_unit_gate_v3.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "repair_layout.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "test_retained_contracts.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "test_v2_guards.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "test_v3_hardening.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "test_v4_schedule.py",
+    "python_parse": "PASS"
+  },
+  {
+    "file": "linux-bash-syntax-gate.sh",
+    "cr": 0,
+    "nul": 0,
+    "lf_only": true
+  },
+  {
+    "file": "native_probe_v04b.sh",
+    "cr": 0,
+    "nul": 0,
+    "lf_only": true
+  }
+]

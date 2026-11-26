@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, MapPin, Mountain, Route, ScanSearch, TriangleAlert } from "lucide-react";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import MetricCard from "@/components/project-results/MetricCard";
@@ -22,33 +22,55 @@ const MapView = dynamic(() => import("@/components/map/MapView"), { ssr: false }
 export default function AnalysisPage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
+  return <SiteAnalysisContent key={params.id} projectId={projectId} />;
+}
+
+function SiteAnalysisContent({projectId}:{projectId:number}) {
   const { project, summaryStats, loading, error, load } = useProjectData(projectId);
   const [analysis, setAnalysis] = useState<SiteAnalysis | null>(null);
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [analysisLoading, setAnalysisLoading] = useState(true);
+  const [retryVersion, setRetryVersion] = useState(0);
+  const requestEpoch = useRef(0);
+  const invalidateRequests = useCallback(()=>{requestEpoch.current++;},[]);
+  const runLock = useRef(false);
+  const localAnalysisDisabled = process.env.NEXT_PUBLIC_LOCAL_SYNTHETIC === "true";
 
   useEffect(() => {
     let cancelled = false;
+    const epoch = ++requestEpoch.current;
+    queueMicrotask(()=>{if(!cancelled){setAnalysisLoading(true);setReadError("");}});
     api
       .getOptional<SiteAnalysis>(`/api/projects/${projectId}/site-analysis`)
       .then((data) => {
-        if (!cancelled) setAnalysis(data);
-      });
+        if (!cancelled && requestEpoch.current === epoch) setAnalysis(data);
+      })
+      .catch(reason=>{if(!cancelled && requestEpoch.current===epoch)setReadError(reason instanceof Error ? reason.message : "Saved site analysis could not be loaded.");})
+      .finally(()=>{if(!cancelled && requestEpoch.current===epoch)setAnalysisLoading(false);});
     return () => {
       cancelled = true;
+      invalidateRequests();
     };
-  }, [projectId]);
+  }, [projectId,retryVersion,invalidateRequests]);
 
   const run = async () => {
+    if (runLock.current || localAnalysisDisabled || analysisLoading) return;
+    runLock.current = true;
+    const epoch = ++requestEpoch.current;
     setRunning(true);
     setRunError("");
     try {
-      setAnalysis(await api.post<SiteAnalysis>(`/api/projects/${projectId}/site-analysis`));
-      load();
+      const result=await api.post<SiteAnalysis>(`/api/projects/${projectId}/site-analysis`);
+      if (requestEpoch.current !== epoch) return;
+      setAnalysis(result);
+      void load({silent:true});
     } catch (e) {
-      setRunError(String(e instanceof Error ? e.message : e));
+      if(requestEpoch.current===epoch)setRunError(String(e instanceof Error ? e.message : e));
     } finally {
-      setRunning(false);
+      runLock.current=false;
+      if(requestEpoch.current===epoch)setRunning(false);
     }
   };
 
@@ -83,16 +105,20 @@ export default function AnalysisPage() {
 
           <Button
             onClick={run}
-            disabled={running}
+            disabled={running || analysisLoading || localAnalysisDisabled}
+            aria-describedby={localAnalysisDisabled ? "site-analysis-unavailable" : undefined}
             className="w-full gap-2 "
           >
             <ScanSearch className="h-4 w-4" />
             {running ? "Analyzing site…" : "Run Site Analysis"}
           </Button>
+          {localAnalysisDisabled && <p id="site-analysis-unavailable" role="status" className="text-xs text-muted-foreground">Site analysis execution is unavailable in this local configuration. Saved context can be viewed; external terrain retrieval and numerical solvers remain disabled.</p>}
+          {analysisLoading && <p role="status" className="text-xs text-muted-foreground">Loading saved site analysis…</p>}
+          {readError && <div role="alert" className="text-xs text-destructive"><p>{readError} No analysis conclusion is available.</p><Button size="sm" variant="secondary" disabled={running} onClick={()=>setRetryVersion(value=>value+1)}>Retry saved analysis</Button></div>}
 
-          {runError && <p className="text-xs text-[#F87171]">{runError}</p>}
+          {runError && <p role="alert" className="text-xs text-destructive">{runError}</p>}
 
-          {!analysis && !running && (
+          {!analysis && !running && !analysisLoading && !readError && (
             <GlassCard className="p-6">
               <EmptyState
                 icon={Mountain}
@@ -105,12 +131,12 @@ export default function AnalysisPage() {
           {analysis && (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <MetricCard label="Area" value={formatArea(analysis.area_sqm ?? 0)} />
-                <MetricCard label="Perimeter" value={formatDistance(analysis.perimeter_m ?? 0)} />
+                <MetricCard label="Area" value={analysis.area_sqm == null ? "—" : formatArea(analysis.area_sqm)} />
+                <MetricCard label="Perimeter" value={analysis.perimeter_m == null ? "—" : formatDistance(analysis.perimeter_m)} />
                 <MetricCard label="Elev. min" value={`${analysis.elevation_min_m ?? "—"}`} unit="m" icon={Mountain} />
                 <MetricCard label="Elev. max" value={`${analysis.elevation_max_m ?? "—"}`} unit="m" icon={Mountain} />
                 <MetricCard label="Slope est." value={`${analysis.slope_percent_estimate ?? "—"}`} unit="%" />
-                <MetricCard label="Roads nearby" value={String(roads.length)} icon={Route} />
+                <MetricCard label="Roads nearby" value={analysis.nearby_roads_json == null ? "—" : String(roads.length)} icon={Route} />
               </div>
 
               {namedRoads.length > 0 && (
@@ -129,10 +155,10 @@ export default function AnalysisPage() {
 
               <GlassCard className="p-3">
                 <h3 className="text-xs font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                  <TriangleAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  <TriangleAlert className="h-3.5 w-3.5 text-warning" />
                   Risks & warnings
                 </h3>
-                <RiskList items={risks} emptyMessage="No critical issues detected in visual analysis." />
+                <RiskList items={risks} emptyMessage="No risk findings supplied. This does not establish site safety." />
               </GlassCard>
 
               <GlassCard className="p-3 text-[10px] text-muted-foreground space-y-1">

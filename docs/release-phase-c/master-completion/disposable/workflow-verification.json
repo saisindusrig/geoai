@@ -1,0 +1,206 @@
+{
+  "preservation": [
+    {
+      "path": "run-website.bat",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "start-copilot-review.ps1",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "start-fresh-preview.ps1",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "frontend/lib/firebase-auth.ts",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "frontend/next.config.ts",
+      "matchesHistoricalBaseline": true
+    },
+    {
+      "path": "frontend/package.json",
+      "matchesHistoricalBaseline": true
+    }
+  ],
+  "observedAt": "2026-10-25T19:59:46.486Z",
+  "tests": {
+    "counts": {
+      "projectStore": 6,
+      "accountIsolation": 1,
+      "connectedWorkflow": 2,
+      "projectCreation": 5,
+      "editorHook": 23,
+      "inspector": 4,
+      "saveStatus": 4,
+      "projectData": 6,
+      "unsavedNavigation": 3,
+      "workspaceAssistant": 6,
+      "numericFields": 4
+    },
+    "passed": 64,
+    "log": "workflow-tests-final.log",
+    "skipped": 0,
+    "failed": 0,
+    "command": "node node_modules/vitest/vitest.mjs run --config vitest.workflow.config.mjs --configLoader=native",
+    "files": 11,
+    "warning": "jsdom does not implement document navigation; actual browser navigation is unverified"
+  },
+  "protectedData": {
+    "limitations": "Selected source hashes only; no new comprehensive database/CAD preservation or row-count claim",
+    "accessed": false,
+    "modified": false,
+    "freshStores": "Not accessed",
+    "hashed": false,
+    "queried": false
+  },
+  "backendContract": {
+    "path": "backend/app/api/routes/model_revisions.py",
+    "inspectionOnly": true,
+    "observed": "Existing owned-project lock, latest base_revision_id comparison and HTTP409 rejection retained unchanged",
+    "actualDatabaseAtomicity": "NOT EXECUTED OR QUALIFIED"
+  },
+  "lint": {
+    "status": "PASS exit 0; zero warnings",
+    "configuration": "eslint.workflow.config.mjs",
+    "scope": "20 exact changed workflow source/test files; TypeScript unused/explicit-any and React hook rules; no engineering import traversal"
+  },
+  "changedFiles": [
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "1571685250b6ee2b6abf2496cf8534d86ed62576d83929bb4eb140c732776f82"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.workflow.test.tsx",
+      "sha256": "b4e18656b448918c731c80bb02b8fb3e5bee8426ad45a55e0025319980084665"
+    },
+    {
+      "path": "frontend/hooks/useProjectData.ts",
+      "sha256": "4f47e28b00feae93e56e99e6690e2037ceabac27d58ec6c6c011a22161f1891c"
+    },
+    {
+      "path": "frontend/hooks/useProjectData.workflow.test.tsx",
+      "sha256": "a3ec138e73478ff372cc2311a80ae42bee98357d1206e3986dfdf865ca1c2036"
+    },
+    {
+      "path": "frontend/hooks/useUnsavedChanges.ts",
+      "sha256": "79401398520181c3040f36ce5379c3ca84c3f3ac97c56558f8ba97d079868d97"
+    },
+    {
+      "path": "frontend/hooks/useUnsavedChanges.test.tsx",
+      "sha256": "8c232e11af62d761df30843474fa3cb36bf63df86dc1d0077a92f69dbc001e5a"
+    },
+    {
+      "path": "frontend/hooks/useWorkspaceAssistant.ts",
+      "sha256": "05179a8eab382e9bc988e34020b0b65efbc16faf588b4a31726a573a967d9f7e"
+    },
+    {
+      "path": "frontend/hooks/useWorkspaceAssistant.test.tsx",
+      "sha256": "142bb51d0103993e436df1f53ec3eb8246919cfd86019ba6b37b0de5de1f770c"
+    },
+    {
+      "path": "frontend/stores/projectStore.ts",
+      "sha256": "14e7548e4b66df28efce07c6baf76e3b61906ac7678b7d3d78c3c1488214bd08"
+    },
+    {
+      "path": "frontend/stores/projectStore.drawing.test.ts",
+      "sha256": "c17acea28ac23326bbfe02912b6327fd1ae6de766ba5540037c39364c2959a0c"
+    },
+    {
+      "path": "frontend/components/model-editor/ProfessionalModelEditor.tsx",
+      "sha256": "858005919224fc95f64a41365ea47b4c069e8cd76c191fa8e2f875f267348116"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+      "sha256": "a7038b6d6e529968bc46c52cb3acf4d159d8e12dc7b53bd0745240ce824c38de"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+      "sha256": "5012e0eede9aa6bea818383414d2ad8991287d54334d4a61cedd08c10e69e2a5"
+    },
+    {
+      "path": "frontend/components/model-editor/NumberField.tsx",
+      "sha256": "31df95e46b1a589471c70cf09457fa239638c8aeb24dcee1155ab10f67cc9a2b"
+    },
+    {
+      "path": "frontend/components/model-editor/NumberField.test.tsx",
+      "sha256": "d7a17f57e6c7464a279e0078e4f160b3d18e4aa18dcee9d42a4da6cdad7b339e"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorSaveStatus.tsx",
+      "sha256": "b45f3ce1f41f563176060b45ffcbe763ef9db2aaf326bdd29ae7cdae76254bb9"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorSaveStatus.test.tsx",
+      "sha256": "df069f53c3385783604552da4c3b8d4529bcfcae8f28993f6b857ccd3e5cc7fc"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+      "sha256": "eb8028b282cd1105501eda47381dd455efd992ff1de89e3f84e463cd6f0ed002"
+    },
+    {
+      "path": "frontend/components/dashboard/NewProjectDialog.tsx",
+      "sha256": "df7db93445a5c3ffb0127319afdadbd73d142c3aa75059206af016f9d03f4b6d"
+    },
+    {
+      "path": "frontend/components/dashboard/NewProjectDialog.test.tsx",
+      "sha256": "5942fc85b96e34a67397618f7b352e3d480b4eb02bbc7164be0ababe4b7eec8b"
+    },
+    {
+      "path": "frontend/vitest.workflow.config.mjs",
+      "sha256": "e1f848b42a10ef3f3f00d43a9b2ec8f23afae1d83f1919762e86a987a025bdb5"
+    },
+    {
+      "path": "frontend/eslint.workflow.config.mjs",
+      "sha256": "bdf9e847cb1af7e6e134f319bcfd4eddab07b3546470d5256f73d883e2670aa3"
+    },
+    {
+      "path": "frontend/tsconfig.workflow.json",
+      "sha256": "4d2fbc77f23ea01c6f4021369b3283aebd41a0fed51954c846ca58047baedfae"
+    },
+    {
+      "path": "frontend/tsconfig.workflow-core.json",
+      "sha256": "06550b585f74dcb69990bfcf4e5d58f4c725380f3de4c44ba7c895f9dd225351"
+    }
+  ],
+  "release": {
+    "paidPlatform": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "internalPreview": "BLOCKED pending real renderer/environment acceptance",
+    "publicDemo": "BLOCKED"
+  },
+  "remaining": [
+    "Production build and real browser acceptance require qualified isolation",
+    "Durable reopen, server concurrency and recovery require isolated real-backend acceptance",
+    "Browser Back/Forward and arbitrary programmatic navigation are not universally guarded by ordinary link, scenario-switch and beforeunload handlers",
+    "Local sandbox retains its existing browser-local autosave policy; no server durability claim",
+    "Public generated catalogue input remains outside this scoped TypeScript acceptance"
+  ],
+  "typeScript": {
+    "limitation": "Generated JSON resolution stays disabled. Generated catalogue and historical engineering fixtures not read or fabricated. Core includes actual inspector and connected synthetic workflow, but not the full ProfessionalModelEditor analysis-module graph or full project-data type graph.",
+    "core": "PASS exit 0",
+    "diagnostic": "lib/asset-types.ts TS2732 asset-types.generated.json",
+    "coreCommand": "node node_modules/typescript/bin/tsc --project tsconfig.workflow-core.json --noEmit --incremental false",
+    "broaderCommand": "node node_modules/typescript/bin/tsc --project tsconfig.workflow.json --noEmit --incremental false",
+    "broader": "BLOCKED exit 2"
+  },
+  "runtime": {
+    "paidInference": false,
+    "websiteStarted": false,
+    "browserStarted": false,
+    "solverExecuted": false,
+    "missionControlTouched": false,
+    "guard": "Existing frontend-guard.cjs and in-process TypeScript transform",
+    "backendStarted": false,
+    "osIsolation": "Not newly qualified",
+    "realAuthentication": false
+  },
+  "scope": "Frontend project editing workflow; synthetic state and mocked API persistence only",
+  "schemaVersion": 1
+}

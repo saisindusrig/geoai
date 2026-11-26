@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "purpose": "Exact source-only review manifest, NOT compiled-binary, input-media, transfer or execution admission",
+  "files": [
+    {
+      "path": "canary.cpp",
+      "bytes": 24512,
+      "sha256": "3db388ca7b3d3788a420570e1b41c50a6c3606bd2563c5e8fe5dbffaa1d7c32c",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "Invoke-Commissioning.ps1",
+      "bytes": 15395,
+      "sha256": "41ab23fd757abb7cf4cf4367257cdedf4af59fd1b9239a978e1d5b187a8e7eca",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "Canary-Listener.ps1",
+      "bytes": 5547,
+      "sha256": "7a190993bf3f8fd1f86cc5f9e4580bc54c5b6d96b19b00c2aa4c64be898a247b",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "Test-MediaNames.ps1",
+      "bytes": 1990,
+      "sha256": "62f1d2135ae9c247d6faf9bec6c24d8491b69aaef08e308804fe3e50645522ea",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "approval.template.json",
+      "bytes": 1355,
+      "sha256": "6e71b7357568888347ca736c85e18bede51232943448961afe5d39bdbaa792be",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "listener-approval.template.json",
+      "bytes": 389,
+      "sha256": "407cc99d031c882c577d0a6cb905e709cd1e0b345baab05f3b3f3870ad3f4ab8",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "inputs.template.tsv",
+      "bytes": 1364,
+      "sha256": "f5386b93a6b71b0f2afc5f47d3b0a5df342ba7173ad62d2086f6794e195cee2d",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "input-manifest.template.json",
+      "bytes": 2851,
+      "sha256": "c68c3b429d21f0348c299cf6927609563a25e55bb278900b403a8936e7d2eba9",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "evidence.schema.json",
+      "bytes": 3890,
+      "sha256": "2d0deb151bbf956d3c52ba98364a78f0c1af31b0aed072188d7b6097cf59eb3a",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "namespace-cases.json",
+      "bytes": 2496,
+      "sha256": "be26df50f86fb23ed871a2e84a1e83f2410f81fd2f672c8af6e56d5fe04868d8",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "handoff.json",
+      "bytes": 8136,
+      "sha256": "bd702e12d555d6c25efc8c37109a81292b5dccc35326bd72c79b238113d56d83",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    },
+    {
+      "path": "static-verification.json",
+      "bytes": 2116,
+      "sha256": "87b6162d7b2620fc2f442659b072634bab49b39acf9987aa2dc8ea794e5c5c52",
+      "classification": "NEW_SYNTHETIC_HARNESS_SOURCE_OR_REVIEW_METADATA",
+      "admission": "NOT_APPROVED"
+    }
+  ],
+  "self_hash_omitted": "source-manifest.json deliberately does not hash itself",
+  "helper_binary": "UNCOMPILED_UNQUALIFIED",
+  "runtime_approval": "NOT_GRANTED",
+  "independent_review": "NOT_OBTAINED"
+}

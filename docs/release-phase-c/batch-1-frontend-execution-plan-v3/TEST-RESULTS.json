@@ -1,0 +1,14 @@
+{
+  "scope": "local read-only and synthetic",
+  "systemctl_parser_normal": {"executions": 13, "passed": 13, "failed": 0, "skipped": 0},
+  "systemctl_parser_optimized": {"executions": 13, "passed": 13, "failed": 0, "skipped": 0},
+  "plan_bindings_normal": {"executions": 4, "passed": 4, "failed": 0, "skipped": 0},
+  "plan_bindings_optimized": {"executions": 4, "passed": 4, "failed": 0, "skipped": 0},
+  "final_total": {"executions": 34, "passed": 34, "failed": 0, "skipped": 0},
+  "v2_packet_verifier": "PASS_22_ROWS_AND_ZIP",
+  "historical_preservation": "PASS_82_REGISTERED_ROWS_PLUS_5_FIXED_PINS",
+  "linux_systemd": "PENDING_NOT_RUN",
+  "npm_ci": "PENDING_NOT_RUN",
+  "frontend_build": "PENDING_NOT_RUN",
+  "browser_tests": "PENDING_NOT_RUN"
+}

@@ -1,0 +1,110 @@
+{
+  "python": [
+    {
+      "file": "acl_bootstrap_v04b.py",
+      "pass": true
+    },
+    {
+      "file": "cache_closure_v04b.py",
+      "pass": true
+    },
+    {
+      "file": "cloud_admission_gate.py",
+      "pass": true
+    },
+    {
+      "file": "cutoff_v2.py",
+      "pass": true
+    },
+    {
+      "file": "extract_native_copies.py",
+      "pass": true
+    },
+    {
+      "file": "gate_update.py",
+      "pass": true
+    },
+    {
+      "file": "historical-verify-original.py",
+      "pass": true
+    },
+    {
+      "file": "historical-verify-patched.py",
+      "pass": true
+    },
+    {
+      "file": "launch_bootstrap_v2.py",
+      "pass": true
+    },
+    {
+      "file": "offline_preflight.py",
+      "pass": true
+    },
+    {
+      "file": "operator_ledger.py",
+      "pass": true
+    },
+    {
+      "file": "operator_step.py",
+      "pass": true
+    },
+    {
+      "file": "patch_verifier.py",
+      "pass": true
+    },
+    {
+      "file": "prep_unit_gate_v3.py",
+      "pass": true
+    },
+    {
+      "file": "repair_layout.py",
+      "pass": true
+    },
+    {
+      "file": "stage_verifier.py",
+      "pass": true
+    },
+    {
+      "file": "test_operator_ledger.py",
+      "pass": true
+    },
+    {
+      "file": "test_r2_admission.py",
+      "pass": true
+    },
+    {
+      "file": "test_retained_contracts.py",
+      "pass": true
+    },
+    {
+      "file": "test_v2_guards.py",
+      "pass": true
+    },
+    {
+      "file": "test_v3_hardening.py",
+      "pass": true
+    },
+    {
+      "file": "test_v4_schedule.py",
+      "pass": true
+    }
+  ],
+  "python_count": 22,
+  "python_failures": 0,
+  "shell": [
+    {
+      "file": "linux-bash-syntax-gate.sh",
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "cr": 0,
+      "nul": 0
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "sha256": "56027490d75b8645d859e03b7a55625ef13f17d74349eb4fafe00eb2c44dfa40",
+      "cr": 0,
+      "nul": 0
+    }
+  ],
+  "genuine_linux_bash_n": "PENDING_NO_WSL_DISTRIBUTION",
+  "native_apt": "NOT_RUN"
+}

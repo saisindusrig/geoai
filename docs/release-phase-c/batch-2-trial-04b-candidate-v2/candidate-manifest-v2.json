@@ -1,0 +1,146 @@
+{
+  "version": "04b-candidate-v2",
+  "status": "READY_FOR_OWNER_APPROVAL",
+  "native_validation": "NOT_EXECUTED",
+  "execution_authorized": false,
+  "spending_authorized": false,
+  "files": [
+    {
+      "name": "acl_bootstrap_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\acl_bootstrap_v04b.py",
+      "size": 17195,
+      "sha256": "b829e55b9a79f1a91c5fb28e8a3ba19481a07d7d635be7c76d0e77af2b121214",
+      "target": "/srv/struvocivil-approved-04b-v2/acl_bootstrap_v04b.py"
+    },
+    {
+      "name": "apt-inputs.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\apt-inputs.json",
+      "size": 104293,
+      "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+      "target": "/srv/struvocivil-approved-04b-v2/apt-inputs.json"
+    },
+    {
+      "name": "cache_closure_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\cache_closure_v04b.py",
+      "size": 3392,
+      "sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+      "target": "/srv/struvocivil-approved-04b-v2/cache_closure_v04b.py"
+    },
+    {
+      "name": "cutoff_v2.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\cutoff_v2.py",
+      "size": 5931,
+      "sha256": "d202ef608f8e601d96d3836fc5a79f5f291ffb6a5b91ebc2dc78adba2ef10627",
+      "target": "/srv/struvocivil-approved-04b-v2/cutoff_v2.py"
+    },
+    {
+      "name": "DIFFERENCES-AND-ADMISSION.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\DIFFERENCES-AND-ADMISSION.md",
+      "size": 10090,
+      "sha256": "c6657ca5ff4fbceed8aaab715bcf185752dbb1f9044d7ba3790212f92b9e3626",
+      "target": null
+    },
+    {
+      "name": "gate_update.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\gate_update.py",
+      "size": 989,
+      "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf",
+      "target": "/srv/struvocivil-approved-04b-v2/gate_update.py"
+    },
+    {
+      "name": "launch_bootstrap_v2.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\launch_bootstrap_v2.py",
+      "size": 3044,
+      "sha256": "dc59a7c8c1113b56002679e13fdcda7d678bbde38401fa4118c00c153fb79018",
+      "target": "/srv/struvocivil-approved-04b-v2/launch_bootstrap_v2.py"
+    },
+    {
+      "name": "local-tests-v2.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\local-tests-v2.json",
+      "size": 21928,
+      "sha256": "e5ebdc3a25d049719084863ba06a5b439b904184e319188fb7bc00f63fe316b0",
+      "target": null
+    },
+    {
+      "name": "native_probe_v04b.sh",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\native_probe_v04b.sh",
+      "size": 8385,
+      "sha256": "9d775ed2981a63b91fa82a87f4c1242077b8f41da3254077dd5b82299aa1ff2b",
+      "target": "/srv/struvocivil-approved-04b-v2/native_probe_v04b.sh"
+    },
+    {
+      "name": "preservation-before.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\preservation-before.json",
+      "size": 10879,
+      "sha256": "29238798555f5bff69b158377f07a287b5da5b4877709b0d839948ebf5f77676",
+      "target": null
+    },
+    {
+      "name": "preservation-verification.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\preservation-verification.json",
+      "size": 17084,
+      "sha256": "1c2f623a6bac1b894574a9e6eed802f5d7556ca3a0526ef2d47e26cab601d43e",
+      "target": null
+    },
+    {
+      "name": "repair_layout.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\repair_layout.py",
+      "size": 11917,
+      "sha256": "d4a1e7663decf8d663b6244d8412c6c6e7275890ac5ee33a3ab406f480785dea",
+      "target": "/srv/struvocivil-approved-04b-v2/repair_layout.py"
+    },
+    {
+      "name": "RUNBOOK.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\RUNBOOK.md",
+      "size": 13058,
+      "sha256": "36e4989476b379419a481bad146d47680a8b3444806d733f1e5111fa008d7bc2",
+      "target": null
+    },
+    {
+      "name": "schedule.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\schedule.json",
+      "size": 279,
+      "sha256": "5a5cbd8d4319b54a32846b02c06b6da7d8e1b27afcba89ffb4dde8647b9d3310",
+      "target": "/srv/struvocivil-approved-04b-v2/schedule.json"
+    },
+    {
+      "name": "syntax-checks-v2.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\syntax-checks-v2.json",
+      "size": 1563,
+      "sha256": "a50b66ff01eb3040d353c428984f23f5df13ac8c1976186bb3f272239d8632fb",
+      "target": null
+    },
+    {
+      "name": "test_retained_contracts.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\test_retained_contracts.py",
+      "size": 4895,
+      "sha256": "888abfe23ce8339ea2835e885110d4202247882fa79895379e4b41f3e18b85b4",
+      "target": null
+    },
+    {
+      "name": "test_v2_guards.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\test_v2_guards.py",
+      "size": 18907,
+      "sha256": "9f7eff0524207359d74b5073a37b3ef64fb416db6a381a2bfe4abbe8ecac8484",
+      "target": null
+    },
+    {
+      "name": "TRIAL-04B-READINESS.pre-v2.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\TRIAL-04B-READINESS.pre-v2.md",
+      "size": 30143,
+      "sha256": "660740d33fb61be5c79675aafbb9465df4fedd2698d2f4c065e72000ada721b1",
+      "target": null
+    },
+    {
+      "name": "TRIAL-04B-READINESS.md",
+      "source": "D:\\layout project\\TRIAL-04B-READINESS.md",
+      "size": 11638,
+      "sha256": "b94a4510bed3956e8e9f44f3c9d4c48fefc6c1020631bdbd3570df2a96953a93",
+      "target": null
+    }
+  ],
+  "historical_root_report_mapping": {
+    "recovery_review_v1": "TRIAL-04B-READINESS.pre-v2.md",
+    "sha256": "660740d33fb61be5c79675aafbb9465df4fedd2698d2f4c065e72000ada721b1"
+  }
+}

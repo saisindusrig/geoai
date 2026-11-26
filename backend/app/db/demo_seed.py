@@ -12,6 +12,8 @@ from app.services.calculations import boq, timeline
 from app.services.design import flyover_generator
 from app.services.exports.gltf_export import generate_glb
 from app.services.storage import save_file
+from app.core.config import settings
+from app.core.startup_security import require_development
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -225,6 +227,7 @@ def ensure_demo_project(db: Session) -> Project | None:
 
 
 def ensure_demo_project_for_user(db: Session, user_id: int) -> Project | None:
+    require_development(settings)
     from app.db.models import Project, User
 
     if db.get(User, user_id) is None:

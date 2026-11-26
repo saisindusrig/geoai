@@ -1,0 +1,123 @@
+{
+  "status": "POST-COMMIT COORDINATION VERIFIED WITH WINDOWS FIXTURE; STAGING/LINUX BLOCKED",
+  "timestamp_utc": "2026-10-27T22:27:13.5143470Z",
+  "source_files": [
+    {
+      "path": "backend/app/services/private_publication.py",
+      "sha256": "D130FB66C6E87EC0B71206FE1B557A2ACA7BE30A902B403E4EFE2D6CE5003C33",
+      "before_sha256": "EBF45953DBF685EFB1A824979080E5332BE536C14D8219F12A126966CFC88972"
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "sha256": "3AC1AE02F1C087965705DC6B5EF13DCEC5AB4C2310B234630A1E253F8586FA17",
+      "before_sha256": "97B257678824A43780408B229FB1E062DB70A9EFA13CC7A73D39CFC67E3F0F5E"
+    },
+    {
+      "path": "backend/app/services/assistant/ai3d_executor.py",
+      "sha256": "9CCE15A49F8AFCD53656A60EF89E657E68E5FAC37A35A0DAE1EE502CE93B0280",
+      "before_sha256": "4EAA7C9E7CE01747035FBB0073D4B70F6205B6950579D4DB6F86B6E6BD6A57A0"
+    },
+    {
+      "path": "backend/app/services/assistant/building_patch_execution.py",
+      "sha256": "5A10F7804CB0E5237662599AD11A2C865B73C8B88CE643115C5300A00223DDA9",
+      "before_sha256": "4FC645D8F151BE0CA7DE18CF4EA855BB3AAB18D0E293527A89E0B1A2E7505FF8"
+    },
+    {
+      "path": "backend/app/services/assistant/building_execution.py",
+      "sha256": "91B1954921DCDDDDBED22BBAC86631AC27D69A2D259599375D084835AEFDA454",
+      "before_sha256": "EA4994E68675772F0C84128045B339067E647D491E91B59423C90CACF8387337"
+    },
+    {
+      "path": "backend/app/experimental/cad_workspace.py",
+      "sha256": "CCD9570A07604F6704BB3ECB7C1342D0D242C251E72BEA14679E4F77C84ED24C",
+      "before_sha256": "72D1D99AD86D7CF4F2AB706A6B08EDEEF1B2729E0B0071CAD649691CC704855B"
+    },
+    {
+      "path": "scripts/test_private_publication.py",
+      "sha256": "433A5A311A05B0CFF4CA058A7AEC8BEBD2D41DF602205A7B4B7DED9489726EC6",
+      "before_sha256": "FB6321E8827F49E3D0820DA1CFD1009CC851B0D5A5D0278A3F2B6ED6AC0572FF"
+    },
+    {
+      "path": "scripts/postcommit_checks.py",
+      "sha256": "0ACBA8A5A67D813688B6AE09109CCED940E430CDD9847E25D5497F83453B2D73",
+      "before_sha256": null
+    },
+    {
+      "path": "scripts/review_disposable_pdfs.py",
+      "sha256": "A86D194B99894E725FF0F10D1EDCB901C5BAECCD80005750B2636F4DF5142478",
+      "before_sha256": null
+    }
+  ],
+  "preserved": [
+    {
+      "path": "backend/app/core/startup_security.py",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_restricted_staging.py",
+      "unchanged": true
+    },
+    {
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-synthetic-local.ps1",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-restored-local.ps1",
+      "unchanged": true
+    },
+    {
+      "path": "run-website.bat",
+      "unchanged": true
+    }
+  ],
+  "private_adapter_unchanged": true,
+  "main_checks": 100,
+  "main_failures": 0,
+  "restart_run_checks": 43,
+  "restart_additional_checks": 4,
+  "restart_overlapping_regressions": 39,
+  "offline_unit_tests": 29,
+  "python_sources_parsed": 9,
+  "main_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-90edde18c5084ac086cefc1cf10abdab/results.json",
+  "fresh_process_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-af0606adb0af4b7bbb82dccef8350526/results.json",
+  "pdf_evidence": ".local-development/synthetic_20261027b0000001_restore_20261027203523_749b47/private-publication-1d7c9336c83b46adb6caae1e31c45963/pdf-review/text-results.json",
+  "pdf_documents": 2,
+  "pdf_pages_visually_inspected": 4,
+  "new_pdf_exports_during_review": 0,
+  "pdf_bytes_unchanged": true,
+  "pdf_limitations": [
+    "Continuation pages lack repeated project/revision identity and page numbers",
+    "Poppler emitted No display font for Symbol; viewed pages were legible",
+    "Review is of two bounded synthetic PDFs, not general report-layout acceptance"
+  ],
+  "callers_wired": [
+    "AI3D executor",
+    "Building patch executor",
+    "Legacy building specialist final commit",
+    "Experimental CAD GLB commit, including idempotent retry checks"
+  ],
+  "contracts": [
+    "Uncoordinated commit=False still rejects protected publication",
+    "Final document/lineage changes precede GLB preparation",
+    "Caller SQL commit precedes independently visible reservation verification and file write",
+    "BUILT status alone cannot acknowledge a missing/pending/corrupt GLB on retry",
+    "Concurrent completion reuses one verified immutable object",
+    "Fresh Python process recovers a complete pending write through original HTTP reconciliation"
+  ],
+  "runtime_scope": "Original file/export/revision routes; real disposable PostgreSQL and Windows file fixture. Full specialist approvals/native CAD paths not re-executed; their coordinator call sites statically reviewed.",
+  "not_qualified": [
+    "Genuine Linux runtime/filesystem/crash-power-loss tests",
+    "Full specialist and experimental CAD HTTP workflow acceptance with protected Linux adapter",
+    "Independent staging infrastructure/security acceptance"
+  ],
+  "linux_environment": "Existing reviewed qualification records do not establish an authorized genuine Linux environment; no VM/WSL/Docker/cloud discovery or activation performed",
+  "normal_websites_restarted": false,
+  "protected_original_data_accessed": false,
+  "temporary_servers_stopped": true,
+  "live_firebase_solver_paid_ai_cloud_activated": false,
+  "next_security_priority": "Independently qualify Linux private-storage durability and symlink/permission protections, then complete durable Redis/accounting outage recovery integration"
+}

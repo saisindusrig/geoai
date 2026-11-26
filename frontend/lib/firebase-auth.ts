@@ -1,7 +1,8 @@
 /** Backend-authorized, lazy official SDK boundary. Browser claims never authorize API access. */
 import type { Auth, User } from "firebase/auth";
 export type AuthConfiguration = {
-  mode: "local_development" | "legacy_jwt" | "firebase";
+  local_auth_emulator?: boolean;
+  mode: "local_development" | "legacy_jwt" | "firebase" | "fresh_preview";
   password_login_allowed: boolean;
   registration_allowed?: boolean;
   firebase_project_id: string | null;
@@ -11,18 +12,22 @@ export type AuthConfiguration = {
 export function isAuthConfiguration(value: unknown): value is AuthConfiguration {
   if (!value || typeof value !== "object") return false;
   const config = value as Partial<AuthConfiguration>;
-  return ["local_development", "legacy_jwt", "firebase"].includes(config.mode || "")
+  return ["local_development", "legacy_jwt", "firebase", "fresh_preview"].includes(config.mode || "")
     && typeof config.password_login_allowed === "boolean"
     && (config.registration_allowed === undefined || typeof config.registration_allowed === "boolean")
     && (config.firebase_project_id === null || typeof config.firebase_project_id === "string")
     && !!config.firebase && typeof config.firebase.enabled === "boolean"
     && typeof config.firebase.ready === "boolean" && typeof config.firebase.code === "string"
     && typeof config.firebase.message === "string"
+    && (config.mode !== "fresh_preview" || (!config.firebase.enabled && !config.firebase.ready
+      && !config.password_login_allowed && config.registration_allowed === false))
     && (config.mode === "firebase" ? config.firebase.enabled && config.password_login_allowed === false : !config.firebase.enabled);
 }
 
 export function signInPreparation(config: AuthConfiguration | null): string {
   if (!config) return "Checking authentication configuration…";
+  if (config.local_auth_emulator) return "Local Firebase Authentication Emulator · synthetic accounts and unsigned test tokens only. Not live Firebase authentication.";
+  if (config.mode === "fresh_preview") return "Fresh local preview · authentication disabled. Google and Email/Password sign-in are unavailable; no account access is granted.";
   if (browserFirebaseConfiguration().enabled && config.mode !== "firebase") return "Firebase sign-in unavailable · backend and browser authentication modes do not match.";
   if (config.mode === "local_development") return "Local development identity · not Firebase authentication. Local access may use a shared development user.";
   if (config.mode === "legacy_jwt") return "Existing account sign-in · FastAPI JWT authentication. Firebase sign-in is not enabled.";
@@ -32,11 +37,13 @@ export function signInPreparation(config: AuthConfiguration | null): string {
 }
 
 export type BrowserFirebaseConfiguration = {
+  emulator?: boolean;
   enabled: boolean; passwordProvider: boolean; googleProvider?: boolean; recovery: boolean;
   apiKey: string; projectId: string; authDomain: string; appId: string;
 };
 export function browserFirebaseConfiguration(): BrowserFirebaseConfiguration {
   return {
+    emulator: process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR === "true",
     enabled: process.env.NEXT_PUBLIC_FIREBASE_AUTH_ENABLED === "true",
     passwordProvider: process.env.NEXT_PUBLIC_FIREBASE_PASSWORD_PROVIDER_ENABLED === "true",
     googleProvider: process.env.NEXT_PUBLIC_FIREBASE_GOOGLE_PROVIDER_ENABLED === "true",
@@ -60,6 +67,8 @@ export function firebaseConfigurationIssues(client: BrowserFirebaseConfiguration
 }
 export function firebaseSignInAllowed(config: AuthConfiguration | null, client = browserFirebaseConfiguration()): boolean {
   return !!config && config.mode === "firebase" && config.firebase.enabled && config.firebase.ready
+    && !!config.local_auth_emulator === !!client.emulator
+    && (!client.emulator || (client.projectId === 'demo-struvocivil-local' && client.googleProvider !== true && !client.recovery))
     && client.enabled && (client.passwordProvider || client.googleProvider === true)
     && typeof config.firebase_project_id === "string"
     && firebaseConfigurationIssues(client, config.firebase_project_id).length === 0;
@@ -82,7 +91,8 @@ let unsubscribe: (() => void) | undefined;
 const listeners = new Set<() => void>();
 export const sessionRevision = () => revision;
 export const subscribeSession = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-export const firebaseMode = () => configuration?.mode === "firebase" || browserFirebaseConfiguration().enabled;
+export const freshPreviewMode = () => configuration?.mode === "fresh_preview";
+export const firebaseMode = () => configuration?.mode === "firebase" || freshPreviewMode() || browserFirebaseConfiguration().enabled;
 export const firebaseSignedIn = () => !!currentUser;
 export function assertSession(expected: number) {
   if (expected !== revision) throw new Error("Session changed. Discarded the previous account's response.");
@@ -111,12 +121,12 @@ export async function prepareFirebase(config: AuthConfiguration, client = browse
   const wasFirebase = firebaseMode();
   configuration = config;
   acceptSessionEvents = false;
-  if (wasFirebase || config.mode === "firebase") invalidateSession();
+  if (wasFirebase || config.mode === "firebase" || config.mode === "fresh_preview") invalidateSession();
   if (!firebaseSignInAllowed(config, client)) { auth = null; sdk = null; return; }
   // No SDK import or initialization occurs before every gate passes.
   const [apps, authSdk] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
   if (attempt !== preparation) return;
-  const name = `struvocivil-browser-${client.projectId}`;
+  const name = `struvocivil-browser-${client.projectId}${client.emulator?'-emulator':''}`;
   const existing = apps.getApps().find(app => app.name === name);
   if (existing && (existing.options.projectId !== client.projectId || existing.options.apiKey !== client.apiKey
     || existing.options.authDomain !== client.authDomain || existing.options.appId !== client.appId)) {
@@ -125,6 +135,7 @@ export async function prepareFirebase(config: AuthConfiguration, client = browse
   const app = existing || apps.initializeApp({ apiKey: client.apiKey, projectId: client.projectId, authDomain: client.authDomain, appId: client.appId }, name);
   // initializeAuth deliberately avoids getAuth's default durable browser persistence.
   auth = authSdk.initializeAuth(app, { persistence: authSdk.inMemoryPersistence });
+  if (client.emulator) authSdk.connectAuthEmulator(auth, 'http://127.0.0.1:9099');
   sdk = authSdk;
   acceptSessionEvents = true;
   unsubscribe = authSdk.onIdTokenChanged(auth, user => {

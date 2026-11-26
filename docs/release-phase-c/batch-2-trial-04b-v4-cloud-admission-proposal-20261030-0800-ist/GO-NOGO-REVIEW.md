@@ -1,0 +1,36 @@
+# StruvoCivil Trial 04B v4 — focused execution readiness, 30 October 2026 IST
+
+**NO-GO for the 02:00–04:00 IST schedule. No cloud or spending authorization.** The current packet SHA pin is intact, but gross cost, effective IAP/firewall access, live quota/capacity and owner admission are unresolved. Do not create the VM or rules. The separate `SCHEDULE-PROPOSAL.json` in this directory is a **non-executable 08:00–10:00 IST proposal**; it does not change the verified v4 candidate or extend the earlier deadlines.
+
+## Evidence admitted for review
+
+- Latest Cloud admission companion R2: `C:/Users/ADMIN/Downloads/struvocivil-trial04b-v4-cloud-admission-companion-r2-20261030.zip`, SHA-256 `39fed27c8f7d02a365cc850aad30c2eb06db14a835cb8f79b66e8a2a25252c7c`; ZIP CRC and **4/4** internal SHA256SUMS entries pass. Its values are operator-provided Cloud Shell observations requiring fresh preflight at owner admission, not live checks made here.
+- Original v4 ZIP SHA-256 `40eb226fb493dab9ab075d1645792cb15417005a18e6aa2471279d378512a14c`; candidate SHA256SUMS `c4d2fe43b48d5736684e9d88759b0827efc60201d268c05d0e0147461a7c726f`. Independent Linux Bash 5.2.37 syntax evidence for the two exact shell hashes was recorded separately. This is not Ubuntu runtime qualification.
+
+## Command review
+
+The [v4 review-only command sheet](../batch-2-trial-04b-candidate-v4-manual-draft/CLOUD-COMMANDS-REVIEW.md) proposes one `e2-standard-8` in project `struvocivil-918c9`, zone `asia-south1-a`, network/subnet `default`, immutable Ubuntu image `ubuntu-2404-noble-amd64-v20261024` (reported numeric ID `4575951068918267275`), one named 100 GB `pd-balanced` boot disk with `auto-delete=yes`, no public IPv4/IPv6 or service account/scopes, and OS Login metadata. It proposes target tag `struvocivil-b2i-20261029-04b-v4`, allow IAP TCP/22 from `35.235.240.0/20` at priority 800, then deny other IPv4 ingress at priority 900. The `gcloud compute instances create --create-disk`, `firewall-rules create`, IAP SCP and instance/disk/rule delete flag patterns align with published gcloud syntax. Use documented lowercase `--action=allow` / `--action=deny` in the eventual admitted command packet. The existing command sheet leaves `NETWORK`, `SUBNET` and `IMAGE` unset; it is **not yet an exact admitted command**.
+
+R2 reports `CPUS` 32/0, `CPUS_ALL_REGIONS` 12/0, `INSTANCES` 8/0, `DISKS_TOTAL_GB` 2048/0, zone UP, IAP API enabled, OS Login profile present, direct owner role, and four existing default ingress allows at priority 65534. These observations support a plausible shape but cannot prove current zonal stock, effective hierarchical/network firewall behavior, IAP SSH/sudo, disk-type quota or exact resource absence. Re-run the R2 read-only preflight in the authorized account, inspect actual output, and compare the image numeric ID and effective rules immediately before any owner decision. Do not enable APIs or change IAM/firewall during this review.
+
+The resolved command **text for review only** is below. It is not admitted for execution. It uses R2's observed values, so any fresh image ID, network or policy difference requires a new review. The firewall rules are target scoped; their priority does not override a higher-priority hierarchical policy.
+
+```bash
+gcloud compute firewall-rules create struvocivil-b2i-20261029-04b-v4-deny-in --project=struvocivil-918c9 --network=default --direction=INGRESS --action=deny --rules=all --source-ranges=0.0.0.0/0 --target-tags=struvocivil-b2i-20261029-04b-v4 --priority=900
+gcloud compute firewall-rules create struvocivil-b2i-20261029-04b-v4-iap22 --project=struvocivil-918c9 --network=default --direction=INGRESS --action=allow --rules=tcp:22 --source-ranges=35.235.240.0/20 --target-tags=struvocivil-b2i-20261029-04b-v4 --priority=800
+gcloud compute instances create struvocivil-b2i-20261029-04b-v4 --project=struvocivil-918c9 --zone=asia-south1-a --machine-type=e2-standard-8 --network=default --subnet=default --no-address --stack-type=IPV4_ONLY --no-service-account --no-scopes --tags=struvocivil-b2i-20261029-04b-v4 --metadata=enable-oslogin=TRUE,block-project-ssh-keys=TRUE --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring --no-restart-on-failure --create-disk=name=struvocivil-b2i-20261029-04b-v4-boot,boot=yes,auto-delete=yes,image=ubuntu-2404-noble-amd64-v20261024,image-project=ubuntu-os-cloud,size=100GB,type=pd-balanced
+```
+
+## Manual cleanup
+
+The in-VM cutoff stops trial work at a fixed time; it does **not** delete the billable VM. `auto-delete=yes` deletes the boot disk only when the operator manually deletes the VM and it remains attached. R2's ledger is blank: numeric VM/disk/rule IDs, self-links, creation timestamps, tag/network, operator, evidence hash and absence receipts are not available because no resources exist. The runbook requires re-describing each exact resource and matching the external ledger before deletion, then four explicit NOT_FOUND results. Permission or transport failure is not absence. These are sound procedural gates but manual comparison and sole-operator cleanup have no unattended backstop; owner risk acceptance remains pending. Never use name alone or wildcard cleanup.
+
+## Gross cost and schedule
+
+The **₹500 gross before credits, including tax and contingency** gate is **NOT SATISFIED**. Neither R2 nor the prior packet contains a current account-specific SKU/tax estimate. Billing-enabled status, zero past usage and available quota cannot prove this ceiling. The owner-decision form explicitly leaves the cost decision unchecked. Obtain the selected Cloud Billing account's current VM, disk, transfer/IAP and ancillary prices, tax treatment and contingency, calculate INR gross for the full window, and require documented total ≤₹500 before any spending decision. Do not waive the gate by inference.
+
+The original 02:00 schedule SHA-256 `3ffcd2f0e527ed85c58bb8ca13691dfe3e9ed5792446c7569add10e0bf7fe350` still matches `schedule.json` and is present twice in `native_probe_v04b.sh`, once in `launch_bootstrap_v2.py`, and in the runbook/admission text. Candidate manifest and SHA256SUMS still match their established hashes. Since the unresolved gates cannot be admitted by 02:00, **do not launch that window**.
+
+The separately versioned `SCHEDULE-PROPOSAL.json` proposes **08:00–10:00 IST, 30 October 2026** (UTC 02:30–04:30), SHA-256 `3b0ff4009c5d511f878c87337da3574f694e5946d378a149d98f64e119ef1525`. It passes the existing `cutoff_v2.load_schedule` structure and budget checks. Its exact IST deadlines are work stop **09:15**, off-VM evidence hash **09:30**, cleanup start **09:45**, manual VM deletion **09:55**, four-resource absence **10:00**. It is **not bound to executable scripts**: neither runtime shell nor launcher contains its hash. Before any future run, prepare a separately versioned candidate with this hash in every dependent script/runbook/manifest, rerun affected tests and genuine Linux syntax on changed shell bytes, independently admit new hashes and obtain separate owner approval. If gates remain open at 08:00, this proposal expires too.
+
+**Final verdict: NO-GO.** No trial execution, cloud change, package installation or spending occurred in this review.

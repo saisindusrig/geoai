@@ -1,0 +1,197 @@
+[
+  {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-r3-final-20261031.tar",
+    "size": 174080,
+    "sha256": "93272b714c09880f92c927205cfface5c94de7fd10303f755431016f46f98f2d"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-trial04b-r3-1400-native-candidate.zip",
+    "size": 262288,
+    "sha256": "ce81c777fba033b4a601abb86f9aa7a8bc4f62c82589229d626d4ca21dfc0812"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-r4-cutoff-evidence-local-candidate-v1.zip",
+    "size": 27678,
+    "sha256": "ba4d8ec83d96fbb1f9bed5d668b503bd7f8c8fb7f89cd835b9936b2fe209acb0"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-r4-cutoff-evidence-local-candidate-v2.zip",
+    "size": 44721,
+    "sha256": "117043c2a8ee9d5326710c160aaa76a21d5fdab7867f641756d6a5cb44add212"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\cache_receipt_v1.py",
+    "size": 5517,
+    "sha256": "46a14bc17548d37a65343a4a8314cbb065bae01072524a925b04ac6af6511259"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\CANDIDATE-MANIFEST.json",
+    "size": 2290,
+    "sha256": "04270432bed0e66c78aeb66c04ad3fccefa51c3da3876d1b5ccd9d1a4223385f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\cutoff_helper_v3.py",
+    "size": 13354,
+    "sha256": "f4135488fc959d1a3400fd9da8da841cdd5334b5e9a902d16a57fb61e93ec0d9"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\EVIDENCE-CAPTURE-CONTRACT.md",
+    "size": 7265,
+    "sha256": "ff367bc9d7cf95c53279cdc08b9cb92678c869cadea3f3a4e9171a598924f8a2"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\IMPLEMENTATION-RESULTS.md",
+    "size": 7326,
+    "sha256": "07157f84784c2cce3199a8a857c83fb0c379ef7c5d30df8e895546bde31a431d"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\LINUX-APPLICATION-QUALIFICATION-PLAN.md",
+    "size": 5784,
+    "sha256": "d79f5f4f1a3ee078ee4b1638e6921bf7704bf45e2fcf24c6bcad50068e1d34cd"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\PRESERVATION-AFTER.json",
+    "size": 1796,
+    "sha256": "285c97e52ae8d5026aa3ef7d1ceeadbcd67d1a21ce262f689786fbcd3aa5b62c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\PRESERVATION-BEFORE.json",
+    "size": 1796,
+    "sha256": "285c97e52ae8d5026aa3ef7d1ceeadbcd67d1a21ce262f689786fbcd3aa5b62c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\PRESERVATION-COMPARISON.json",
+    "size": 2840,
+    "sha256": "e61dee23b7cfa25ad2b29f1d27ce6e5a0924687236521809baea7ddca4b2d1c5"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\SHA256SUMS",
+    "size": 1264,
+    "sha256": "ade43756d68a4d2c46df6c72d000323b16466173edfb77bedcc6c8cc3207cd97"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\TEST-normal.log",
+    "size": 102,
+    "sha256": "eb5b3dd30d9a7dc63c99cefe1f34f8a7ee947e7e70ea6debf4df0e5bf437a594"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\TEST-optimized.log",
+    "size": 102,
+    "sha256": "69db1b42650fdbd8a9515c391c2099673d3557242a99c48324ef107a89d2739f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\TEST-RESULTS.json",
+    "size": 516,
+    "sha256": "1e4bbc961e306b15af02ae9b0c4242c27324385561848a08daf4de2e7537e3ad"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\test_cache_receipt_v1.py",
+    "size": 4962,
+    "sha256": "4a3d68b31def2afad63e87e060ac09c9da24bdfcca876e996de2393eadbca840"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v1\\test_cutoff_helper_v3.py",
+    "size": 8908,
+    "sha256": "dcf6736943381d3dd0929a73eb290d310337010dbdedd391bd7c55c4b30863d7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\cache_receipt_v1.py",
+    "size": 5517,
+    "sha256": "46a14bc17548d37a65343a4a8314cbb065bae01072524a925b04ac6af6511259"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\CANDIDATE-MANIFEST.json",
+    "size": 2947,
+    "sha256": "9683a097c9f5a07a41b2f5a4abf7869ffeb176f5a3bae808a0679eda8ee896c0"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\cutoff_helper_v4.py",
+    "size": 16354,
+    "sha256": "3938b620a3881b48ca538831b7a248b2e1fb905e72a7a8ef0df8920b58e63226"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\EVIDENCE-CAPTURE-CONTRACT-v1.md",
+    "size": 7265,
+    "sha256": "ff367bc9d7cf95c53279cdc08b9cb92678c869cadea3f3a4e9171a598924f8a2"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\IMPLEMENTATION-RESULTS.md",
+    "size": 8184,
+    "sha256": "581d23b11f73a23c3754b230ccbb1321903f8068c53e3bfcee1b81d858e7c817"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\launch_registry_v1.py",
+    "size": 15034,
+    "sha256": "332324ec472450c6a7031986ba40ab0efb8267c139c0f0a383045eb0fa35db3c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\LINUX-APPLICATION-QUALIFICATION-PLAN-v1.md",
+    "size": 5784,
+    "sha256": "d79f5f4f1a3ee078ee4b1638e6921bf7704bf45e2fcf24c6bcad50068e1d34cd"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\PRESERVATION-AFTER.json",
+    "size": 3920,
+    "sha256": "b5a5932f2ff1fa3620e6a887f9847a6a5c4ce638fb6102651a8491a35c65dc16"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\PRESERVATION-BEFORE.json",
+    "size": 3920,
+    "sha256": "b5a5932f2ff1fa3620e6a887f9847a6a5c4ce638fb6102651a8491a35c65dc16"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\PRESERVATION-COMPARISON.json",
+    "size": 165,
+    "sha256": "fb05127d55b4f1e162e7d75a04177cabd7b4c06e77c49cf413a4e3a913965911"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\SHA256SUMS",
+    "size": 1732,
+    "sha256": "d1e7f9f9d38bef3f27b382eff618c12dc280514f73915d4aa11d37bfe7392b18"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\TEST-normal.log",
+    "size": 98,
+    "sha256": "2811935b18032cd3e4d2c7a95d6c958b5d8e77ad3ccbc555be15edd486a40133"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\TEST-optimized.log",
+    "size": 98,
+    "sha256": "0c31f82ef75a1a483e28bbcf098b6ffeaee666db97445927b2fb5c7a27626700"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\TEST-RESULTS.json",
+    "size": 1172,
+    "sha256": "e4a9ab58b96696486e417abbae269213f1f9329afeb9b36244c6e2b92303547d"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\test_cache_receipt_v1.py",
+    "size": 4962,
+    "sha256": "4a3d68b31def2afad63e87e060ac09c9da24bdfcca876e996de2393eadbca840"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\test_cutoff_helper_v4.py",
+    "size": 9920,
+    "sha256": "4072a435dfde287d65570a487a3c01ec6fb5dbc06621576bcb701949bfb4ce5c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\test_r4_registry_timer.py",
+    "size": 11205,
+    "sha256": "b4eac13a8c92939c1730ab8bfd16e6a821402c0c7486dbf49eed167b305056db"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\timer_binding_v1.py",
+    "size": 7632,
+    "sha256": "7910303ef9ce4e34c6f3b928d47bb05729eaf19f6a6e0154e2825f19c2447d7c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\TOCTOU-AND-ARCHIVE-REVIEW.md",
+    "size": 4180,
+    "sha256": "35045c40d5620eccf8e369a82a8614c852860b3c6991fda2764fed985a921edd"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2\\UBUNTU-SYSTEMD-INTEGRATION-PLAN.md",
+    "size": 5817,
+    "sha256": "e740f2f1b5b3f83e1ceff3bee31a5e4115c176724c6a1f3d015753bbee0edf76"
+  }
+]

@@ -1,0 +1,275 @@
+{
+  "status": "TRANSFER_READY_NOT_TRANSFERRED",
+  "entries": [
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+      "bytes": 743219200,
+      "sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+      "destination_relative": "application/transfer-payload.tar",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/application/transfer-payload.tar",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/application/transfer-payload.tar",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/application/transfer-payload.tar",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\libunwind8_1.6.2-3build1.1_amd64.deb",
+      "bytes": 55254,
+      "sha256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+      "destination_relative": "native-additions/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/native-additions/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/native-additions/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/native-additions/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "bytes": 1706638,
+      "sha256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+      "destination_relative": "native-additions/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/native-additions/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/native-additions/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/native-additions/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "bytes": 716284,
+      "sha256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+      "destination_relative": "native-additions/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/native-additions/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/native-additions/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/native-additions/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "bytes": 5684,
+      "sha256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+      "destination_relative": "native-additions/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/native-additions/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/native-additions/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/native-additions/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\debs\\strace_6.8-0ubuntu2_amd64.deb",
+      "bytes": 584172,
+      "sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "destination_relative": "native-additions/strace_6.8-0ubuntu2_amd64.deb",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/native-additions/strace_6.8-0ubuntu2_amd64.deb",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/native-additions/strace_6.8-0ubuntu2_amd64.deb",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/native-additions/strace_6.8-0ubuntu2_amd64.deb",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\report.md",
+      "bytes": 3808,
+      "sha256": "2b3225aa501cc70c1ae2db046b7b0a60142a55bae93ea543b2947f120c54653d",
+      "destination_relative": "acquisition-evidence/report.md",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/report.md",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/report.md",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/report.md",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\acquired-packages.json",
+      "bytes": 11743,
+      "sha256": "61ebbc6cfab054a45f5ed6b8528fd9c003be65c76886b520e038d5a4b9f87a3c",
+      "destination_relative": "acquisition-evidence/acquired-packages.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/acquired-packages.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/acquired-packages.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/acquired-packages.json",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\repository-verification.json",
+      "bytes": 12273,
+      "sha256": "2408a945984e62b0d19b210ee35c0aa0e00823634ceb244681bd9c6cc381aefe",
+      "destination_relative": "acquisition-evidence/repository-verification.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/repository-verification.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/repository-verification.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/repository-verification.json",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\supplemental-transfer-manifest.json",
+      "bytes": 3067,
+      "sha256": "8afdedd0f1af9132ac25a565cadf5cad7a7c2bc34aaa88e5fc1c07763a0b70e7",
+      "destination_relative": "acquisition-evidence/supplemental-transfer-manifest.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/supplemental-transfer-manifest.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/supplemental-transfer-manifest.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/supplemental-transfer-manifest.json",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\SHA256SUMS",
+      "bytes": 3036,
+      "sha256": "e3c1e180457b736a91a919a3570ba056355ad538a490fd4d565d15a275b87377",
+      "destination_relative": "acquisition-evidence/SHA256SUMS",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/SHA256SUMS",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/SHA256SUMS",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/SHA256SUMS",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\windows-permissions.json",
+      "bytes": 217,
+      "sha256": "b298e234d255781fe97398c00fa7f4efee46c1c212c73953496952a42cccc3a9",
+      "destination_relative": "acquisition-evidence/windows-permissions.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/windows-permissions.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/windows-permissions.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/windows-permissions.json",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\790BC7277767219C42C86F933B4FE6ACC0B21F32.asc",
+      "bytes": 16804,
+      "sha256": "06de21b7db174f2987cd7c45d7573ed79b42ae25e605afece0b25cd80cce08ce",
+      "destination_relative": "acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.asc",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.asc",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.asc",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.asc",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\790BC7277767219C42C86F933B4FE6ACC0B21F32.gpg",
+      "bytes": 12317,
+      "sha256": "583df12fffea79dd64f99ebb6759778260d19d70e395d72e9a6be63edb94097f",
+      "destination_relative": "acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.gpg",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.gpg",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.gpg",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/790BC7277767219C42C86F933B4FE6ACC0B21F32.gpg",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\F6ECB3762474EDA9D21B7022871920D1991BC93C.asc",
+      "bytes": 4747,
+      "sha256": "85309b698b7bdac6f21de64aa1eaa998470bbd9c8c853ea274d0c27a95013210",
+      "destination_relative": "acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.asc",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.asc",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.asc",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.asc",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\F6ECB3762474EDA9D21B7022871920D1991BC93C.gpg",
+      "bytes": 3413,
+      "sha256": "aff7b0bd431039349cfd2b8e97e722f360f61dd02f1c2087f911d80c5bd57614",
+      "destination_relative": "acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.gpg",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.gpg",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.gpg",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/F6ECB3762474EDA9D21B7022871920D1991BC93C.gpg",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-gpg-status.txt",
+      "bytes": 615,
+      "sha256": "efd800abc5a0a482a612537f41abf8adfa86de350444a724edf3513b4b78db99",
+      "destination_relative": "acquisition-evidence/metadata/noble-gpg-status.txt",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-gpg-status.txt",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-gpg-status.txt",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-gpg-status.txt",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-InRelease",
+      "bytes": 255850,
+      "sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+      "destination_relative": "acquisition-evidence/metadata/noble-InRelease",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-InRelease",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-InRelease",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-InRelease",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-main-Packages.xz",
+      "bytes": 1401160,
+      "sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+      "destination_relative": "acquisition-evidence/metadata/noble-main-Packages.xz",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-main-Packages.xz",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-main-Packages.xz",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-main-Packages.xz",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-updates-gpg-status.txt",
+      "bytes": 615,
+      "sha256": "884fcd6b027a6e99ea366705657a192bf18d43c25b803003a0da5d6156cc9b0d",
+      "destination_relative": "acquisition-evidence/metadata/noble-updates-gpg-status.txt",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-updates-gpg-status.txt",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-gpg-status.txt",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-gpg-status.txt",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-updates-InRelease",
+      "bytes": 126125,
+      "sha256": "dde65505d79602a02abdf88976ece41212ff81a388fec3d4efb3c47f48c20ee1",
+      "destination_relative": "acquisition-evidence/metadata/noble-updates-InRelease",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-updates-InRelease",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-InRelease",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-InRelease",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-updates-main-Packages.xz",
+      "bytes": 1406108,
+      "sha256": "a5fac3178157eb87f80cb488375b1c9d9821ee0fbc4de78deffcc516162467d8",
+      "destination_relative": "acquisition-evidence/metadata/noble-updates-main-Packages.xz",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-updates-main-Packages.xz",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-main-Packages.xz",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-main-Packages.xz",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\noble-updates-universe-Packages.xz",
+      "bytes": 1707204,
+      "sha256": "8850fc58d2fba2acbe92bfa0987eab8ff4fe3381cbc118c2fb466069ca596e28",
+      "destination_relative": "acquisition-evidence/metadata/noble-updates-universe-Packages.xz",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/noble-updates-universe-Packages.xz",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-universe-Packages.xz",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/noble-updates-universe-Packages.xz",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\metadata\\ubuntu-archive.gpg",
+      "bytes": 15730,
+      "sha256": "2cab0fd55a237625b04ed90df9908fbfe729a30617f3c87d9e68d0cf3e75b359",
+      "destination_relative": "acquisition-evidence/metadata/ubuntu-archive.gpg",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/acquisition-evidence/metadata/ubuntu-archive.gpg",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/acquisition-evidence/metadata/ubuntu-archive.gpg",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/acquisition-evidence/metadata/ubuntu-archive.gpg",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-final-transfer\\presence-corrections.json",
+      "bytes": 3327,
+      "sha256": "d64b19d7deaea9c6a8b8ef3eadae6f42461627f5a68533056eb818fa22edd71c",
+      "destination_relative": "final-admission/presence-corrections.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/final-admission/presence-corrections.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/final-admission/presence-corrections.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/final-admission/presence-corrections.json",
+      "transfer_authorized": false
+    },
+    {
+      "source_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-final-transfer\\acquired-packages.reconciled.json",
+      "bytes": 12748,
+      "sha256": "88e6ef43c5bf472a01fda25cc735fba794f1ba77d897d9ccb207dd06937779a5",
+      "destination_relative": "final-admission/acquired-packages.reconciled.json",
+      "proposed_ubuntu_path": "/srv/struvocivil-qualification/incoming/final-admission/acquired-packages.reconciled.json",
+      "proposed_cloudshell_path": "$HOME/struvocivil-final-admission/incoming/final-admission/acquired-packages.reconciled.json",
+      "proposed_work_path": "/mnt/data/struvocivil-final-admission/incoming/final-admission/acquired-packages.reconciled.json",
+      "transfer_authorized": false
+    }
+  ],
+  "excluded": [
+    "gpg-home",
+    "private keys",
+    "contexts",
+    "live database files",
+    "customer records",
+    "dev.db"
+  ],
+  "dependency_installability": "PENDING_UBUNTU_APT",
+  "linux_qualified": false
+}

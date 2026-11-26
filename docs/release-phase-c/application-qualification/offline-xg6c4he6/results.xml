@@ -1,0 +1,444 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="88" time="5.157" timestamp="2026-10-28T18:03:33.292584+05:30" hostname="Soyam"><testcase classname="" name="test_accounting_retry_ownership_and_request_binding" time="0.015" /><testcase classname="" name="test_settlement_holds_exactly_once_and_stale_finish[None-USAGE_UNKNOWN-True]" time="0.017" /><testcase classname="" name="test_settlement_holds_exactly_once_and_stale_finish[usage1-REPORTED_ESTIMATE-False]" time="0.014" /><testcase classname="" name="test_settlement_holds_exactly_once_and_stale_finish[usage2-BOUND_EXCEEDED-True]" time="0.016" /><testcase classname="" name="test_interrupted_work_retains_hold_and_not_sent_cannot_refund" time="0.014" /><testcase classname="" name="test_production_transaction_rejects_sqlite" time="0.007" /><testcase classname="" name="test_failed_reservation_rolls_back_and_budget_cannot_be_bypassed" time="0.010" /><testcase classname="" name="test_unapproved_operator_cannot_mutate_or_refund" time="0.010" /><testcase classname="" name="test_limiter_rejects_bad_atomic_counter_results[result0]" time="0.004" /><testcase classname="" name="test_limiter_rejects_bad_atomic_counter_results[result1]" time="0.001" /><testcase classname="" name="test_limiter_rejects_bad_atomic_counter_results[result2]" time="0.001" /><testcase classname="" name="test_limiter_rejects_bad_atomic_counter_results[result3]" time="0.001" /><testcase classname="" name="test_limiter_rechecks_admission_after_increment" time="0.001" /><testcase classname="" name="test_attachment_publication_ownership_hash_and_failures" time="0.218" /><testcase classname="" name="test_generated_binding_pending_and_sqlite_fail_closed" time="0.116" /><testcase classname="" name="test_attachment_commit_failure_never_writes_and_reconcile_recovers" time="0.115" /><testcase classname="" name="test_direct_revision_save_source_ownership_and_stale_binding" time="0.143" /><testcase classname="" name="test_windows_private_adapter_rejects_before_file_io" time="0.001" /><testcase classname=".Files" name="test_authorization_precedes_io" time="0.001" /><testcase classname=".Files" name="test_hardlinks_and_permissions_rejected" time="0.003" /><testcase classname=".Files" name="test_integrity_rejected" time="0.002" /><testcase classname=".Files" name="test_key_rejections" time="0.003" /><testcase classname=".Files" name="test_no_overwrite_or_fallback" time="0.001" /><testcase classname=".Files" name="test_payload_bound" time="0.005" /><testcase classname=".Files" name="test_read_verified" time="0.002" /><testcase classname=".Files" name="test_write_contract" time="0.001" /><testcase classname=".Files" name="test_wrong_receipt" time="0.001" /><testcase classname=".Limiter" name="test_expiry_during_redis_ack_denied" time="0.001" /><testcase classname=".Limiter" name="test_no_aof_ack_denied" time="0.001" /><testcase classname=".Limiter" name="test_outage_denied" time="0.001" /><testcase classname=".Limiter" name="test_pooled_connection_denied" time="0.002" /><testcase classname=".Limiter" name="test_restart_denied" time="0.001" /><testcase classname=".Limiter" name="test_sql_race_denied" time="0.001" /><testcase classname=".Limiter" name="test_unknown_sql_and_reservation_denied" time="0.001" /><testcase classname=".Limiter" name="test_valid" time="0.001" /><testcase classname=".Identity" name="test_valid_verified_claim_contract" time="0.001" /><testcase classname=".Identity" name="test_wrong_account_and_time" time="0.001" /><testcase classname=".Identity" name="test_wrong_instance" time="0.000" /><testcase classname=".TrialPreparation" name="test_disk_overcommit" time="0.004" /><testcase classname=".TrialPreparation" name="test_four_gib_overcommit" time="0.006" /><testcase classname=".TrialPreparation" name="test_inactive" time="0.003" /><testcase classname=".TrialPreparation" name="test_no_activation_or_solver" time="0.003" /><testcase classname=".DisplayAdmission" name="test_admitted_nmm_normalized_output" time="0.001" /><testcase classname=".DisplayAdmission" name="test_admitted_si" time="0.000" /><testcase classname=".DisplayAdmission" name="test_digest" time="0.000" /><testcase classname=".DisplayAdmission" name="test_failed_independent_comparisons" time="0.000" /><testcase classname=".DisplayAdmission" name="test_foreign_component" time="0.000" /><testcase classname=".DisplayAdmission" name="test_input_record_not_result" time="0.000" /><testcase classname=".DisplayAdmission" name="test_missing_axis" time="0.000" /><testcase classname=".DisplayAdmission" name="test_missing_independent_comparisons" time="0.000" /><testcase classname=".DisplayAdmission" name="test_missing_limits" time="0.000" /><testcase classname=".DisplayAdmission" name="test_nested_case_invalid" time="0.001" /><testcase classname=".DisplayAdmission" name="test_nonconvergence" time="0.000" /><testcase classname=".DisplayAdmission" name="test_nonfinite" time="0.000" /><testcase classname=".DisplayAdmission" name="test_revision" time="0.000" /><testcase classname=".DisplayAdmission" name="test_scenario" time="0.001" /><testcase classname=".DisplayAdmission" name="test_slab_support_frame_invalid" time="0.001" /><testcase classname=".DisplayAdmission" name="test_slab_valid_support_frame" time="0.001" /><testcase classname=".DisplayAdmission" name="test_stale" time="0.000" /><testcase classname=".DisplayAdmission" name="test_units" time="0.001" /><testcase classname=".RouteContract" name="test_exact_receipt" time="0.005" /><testcase classname=".RouteContract" name="test_foreign_ownership_stops_history_reads" time="0.004" /><testcase classname=".RouteContract" name="test_old_revision_stops_history_reads" time="0.007" /><testcase classname=".RouteContract" name="test_unqualified_record_not_substituted" time="0.005" /><testcase classname=".RouteContract" name="test_wrong_scenario_stops_history_reads" time="0.008" /><testcase classname="tests.test_model_revisions" name="test_document_roundtrip_and_impact" time="0.109" /><testcase classname="tests.test_model_revisions" name="test_ai_edit_is_preview_only_and_patch_is_explicit" time="0.122" /><testcase classname="tests.test_model_revisions" name="test_revision_api_conflict_and_immutable_history" time="0.811"><failure message="sqlalchemy.exc.ProgrammingError: (sqlite3.ProgrammingError) SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 12872.&#10;[SQL: SELECT users.id AS users_id, users.name AS users_name, users.email AS users_email, users.password_hash AS users_password_hash, users.role AS users_role, users.&quot;plan&quot; AS users_plan, users.created_at AS users_created_at &#10;FROM users &#10;WHERE users.id = ?]&#10;[parameters: [{'pk_1': 1}]]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">self = &lt;sqlalchemy.engine.base.Connection object at 0x000001C843458C50&gt;
+dialect = &lt;sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x000001C843598640&gt;
+constructor = &lt;bound method DefaultExecutionContext._init_compiled of &lt;class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'&gt;&gt;
+statement = &lt;sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x000001C846D22580&gt;
+parameters = [{'pk_1': 1}]
+execution_options = immutabledict({'_sa_orm_load_options': &lt;class 'sqlalchemy.orm.context.QueryContext.default_load_options'&gt;, '_result_disable_adapt_to_context': True})
+args = (&lt;sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x000001C846D22580&gt;, [{'pk_1': 1}], &lt;sqlalchemy.sql.selectable.Select object at 0x000001C846A969D0&gt;, [AnnotatedBindParameter('pk_1', None, type_=Integer())])
+kw = {'cache_hit': &lt;CacheStats.CACHE_MISS: 1&gt;}, yp = None
+conn = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C8435A8E30&gt;
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -&gt; CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+&gt;           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1438: in _init_compiled
+    self.cursor = self.create_cursor()
+                  ^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1777: in create_cursor
+    return self.create_default_cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1783: in create_default_cursor
+    return self._dbapi_connection.cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C8435A8E30&gt;
+args = (), kwargs = {}
+
+    def cursor(self, *args: Any, **kwargs: Any) -&gt; DBAPICursor:
+        assert self.dbapi_connection is not None
+&gt;       return self.dbapi_connection.cursor(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 12872.
+
+backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py:1494: ProgrammingError
+
+The above exception was the direct cause of the following exception:
+
+client = &lt;starlette.testclient.TestClient object at 0x000001C843473A10&gt;
+db_session = &lt;sqlalchemy.orm.session.Session object at 0x000001C843473770&gt;
+
+    def test_revision_api_conflict_and_immutable_history(client, db_session):
+        project, scenario = _seed(db_session)
+        document = geometry_spec_to_document(project, scenario, _spec())
+        url = f"/api/projects/{project.id}/scenarios/{scenario.id}/model-revisions"
+&gt;       first = client.post(url, json={"base_revision_id": None, "document": document, "source": "manual_edit"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend\tests\test_model_revisions.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\.venv\Lib\site-packages\starlette\testclient.py:555: in post
+    return super().post(
+backend\.venv\Lib\site-packages\httpx\_client.py:1144: in post
+    return self.request(
+backend\.venv\Lib\site-packages\starlette\testclient.py:454: in request
+    return super().request(
+backend\.venv\Lib\site-packages\httpx\_client.py:825: in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\httpx\_client.py:914: in send
+    response = self._send_handling_auth(
+backend\.venv\Lib\site-packages\httpx\_client.py:942: in _send_handling_auth
+    response = self._send_handling_redirects(
+backend\.venv\Lib\site-packages\httpx\_client.py:979: in _send_handling_redirects
+    response = self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\httpx\_client.py:1014: in _send_single_request
+    response = transport.handle_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\testclient.py:356: in handle_request
+    raise exc
+backend\.venv\Lib\site-packages\starlette\testclient.py:353: in handle_request
+    portal.call(self.app, scope, receive, send)
+backend\.venv\Lib\site-packages\anyio\from_thread.py:334: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Program Files\Python313\Lib\concurrent\futures\_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+C:\Program Files\Python313\Lib\concurrent\futures\_base.py:401: in __get_result
+    raise self._exception
+backend\.venv\Lib\site-packages\anyio\from_thread.py:259: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\fastapi\applications.py:1159: in __call__
+    await super().__call__(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\applications.py:90: in __call__
+    await self.middleware_stack(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\middleware\errors.py:186: in __call__
+    raise exc
+backend\.venv\Lib\site-packages\starlette\middleware\errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+backend\.venv\Lib\site-packages\starlette\middleware\cors.py:88: in __call__
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:193: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\app\middleware\request_logging.py:65: in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:168: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:144: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py:63: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:53: in wrapped_app
+    raise exc
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:660: in __call__
+    await self.middleware_stack(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:680: in app
+    await route.handle(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:276: in handle
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\fastapi\routing.py:134: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:53: in wrapped_app
+    raise exc
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+backend\.venv\Lib\site-packages\fastapi\routing.py:120: in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\fastapi\routing.py:457: in app
+    solved_result = await solve_dependencies(
+backend\.venv\Lib\site-packages\fastapi\dependencies\utils.py:680: in solve_dependencies
+    solved = await run_in_threadpool(call, **solved_result.values)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\concurrency.py:32: in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\anyio\to_thread.py:63: in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+backend\.venv\Lib\site-packages\anyio\_backends\_asyncio.py:2518: in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\anyio\_backends\_asyncio.py:1002: in run
+    result = context.run(func, *args)
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+backend\app\core\security.py:79: in get_current_user
+    user = db.get(User, user_id)
+           ^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:3701: in get
+    return self._get_impl(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:3880: in _get_impl
+    return db_load_fn(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\loading.py:695: in load_on_pk_identity
+    session.execute(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:2372: in execute
+    return self._execute_internal(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:2270: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\context.py:306: in orm_execute_statement
+    result = conn.execute(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1421: in execute
+    return meth(
+backend\.venv\Lib\site-packages\sqlalchemy\sql\elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1817: in _execute_context
+    context = constructor(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1438: in _init_compiled
+    self.cursor = self.create_cursor()
+                  ^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1777: in create_cursor
+    return self.create_default_cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1783: in create_default_cursor
+    return self._dbapi_connection.cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C8435A8E30&gt;
+args = (), kwargs = {}
+
+    def cursor(self, *args: Any, **kwargs: Any) -&gt; DBAPICursor:
+        assert self.dbapi_connection is not None
+&gt;       return self.dbapi_connection.cursor(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       sqlalchemy.exc.ProgrammingError: (sqlite3.ProgrammingError) SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 12872.
+E       [SQL: SELECT users.id AS users_id, users.name AS users_name, users.email AS users_email, users.password_hash AS users_password_hash, users.role AS users_role, users."plan" AS users_plan, users.created_at AS users_created_at 
+E       FROM users 
+E       WHERE users.id = ?]
+E       [parameters: [{'pk_1': 1}]]
+E       (Background on this error at: https://sqlalche.me/e/20/f405)
+
+backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py:1494: ProgrammingError</failure></testcase><testcase classname="tests.test_model_revisions" name="test_ai_preview_and_apply_respect_locked_objects" time="0.127" /><testcase classname="tests.test_model_revisions" name="test_saved_revision_preserves_accepted_anchor_and_stales_analyses" time="0.283"><failure message="sqlalchemy.exc.ProgrammingError: (sqlite3.ProgrammingError) SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 1076.&#10;[SQL: SELECT users.id AS users_id, users.name AS users_name, users.email AS users_email, users.password_hash AS users_password_hash, users.role AS users_role, users.&quot;plan&quot; AS users_plan, users.created_at AS users_created_at &#10;FROM users &#10;WHERE users.id = ?]&#10;[parameters: [{'pk_1': 1}]]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">self = &lt;sqlalchemy.engine.base.Connection object at 0x000001C8437F99D0&gt;
+dialect = &lt;sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x000001C84359B230&gt;
+constructor = &lt;bound method DefaultExecutionContext._init_compiled of &lt;class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'&gt;&gt;
+statement = &lt;sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x000001C84344E8B0&gt;
+parameters = [{'pk_1': 1}]
+execution_options = immutabledict({'_sa_orm_load_options': &lt;class 'sqlalchemy.orm.context.QueryContext.default_load_options'&gt;, '_result_disable_adapt_to_context': True})
+args = (&lt;sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x000001C84344E8B0&gt;, [{'pk_1': 1}], &lt;sqlalchemy.sql.selectable.Select object at 0x000001C843418550&gt;, [AnnotatedBindParameter('pk_1', None, type_=Integer())])
+kw = {'cache_hit': &lt;CacheStats.CACHE_MISS: 1&gt;}, yp = None
+conn = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C843772FF0&gt;
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -&gt; CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+&gt;           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1438: in _init_compiled
+    self.cursor = self.create_cursor()
+                  ^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1777: in create_cursor
+    return self.create_default_cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1783: in create_default_cursor
+    return self._dbapi_connection.cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C843772FF0&gt;
+args = (), kwargs = {}
+
+    def cursor(self, *args: Any, **kwargs: Any) -&gt; DBAPICursor:
+        assert self.dbapi_connection is not None
+&gt;       return self.dbapi_connection.cursor(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 1076.
+
+backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py:1494: ProgrammingError
+
+The above exception was the direct cause of the following exception:
+
+client = &lt;starlette.testclient.TestClient object at 0x000001C8433B2990&gt;
+db_session = &lt;sqlalchemy.orm.session.Session object at 0x000001C8435FE900&gt;
+
+    def test_saved_revision_preserves_accepted_anchor_and_stales_analyses(client, db_session):
+        from app.db.models import ModelPlacement, EngineeringAnalysis
+        project, scenario = _seed(db_session)
+        document = geometry_spec_to_document(project, scenario, _spec())
+        url = f"/api/projects/{project.id}/scenarios/{scenario.id}/model-revisions"
+&gt;       first = client.post(url, json={"base_revision_id": None, "document": document, "source": "manual_edit"})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend\tests\test_model_revisions.py:97: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+backend\.venv\Lib\site-packages\starlette\testclient.py:555: in post
+    return super().post(
+backend\.venv\Lib\site-packages\httpx\_client.py:1144: in post
+    return self.request(
+backend\.venv\Lib\site-packages\starlette\testclient.py:454: in request
+    return super().request(
+backend\.venv\Lib\site-packages\httpx\_client.py:825: in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\httpx\_client.py:914: in send
+    response = self._send_handling_auth(
+backend\.venv\Lib\site-packages\httpx\_client.py:942: in _send_handling_auth
+    response = self._send_handling_redirects(
+backend\.venv\Lib\site-packages\httpx\_client.py:979: in _send_handling_redirects
+    response = self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\httpx\_client.py:1014: in _send_single_request
+    response = transport.handle_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\testclient.py:356: in handle_request
+    raise exc
+backend\.venv\Lib\site-packages\starlette\testclient.py:353: in handle_request
+    portal.call(self.app, scope, receive, send)
+backend\.venv\Lib\site-packages\anyio\from_thread.py:334: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Program Files\Python313\Lib\concurrent\futures\_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+C:\Program Files\Python313\Lib\concurrent\futures\_base.py:401: in __get_result
+    raise self._exception
+backend\.venv\Lib\site-packages\anyio\from_thread.py:259: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\fastapi\applications.py:1159: in __call__
+    await super().__call__(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\applications.py:90: in __call__
+    await self.middleware_stack(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\middleware\errors.py:186: in __call__
+    raise exc
+backend\.venv\Lib\site-packages\starlette\middleware\errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+backend\.venv\Lib\site-packages\starlette\middleware\cors.py:88: in __call__
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:193: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\app\middleware\request_logging.py:65: in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:168: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+backend\.venv\Lib\site-packages\starlette\middleware\base.py:144: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py:63: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:53: in wrapped_app
+    raise exc
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:660: in __call__
+    await self.middleware_stack(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:680: in app
+    await route.handle(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\routing.py:276: in handle
+    await self.app(scope, receive, send)
+backend\.venv\Lib\site-packages\fastapi\routing.py:134: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:53: in wrapped_app
+    raise exc
+backend\.venv\Lib\site-packages\starlette\_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+backend\.venv\Lib\site-packages\fastapi\routing.py:120: in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\fastapi\routing.py:457: in app
+    solved_result = await solve_dependencies(
+backend\.venv\Lib\site-packages\fastapi\dependencies\utils.py:680: in solve_dependencies
+    solved = await run_in_threadpool(call, **solved_result.values)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\starlette\concurrency.py:32: in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\anyio\to_thread.py:63: in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+backend\.venv\Lib\site-packages\anyio\_backends\_asyncio.py:2518: in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\anyio\_backends\_asyncio.py:1002: in run
+    result = context.run(func, *args)
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+backend\app\core\security.py:79: in get_current_user
+    user = db.get(User, user_id)
+           ^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:3701: in get
+    return self._get_impl(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:3880: in _get_impl
+    return db_load_fn(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\loading.py:695: in load_on_pk_identity
+    session.execute(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:2372: in execute
+    return self._execute_internal(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py:2270: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+backend\.venv\Lib\site-packages\sqlalchemy\orm\context.py:306: in orm_execute_statement
+    result = conn.execute(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1421: in execute
+    return meth(
+backend\.venv\Lib\site-packages\sqlalchemy\sql\elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py:1817: in _execute_context
+    context = constructor(
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1438: in _init_compiled
+    self.cursor = self.create_cursor()
+                  ^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1777: in create_cursor
+    return self.create_default_cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py:1783: in create_default_cursor
+    return self._dbapi_connection.cursor()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;sqlalchemy.pool.base._ConnectionFairy object at 0x000001C843772FF0&gt;
+args = (), kwargs = {}
+
+    def cursor(self, *args: Any, **kwargs: Any) -&gt; DBAPICursor:
+        assert self.dbapi_connection is not None
+&gt;       return self.dbapi_connection.cursor(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       sqlalchemy.exc.ProgrammingError: (sqlite3.ProgrammingError) SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 16680 and this is thread id 1076.
+E       [SQL: SELECT users.id AS users_id, users.name AS users_name, users.email AS users_email, users.password_hash AS users_password_hash, users.role AS users_role, users."plan" AS users_plan, users.created_at AS users_created_at 
+E       FROM users 
+E       WHERE users.id = ?]
+E       [parameters: [{'pk_1': 1}]]
+E       (Background on this error at: https://sqlalche.me/e/20/f405)
+
+backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py:1494: ProgrammingError</failure></testcase><testcase classname="tests.test_model_revisions" name="test_visual_geometry_is_exported_but_excluded_from_quantities" time="0.099" /><testcase classname="tests.test_storage" name="test_local_file_url_uses_public_api_base" time="0.001" /><testcase classname="tests.test_storage" name="test_normalize_file_url_rewrites_localhost" time="0.000" /><testcase classname="tests.test_storage" name="test_normalize_file_url_relative_path" time="0.000" /><testcase classname="tests.test_storage" name="test_save_file_local_uses_public_base" time="0.011" /><testcase classname="tests.test_storage" name="test_save_file_s3_presigned" time="0.002" /><testcase classname="tests.test_engineering_evidence" name="test_xy_rmse_uses_both_axes_and_vertical_independent_reference" time="0.000" /><testcase classname="tests.test_engineering_evidence" name="test_missing_failed_excluded_and_adjustment_points_remain_visible" time="0.000" /><testcase classname="tests.test_engineering_evidence" name="test_imagery_cannot_promote_readiness" time="0.000" /><testcase classname="tests.test_engineering_evidence" name="test_unknown_height_never_becomes_zero" time="0.000" /><testcase classname="tests.test_calculators" name="test_cost_summary_from_line_items" time="0.000" /><testcase classname="tests.test_calculators" name="test_timeline_estimate_flyover" time="0.000" /><testcase classname="tests.test_calculators" name="test_auto_utm_bengaluru" time="0.000" /></testsuite></testsuites>

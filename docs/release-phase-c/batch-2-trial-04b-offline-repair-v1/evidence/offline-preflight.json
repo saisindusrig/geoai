@@ -1,0 +1,45 @@
+{
+  "candidate": {
+    "sha256sums_sha256": "cc30b9700ca1b229c090b1041b240e94e1e27f2a4d3527fe5a4ebc7717db7e89",
+    "manifest_entries": 13
+  },
+  "packet": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-trial04b-rescheduled-1100-20261030 (1).zip",
+    "sha256": "cfc0520f537a909611c6bd7c9e42d0072fab43645a9d6ca06434558d97504a81",
+    "bytes": 160223,
+    "manifest_entries": 55
+  },
+  "payload": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+    "sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "bytes": 743219200,
+    "outer_manifest_entries": 121,
+    "native": {
+      "members": 1221,
+      "hardlinks": 461,
+      "manifest_entries": 881,
+      "original_verifier_sha256": "5652ae9965fd483b98bcd96610016f7ae31a59ee08f343f3b17f0e82f70a27ef",
+      "patched_verifier_sha256": "363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6",
+      "native_manifest_sha256": "5eb8bd3c14f6d08964fd9d6d44031047c6e8e1f3171e3861eb13a5ec5b9934ec"
+    }
+  },
+  "acl": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\acl_2.3.2-1build1.1_amd64.deb",
+    "sha256": "0beec20d005bb4b3138ac9c99ab7c10a06acaf1ea1ad4e10ad760e56561edd58",
+    "bytes": 39398
+  },
+  "libacl1": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\libacl1_2.3.2-1build1.1_amd64.deb",
+    "sha256": "f2bfd3f8f00413d5f1f04fc723063803c56ac0f1e0efae3bc41f2d7276972ec3",
+    "bytes": 16792
+  },
+  "patcher": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-offline-repair-v1\\candidate\\patch_verifier.py",
+    "sha256": "a84bdfffdf4432110af19ac8e51cd74a3ff2ea19d24b4d7f6c3496c896edf5b1",
+    "bytes": 4569
+  },
+  "schedule": "SCHEDULE_NOT_ADMITTED",
+  "staged_copies": "COPIES_NOT_VERIFIED",
+  "status": "SCHEDULE_NOT_ADMITTED",
+  "native_ubuntu_qualification": "NOT_RUN"
+}

@@ -1,0 +1,22 @@
+{
+  "fixtureOnly": true,
+  "checks": [
+    "WebGL canvas visible",
+    "Place column",
+    "Edit width with keyboard confirmation",
+    "Undo restores width",
+    "Redo reapplies width",
+    "Save locally",
+    "Orbit changes rendered view",
+    "Backup exports valid JSON",
+    "Reload renders saved sandbox"
+  ],
+  "backupKeys": [
+    "version",
+    "draft",
+    "document",
+    "view",
+    "savedAt"
+  ],
+  "errors": []
+}

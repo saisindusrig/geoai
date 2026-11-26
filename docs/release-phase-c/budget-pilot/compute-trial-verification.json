@@ -1,0 +1,65 @@
+{
+  "status": "BLOCKED: offline contracts implemented, runtime integrations unqualified",
+  "date": "2026-10-28 Asia/Calcutta",
+  "new_contract_tests_passed": 23,
+  "new_contract_tests_failed": 0,
+  "managed_policy_regression_tests_passed": 6,
+  "evidence_scope": "Mocked filesystem/syscall, Redis and identity claim tests only; no genuine Linux filesystem, Redis, SQL, signed identity or Firebase operations",
+  "preserved": [
+    {
+      "unchanged": true,
+      "path": "backend/app/core/startup_security.py"
+    },
+    {
+      "unchanged": true,
+      "path": "scripts/check_restricted_staging.py"
+    },
+    {
+      "unchanged": true,
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json"
+    },
+    {
+      "unchanged": true,
+      "path": "scripts/start-synthetic-local.ps1"
+    },
+    {
+      "unchanged": true,
+      "path": "scripts/start-restored-local.ps1"
+    },
+    {
+      "unchanged": true,
+      "path": "run-website.bat"
+    }
+  ],
+  "files": [
+    {
+      "sha256": "4AD78FE9CF746280405B8DC8658C96E20F997C4696295300CD9D9E89A936D183",
+      "path": "backend/app/services/private_local.py"
+    },
+    {
+      "sha256": "6DEC268A52FC0B0597CAC6A8E0D00D15FCD05FBFCB7D6AF63CB56E59CD147AA3",
+      "path": "backend/app/services/redis_recovery_gate.py"
+    },
+    {
+      "sha256": "D77B74EE1D7FF84126293F9D80A26CCD134F8D4FE39DAACD4B1080A2C070E3C8",
+      "path": "backend/app/core/compute_identity_contract.py"
+    },
+    {
+      "sha256": "3E5ACF795B484F9081D7873BA7166D63D825A34F297A69C6406A65D78B08E56F",
+      "path": "scripts/test_compute_trial_contracts.py"
+    },
+    {
+      "sha256": "B9D7FFDDB63565B378011C456B04BD84A24B1924615DEDAA620E1EAEC9F58C48",
+      "path": "scripts/check_compute_trial_preparation.py"
+    },
+    {
+      "sha256": "F90D5EDEE6D8531B4EC80F4855B6EF729F769761290F14BE42E6D1730FC056E3",
+      "path": "docs/release-phase-c/budget-pilot/compute-trial-preparation.json"
+    }
+  ],
+  "linux_artifacts_built": false,
+  "private_route_wiring_complete": false,
+  "sql_epoch_store_complete": false,
+  "compute_sdk_adapter_complete": false,
+  "cloud_activated": false
+}

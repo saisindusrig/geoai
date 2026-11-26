@@ -227,7 +227,14 @@ interface ProjectState {
 
 export const useProjectStore = create<ProjectState>((set) => ({
   project: null,
-  setProject: (project) => set((state) => state.project?.id === project?.id ? { project } : { project, drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawingError: null, activeTool: "select", drawVertices: [], scene3dMeasureTool: "none" }),
+  setProject: (project) => set((state) => state.project?.id === project?.id ? { project } : {
+    project, drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawingError: null,
+    activeTool: "select", toolHint: null, drawVertices: [], editVertices: [], editSnapshot: [],
+    geometrySaving: false, scene3dMeasureTool: "none", scene3dMeasureReadout: null,
+    selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
+    measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
+    designMeshCatalog: [], designMeshVisibility: {},
+  }),
   activeTool: "select",
   setActiveTool: (activeTool) =>
     set((s) => ({

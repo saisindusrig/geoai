@@ -1,0 +1,9 @@
+[
+  "gcloud",
+  "compute",
+  "firewall-rules",
+  "delete",
+  "struvocivil-b2i-20261031-04b-r3-1400-deny-in",
+  "--project=struvocivil-918c9",
+  "--quiet"
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "url": "http://127.0.0.1:3027/",
+    "status": 200,
+    "struvocivil_branding": true
+  },
+  {
+    "url": "http://127.0.0.1:3027/api/auth/config",
+    "status": "UNAVAILABLE",
+    "message": "Read-only preview request failed"
+  },
+  {
+    "url": "http://127.0.0.1:3027/api/projects",
+    "status": "UNAVAILABLE",
+    "message": "Read-only preview request failed"
+  }
+]

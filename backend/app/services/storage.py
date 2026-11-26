@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.core.config import settings
+from app.core.startup_security import enforce_qualified_dependencies, is_secure_environment, require_development
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ def normalize_file_url(url: str | None) -> str | None:
 
 
 def _ensure_bucket(client, bucket: str) -> None:
+    require_development(settings)
     from botocore.exceptions import ClientError
 
     try:
@@ -76,14 +78,15 @@ def _ensure_bucket(client, bucket: str) -> None:
 
 
 def _get_s3():
+    enforce_qualified_dependencies(settings)
     global _s3_client, _s3_checked
     if _s3_checked:
-        if _s3_client is None and settings.ENVIRONMENT.lower() in ('prod', 'production'):
+        if _s3_client is None and is_secure_environment(settings.ENVIRONMENT):
             raise RuntimeError('Production storage unavailable; local fallback forbidden')
         return _s3_client
     _s3_checked = True
     if not _s3_configured():
-        if settings.ENVIRONMENT.lower() in ('prod', 'production'):
+        if is_secure_environment(settings.ENVIRONMENT):
             raise RuntimeError('Production requires explicitly configured private object storage')
         return None
     try:
@@ -110,7 +113,7 @@ def _get_s3():
                     client = boto3.client("s3", **kwargs)
             except Exception:
                 logger.debug("Could not resolve bucket region; using configured S3_REGION", exc_info=True)
-        if settings.ENVIRONMENT.lower() in ('prod', 'production'):
+        if is_secure_environment(settings.ENVIRONMENT):
             client.head_bucket(Bucket=settings.S3_BUCKET)  # Never provision resources at runtime.
         else:
             _ensure_bucket(client, settings.S3_BUCKET)
@@ -118,7 +121,7 @@ def _get_s3():
         target = settings.S3_ENDPOINT or f"aws:s3:{settings.S3_REGION or 'default'}"
         logger.info("Using S3 storage (%s, bucket=%s)", target, settings.S3_BUCKET)
     except Exception:
-        if settings.ENVIRONMENT.lower() in ('prod', 'production'):
+        if is_secure_environment(settings.ENVIRONMENT):
             raise RuntimeError('Production object storage unavailable; local fallback forbidden') from None
         logger.warning("S3 unreachable; using local filesystem storage", exc_info=True)
         _s3_client = None
@@ -127,6 +130,10 @@ def _get_s3():
 
 def save_file(key: str, data: bytes, content_type: str) -> str:
     """Returns a URL the frontend can download from."""
+    if is_secure_environment(settings.ENVIRONMENT):
+        # Legacy helper has no authenticated DB/user context and cannot safely
+        # publish into the new private object boundary. No implicit GCS bridge.
+        raise RuntimeError('Protected publication requires qualified owner-scoped private storage')
     root = Path(settings.LOCAL_STORAGE_DIR).resolve()
     path = (root / key).resolve()
     if not key or "\\" in key or not path.is_relative_to(root) or path == root:

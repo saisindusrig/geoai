@@ -1,0 +1,30 @@
+{
+  "decision": "BLOCKED_EXECUTION",
+  "local_review": "PASS",
+  "manifest_entries": 120,
+  "tar_entries": 122,
+  "closure_packages": 31,
+  "unresolved_names": [],
+  "private_network": "RETAIN_YES_ALL_CLIENTS_AND_SERVERS_IN_ONE_NAMESPACE",
+  "linux_acceptance": "PENDING",
+  "runtime_budget_seconds": 14580,
+  "service_max_seconds": 16200,
+  "stop_grace_seconds": 60,
+  "proposed_environment_window_seconds": 23400,
+  "authorizations_required": [
+    "exact five-DEB acquisition and any reviewed additional closure",
+    "specified artifact transfer destination/channel",
+    "isolated environment and watchdog acceptance",
+    "native installation/validation",
+    "seven-suite execution and independent exact-resource deletion deadline"
+  ],
+  "actions_not_taken": [
+    "network downloads",
+    "transfers",
+    "installs",
+    "cloud operations",
+    "Linux suite execution",
+    "production code changes",
+    "candidate COMPLETE promotion"
+  ]
+}

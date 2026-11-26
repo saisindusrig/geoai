@@ -216,7 +216,7 @@ function GenerateMenu({
                   </button>
                 ))}
               </div>
-              <div className="mt-2 rounded-lg border border-[rgba(245,158,11,0.2)] bg-[rgba(245,158,11,0.08)] px-2 py-1.5 text-[10px] leading-snug text-[#FCD34D]">
+              <div className="mt-2 rounded-lg border border-warning/30 bg-warning-muted px-2 py-1.5 text-[10px] leading-snug text-warning">
                 Final engineering drawings and quantities require survey data and licensed review.
               </div>
             </div>

@@ -1,0 +1,20 @@
+{
+  "python_files": 26,
+  "python_ast_failures": [],
+  "shell": [
+    {
+      "file": "linux-bash-syntax-gate.sh",
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "cr_bytes": 0,
+      "nul_bytes": 0
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "sha256": "d2ab8f30c86db63655f176e4f4afe1814780f0c48683e75ef6fd75d454e51f62",
+      "cr_bytes": 0,
+      "nul_bytes": 0
+    }
+  ],
+  "genuine_linux_bash_n": "PENDING_WSL_ACCESS_DENIED",
+  "native_ubuntu_qualification": "NOT_RUN"
+}

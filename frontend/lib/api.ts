@@ -6,7 +6,7 @@ import {
   type ParsedApiError,
 } from "@/lib/api-errors";
 import { reportClientError } from "@/lib/observability";
-import { assertSession, firebaseIdToken, firebaseMode, firebaseSignOut, invalidateSession, sessionRevision, sessionSignal } from "./firebase-auth";
+import { assertSession, firebaseIdToken, firebaseMode, firebaseSignOut, freshPreviewMode, invalidateSession, sessionRevision, sessionSignal } from "./firebase-auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 const AUTH_KEY = "geoai_access_token";
@@ -51,9 +51,12 @@ export async function authenticatedFetch(url: string, options: RequestInit = {})
     throw new Error("Request destination is outside the configured API.");
   }
   const publicConfiguration = url.endsWith("/api/auth/config");
+  const publicFreshRead = freshPreviewMode() && ["GET", "HEAD"].includes((options.method || "GET").toUpperCase())
+    && ["/api/projects", "/api/project-folders", "/api/health"].includes(target.pathname.slice(prefix.length));
+  if (freshPreviewMode() && !publicConfiguration && !publicFreshRead) throw new Error("Fresh preview is read-only. Authentication and workspace access are disabled.");
   const expected = sessionRevision();
   const signal = sessionSignal();
-  const token = publicConfiguration ? null : firebaseMode() ? await firebaseIdToken() : getAuthToken();
+  const token = publicConfiguration || publicFreshRead ? null : firebaseMode() ? await firebaseIdToken() : getAuthToken();
   assertSession(expected);
   const headers = new Headers(options.headers);
   headers.delete("Authorization");

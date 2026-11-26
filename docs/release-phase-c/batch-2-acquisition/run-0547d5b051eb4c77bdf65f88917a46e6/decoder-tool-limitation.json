@@ -1,0 +1,7 @@
+{
+  "status": "BLOCKED",
+  "downloaded_debs": 1,
+  "verified_debs": 0,
+  "packages": [],
+  "failure": "file could not be opened successfully:\n- method gz: ReadError('not a gzip file')\n- method bz2: ReadError('not a bzip2 file')\n- method xz: ReadError('not an lzma file')\n- method tar: ReadError('invalid header')"
+}

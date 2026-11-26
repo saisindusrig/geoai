@@ -1,0 +1,19 @@
+{
+  "status": "HISTORICAL_PATCH_RECOVERED_AND_DETERMINISTICALLY_AUTHENTICATED_LOCALLY",
+  "historical_source_archive": "docs/release-phase-c/batch-2-cleanup/transfer-payload.tar",
+  "outer_archive_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+  "nested_archive_member": "native/struvocivil-apt-fix-final-20261028.tar.gz",
+  "native_sha256sums_final_sha256": "5eb8bd3c14f6d08964fd9d6d44031047c6e8e1f3171e3861eb13a5ec5b9934ec",
+  "native_manifest_entries_verified": 881,
+  "archive_members": 1221,
+  "contained_hardlinks": 461,
+  "original_verifier_sha256": "5652ae9965fd483b98bcd96610016f7ae31a59ee08f343f3b17f0e82f70a27ef",
+  "historical_patcher_source": "docs/release-phase-c/batch-2-installation-rehearsal/patch_verifier.py",
+  "historical_patcher_sha256": "a84bdfffdf4432110af19ac8e51cd74a3ff2ea19d24b4d7f6c3496c896edf5b1",
+  "historical_record": "docs/release-phase-c/batch-2-installation-rehearsal/RESULTS.md",
+  "historical_record_expected_patched_sha256": "363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6",
+  "deterministic_local_output_sha256": "363f5d0e031d2f92ef02dd4966254f2eb7dec4cf89a3ce57d3a0de9b3bd698a6",
+  "reviewable_unified_diff_sha256": "096ae3518a964d71597ad569c01363adb76c9ee1114bd9dc90c8e61c7253ce12",
+  "signed_repository_runtime_validation": "PENDING_GENUINE_UBUNTU_GPGV_AND_APT_SIMULATION",
+  "source_and_verifier_copy_rule": "Verify both original manifests; distinct trees/inodes; patch only verifier copy; never patch original source"
+}

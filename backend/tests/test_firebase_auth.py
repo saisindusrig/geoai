@@ -46,7 +46,8 @@ def sdk(monkeypatch,tmp_path):
         if token=='outage':raise TimeoutError('Synthetic verification service outage')
         return claims({'valid':'one','other':'two'}.get(token,'unlinked'))
     errors.verify_id_token=verify;module.auth=errors
-    module.credentials=types.SimpleNamespace(Certificate=lambda path:types.SimpleNamespace(project_id=PROJECT))
+    module.credentials=types.SimpleNamespace(Certificate=lambda path:types.SimpleNamespace(project_id=PROJECT,service_account_email='synthetic-verifier@'+PROJECT+'.iam.gserviceaccount.com'))
+    monkeypatch.setattr(firebase_auth,'_certificate_apps',{})
     def get_app(name):
         if name not in apps:raise ValueError('No app')
         return apps[name]

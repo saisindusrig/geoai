@@ -20,6 +20,22 @@ METHODS = {
  'foundation': (foundation_system, foundation_system.RESULT),
 }
 
+@router.get('/saved-structural-results')
+def saved_structural_results(project_id:int, model_revision_id:int=Query(gt=0), scenario_id:int=Query(gt=0), db:Session=Depends(get_db), user_id:int=Depends(get_current_user_id)):
+ from app.services.design.saved_result_view import project_records
+ # Existing context enforces ownership and latest revision in its own scenario.
+ rev,_=context(project_id,model_revision_id,db,user_id)
+ if rev.design_scenario_id!=scenario_id:raise HTTPException(404,'Saved model context not found')
+ document=rev.document_json;digest=common.digest(document)
+ args=dict(revision_id=rev.id,scenario_id=scenario_id,document_sha256=digest,component_ids={c['id'] for c in document['components']})
+ frame,frame_rejected=project_records(physical_frames.history(project_id,db,user_id,compact=True)['records'],**args)
+ slab,slab_rejected=project_records(slab_transfers.history(project_id,db,user_id)['records'],**args)
+ return dict(project_id=project_id,scenario_id=scenario_id,model_revision_id=rev.id,model_document_sha256=digest,
+             frame=frame,slab=slab,rejected=frame_rejected+slab_rejected,
+             output_units=dict(position='m',displacement='m',force='N',moment='N·m'),
+             qualification='SAVED_NUMERICAL_EVIDENCE_ONLY',engineering_approval='DISABLED',
+             exclusions=['No design demand qualification or engineering certification','Exact-revision PDF remains a saved model record and excludes calculations'])
+
 def case_names(body):
  if 'cases' in body:
   cases=body['cases']
@@ -58,13 +74,20 @@ def capabilities(project_id:int, model_revision_id:int=Query(gt=0), selected_ids
    saved={r.id:r for r in db.query(EngineeringAnalysis).filter(EngineeringAnalysis.project_id==project_id,EngineeringAnalysis.id.in_(ids)).all()}
    for r in records:
     source=saved.get(r['id'])
-    if not source or source.analysis_type!=run_type:continue
+    if not source or not(source.analysis_type==run_type or key=='frame' and source.analysis_type=='OPENSEES_ELASTIC_FRAME' and r['result'].get('inputs',{}).get('kind')=='cantilever'):continue
     body=r['result'];names=case_names(body)
     current=source.model_revision_id==model_revision_id and r['status'] in ('VERIFIED','REVIEWED_SYNTHETIC_CALCULATION') and bool(names)
+    if current and key in ('frame','slab'):
+     from app.services.design.saved_result_view import project_records
+     admitted,_=project_records([r],revision_id=rev.id,scenario_id=rev.design_scenario_id,document_sha256=common.digest(doc),component_ids={c['id'] for c in doc['components']})
+     current=bool(admitted)
     entry=dict(id=r['id'],project_id=project_id,model_revision_id=source.model_revision_id,method=key,status=r['status'],load_cases=names,model_document_sha256=common.digest(doc) if key=='foundation' else body.get('model_document_sha256'))
     if current and entry['model_document_sha256']==common.digest(doc):item['current_results'].append(entry)
     item['history'].append({**entry,'current':current and entry['model_document_sha256']==common.digest(doc)})
    if key=='frame':
+    if doc.get('metadata',{}).get('elastic_benchmark',{}).get('kind')=='cantilever':
+     item.update(status='SUPPORTED',can_review=False,reason='Dedicated saved cantilever benchmark only. Existing elastic review controls and explicit authorization remain required; general three-member frame input does not apply.')
+     continue
     inp=next((r for r in records if saved.get(r['id']) and saved[r['id']].analysis_type==route.INPUT and r['model_revision_id']==model_revision_id and r['status']!='STALE'),None)
     if inp:physical_frame.graph(doc,inp['result']['inputs']);item.update(status='SUPPORTED',can_review=True,reason='Saved planar inputs pass the existing method validator. Exact authorization is still required.')
     elif selection:physical_frame.geometry(doc,selection,allow_rigid_offsets=True);item['reason']='Selected geometry passes planar inspection. Explicit material, load, support and joint inputs are still required.'

@@ -1,0 +1,150 @@
+{
+  "schema": "specialist-authoring-verification/1",
+  "observedUtc": "2026-10-25T23:06:05.0543202Z",
+  "scope": "Manual typed independent conceptual boxes; no provider inference",
+  "modifiedSourceFiles": [
+    {
+      "path": "backend/app/domain/specialist_preview.py",
+      "sha256": "ce963a24692dd096b24c6429432c9ef960aaf3b7ae40c1b7f2ecb7564de63014"
+    },
+    {
+      "path": "backend/app/services/assistant/draft_preview.py",
+      "sha256": "8ad8a87414cf5d88f6fd61fda3c55c1b619b0866e4dc2aaf4f6f7522be0e359c"
+    },
+    {
+      "path": "backend/app/services/assistant/proposals.py",
+      "sha256": "7566329d0ec3af794d4198c3f00d4931bbc052f0629760a7405c00430e0ac957"
+    },
+    {
+      "path": "backend/app/services/assistant/specialist_authoring.py",
+      "sha256": "b067a64a207aeb5a1c7baa30be7c0bfd5640941cdd7a3ac90108bcfc5fea1570"
+    },
+    {
+      "path": "backend/app/api/routes/site_workspace.py",
+      "sha256": "f679cc7b3568edca32c7860f1e84f0fb7c7c909875e7bc3e85ac89910b348a10"
+    },
+    {
+      "path": "frontend/lib/specialist-preview.ts",
+      "sha256": "4285de22584c259f8ece64be08aabb3c542d0982b5309f6222f242cc7b8fdb06"
+    },
+    {
+      "path": "frontend/lib/specialist-authoring.ts",
+      "sha256": "bacba9f986777c753b0e6b3b42e2e9416280d6136a0eebfd3bf6fbcaa1dfc214"
+    },
+    {
+      "path": "frontend/lib/specialist-authoring.test-fixture.ts",
+      "sha256": "42565edefbfb32fc2897d610372e4936a6daef5f41701160b638fc5d99632952"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.authoring.test.tsx",
+      "sha256": "f228bd606bdf0be4a199957ac535aea5fecdf118720a7dffa285b55b3f8da31b"
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistProposalAuthor.tsx",
+      "sha256": "7a3423c5c1fc521358a1b6be2ec229d8cb93d713348d61053828434de4ce422c"
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistProposalAuthor.test.tsx",
+      "sha256": "b02bf561d87b998a14f4e0255241103828cbada24384d5bc99e3318300428a13"
+    },
+    {
+      "path": "frontend/components/workspace/PersistentAssistant.tsx",
+      "sha256": "baab3354ab117a74756216f515fdfc4e7caee5636fef939e5ebb54543cf7c4e6"
+    },
+    {
+      "path": "frontend/vitest.specialist-authoring.config.mjs",
+      "sha256": "6a379071d6373dd923e7eb117d968d2cddb361626ff36890af96dfac65103738"
+    },
+    {
+      "path": "frontend/tsconfig.specialist-authoring.json",
+      "sha256": "710fc32a106dcb65e54f910a8096b186d681c82b90b2f5e0dab47d4401ab747b"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_specialist_draft_preview.py",
+      "sha256": "359d106e44676a9b53b0984edf7ab1379a26a230ce86fd81882a407bd08128f8"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_specialist_authoring.py",
+      "sha256": "b50e7da9c321a4553cd5ad8b55811c74ad4b01817a0e35c310d64885a2bd7515"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/run_authoring_checks.py",
+      "sha256": "67a420eda673be392e6d65770e1d638fcf98cc120e7bb35233815034b652271f"
+    }
+  ],
+  "tests": {
+    "backend": {
+      "passed": 55,
+      "failed": 0,
+      "skipped": 0,
+      "command": "backend\\.venv\\Scripts\\python.exe -B docs/release-phase-c/master-completion/run_authoring_checks.py",
+      "log": "authoring-backend.log",
+      "scope": "Real source bodies, schemas and pure geometry; mocked storage/writer and synthetic identity rows. No SQL engine or real authorization/durability acceptance."
+    },
+    "frontend": {
+      "passed": 261,
+      "failed": 0,
+      "skipped": 0,
+      "files": 31,
+      "command": "Guarded portable Node 24.22.1 node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native",
+      "log": "authoring-tests.log",
+      "scope": "jsdom and mocked API transport; actual editor hook, form and proposal/Apply/Save components. Renderer receipt is synthetic, not WebGL acceptance."
+    },
+    "typescript": {
+      "exit": 0,
+      "command": "Guarded portable Node node_modules/typescript/bin/tsc --project tsconfig.specialist-authoring.json --noEmit --incremental false",
+      "log": "authoring-types.log",
+      "scope": "Scoped source graph only; no broad generated catalogue fabrication"
+    },
+    "eslint": {
+      "exit": 0,
+      "log": "authoring-lint.log",
+      "config": "frontend/eslint.workflow.config.mjs",
+      "files": [
+        "frontend/lib/specialist-preview.ts",
+        "frontend/lib/specialist-authoring.ts",
+        "frontend/lib/specialist-authoring.test-fixture.ts",
+        "frontend/hooks/useEditableModelEditor.ts",
+        "frontend/hooks/useEditableModelEditor.authoring.test.tsx",
+        "frontend/components/workspace/SpecialistProposalAuthor.tsx",
+        "frontend/components/workspace/SpecialistProposalAuthor.test.tsx",
+        "frontend/components/workspace/PersistentAssistant.tsx"
+      ]
+    }
+  },
+  "preservation": {
+    "comparison": "authoring-preservation.json",
+    "selectedNonDataFilesMatched": 7,
+    "protectedDataAccessed": false,
+    "limitation": "Original databases, CAD, results, history, accounting and fresh stores were not read or fingerprinted. This is not an independent whole-data preservation audit."
+  },
+  "implementation": [
+    "Read-only input validation via shared existing bounded candidate assembly",
+    "Explicit transaction using existing ProposalService and manual source records; no model revision, assistant run or provider call",
+    "Create response automatically opens existing proposal review",
+    "Exact project/scenario/revision and review hash; stable creation keys and explicit retries",
+    "Temporary authoring geometry is not approved or Apply-enabled",
+    "Existing renderer confirmation, concept approval, draft Apply and separate exact Save acknowledgment retained"
+  ],
+  "warnings": [
+    "jsdom reports navigation to another Document is not implemented; real Back/Forward/navigation acceptance is unqualified",
+    "Creating a proposal intentionally stores source/proposal and existing PROPOSAL_CONCEPT validation metadata; it does not save a model or numerical result",
+    "Initial added 20-box test fixtures overlapped/exceeded synthetic site; existing screening rejected them. Fixtures corrected, no screening weakened. Final tests pass"
+  ],
+  "blocked": [
+    "Actual authenticated proposal/version schemas, saved current site profile/selection and source revision in separately approved isolated runtime",
+    "Real SQL ownership, concurrency, transaction atomicity and durable Save/reopen acceptance",
+    "Real browser/WebGL render confirmation, visual review and navigation acceptance",
+    "Fresh natural-language Nebius proposal generation is separate and remains disabled"
+  ],
+  "launch": {
+    "internalPreview": "Synthetic workflow acceptance only; real runtime acceptance BLOCKED",
+    "publicDemo": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "paidPlatform": "BLOCKED"
+  }
+}

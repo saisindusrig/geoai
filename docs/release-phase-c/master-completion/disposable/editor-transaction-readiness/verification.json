@@ -1,0 +1,133 @@
+{
+  "schema": "editor-transaction-readiness/1",
+  "observedUtc": "2026-10-26T16:45:54.4897880Z",
+  "status": "SOURCE_CORRECTIONS_AND_GUARDED_REGRESSIONS_PASS_REAL_RUNTIME_UNVERIFIED",
+  "changedFiles": [
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+      "beforeSha256": "22b4bfd1dbae423047e249b789636b60580ad5dd69639349c3467c8e37b13bd9",
+      "afterSha256": "f4fa82bba54a78781cad83c447fbe8f5b0431046370044ab246fc8de93abc511"
+    },
+    {
+      "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+      "beforeSha256": "7e6ccf92f53592acd9217a56ddaa59b4d07133c8ae3f018ea4392d769d67cf69",
+      "afterSha256": "98eac1294bab6da7041a7ec6f3ae9b91119fffb68fae6b9325c8e814190cdf29"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "beforeSha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2",
+      "afterSha256": "b03cad8d3ad8d6f7d9bfdd8dacf39c61dc1d30ff510b9f8622b873e4511ff7d6"
+    },
+    {
+      "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+      "beforeSha256": "e4f4e948619250e8ff6521d21a4de8d96ec714398dc9ff416200c919048cb10b",
+      "afterSha256": "6734f2fa6490612c7e99aba41336561424343fd4e32647d71f1cc53fb6f72785"
+    }
+  ],
+  "problems": [
+    "Unconfirmed numeric text could leave stale preview geometry visible and bypass handler validation before blur, allowing a partial patch to Apply.",
+    "Ctrl/Meta removal of the primary selected object bypassed pending-inspector discard confirmation."
+  ],
+  "corrections": [
+    "Track unresolved numeric fields synchronously at Preview/Apply handlers; retain pending values and explain how to resolve them.",
+    "Withdraw existing preview on raw numeric edits before blur; preserve source and AI approval provenance.",
+    "Require existing pending-field confirmation for additive deselection of the primary object; retain functional selection updater."
+  ],
+  "capabilities": [
+    {
+      "implementation": "IMPLEMENTED",
+      "runtime": "UNVERIFIED",
+      "capability": "Project and scenario context",
+      "evidence": "Existing project/scenario-scoped hook with revision identity and stale-response protections"
+    },
+    {
+      "implementation": "IMPLEMENTED",
+      "runtime": "UNVERIFIED",
+      "capability": "Layers, search, selection, visibility and focus",
+      "evidence": "Existing SceneLayersPanel and editor selection APIs; synthetic list selection exercised"
+    },
+    {
+      "implementation": "IMPLEMENTED",
+      "runtime": "UNVERIFIED",
+      "capability": "Inspector dimensions, ENU position, degree rotation and scale",
+      "evidence": "Existing staged patch; supported box/extrusion dimensions; CAD/assembly restrictions preserved"
+    },
+    {
+      "implementation": "IMPLEMENTED",
+      "runtime": "UNVERIFIED",
+      "capability": "Preview, explicit Apply, Undo/Redo and separate Save",
+      "evidence": "Real frontend components/hook with synthetic objects and mocked API; preview event is not renderer confirmation"
+    },
+    {
+      "implementation": "IMPLEMENTED",
+      "runtime": "UNVERIFIED",
+      "capability": "Saved revision comparison",
+      "evidence": "Existing comparison and its regression tests unchanged"
+    },
+    {
+      "implementation": "UNVERIFIED",
+      "capability": "Durable backend persistence and actual 3D rendering",
+      "evidence": "No database, server, browser or GPU execution authorized"
+    }
+  ],
+  "tests": {
+    "reproduction": {
+      "passed": 16,
+      "failed": 3,
+      "log": "before-fix.log",
+      "files": 2
+    },
+    "boundary": "Existing process-only frontend-guard.cjs; no OS-isolation certification; synthetic jsdom tests and mocked API only",
+    "eslint": {
+      "command": "node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs components/model-editor/PropertiesPanel.tsx components/model-editor/PropertiesPanel.test.tsx hooks/useEditableModelEditor.ts components/model-editor/EditorWorkflow.test.tsx",
+      "exitCode": 0,
+      "log": "lint-rerun.log"
+    },
+    "regression": {
+      "exitCode": 0,
+      "newTests": 5,
+      "warning": "Existing jsdom navigation-to-another-document-not-implemented warning; no real browser navigation acceptance",
+      "log": "regression.log",
+      "command": "node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native",
+      "files": 31,
+      "skipped": 0,
+      "failed": 0,
+      "passed": 289
+    },
+    "countScope": "289 unique final regression cases includes 5 new cases; focused and reproduction runs are not added.",
+    "node": "D:\\layout project\\.local-tooling\\node-24.22.1-validation\\runtime\\node-v24.22.1-win-x64\\node.exe",
+    "nodeOptions": "--require=\"D:/layout project/docs/release-phase-c/master-completion/frontend-guard.cjs\"",
+    "cwd": "D:\\layout project\\frontend",
+    "focused": {
+      "passed": 19,
+      "failed": 0,
+      "log": "targeted.log",
+      "files": 2,
+      "command": "node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native components/model-editor/PropertiesPanel.test.tsx components/model-editor/EditorWorkflow.test.tsx"
+    },
+    "typeScript": {
+      "initialLog": "typescript.log",
+      "command": "node_modules/typescript/bin/tsc --project tsconfig.workspace-core.json --noEmit --incremental false",
+      "log": "typescript-rerun.log",
+      "reason": "Unsupported exact option in six newly added Testing Library test calls; removed, exact string name matching remains default",
+      "exitCode": 0,
+      "initialExitCode": 2
+    }
+  },
+  "preservation": {
+    "selectedBaseline": 37,
+    "numericRecoveryFilesUnchanged": 2,
+    "receipt": "preservation.json",
+    "intentionalException": "frontend/hooks/useEditableModelEditor.ts",
+    "protectedData": "Not accessed or fingerprinted. No protected-data preservation claim inferred from source hashes.",
+    "optionBUnchanged": 9,
+    "unchangedSelectedSources": 36,
+    "historicalEvidenceUnchanged": 7,
+    "finalSelectedFingerprintRecheck": "PASS"
+  },
+  "remaining": [
+    "Real browser focus/blur, Ctrl/Meta selection and viewport preview acceptance require separately qualified/authorized browser execution.",
+    "Actual GPU rendering, HTTP ownership enforcement and durable Save/reopen remain unverified.",
+    "No public launch, engineering acceptance or runtime gate changed."
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "database": "struvocivil_cb4cd645dbf445a9",
+  "fixture_root": "D:\\layout project\\.local-development\\synthetic_cb4cd645dbf445a9",
+  "checks": [
+    {
+      "name": "Exact new disposable database/runtime login verified",
+      "pass_": true
+    },
+    {
+      "name": "Genuine PostgreSQL 17.11",
+      "pass_": true
+    },
+    {
+      "name": "Genuine PostGIS 3.6.4 available in disposable database",
+      "pass_": false
+    },
+    {
+      "name": "Unexpected failure: AssertionError",
+      "pass_": false
+    }
+  ],
+  "passed": 2,
+  "failed": 2,
+  "cleanup": {
+    "database_absent": true,
+    "roles_absent": true
+  },
+  "scope": "Real PostgreSQL and original ASGI HTTP routes; Windows file fixture; no genuine Redis or Linux filesystem qualification"
+}

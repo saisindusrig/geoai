@@ -1,0 +1,37 @@
+[
+  {
+    "path": "run-website.bat",
+    "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "start-copilot-review.ps1",
+    "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "start-fresh-preview.ps1",
+    "sha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "frontend/lib/firebase-auth.ts",
+    "sha256": "a7c408c0440619510a6f526222fc45008e6e5009d94f4c9f3d2c185d7793f6c3",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "frontend/lib/api.ts",
+    "sha256": "73227dc244b74f5e8b77935b2cfb36f508396f324da7a8e6727d31fc872f1529",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "frontend/next.config.ts",
+    "sha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+    "matchesPriorBaseline": true
+  },
+  {
+    "path": "frontend/package.json",
+    "sha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+    "matchesPriorBaseline": true
+  }
+]

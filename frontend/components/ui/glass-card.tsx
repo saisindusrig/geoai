@@ -12,8 +12,8 @@ export function GlassCard({
   return (
     <div
       className={cn(
-        "rounded-none border border-border bg-card",
-        hover && "transition-colors duration-200 hover:border-primary/45 hover:bg-background-elevated",
+        "rounded-xl border border-border bg-card",
+        hover && "transition-colors duration-[180ms] hover:border-primary/45 hover:bg-background-elevated",
         className,
       )}
     >

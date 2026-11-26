@@ -1,7 +1,9 @@
 "use client";
 
+import "./workspace-polish.css";
+
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import BottomSummaryBar from "@/components/layout/BottomSummaryBar";
 import {
   ProjectError,
@@ -39,6 +41,24 @@ export default function WorkspacePage() {
   const isPublicDemo = searchParams.get("demo") === "1";
   const isLocalSandbox = searchParams.get("local") === "1";
   const { setActiveJob, activeJob } = useProjectStore();
+  const [creatingManual, setCreatingManual] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const manualRequest=useRef(false);
+  const currentManualProject=useRef(projectId);
+  currentManualProject.current=projectId;
+  const createManualScenario = async () => {
+    if (manualRequest.current || isPublicDemo || isLocalSandbox) return;
+    manualRequest.current=true;
+    setCreatingManual(true);setManualError(null);
+    try {
+      const created = await api.post<{id:number;project_id:number}>(`/api/projects/${projectId}/scenarios`,{name:'Manual concept'});
+      if(currentManualProject.current!==projectId)return;
+      // A late completion must not select another project's scenario.
+      if (created.project_id !== projectId || !Number.isSafeInteger(created.id)) throw Error('Scenario identity mismatch. Reload the project.');
+      window.dispatchEvent(new CustomEvent('geoai:concept-built',{detail:{projectId,scenarioId:created.id}}));
+    } catch (error) { if(currentManualProject.current===projectId)setManualError(formatApiErrorMessage(error)); }
+    finally {manualRequest.current=false;setCreatingManual(false);}
+  };
   const {
     project,
     scenario,
@@ -352,7 +372,8 @@ export default function WorkspacePage() {
                       project.center_lng !== null
                     )}
                   >
-                    {null}
+                    {!scenario&&<><Button disabled={creatingManual} onClick={()=>void createManualScenario()}>{creatingManual?'Creating manual scenario…':'Create manual 3D scenario'}</Button>
+                    {manualError&&<p role="alert">{manualError}</p>}</>}
                   </EmptyProjectStarter>
                 </div>
               )}

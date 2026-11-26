@@ -1,0 +1,158 @@
+{
+  "database": "struvocivil_roletrial_60ca99ecabd0",
+  "schema": "trial_60ca99ecabd0",
+  "roles": {
+    "migration": "sc_migration_60ca99ecabd0",
+    "runtime": "sc_runtime_60ca99ecabd0",
+    "operator": "sc_operator_60ca99ecabd0"
+  },
+  "checks": [
+    {
+      "name": "New database absent",
+      "pass": true
+    },
+    {
+      "name": "Three distinct restricted roles",
+      "pass": true
+    },
+    {
+      "name": "No granted role memberships",
+      "pass": true
+    },
+    {
+      "name": "Migration 013 created exactly four recovery tables plus synthetic identity table",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot create schema",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot alter recovery table",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot grant effective table rights",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot assume operator role",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot insert recovery admission",
+      "pass": true
+    },
+    {
+      "name": "Operator cannot create business task",
+      "pass": true
+    },
+    {
+      "name": "Operator cannot alter financial reserved amount",
+      "pass": true
+    },
+    {
+      "name": "Operator cannot assume runtime role",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot remove recovery audit",
+      "pass": true
+    },
+    {
+      "name": "No admission denies business reservation",
+      "pass": true
+    },
+    {
+      "name": "Runtime-only store cannot perform operator action",
+      "pass": true
+    },
+    {
+      "name": "Unapproved operator identity denied",
+      "pass": true
+    },
+    {
+      "name": "Operator review committed under distinct SQL login",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot update recovery admission",
+      "pass": true
+    },
+    {
+      "name": "Runtime cannot delete recovery admission",
+      "pass": true
+    },
+    {
+      "name": "Approved actor using runtime SQL login cannot operate recovery",
+      "pass": true
+    },
+    {
+      "name": "Wrong-role transaction left review unchanged",
+      "pass": true
+    },
+    {
+      "name": "Stale cooldown denies admission",
+      "pass": true
+    },
+    {
+      "name": "Wrong operator cannot admit",
+      "pass": true
+    },
+    {
+      "name": "Operator admission committed; Redis evidence mocked",
+      "pass": true
+    },
+    {
+      "name": "Runtime can create authorized reservation",
+      "pass": true
+    },
+    {
+      "name": "Duplicate retry is idempotent",
+      "pass": true
+    },
+    {
+      "name": "Foreign scope denied",
+      "pass": true
+    },
+    {
+      "name": "Other user task denied",
+      "pass": true
+    },
+    {
+      "name": "Nonapproved operator cannot review hold",
+      "pass": true
+    },
+    {
+      "name": "Runtime can settle and retain accounting",
+      "pass": true
+    },
+    {
+      "name": "Unknown usage blocks spending",
+      "pass": true
+    },
+    {
+      "name": "Operator review retains monetary hold",
+      "pass": true
+    },
+    {
+      "name": "Committed audit has review, admission and hold events",
+      "pass": true
+    },
+    {
+      "name": "Operator cannot read audit history",
+      "pass": true
+    },
+    {
+      "name": "Expired recovery epoch denies new reservation",
+      "pass": true
+    },
+    {
+      "name": "Rolled-back task is absent",
+      "pass": true
+    }
+  ],
+  "result": "PASS",
+  "redis": "MOCKED; no genuine Redis durability qualification",
+  "scope": "New disposable PostgreSQL database only; no normal application runtime"
+}

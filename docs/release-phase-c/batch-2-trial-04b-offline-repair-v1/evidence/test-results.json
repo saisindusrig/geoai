@@ -1,0 +1,164 @@
+[
+  {
+    "suite": "baseline-1100",
+    "mode": "normal",
+    "exit": 1,
+    "executions": 53,
+    "failures": 0,
+    "errors": 1,
+    "skips": 0,
+    "log": "baseline-1100-normal.log"
+  },
+  {
+    "suite": "historical-patch",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 7,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "historical-patch-normal.log"
+  },
+  {
+    "suite": "historical-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 15,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "historical-repair-normal.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-normal.log"
+  },
+  {
+    "suite": "baseline-1100",
+    "mode": "optimized",
+    "exit": 1,
+    "executions": 53,
+    "failures": 0,
+    "errors": 1,
+    "skips": 0,
+    "log": "baseline-1100-optimized.log"
+  },
+  {
+    "suite": "historical-patch",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 7,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "historical-patch-optimized.log"
+  },
+  {
+    "suite": "historical-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 15,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "historical-repair-optimized.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-optimized.log"
+  },
+  {
+    "suite": "baseline-1100",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 53,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "baseline-1100-normal-after-fixture.log",
+    "fixture": "historical repair_layout.py byte copy"
+  },
+  {
+    "suite": "baseline-1100",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 53,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "baseline-1100-optimized-after-fixture.log",
+    "fixture": "historical repair_layout.py byte copy"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-normal-final.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-optimized-final.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-normal-permission-final.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-optimized-permission-final.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-normal-receipt-final.log"
+  },
+  {
+    "suite": "focused-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "focused-repair-optimized-receipt-final.log"
+  }
+]

@@ -1,0 +1,11 @@
+[
+  "gcloud",
+  "compute",
+  "instances",
+  "delete",
+  "struvocivil-b2i-20261031-04b-r3-1400",
+  "--project=struvocivil-918c9",
+  "--zone=asia-south1-a",
+  "--delete-disks=boot",
+  "--quiet"
+]

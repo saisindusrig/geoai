@@ -1,0 +1,12 @@
+{
+  "observedAt": "2026-10-25T19:07:43.731Z",
+  "scope": "MOCKED",
+  "sceneTests": { "runner": "Vitest 3.2.6", "files": 1, "passed": 5, "failed": 0, "skipped": 0, "exitCode": 0, "durationSeconds": 6.03 },
+  "scopedApplicationTypeScript": { "exitCode": 0, "diagnostics": "none" },
+  "scopedESLint": { "exitCode": 0, "diagnostics": "none", "maxWarnings": 0 },
+  "landingDiffWhitespace": { "exitCode": 0 },
+  "nativeBuild": "BLOCKED_NOT_EXECUTED",
+  "gpu": "BLOCKED_NOT_EXECUTED",
+  "screenshots": [],
+  "limitations": "Recorded observations from this task; no GPU, production build, engineering validation or independent acceptance proof. See RESULTS.md for commands and staging limitations."
+}

@@ -1,0 +1,2054 @@
+{
+  "scope": "LOCAL_BYTES_ONLY; SIGNATURE_CRYPTOGRAPHY_NOT_RECHECKED; NATIVE_PENDING",
+  "date_ist": "2026-11-01",
+  "batch1_admission_v1_zip_sha256": "200073a52009b0fcaf9bac745dfa2c26675a3031ed424192f5e5b7a1f70980e4",
+  "wheel_lock_sha256": "288aa4e43e05779f20a59d53009dcf449b582c26f1c707d3ea54986778fd8dd1",
+  "wheel_count": 97,
+  "wheel_valid": 97,
+  "wheel_bytes": 238281804,
+  "wheels": [
+    {
+      "filename": "affine-2.4.0-py3-none-any.whl",
+      "bytes": 15662,
+      "sha256": "8a3df80e2b2378aef598a83c1392efd47967afec4242021a0b06b4c7cbc61a92",
+      "matches_record": true
+    },
+    {
+      "filename": "alembic-1.18.4-py3-none-any.whl",
+      "bytes": 263893,
+      "sha256": "a5ed4adcf6d8a4cb575f3d759f071b03cd6e5c7618eb796cb52497be25bfe19a",
+      "matches_record": true
+    },
+    {
+      "filename": "annotated_doc-0.0.4-py3-none-any.whl",
+      "bytes": 5303,
+      "sha256": "571ac1dc6991c450b25a9c2d84a3705e2ae7a53467b5d111c24fa8baabbed320",
+      "matches_record": true
+    },
+    {
+      "filename": "annotated_types-0.7.0-py3-none-any.whl",
+      "bytes": 13643,
+      "sha256": "1f02e8b43a8fbbc3f3e0d4f0f4bfc8131bcb4eebe8849b8e5c773f3a1c582a53",
+      "matches_record": true
+    },
+    {
+      "filename": "anyio-4.13.0-py3-none-any.whl",
+      "bytes": 114353,
+      "sha256": "08b310f9e24a9594186fd75b4f73f4a4152069e3853f1ed8bfbf58369f4ad708",
+      "matches_record": true
+    },
+    {
+      "filename": "arq-0.28.0-py3-none-any.whl",
+      "bytes": 26061,
+      "sha256": "b1696bf5614d60f4172a2c0cbdc177e23ba03a5eb9acc29bd8181f4ea71fff94",
+      "matches_record": true
+    },
+    {
+      "filename": "attrs-26.1.0-py3-none-any.whl",
+      "bytes": 67548,
+      "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+      "matches_record": true
+    },
+    {
+      "filename": "boto3-1.43.28-py3-none-any.whl",
+      "bytes": 140536,
+      "sha256": "4fe6df2163aea02b561eca0d685e2f41a059d71f03721a3e79c3b522e79a3b56",
+      "matches_record": true
+    },
+    {
+      "filename": "botocore-1.43.28-py3-none-any.whl",
+      "bytes": 15188401,
+      "sha256": "8147adea89b4c9324e842cd8c01ea1a0e17c92cb6ebeaa8cb774f821cb5a7629",
+      "matches_record": true
+    },
+    {
+      "filename": "cachecontrol-0.14.4-py3-none-any.whl",
+      "bytes": 22247,
+      "sha256": "b7ac014ff72ee199b5f8af1de29d60239954f223e948196fa3d84adaffc71d2b",
+      "matches_record": true
+    },
+    {
+      "filename": "certifi-2026.5.20-py3-none-any.whl",
+      "bytes": 134134,
+      "sha256": "3c52e209ba0a4ad7aebe60436a4ab349c39e1e602e8c134221e546902ad25897",
+      "matches_record": true
+    },
+    {
+      "filename": "cffi-2.0.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 219572,
+      "sha256": "3e17ed538242334bf70832644a32a7aae3d83b57567f9fd60a26257e992b79ba",
+      "matches_record": true
+    },
+    {
+      "filename": "charset_normalizer-3.4.7-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 216589,
+      "sha256": "5649fd1c7bade02f320a462fdefd0b4bd3ce036065836d4f42e0de958038e116",
+      "matches_record": true
+    },
+    {
+      "filename": "click-8.4.1-py3-none-any.whl",
+      "bytes": 116639,
+      "sha256": "482be17c6991b8c19c5429a1e995d9b0efdbb63172824c41f99965dc0ade8ec2",
+      "matches_record": true
+    },
+    {
+      "filename": "click_plugins-1.1.1.2-py2.py3-none-any.whl",
+      "bytes": 11051,
+      "sha256": "008d65743833ffc1f5417bf0e78e8d2c23aab04d9745ba817bd3e71b0feb6aa6",
+      "matches_record": true
+    },
+    {
+      "filename": "cligj-0.7.2-py3-none-any.whl",
+      "bytes": 7069,
+      "sha256": "c1ca117dbce1fe20a5809dc96f01e1c2840f6dcc939b3ddbb1111bf330ba82df",
+      "matches_record": true
+    },
+    {
+      "filename": "cryptography-48.0.1-cp311-abi3-manylinux_2_34_x86_64.whl",
+      "bytes": 4745488,
+      "sha256": "0ee6ea481db1ab889cba043ec1eda17bb9c1ea79db6722f779c3667f9f70322f",
+      "matches_record": true
+    },
+    {
+      "filename": "ecdsa-0.19.2-py2.py3-none-any.whl",
+      "bytes": 150818,
+      "sha256": "840f5dc5e375c68f36c1a7a5b9caad28f95daa65185c9253c0c08dd952bb7399",
+      "matches_record": true
+    },
+    {
+      "filename": "ezdxf-1.4.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "bytes": 5816781,
+      "sha256": "44af248af0860fe8b1a39ca40e1cd2fa8ac37b22142b14b20c6a0caf1b50f932",
+      "matches_record": true
+    },
+    {
+      "filename": "fastapi-0.136.3-py3-none-any.whl",
+      "bytes": 117481,
+      "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
+      "matches_record": true
+    },
+    {
+      "filename": "fiona-1.10.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "bytes": 17223639,
+      "sha256": "537872cbc9bda7fcdf73851c91bc5338fca2b502c4c17049ccecaa13cde1f18f",
+      "matches_record": true
+    },
+    {
+      "filename": "firebase_admin-7.7.0-py3-none-any.whl",
+      "bytes": 144495,
+      "sha256": "0a341ebbd1f80301fa11034f5e86ab0d0f00dde19253d2ee50cf98be2a7a2f33",
+      "matches_record": true
+    },
+    {
+      "filename": "fonttools-4.63.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 4999800,
+      "sha256": "58dc6bb86a78d782f00f9190ca02c119cf5bbe2807536e361e18d42019f877d8",
+      "matches_record": true
+    },
+    {
+      "filename": "geoalchemy2-0.20.0-py3-none-any.whl",
+      "bytes": 96467,
+      "sha256": "1489a1d106519542a79c97cd0b4c537d80462c353610ebc2429cf2c43daac717",
+      "matches_record": true
+    },
+    {
+      "filename": "geopandas-1.1.4-py3-none-any.whl",
+      "bytes": 343292,
+      "sha256": "1a0c459cbdb1537cd154dafe6174be20d1760844b7f1c967dc8520b180f2e773",
+      "matches_record": true
+    },
+    {
+      "filename": "google_api_core-2.43.0-py3-none-any.whl",
+      "bytes": 223488,
+      "sha256": "dd588ae9de5e372be89b87c68b1e1555fe89add1809d623182b773d14f96859a",
+      "matches_record": true
+    },
+    {
+      "filename": "google_auth-2.62.0-py3-none-any.whl",
+      "bytes": 267911,
+      "sha256": "4ff4319aeb4ad128409759d397a9fcafad126d0031d241cc0dd6b9a00b43e3f3",
+      "matches_record": true
+    },
+    {
+      "filename": "google_cloud_core-2.8.0-py3-none-any.whl",
+      "bytes": 31048,
+      "sha256": "e235b0952f7ffe7b9c71a4cf96b506d9cfb557e22557c412f0df9b7068b5d007",
+      "matches_record": true
+    },
+    {
+      "filename": "google_cloud_firestore-2.34.1-py3-none-any.whl",
+      "bytes": 443943,
+      "sha256": "6279f049336e49181e8c1d2dbf14e9c0cfb75ddf03c70971adc88fb272cdae29",
+      "matches_record": true
+    },
+    {
+      "filename": "google_cloud_storage-3.17.1-py3-none-any.whl",
+      "bytes": 345706,
+      "sha256": "287c7919d7bcda710eae6f6b60c756e89140475d9a4daec01b6174e737488ca8",
+      "matches_record": true
+    },
+    {
+      "filename": "google_crc32c-1.9.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 36347,
+      "sha256": "3abb18297d9ef0ab120531838be0e6d68c9fa876570e11c229c48f2edac23ce7",
+      "matches_record": true
+    },
+    {
+      "filename": "google_resumable_media-2.11.0-py3-none-any.whl",
+      "bytes": 81515,
+      "sha256": "f43d15e6a7f818f762eaead0f369c551f8275a4179c9d6225d0d259f49b87b5d",
+      "matches_record": true
+    },
+    {
+      "filename": "googleapis_common_protos-1.76.0-py3-none-any.whl",
+      "bytes": 307707,
+      "sha256": "59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac",
+      "matches_record": true
+    },
+    {
+      "filename": "greenlet-3.5.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 611358,
+      "sha256": "add5217d68b31130f0beca584d7fef4878327d2e31642b66618a14eef312b63b",
+      "matches_record": true
+    },
+    {
+      "filename": "grpcio-1.84.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 7121552,
+      "sha256": "474408c92b27c823ea6aab2315e2ea52d5a4e0040b37ce1e65e89d9149c48205",
+      "matches_record": true
+    },
+    {
+      "filename": "grpcio_status-1.84.1-py3-none-any.whl",
+      "bytes": 14639,
+      "sha256": "5a1455bf5b39fe2a3d09d71661e59c97622c73888ad11f13109ce82220b88218",
+      "matches_record": true
+    },
+    {
+      "filename": "h11-0.16.0-py3-none-any.whl",
+      "bytes": 37515,
+      "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+      "matches_record": true
+    },
+    {
+      "filename": "h2-4.4.1-py3-none-any.whl",
+      "bytes": 62636,
+      "sha256": "0e25f1462b23c9cb82d9eb02e28bc706dac2a68cb457c6a0d74d63c8a2a5d0e6",
+      "matches_record": true
+    },
+    {
+      "filename": "hiredis-3.4.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 313066,
+      "sha256": "452cff764acb30c106d1e33f1bdf03fa9d4a9b0a9c995d722d4d39c998b40582",
+      "matches_record": true
+    },
+    {
+      "filename": "hpack-4.2.0-py3-none-any.whl",
+      "bytes": 34246,
+      "sha256": "858ac0b02280fa582b5080d68db0899c62a80375e0e5413a74970c5e518b6986",
+      "matches_record": true
+    },
+    {
+      "filename": "httpcore-1.0.9-py3-none-any.whl",
+      "bytes": 78784,
+      "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+      "matches_record": true
+    },
+    {
+      "filename": "httptools-0.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+      "bytes": 523851,
+      "sha256": "b15fc622b0f869d19207c4089a501d9bcc63ca5e071ffdd2f03f922df882dcb2",
+      "matches_record": true
+    },
+    {
+      "filename": "httpx-0.28.1-py3-none-any.whl",
+      "bytes": 73517,
+      "sha256": "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad",
+      "matches_record": true
+    },
+    {
+      "filename": "hyperframe-6.1.0-py3-none-any.whl",
+      "bytes": 13007,
+      "sha256": "b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5",
+      "matches_record": true
+    },
+    {
+      "filename": "idna-3.18-py3-none-any.whl",
+      "bytes": 65455,
+      "sha256": "7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2",
+      "matches_record": true
+    },
+    {
+      "filename": "iniconfig-2.3.0-py3-none-any.whl",
+      "bytes": 7484,
+      "sha256": "f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12",
+      "matches_record": true
+    },
+    {
+      "filename": "jmespath-1.1.0-py3-none-any.whl",
+      "bytes": 20419,
+      "sha256": "a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64",
+      "matches_record": true
+    },
+    {
+      "filename": "laspy-2.7.0-py3-none-any.whl",
+      "bytes": 86056,
+      "sha256": "15f5344c62a1023461996bdf5d1ba5fdd813e96694a524fee712931134f3792f",
+      "matches_record": true
+    },
+    {
+      "filename": "mako-1.3.12-py3-none-any.whl",
+      "bytes": 78521,
+      "sha256": "8f61569480282dbf557145ce441e4ba888be453c30989f879f0d652e39f53ea9",
+      "matches_record": true
+    },
+    {
+      "filename": "markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 22947,
+      "sha256": "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d",
+      "matches_record": true
+    },
+    {
+      "filename": "msgpack-1.2.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 472998,
+      "sha256": "ede33b2892ceb976283e009ad12fa1834cfdf1f9c43ee9c97849fc588d00a618",
+      "matches_record": true
+    },
+    {
+      "filename": "numpy-2.4.6-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 16645538,
+      "sha256": "90f9849678c75fe7afa2d348ac842c168b0a4d3d61919687216dfc547976d853",
+      "matches_record": true
+    },
+    {
+      "filename": "opentelemetry_api-1.45.1-py3-none-any.whl",
+      "bytes": 60256,
+      "sha256": "b31553efa588ae44bc306f863c785c5333a9ecc091248c6ee68b4b6c87fdedfb",
+      "matches_record": true
+    },
+    {
+      "filename": "packaging-26.2-py3-none-any.whl",
+      "bytes": 100195,
+      "sha256": "5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e",
+      "matches_record": true
+    },
+    {
+      "filename": "pandas-3.0.3-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 10894600,
+      "sha256": "6dc0b3fd2169c9157deed50b4d519553a3655c8c6a96027136d654592be973a9",
+      "matches_record": true
+    },
+    {
+      "filename": "pillow-12.2.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 7087215,
+      "sha256": "62f5409336adb0663b7caa0da5c7d9e7bdbaae9ce761d34669420c2a801b2780",
+      "matches_record": true
+    },
+    {
+      "filename": "pluggy-1.6.0-py3-none-any.whl",
+      "bytes": 20538,
+      "sha256": "e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746",
+      "matches_record": true
+    },
+    {
+      "filename": "proto_plus-1.29.0-py3-none-any.whl",
+      "bytes": 50786,
+      "sha256": "8acd070469a7aaf43f440b022ef9757c8cac1a9f866e933f59ae98669ddc6c8b",
+      "matches_record": true
+    },
+    {
+      "filename": "protobuf-7.36.2-cp310-abi3-manylinux2014_x86_64.whl",
+      "bytes": 343223,
+      "sha256": "89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2",
+      "matches_record": true
+    },
+    {
+      "filename": "psycopg2_binary-2.9.12-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 4274917,
+      "sha256": "9fe06d93e72f1c048e731a2e3e7854a5bfaa58fc736068df90b352cefe66f03f",
+      "matches_record": true
+    },
+    {
+      "filename": "pyasn1-0.6.3-py3-none-any.whl",
+      "bytes": 83997,
+      "sha256": "a80184d120f0864a52a073acc6fc642847d0be408e7c7252f31390c0f4eadcde",
+      "matches_record": true
+    },
+    {
+      "filename": "pyasn1_modules-0.4.2-py3-none-any.whl",
+      "bytes": 181259,
+      "sha256": "29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a",
+      "matches_record": true
+    },
+    {
+      "filename": "pycparser-3.0-py3-none-any.whl",
+      "bytes": 48172,
+      "sha256": "b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992",
+      "matches_record": true
+    },
+    {
+      "filename": "pydantic-2.13.4-py3-none-any.whl",
+      "bytes": 472262,
+      "sha256": "45a282cde31d808236fd7ea9d919b128653c8b38b393d1c4ab335c62924d9aba",
+      "matches_record": true
+    },
+    {
+      "filename": "pydantic_core-2.46.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "bytes": 2094516,
+      "sha256": "926c9541b14b12b1681dca8a0b75feb510b06c6341b70a8e500c2fdcff837cce",
+      "matches_record": true
+    },
+    {
+      "filename": "pydantic_settings-2.14.1-py3-none-any.whl",
+      "bytes": 60964,
+      "sha256": "6e3c7edfd8277687cdc598f56e5cff0e9bfff0910a3749deaa8d4401c3a2b9de",
+      "matches_record": true
+    },
+    {
+      "filename": "pygments-2.20.0-py3-none-any.whl",
+      "bytes": 1231151,
+      "sha256": "81a9e26dd42fd28a23a2d169d86d7ac03b46e2f8b59ed4698fb4785f946d0176",
+      "matches_record": true
+    },
+    {
+      "filename": "pyjwt-2.13.0-py3-none-any.whl",
+      "bytes": 31274,
+      "sha256": "66adcc2aff09b3f1bbd95fc1e1577df8ac8723c978552fd43304c8a290ac5728",
+      "matches_record": true
+    },
+    {
+      "filename": "pyogrio-0.13.0-cp311-abi3-manylinux_2_28_x86_64.whl",
+      "bytes": 33334097,
+      "sha256": "220a988ce2a26591d6db5c775b07289d4f54cabdf274cc048f0e17a0b9d5be14",
+      "matches_record": true
+    },
+    {
+      "filename": "pyparsing-3.3.2-py3-none-any.whl",
+      "bytes": 122781,
+      "sha256": "850ba148bd908d7e2411587e247a1e4f0327839c40e2e5e6d05a007ecc69911d",
+      "matches_record": true
+    },
+    {
+      "filename": "pyproj-3.7.2-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "bytes": 9552797,
+      "sha256": "1edc34266c0c23ced85f95a1ee8b47c9035eae6aca5b6b340327250e8e281630",
+      "matches_record": true
+    },
+    {
+      "filename": "pytest-9.0.3-py3-none-any.whl",
+      "bytes": 375249,
+      "sha256": "2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9",
+      "matches_record": true
+    },
+    {
+      "filename": "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "bytes": 229892,
+      "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427",
+      "matches_record": true
+    },
+    {
+      "filename": "python_dotenv-1.2.2-py3-none-any.whl",
+      "bytes": 22101,
+      "sha256": "1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a",
+      "matches_record": true
+    },
+    {
+      "filename": "python_jose-3.5.0-py2.py3-none-any.whl",
+      "bytes": 34624,
+      "sha256": "abd1202f23d34dfad2c3d28cb8617b90acf34132c7afd60abd0b0b7d3cb55771",
+      "matches_record": true
+    },
+    {
+      "filename": "python_multipart-0.0.32-py3-none-any.whl",
+      "bytes": 30042,
+      "sha256": "ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23",
+      "matches_record": true
+    },
+    {
+      "filename": "pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 807870,
+      "sha256": "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
+      "matches_record": true
+    },
+    {
+      "filename": "rasterio-1.5.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "bytes": 37634010,
+      "sha256": "26dbcffcf0d01fc121cbb92186bc1cb78e16efe62b17be45ad7494446b325cf8",
+      "matches_record": true
+    },
+    {
+      "filename": "redis-5.3.1-py3-none-any.whl",
+      "bytes": 272833,
+      "sha256": "dc1909bd24669cc31b5f67a039700b16ec30571096c5f1f0d9d2324bff31af97",
+      "matches_record": true
+    },
+    {
+      "filename": "reportlab-4.5.1-py3-none-any.whl",
+      "bytes": 1957812,
+      "sha256": "06fce8cb56c83307cfa4909cdf4e6a2ddbb44e5d6ef4d2edca896d7e9769f091",
+      "matches_record": true
+    },
+    {
+      "filename": "requests-2.34.2-py3-none-any.whl",
+      "bytes": 73075,
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+      "matches_record": true
+    },
+    {
+      "filename": "rsa-4.9.1-py3-none-any.whl",
+      "bytes": 34696,
+      "sha256": "68635866661c6836b8d39430f97a996acbd61bfa49406748ea243539fe239762",
+      "matches_record": true
+    },
+    {
+      "filename": "s3transfer-0.18.0-py3-none-any.whl",
+      "bytes": 88572,
+      "sha256": "239c13b09e65ad0346e1be7348b8a202dcad44ac7ea7c6eb858fc881dce739b6",
+      "matches_record": true
+    },
+    {
+      "filename": "scipy-1.17.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 35235890,
+      "sha256": "02ae3b274fde71c5e92ac4d54bc06c42d80e399fec704383dcd99b301df37458",
+      "matches_record": true
+    },
+    {
+      "filename": "sentry_sdk-2.64.0-py3-none-any.whl",
+      "bytes": 498901,
+      "sha256": "715ea91ca860a819e8d8a50a7bde3a80d0df3b4ed7b6660a20fb9a2d084188f1",
+      "matches_record": true
+    },
+    {
+      "filename": "shapely-2.1.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 3099844,
+      "sha256": "1e7d4d7ad262a48bb44277ca12c7c78cb1b0f56b32c10734ec9a1d30c0b0c54b",
+      "matches_record": true
+    },
+    {
+      "filename": "six-1.17.0-py2.py3-none-any.whl",
+      "bytes": 11050,
+      "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+      "matches_record": true
+    },
+    {
+      "filename": "sqlalchemy-2.0.50-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 3357994,
+      "sha256": "110fdac56ace278949f00de805edacbd6141e382d992f9ba28238b3a0827a600",
+      "matches_record": true
+    },
+    {
+      "filename": "starlette-1.3.0-py3-none-any.whl",
+      "bytes": 73492,
+      "sha256": "ff4ca1bc23de6a45cdfbbeb9b3caaea524c9221cdd8a6684ad7a4f651a83890b",
+      "matches_record": true
+    },
+    {
+      "filename": "trimesh-4.12.2-py3-none-any.whl",
+      "bytes": 741043,
+      "sha256": "b5b5afa63c5272345f2858f7676bc8c217dc8a89f4fadf6193fe10a81b5ff2aa",
+      "matches_record": true
+    },
+    {
+      "filename": "typing_extensions-4.15.0-py3-none-any.whl",
+      "bytes": 44614,
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "matches_record": true
+    },
+    {
+      "filename": "typing_inspection-0.4.2-py3-none-any.whl",
+      "bytes": 14611,
+      "sha256": "4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7",
+      "matches_record": true
+    },
+    {
+      "filename": "urllib3-2.7.0-py3-none-any.whl",
+      "bytes": 131087,
+      "sha256": "9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897",
+      "matches_record": true
+    },
+    {
+      "filename": "uvicorn-0.49.0-py3-none-any.whl",
+      "bytes": 71376,
+      "sha256": "ba3d14c3ee7e41c6c654c46c9eb489d33213cdd30aa1696eab1374337c13f68f",
+      "matches_record": true
+    },
+    {
+      "filename": "uvloop-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 4532597,
+      "sha256": "090865d8ce7a03986755a3ce711b7dd0d4b44eb14ab74368b717f3fad1180208",
+      "matches_record": true
+    },
+    {
+      "filename": "watchfiles-1.2.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "bytes": 456398,
+      "sha256": "e53a384f76b631c3ae5334ce6a52f0baa3a911eb94a4eac7f160079868b716d5",
+      "matches_record": true
+    },
+    {
+      "filename": "websockets-16.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+      "bytes": 184915,
+      "sha256": "9b5aca38b67492ef518a8ab76851862488a478602229112c4b0d58d63a7a4d5c",
+      "matches_record": true
+    }
+  ],
+  "npm_cache": {
+    "locked_records": 919,
+    "present_valid": 796,
+    "missing_count": 123,
+    "corrupt": [],
+    "missing_records": [
+      {
+        "name": "node_modules/@esbuild/aix-ppc64",
+        "version": "0.27.7",
+        "os": [
+          "aix"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/android-arm",
+        "version": "0.27.7",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/android-arm64",
+        "version": "0.27.7",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/android-x64",
+        "version": "0.27.7",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/darwin-arm64",
+        "version": "0.27.7",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/darwin-x64",
+        "version": "0.27.7",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/freebsd-arm64",
+        "version": "0.27.7",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/freebsd-x64",
+        "version": "0.27.7",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-arm",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-arm64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-ia32",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ia32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-loong64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "loong64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-mips64el",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "mips64el"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-ppc64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-riscv64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-s390x",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "s390x"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/linux-x64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/netbsd-arm64",
+        "version": "0.27.7",
+        "os": [
+          "netbsd"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/netbsd-x64",
+        "version": "0.27.7",
+        "os": [
+          "netbsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/openbsd-arm64",
+        "version": "0.27.7",
+        "os": [
+          "openbsd"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/openbsd-x64",
+        "version": "0.27.7",
+        "os": [
+          "openbsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/openharmony-arm64",
+        "version": "0.27.7",
+        "os": [
+          "openharmony"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/sunos-x64",
+        "version": "0.27.7",
+        "os": [
+          "sunos"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/win32-arm64",
+        "version": "0.27.7",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@esbuild/win32-ia32",
+        "version": "0.27.7",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "ia32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-darwin-arm64",
+        "version": "0.35.5",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-darwin-x64",
+        "version": "0.35.5",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-freebsd-wasm32",
+        "version": "0.35.5",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": null,
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-darwin-arm64",
+        "version": "1.3.4",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-darwin-x64",
+        "version": "1.3.4",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-arm",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-arm64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-ppc64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-riscv64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-s390x",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "s390x"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-x64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linuxmusl-arm64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linuxmusl-x64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-arm",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-arm64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-ppc64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-riscv64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-s390x",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "s390x"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-x64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linuxmusl-arm64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linuxmusl-x64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-webcontainers-wasm32",
+        "version": "0.35.5",
+        "os": null,
+        "cpu": [
+          "wasm32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-win32-arm64",
+        "version": "0.35.5",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-win32-ia32",
+        "version": "0.35.5",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "ia32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-darwin-arm64",
+        "version": "16.4.2",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-darwin-x64",
+        "version": "16.4.2",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-linux-arm64-gnu",
+        "version": "16.4.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-linux-arm64-musl",
+        "version": "16.4.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-linux-x64-gnu",
+        "version": "16.4.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-linux-x64-musl",
+        "version": "16.4.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-win32-arm64-msvc",
+        "version": "16.4.2",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-android-arm-eabi",
+        "version": "4.62.0",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-android-arm64",
+        "version": "4.62.0",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-darwin-arm64",
+        "version": "4.62.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-darwin-x64",
+        "version": "4.62.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-freebsd-arm64",
+        "version": "4.62.0",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-freebsd-x64",
+        "version": "4.62.0",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-arm-gnueabihf",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-arm-musleabihf",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-arm64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-arm64-musl",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-loong64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "loong64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-loong64-musl",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "loong64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-ppc64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-ppc64-musl",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-riscv64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-riscv64-musl",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-s390x-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "s390x"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-x64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-x64-musl",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-openbsd-x64",
+        "version": "4.62.0",
+        "os": [
+          "openbsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-openharmony-arm64",
+        "version": "4.62.0",
+        "os": [
+          "openharmony"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-win32-arm64-msvc",
+        "version": "4.62.0",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-win32-ia32-msvc",
+        "version": "4.62.0",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "ia32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-android-arm64",
+        "version": "4.3.0",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-darwin-arm64",
+        "version": "4.3.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-darwin-x64",
+        "version": "4.3.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-freebsd-x64",
+        "version": "4.3.0",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-arm-gnueabihf",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-arm64-gnu",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-arm64-musl",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-x64-gnu",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-x64-musl",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-wasm32-wasi",
+        "version": "4.3.0",
+        "os": null,
+        "cpu": [
+          "wasm32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-win32-arm64-msvc",
+        "version": "4.3.0",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-android-arm-eabi",
+        "version": "1.12.2",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-android-arm64",
+        "version": "1.12.2",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-darwin-arm64",
+        "version": "1.12.2",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-darwin-x64",
+        "version": "1.12.2",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-freebsd-x64",
+        "version": "1.12.2",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-arm-gnueabihf",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-arm-musleabihf",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-arm64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-arm64-musl",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-loong64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "loong64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-loong64-musl",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "loong64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-ppc64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "ppc64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-riscv64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-riscv64-musl",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "riscv64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-s390x-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "s390x"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-x64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-x64-musl",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-openharmony-arm64",
+        "version": "1.12.2",
+        "os": [
+          "openharmony"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-wasm32-wasi",
+        "version": "1.12.2",
+        "os": null,
+        "cpu": [
+          "wasm32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-win32-arm64-msvc",
+        "version": "1.12.2",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-win32-ia32-msvc",
+        "version": "1.12.2",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "ia32"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/fsevents",
+        "version": "2.3.3",
+        "os": [
+          "darwin"
+        ],
+        "cpu": null,
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-android-arm64",
+        "version": "1.32.0",
+        "os": [
+          "android"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-darwin-arm64",
+        "version": "1.32.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-darwin-x64",
+        "version": "1.32.0",
+        "os": [
+          "darwin"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-freebsd-x64",
+        "version": "1.32.0",
+        "os": [
+          "freebsd"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-arm-gnueabihf",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-arm64-gnu",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-arm64-musl",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-x64-gnu",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-x64-musl",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-win32-arm64-msvc",
+        "version": "1.32.0",
+        "os": [
+          "win32"
+        ],
+        "cpu": [
+          "arm64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/playwright/node_modules/fsevents",
+        "version": "2.3.2",
+        "os": [
+          "darwin"
+        ],
+        "cpu": null,
+        "optional": true
+      }
+    ],
+    "linux_amd64_glibc_missing": [
+      {
+        "name": "node_modules/@esbuild/linux-x64",
+        "version": "0.27.7",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-libvips-linux-x64",
+        "version": "1.3.4",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@img/sharp-linux-x64",
+        "version": "0.35.5",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@next/swc-linux-x64-gnu",
+        "version": "16.4.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@rollup/rollup-linux-x64-gnu",
+        "version": "4.62.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@tailwindcss/oxide-linux-x64-gnu",
+        "version": "4.3.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/@unrs/resolver-binding-linux-x64-gnu",
+        "version": "1.12.2",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      },
+      {
+        "name": "node_modules/lightningcss-linux-x64-gnu",
+        "version": "1.32.0",
+        "os": [
+          "linux"
+        ],
+        "cpu": [
+          "x64"
+        ],
+        "optional": true
+      }
+    ]
+  },
+  "offline_os_archive": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-noble-amd64-offline.tar.gz",
+    "sha256": "b4893cd2b342baa0f59f38d7ca4cc3845d6324ef6bca022223468b12331c4937",
+    "internal_sha256sum_rows_valid": "325/325",
+    "deb_index_records_match": "277/277",
+    "package_indexes_match_inrelease_hashes": "15/15",
+    "inrelease_signatures": "historical gpgv logs only; current Windows Git gpgv failed"
+  },
+  "frontend_toolchain": {
+    "ci_node_major": "20",
+    "local_node": "22.18.0",
+    "local_npm": "10.9.3",
+    "lock_min_node": "24.12.0",
+    "exact_node_pin": null,
+    "exact_npm_pin": null,
+    "playwright_test": "1.61.1",
+    "chromium_reference_version": "149.0.7827.55",
+    "chromium_reference_revision": "1228",
+    "chromium_reference_binary_present": false,
+    "playwright_browser_metadata_sha256": "ee39bc924bc3d1bd895626c2910f1292d109bbfeeb5abd113acb45e1951cc942",
+    "browser_metadata_source": "SRI-verified cached playwright-core 1.61.1 npm tarball"
+  }
+}

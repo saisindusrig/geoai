@@ -1,0 +1,64 @@
+{
+  "selected_files": 37,
+  "changed_selected_files": [
+    "backend/app/services/storage.py",
+    "backend/dev.db",
+    "backend/app/services/rate_limit.py",
+    "backend/app/core/infrastructure.py",
+    "backend/app/api/routes/files.py",
+    "scripts/run_gate2p_checks.py"
+  ],
+  "unchanged_selected_files": 31,
+  "preservation_status": "EXCEPTION_UNRESOLVED_ORIGINAL_DEV_DB_HASH_CHANGE",
+  "protected_comparison": {
+    "run-website.bat": true,
+    "start-copilot-review.ps1": true,
+    "start-fresh-preview.ps1": true,
+    "backend/dev.db": false,
+    "backend/planning.db": true,
+    "backend/assistant-history.db": true,
+    ".fresh-local/gate2k/application.db": true,
+    ".fresh-local/gate2k/assistant-history.db": true,
+    "backend/app/services/design/engineering_codes.py": true,
+    "backend/app/services/design/foundation_system.py": true
+  },
+  "original_databases_queried": false,
+  "dev_db_before": "95f74aaf97a357d7a8df10609ee6e7b02d79c180b7d18caf93dec73a21e110e5",
+  "dev_db_after": "1ba0d312a07dcb9c83fee680b41309ca04ce80fcedd7a175b8beb955dee7a6b0",
+  "dev_db_size": 53878784,
+  "dev_db_modified_utc": "2026-10-24T13:10:54.212050+00:00",
+  "fresh_database_hashes_unchanged": true,
+  "fresh_private_files": 0,
+  "workspace_history_present": false,
+  "source_files_compiled_without_import_or_pyc": [
+    "backend/app/db/readiness.py",
+    "backend/app/services/private_gcs.py",
+    "backend/app/services/shared_limiter.py",
+    "backend/app/core/infrastructure.py",
+    "backend/app/api/routes/files.py",
+    "backend/app/services/storage.py",
+    "backend/app/services/rate_limit.py",
+    "scripts/run_gate2p_checks.py",
+    "backend/startup_tests/test_infrastructure_readiness.py"
+  ],
+  "packages": {
+    "google-cloud-storage": "3.17.1",
+    "redis": "5.3.1",
+    "SQLAlchemy": "2.0.50",
+    "alembic": "1.18.4"
+  },
+  "last_completed_tests": 337,
+  "last_completed_log": "focused-checks-complete.log",
+  "final_sqlite_guard_and_new_test": "SYNTAX_CHECKED_NOT_EXECUTED_AUTO_REVIEW_REJECTION",
+  "actual_cloud_qualification": false,
+  "dev_db_repeated_hash": "1ba0d312a07dcb9c83fee680b41309ca04ce80fcedd7a175b8beb955dee7a6b0",
+  "reports_checked": [
+    "RESULTS.md",
+    "POSTGRES-POSTGIS-READINESS.md",
+    "PRIVATE-STORAGE-READINESS.md",
+    "RATE-LIMITER-READINESS.md",
+    "TEST-EVIDENCE.md",
+    "CLOUD-APPROVAL-BLOCKERS.md"
+  ],
+  "final_verification": "BLOCKED_PENDING_PRESERVATION_INVESTIGATION_AND_AUTHORIZED_TEST_RERUN"
+}

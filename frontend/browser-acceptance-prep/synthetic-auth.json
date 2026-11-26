@@ -1,0 +1,12 @@
+{
+  "mode": "fresh_preview",
+  "password_login_allowed": false,
+  "registration_allowed": false,
+  "firebase_project_id": null,
+  "firebase": {
+    "enabled": false,
+    "ready": false,
+    "code": "SYNTHETIC_BROWSER_ACCEPTANCE_DISABLED",
+    "message": "Synthetic homepage observation only. Authentication is disabled; no identity or account access is granted."
+  }
+}

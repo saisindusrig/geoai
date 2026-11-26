@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment, require_development
 from app.db.models import Base, ProjectTemplate, RateItem, User
 from app.db.session import IS_POSTGRES, SessionLocal, engine
 
@@ -60,6 +61,7 @@ DEFAULT_TEMPLATES = [
 
 def _migrate_sqlite_schema() -> None:
     """Add columns/tables missing from older SQLite dev databases."""
+    require_development(settings)
     if IS_POSTGRES:
         return
     with engine.connect() as conn:
@@ -114,6 +116,7 @@ def _migrate_sqlite_schema() -> None:
 
 def _seed_dev_user(db: Session) -> None:
     """Local dev only — production users register via /api/auth/register."""
+    require_development(settings)
     if db.query(User).count() == 0:
         db.add(User(id=1, name="Dev User", email="dev@example.com", role="admin", plan="admin"))
         db.flush()
@@ -128,11 +131,33 @@ def _seed_dev_user(db: Session) -> None:
 
 
 def init_db() -> None:
-    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+    if settings.LOCAL_SYNTHETIC_DATA_ROOT:
+        if IS_POSTGRES:
+            from alembic.config import Config
+            from alembic.script import ScriptDirectory
+            from app.core.config import BACKEND_DIR
+            from app.db.readiness import schema_contract_errors
+            from pathlib import Path
+            migration_config=Config()
+            migration_config.set_main_option('script_location',str(BACKEND_DIR/'alembic'))
+            heads=set(ScriptDirectory.from_config(migration_config).get_heads())
+            expected='struvocivil_'+Path(settings.LOCAL_SYNTHETIC_DATA_ROOT).name.removeprefix('synthetic_')
+            with engine.connect() as connection:
+                errors=schema_contract_errors(connection,Base.metadata,expected,heads)
+            if errors:raise RuntimeError('Disposable PostgreSQL migrations/schema not current; no startup DDL or seeding.')
+            return
+        # A new disposable SQLite development schema, not a PG migration or
+        # protected deployment. Existing metadata events install immutable and
+        # cross-project guards. No demo users/projects/history are seeded.
+        require_development(settings)
+        Base.metadata.create_all(bind=engine)
+        return
+    if is_secure_environment(settings.ENVIRONMENT):
         from app.core.infrastructure import database_status
         status = database_status()
-        if status["status"] != "AVAILABLE" or status["schema"] != "CURRENT" or not status["postgis"]:
-            raise RuntimeError("Production database/PostGIS/schema is not ready; run audited Alembic migrations before startup.")
+        if (not IS_POSTGRES or status["status"] != "AVAILABLE" or status["schema"] != "CURRENT"
+                or not status["postgis"] or status.get('identity_links_schema') != 'PRESENT'):
+            raise RuntimeError("Protected database/PostGIS/migration/identity schema is not ready; run reviewed provisioning before startup.")
         return
     if IS_POSTGRES:
         # Create newly introduced tables before adding a foreign-key column on

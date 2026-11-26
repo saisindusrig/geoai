@@ -1,0 +1,16 @@
+[
+  "gcloud",
+  "compute",
+  "firewall-rules",
+  "create",
+  "struvocivil-b2i-20261030-04b-r2-1400-deny-in",
+  "--project=struvocivil-918c9",
+  "--network=default",
+  "--direction=INGRESS",
+  "--action=DENY",
+  "--rules=all",
+  "--source-ranges=0.0.0.0/0",
+  "--target-tags=struvocivil-b2i-20261030-04b-r2-1400",
+  "--priority=900",
+  "--quiet"
+]

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { SCENE } from "./scene-theme";
 import { alignmentZ, bridgeGrade, roadGrade, roadZ, terrainHeight } from "./engineeringSite";
 
 type Point = [number, number, number];
@@ -59,7 +60,7 @@ export function BridgeStructure() {
     }
     return items;
   },[]);
-  return <group><Members items={steel} color="#8e9da0" metalness={.6}/><Members items={concrete} color="#808b81"/><Members items={lights} color="#c7cfbd" metalness={.4}/></group>;
+  return <group><Members items={steel} color={SCENE.steel} metalness={.6}/><Members items={concrete} color={SCENE.concrete}/><Members items={lights} color={SCENE.steel} metalness={.4}/></group>;
 }
 
 export function RoadStructure() {
@@ -83,7 +84,7 @@ export function RoadStructure() {
     }
     return items;
   },[]);
-  return <group><Members items={details.rails} color="#a5ada9" metalness={.65}/><Members items={details.drains} color="#6c7977"/><Members items={details.markers} color="#e0ddc4"/><Members items={lights} color="#c7cfbd" metalness={.4}/></group>;
+  return <group><Members items={details.rails} color={SCENE.steel} metalness={.65}/><Members items={details.drains} color={SCENE.footing}/><Members items={details.markers} color={SCENE.concreteEdge}/><Members items={lights} color={SCENE.steel} metalness={.4}/></group>;
 }
 
 export function PipelineStructure() {
@@ -97,11 +98,11 @@ export function PipelineStructure() {
     items.push({center:[-16.3,terrainHeight(-16.3,alignmentZ(-16.3))+.08,alignmentZ(-16.3)],size:[.5,.32,.7]},{center:[16.3,terrainHeight(16.3,alignmentZ(16.3))+.08,alignmentZ(16.3)],size:[.5,.32,.7]});
     return items;
   },[]);
-  return <group><Members items={supports} color="#828d83"/>{Array.from({length:33},(_,i)=>i-16).map(x=>{
+  return <group><Members items={supports} color={SCENE.concrete}/>{Array.from({length:33},(_,i)=>i-16).map(x=>{
     const z=alignmentZ(x),y=terrainHeight(x,z)+.16;
     const tangent=new THREE.Vector3(.02,terrainHeight(x+.01,alignmentZ(x+.01))-terrainHeight(x-.01,alignmentZ(x-.01)),alignmentZ(x+.01)-alignmentZ(x-.01)).normalize();
     const quaternion=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),tangent);
-    return <group key={x} position={[x,y,z]} quaternion={quaternion}><mesh><torusGeometry args={[.052,.012,6,12]}/><meshStandardMaterial color="#6d8184" metalness={.65} roughness={.5}/></mesh></group>;
+    return <group key={x} position={[x,y,z]} quaternion={quaternion}><mesh><torusGeometry args={[.052,.012,6,12]}/><meshStandardMaterial color={SCENE.steel} metalness={.65} roughness={.5}/></mesh></group>;
   })}</group>;
 }
 
@@ -124,5 +125,5 @@ export function DamStructure() {
     for(const x of [-3,0,3]){metal.push({center:[x,3.15,0],size:[.07,1.15,.07]});metal.push(beam([x,3.7,0],[x,3.7,-.9],.045));}
     return {concrete,metal,chutes};
   },[]);
-  return <group><Members items={details.concrete} color="#bbc0b2"/><Members items={details.metal} color="#687c7d" metalness={.7}/><Members items={details.chutes} color="#718c90" metalness={.35}/></group>;
+  return <group><Members items={details.concrete} color={SCENE.concrete}/><Members items={details.metal} color={SCENE.steel} metalness={.7}/><Members items={details.chutes} color={SCENE.teal} metalness={.35}/></group>;
 }

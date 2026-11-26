@@ -1,0 +1,10 @@
+{
+  "status": "PASS_LOCAL_INTEGRITY",
+  "entry_count": 123,
+  "transfer_payload_bytes": 743454720,
+  "transfer_payload_sha256": "51d5a4068dcf62622b8788a5e3a726bdc5a5fc823f27ae04a1fef3f4295a17c4",
+  "source_entries": 121,
+  "linux_execution": "PENDING",
+  "complete_prerequisites": "BLOCKED",
+  "free_local_bytes": 83462078464
+}

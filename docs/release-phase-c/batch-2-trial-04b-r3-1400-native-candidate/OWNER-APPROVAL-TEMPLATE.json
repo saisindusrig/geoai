@@ -1,0 +1,14 @@
+{
+  "decision": "PENDING",
+  "schedule_sha256": "0fcc9569eedcb04b64e9b911b03092ba74da6ab7fb36b15e8355ca197d10607c",
+  "max_gross_inr": 500,
+  "tax_estimate_provisional": true,
+  "sole_operator_manual_cleanup": true,
+  "no_cloud_auto_delete": true,
+  "scopes": [
+    "firewall_creation",
+    "paid_vm_creation",
+    "native_apt_simulation_only",
+    "acl_install_if_required"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": "batch1-admission-v1",
+  "status": "LOCAL_STATIC_ONLY",
+  "historical_source_sha256": "23a3a9c91bb85b11d8e3259ebc11c8d2e85bbc64ada694bf497598f54772be1e",
+  "historical_manifest_sha256": "cce35b53044a691d921d2519dc70056a41bb09eb938545d63eb0a97c011328fd",
+  "wheel_lock_sha256": "288aa4e43e05779f20a59d53009dcf449b582c26f1c707d3ea54986778fd8dd1",
+  "native_audit_sha256": "64f452b4d344e2d7cdb1b0d6ffde642c286b39c9986b0c6a45a8a8ffa7f50eb7",
+  "harness_selection": "authenticated archive plus five live safety revisions, owned_process and strict wrapper",
+  "application": {
+    "archive": "application-source-v1.tar.gz",
+    "sha256": "c33c2dbb6127d58539767e732aeaa167b2547cbc5fd59bd12b4c868d836bac7a",
+    "manifest_member": "qualification/source-manifest.json",
+    "manifest_sha256": "31bbbe5b11177c9ab657744d3d1147e39629d9f7020554044222460167770bde"
+  },
+  "frontend": {
+    "archive": "frontend-source-v1.tar.gz",
+    "sha256": "d12bcbcce6dec0ebdd57dd80088fea67271fdf8d2b07e9109569d8032c7962dd",
+    "manifest_member": "frontend/ADMISSION-MANIFEST.json",
+    "manifest_sha256": "047b1edd61fe96ac071ccde54ef9a413765ad6f97d52d4bf843a4796f1a96536",
+    "members": 776,
+    "metadata_sha256": "8f8081a686fcb7cea09633e9de0c766de64139d6759370cdc79f88ac16e3c579"
+  },
+  "native_runtime": "PENDING_GENUINE_UBUNTU",
+  "seven_suites": "PENDING_GENUINE_UBUNTU"
+}

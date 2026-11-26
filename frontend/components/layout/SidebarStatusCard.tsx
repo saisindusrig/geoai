@@ -56,7 +56,7 @@ export function SidebarStatChip({
       <div
         className={cn(
           "text-[10px] font-semibold mt-0.5 truncate",
-          ok ? "text-[#4ADE80]" : "text-muted-foreground",
+          ok ? "text-success" : "text-muted-foreground",
         )}
       >
         {ok ? readyLabel : pendingLabel}

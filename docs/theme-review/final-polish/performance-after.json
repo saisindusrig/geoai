@@ -1,0 +1,8 @@
+{
+  "frames": 120,
+  "durationMs": 666.8000000000002,
+  "meanMs": 5.556666666666668,
+  "p95Ms": 5.699999999999818,
+  "countedDrawCalls": 33154,
+  "contextLost": false
+}

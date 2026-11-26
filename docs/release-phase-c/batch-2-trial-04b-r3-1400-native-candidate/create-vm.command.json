@@ -1,0 +1,23 @@
+[
+  "gcloud",
+  "compute",
+  "instances",
+  "create",
+  "struvocivil-b2i-20261031-04b-r3-1400",
+  "--project=struvocivil-918c9",
+  "--zone=asia-south1-a",
+  "--machine-type=e2-standard-8",
+  "--subnet=default",
+  "--no-address",
+  "--stack-type=IPV4_ONLY",
+  "--no-service-account",
+  "--no-scopes",
+  "--tags=struvocivil-b2i-20261031-04b-r3-1400",
+  "--metadata=enable-oslogin=TRUE,block-project-ssh-keys=TRUE",
+  "--shielded-secure-boot",
+  "--shielded-vtpm",
+  "--shielded-integrity-monitoring",
+  "--no-restart-on-failure",
+  "--create-disk=name=struvocivil-b2i-20261031-04b-r3-1400-boot,boot=yes,auto-delete=yes,image=ubuntu-2404-noble-amd64-v20261024,image-project=ubuntu-os-cloud,size=100GB,type=pd-balanced",
+  "--quiet"
+]

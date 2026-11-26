@@ -1,12 +1,19 @@
 # env / secrets
 .env
+.env.*
 .env.local
 .env.*.local
 frontend/.env.local
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
 
 # python
 __pycache__/
 *.py[cod]
+.venv/
+venv/
 .venv*/
 venv*/
 .pytest_cache/
@@ -17,6 +24,9 @@ htmlcov/
 .pytest_cache/
 
 # local database / storage
+*.db
+*.sqlite
+*.sqlite3
 backend/*.db
 backend/dev.db
 backend/*.sqlite
@@ -44,6 +54,10 @@ frontend/playwright/.cache/
 .netlify/
 .DS_Store
 *.log
+*.tar.gz
+*.tar
+*.zip
+*.glb
 
 # Regenerable tooling and verification output
 /backend/.venv-civicspan/
@@ -83,6 +97,11 @@ frontend/playwright/.cache/
 
 # Local validation runtimes and temporary test workspaces
 .local-tooling/
+/.local-development/
+/.cleanup-review/
+/.fresh-local/
+/.local-preview/
+/qualification-scratch/
 /pytest-of-*/
 /struvocivil-gate*/
 /docs/**/*.db

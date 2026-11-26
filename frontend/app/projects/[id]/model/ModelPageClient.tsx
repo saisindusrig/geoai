@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -134,6 +135,13 @@ export default function ModelViewerPage() {
 
   if (loading) return <ProjectLoading message="Loading 3D model…" />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
+  if (process.env.NEXT_PUBLIC_LOCAL_SYNTHETIC === "true") return (
+    <div className="flex flex-1 items-center justify-center p-6"><Card className="max-w-lg space-y-4 p-6">
+      <h1 className="text-xl font-semibold">Standalone globe viewer unavailable</h1>
+      <p role="status" className="text-sm text-muted-foreground">This legacy Cesium viewer is not qualified in the local configuration. The project workspace provides the working 3D model editor, selection, layers, revision history and explicit Save. Your saved model is unchanged.</p>
+      <Link className="inline-flex rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" href={`/projects/${projectId}/workspace`}>Open project 3D workspace</Link>
+    </Card></div>
+  );
 
   const center: [number, number] = [project.center_lng ?? 77.5946, project.center_lat ?? 12.9716];
   const hasModel = !!modelFile?.file_url;
@@ -204,7 +212,7 @@ export default function ModelViewerPage() {
                 <Box className="h-12 w-12 text-primary/50 mx-auto mb-4" />
                 <p className="font-semibold text-base mb-2">No 3D model generated</p>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Run AI Design Studio to produce a conceptual GLB model for BIM inspection.
+                  Create or edit supported geometry in the workspace and explicitly save a model revision. AI generation is optional.
                 </p>
                 <Badge variant="warning">Preliminary visualization</Badge>
               </Card>

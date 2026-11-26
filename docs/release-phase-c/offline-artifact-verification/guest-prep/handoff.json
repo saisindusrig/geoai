@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "status": "IMPLEMENTED_SOURCE_ONLY_NOT_EXECUTED_OR_ACCEPTED",
+  "newSourcePurpose": {
+    "fixture-models.mjs": "Pure deterministic factories for nine manufactured display/type fixtures; no source/data reads",
+    "fixture-assertions.mjs": "Separately specified ID, finite geometry, topology, cardinality and declared arithmetic assertions; no solver or app import",
+    "generate-fixtures.mjs": "Approval-gated exclusive guest output, validates before payload writes, separate provenance; never installs fixtures",
+    "guest-guard.mjs": "Exact runtime/guest path/source hashes and explicit independent approval gates; not OS isolation",
+    "synthetic-gateway.mjs": "Loopback disabled public auth-config only; safe bounded deny logging, no forwarding",
+    "verify-denials.mjs": "Reads approved gateway evidence; positive/public, unknown GET and POST denial assertions, no probes",
+    "passive-homepage.mjs": "Future desktop observation source; explicit browser/static URL admission, no actions; requires real build and isolation approval",
+    "Invoke-Guest.ps1": "Guest-only source for native prerequisites, pinned shim, catalogue/Next generation through unchanged build and bounded CLI operations",
+    "rc-flexure.schema.json": "Proposed schema for directly observed UI inputs; replacement blocked",
+    "approval.template.json": "Expired deny-all reviewer template; never self-approve"
+  },
+  "outputCompatibility": {
+    "legacyFixtures": "Nine guest payload names retained only for source/test import compatibility. No originals read or reconstructed. Literal legacy project/revision numbers are isolated branch values, never API authority.",
+    "legacyVerifiedLabels": "Some legacy consumers require VERIFIED to render. Every output has separate mandatory provenance marking manufactured display data, not engineering verification.",
+    "engineeringCalculations": "NONE. Numeric fields and residuals are manufactured display data; only elementary fixture geometry/topology and declared arithmetic are constructed.",
+    "assertionsExecuted": false,
+    "applicationRegressionsExecuted": false,
+    "consumerCompatibilityAccepted": false,
+    "knownLimits": [
+      "Full application/TypeScript/legacy-test compatibility cannot be claimed without permitted guest execution",
+      "RC original-only or backend-required keys are unknown; no RC fixture produced",
+      "Native PE trust/loader dependencies need independent guest acceptance",
+      "Next typegen CLI requires explicit source/command review; normal build remains unchanged",
+      "Static URL manifest must be produced/reviewed from actual guest build; no broad browser allowlist",
+      "Process output/time/main-memory bounds do not enforce total-tree memory or OS network restrictions",
+      "Approval JSON is a reviewer-controlled attestation, not a cryptographic identity certificate"
+    ]
+  },
+  "futureGuestLayout": {
+    "base": "C:\\StruvoOffline",
+    "application": "C:\\StruvoOffline\\app\\frontend",
+    "support": "C:\\StruvoOffline\\prep",
+    "approval": "C:\\StruvoOffline\\control\\approval.json",
+    "emptyNpmConfig": "C:\\StruvoOffline\\control\\empty.npmrc",
+    "node": "C:\\StruvoOffline\\tools\\node-v24.22.1-win-x64\\node.exe",
+    "fixtures": "C:\\StruvoOffline\\fixtures\\RUN_NONCE\\payload",
+    "evidence": "C:\\StruvoOffline\\evidence\\RUN_NONCE",
+    "note": "Paths are proposed guest-only layout, not host mounts or approval to create/transfer. Parent directories need approved operator preparation.",
+    "powershell": "C:\\StruvoOffline\\tools\\powershell\\pwsh.exe"
+  },
+  "independentReviewRequirements": [
+    "Review all support sources and separately specified assertions; fill exact support/runtime/application hashes and expiring operation permissions only after acceptance",
+    "Approve synthetic specification and display-only interpretation; keep RC replacement blocked absent separate decision",
+    "Qualify OS filesystem/environment/network and native child/grandchild/worker confinement using synthetic canaries",
+    "Qualify management channels, Basic console/redirection, media/extraction/link/hardlink policy and sanitized export",
+    "Explicitly approve future VM start and permitted guest build/profile/temp/evidence writes; no checkpoint/disk-chain manipulation",
+    "Resolve package declaration/shim/license/native and browser artifact admission; Chromium remains absent from previously inspected cache",
+    "Separately authorize source transfer, fixture generation, gateway start, bounded typegen/build, server start and browser observation",
+    "Admit complete official portable PowerShell 7 artifact/runtime dependency closure and exact executable version/hash; absent runtime is a blocker",
+    "Approve all 392 existing Cesium manifest records and separately prove exact media/input closure",
+    "Demonstrate OS job/process-tree containment, interruption cleanup, port collision handling, peer failure and bounded shutdown before approving concurrent Start",
+    "Independently review both source-defined initial scene screenshots/crops and their hashes; draw calls cannot self-certify scene rendering",
+    "Launch a separately admitted PowerShell runtime with -NoProfile -NonInteractive only after independent runtime/environment approval; verify all runtime files, not just pwsh.exe",
+    "Qualify external admission-process watchdog against synthetic read/open/stat/disposal stalls before approving launcher execution",
+    "Separately approve synthetic HTTP/OS-network commissioning tools and six-case client evidence; correlated application logs are never independent isolation proof"
+  ],
+  "executionSequenceAfterApprovals": [
+    "Independent operator prepares exact approved guest roots and admission controls; no app code execution before OS isolation acceptance",
+    "Transfer approved manifest only, verify guest hashes, set independent expiring per-operation approval",
+    "NativeAudit and PrepareShim only if approved; review outputs before granting later operations",
+    "GenerateFixtures writes nine fixtures and provenance in a new output directory; independently inspect before separately approved installation into guest import destinations",
+    "Resolve RC/vendor/application admissions; no automatic substitute or removal",
+    "If separately reviewed, Typegen through the existing Next CLI; never fabricate missing declarations",
+    "Build uses existing npm run build/prebuild, normal tsconfig, local-review proxy configuration and guest-only generated catalogue/Cesium/Next outputs",
+    "TypeScript checks full normal configuration; no narrowed config represented as full verification",
+    "Start approved gateway and production server under bounded supervisor; separately authorized synthetic positive/negative requests produce denial evidence",
+    "ObserveHomepage at1280x900 and1600x900 only after actual Chromium/build acceptance; independent screenshot review; fallback not rendering success"
+  ],
+  "currentRestrictions": {
+    "generatorRun": false,
+    "gatewayStarted": false,
+    "nodeExecuted": false,
+    "packagesExecuted": false,
+    "fixturesGenerated": false,
+    "productionSourceModified": false,
+    "originalJsonRead": false,
+    "networkUsed": false,
+    "vmAccessed": false,
+    "transferApproved": false,
+    "buildApproved": false,
+    "launchApproved": false
+  },
+  "hardeningReview": {
+    "status": "STATIC_SOURCE_REVIEW_ONLY_NOT_EXECUTED",
+    "npmPaths": "Exact regular-file admission and case-sensitive hash binding; @scope/package only in npm package position; traversal, malformed scope paths and case collisions rejected",
+    "auth": "Firebase, both provider flags and recovery false; public gateway denies password login and registration. No identity authority.",
+    "routing": "Existing Next local-review rewrite: http://127.0.0.1:3001/local-api/api/auth/config -> http://127.0.0.1:18001/api/auth/config. All other gateway routes/methods denied. No outbound client or target parameter.",
+    "lifecycle": "Start now requires separate start+gateway+supervise operation approvals and independently qualified OS process-tree containment. Gateway bind readiness precedes Next loopback start. Peer exit, expiry, combined output bound, main-memory bound or timeout stops both; no restart. Gateway stdin STOP allows cooperative close; server tree termination and gateway fallback each have bounded waits. Job containment and orphan cleanup must be independently demonstrated; .NET Kill(true) alone is not certification.",
+    "powershell": "BLOCKED: independently admitted portable PowerShell 7 runtime closure absent. Existing Windows PowerShell 5.1 cannot safely satisfy ArgumentList, Environment, Kill(entireProcessTree), AsHashtable and reviewed async handling. No compatibility downgrade. Exact version and pwsh.exe hash plus full runtime provenance/closure must be admitted at C:\\StruvoOffline\\tools\\powershell\\pwsh.exe. No version invented or runtime acquired.",
+    "cesium": "Independent approval must supply all 392 exact path/size/sha256 records from existing cesium-resources.jsonl in cesiumResources and set cesiumResourcesAccepted only after review. Every record must also match inputFiles. Validate all source resources before build and all 392 copied outputs after build and before server startup. No vendor files rehashed in this host repair. This check does not certify absence of extra files; exact media/input admission remains mandatory.",
+    "webgl": "Instrument draw submissions before application initialization; require visible source-defined initial hero canvas and positive-count draw calls. Capture full desktop and canvas-crop screenshots with hashes. Context/draw submission is not proof of visible procedural geometry; independent reviewer must reject blank/fallback/wrong scene and accept both resolutions separately. Hardware acceleration remains unqualified.",
+    "fixtures": "Corrected alternative footing width-dependent spacing/clear-spacing and declared concrete volume; added independent relationship assertions. Existing legacy display statuses remain manufactured. No fixture generated or assertion executed.",
+    "rc": "Only RCFlexurePanel.tsx consumer reread. Existing schema directly observed UI fields still applicable; typeof original JSON/unobserved backend keys remain unknown. Original RC JSON not read; replacement remains blocked.",
+    "stageApprovals": "Typegen/build may change next-env.d.ts and guest outputs. Independent review must refresh affected guest-only admission hashes before subsequent operations; never silently rewrite approval or suppress a changed-input failure."
+  },
+  "consumerContractReview": {
+    "sourceOnly": true,
+    "reviewed": [
+      "frontend/lib/foundation-visual.ts",
+      "frontend/lib/foundation-visual.test.ts",
+      "frontend/lib/structural-visual.test.ts",
+      "frontend/lib/spatial-visual.test.ts",
+      "frontend/lib/floor-system.test.ts",
+      "frontend/lib/coupled-floor.test.ts",
+      "frontend/components/model-editor/RCFlexurePanel.tsx",
+      "frontend/components/model-editor/BeamFlexurePanel.tsx",
+      "frontend/components/model-editor/BeamFlexurePanel.test.tsx",
+      "frontend/components/model-editor/PhysicalFramePanel.test.tsx"
+    ],
+    "scope": "Manual comparison of field names, nested shapes, named cases, cardinalities and display relationships. Does not import source or historical JSON. Nine-output full TypeScript/test compatibility remains unexecuted and independently unaccepted.",
+    "remaining": "Complete generated-value and legacy consumer acceptance requires separately approved guest generation and regression execution; no historical records or mechanics verification."
+  },
+  "staticReviewEvidence": {
+    "powerShellSyntax": "No parser diagnostics; source was parsed, not invoked",
+    "json": "Approval template, handoff and RC proposal parsed as JSON",
+    "cesium": "Existing evidence has 392 records; all recorded resource paths fit the finite source grammar. No resource files accessed or rehashed.",
+    "javascript": "Manual source review only; no JS parser or runtime executed",
+    "limitations": "No tests or generated fixtures; no runtime, lifecycle, GPU or compatibility PASS. VM not accessed; required to remain OFF."
+  },
+  "finalStaticHardening": {
+    "status": "STATIC_ONLY_NOT_EXECUTED_NOT_INDEPENDENT_ACCEPTANCE",
+    "admissionHashing": "All launcher SHA256 call sites use full streaming SHA256 with 30s per-file and 900s cumulative wall-clock deadline, cancellation/read exception handling, expiry checks and no partial digest acceptance. Both Node start sites occur after preflight. Bounded helper does not bound synchronous OS open/stat/dispose hangs; independently admitted external process watchdog mandatory (admissionWatchdogAccepted=false). No worker or native process was launched to test it.",
+    "webgl": "Records only contexts returned to the application, without requesting or creating a WebGL2 context. WEBGL1, WEBGL2, NONE_OBSERVED, current loss and loss/restore events are separate from draw counts. Positive-count submissions, expected hero and independent viewport/canvas screenshot review all required. WebGL1 extension-only draw paths may remain inconclusive; no wrapper is claimed to observe every graphics API or prove visible pixels. Hardware status remains unqualified.",
+    "sourceBindings": "PowerShell and JS guards now require the same exact eight unique executable support names and hashes. Eleven files remain in the review manifest including RC schema, approval template and handoff. All changed hashes require independent reapproval.",
+    "fixtures": "Generator now positively restricts keys and payload destinations to the exact nine synthetic contracts. No generation or installation, no RC output. Separate provenance sidecar mandatory; legacy VERIFIED display labels do not establish calculations. Relationship assertions and full consumer compatibility remain unexecuted.",
+    "paths": "All output paths remain under guest namespace; fresh fixture output and exclusive evidence writes reject replay. Generated production manifest entries now have whole-string finite paths, dot/backslash/traversal rejection, case-collision checks and regular-file requirement. Concurrent pathname changes/hardlink/race attacks still require independently qualified filesystem controls.",
+    "supervision": "Gateway readiness precedes Next start; start/gateway/supervise each require approval; expiry rechecked before main start. Peer failure, output/resource bounds or timeout lead to bounded own-tree shutdown. OS job containment, abrupt-parent termination, orphan cleanup and synchronous native kill/I/O stalls require external watchdog/operator tests; no lifecycle PASS claimed."
+  },
+  "syntheticHttpEvidenceContract": {
+    "status": "SEPARATE_EXECUTION_APPROVAL_REQUIRED",
+    "gateway": "Records sanitized runId, UTC time, sequence, optional synthetic nonce and application outcome. Echoes only validated X-Struvo-Synthetic-Probe. No authorization authority or forwarding.",
+    "clientEvidence": "Guest evidence/RUN_NONCE/http-checks.json, schemaVersion=1, runId exact, checks array exactly six; approved byte SHA256 in httpChecksSha256 and httpProbeEvidenceReviewed=true required. Freeze log only after supervised shutdown, then independently admit client evidence for reader operation.",
+    "cases": [
+      "Direct http://127.0.0.1:18001: GET /api/auth/config=200; GET /api/offline-canary=404; empty-body POST /api/offline-canary=404",
+      "Same cases via http://127.0.0.1:3001/local-api prefix; no redirects or other requests"
+    ],
+    "checkFields": [
+      "origin",
+      "path",
+      "method",
+      "correlationId (unique 16-80 synthetic nonce)",
+      "status",
+      "echoedCorrelationId",
+      "redirected=false",
+      "requestBodyBytes=0",
+      "startedUtc",
+      "finishedUtc (within 10 seconds)",
+      "responseCanonicalSha256 for disabled config, otherwise denialCode=SYNTHETIC_REQUEST_DENIED"
+    ],
+    "correlation": "Each client case matches exactly one same-run gateway event by nonce/method/status/category and inclusive timestamp window. Hashes bind the exact bytes parsed. Same-guest consistency is not independent observation; no live probes are implemented in this reader.",
+    "osRequirements": "Separately approved operator and synthetic probe/listener tooling; per-process loopback positive receipt plus bounded denied synthetic host/nonloopback/DNS/proxy/metadata-route canaries. No real host data, real metadata or cloud target. Correlate run/probe nonce, executable hashes, process ancestry, timestamps, address/protocol and independent observer/firewall evidence. Missing control or unknown result BLOCKED. See verify-denials.mjs requiredSeparateApprovalAndEvidence for full criteria.",
+    "isolationAcceptance": "NEVER inferred from gateway or correlated client logs. Independent operator review remains separate; reader always outputs independentNetworkEvidence=false and osIsolationProven=false."
+  }
+}

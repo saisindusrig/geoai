@@ -20,7 +20,7 @@ export default function ProjectResultShell({
   flush?: boolean;
 }) {
   return (
-    <div className="app-canvas flex flex-1 flex-col min-h-0 bg-background pb-14 md:pb-0">
+    <div className="project-results app-canvas flex flex-1 flex-col min-h-0 bg-background pb-14 md:pb-0">
       <div
         className={cn(
           "flex-1 min-h-0",

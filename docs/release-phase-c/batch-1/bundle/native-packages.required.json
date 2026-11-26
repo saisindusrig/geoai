@@ -1,0 +1,14 @@
+{
+  "status": "PENDING_TARGET_INVENTORY",
+  "target": {"distribution": "Ubuntu 24.04", "architecture": "amd64"},
+  "pinned_facilities": [
+    {"package": "postgresql-17", "upstream_version": "17.11"},
+    {"package": "postgresql-client-17", "upstream_version": "17.11"},
+    {"package": "postgresql-17-postgis-3", "upstream_version": "3.6.4"},
+    {"package": "postgresql-17-postgis-3-scripts", "upstream_version": "3.6.4"},
+    {"package": "redis-server", "upstream_version": "7.4.8", "build_feature": "TLS required"}
+  ],
+  "additional_facilities": ["python3.12", "python3.12-venv", "openssl", "ca-certificates", "strace", "fonts-dejavu-core"],
+  "pending": ["Exact signed Debian package revisions and SHA-256 for selected target", "All OS dependency packages for these facilities", "ELF shared-library/SONAME closure for selected Python wheels", "PROJ/GDAL/GEOS data inventory and offline access verification", "strace version and child ptrace/injection capability"],
+  "scope": "Requirements only. The native archives listed in external-artifacts.json are existing inputs, not proof this expanded application dependency closure is complete."
+}

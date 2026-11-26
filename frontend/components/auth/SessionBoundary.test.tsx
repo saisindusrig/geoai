@@ -6,6 +6,7 @@ import SessionBoundary from "./SessionBoundary";
 import { invalidateSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
+vi.mock('next/navigation',()=>({usePathname:()=>window.location.pathname}));
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn().mockResolvedValue({ mode: "local_development", password_login_allowed: true,
   firebase_project_id: null, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } }) } }));

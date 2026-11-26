@@ -1,0 +1,9 @@
+{
+  "database": "struvocivil_roletrial_a964819dd83c",
+  "roles": [
+    "sc_migration_a964819dd83c",
+    "sc_runtime_a964819dd83c",
+    "sc_operator_a964819dd83c"
+  ],
+  "absent": true
+}

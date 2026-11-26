@@ -1,0 +1,8 @@
+{
+  "status": "BLOCKED",
+  "records": [],
+  "failure": "AssertionError",
+  "checked_at_utc": "2026-10-28T16:34:26.564649+00:00",
+  "TLS_verification": true,
+  "signature_bypass": false
+}

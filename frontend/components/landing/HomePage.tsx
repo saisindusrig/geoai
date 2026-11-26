@@ -5,13 +5,16 @@ import { BRAND_TAGLINE } from "@/lib/brand";
 import BrandLogo from "@/components/brand/BrandLogo";
 import BrandWordmark from "./BrandWordmark";
 import dynamic from "next/dynamic";
-import { ArrowDown, ArrowUpRight, Check, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { appEntryPath } from "@/lib/auth-routes";
 import type { TerrainState } from "./EngineeringTerrain";
+import { TERRAIN_PALETTES, STRUCTURE_FINISHES, type TerrainPalette, type StructureFinish } from "./scene-theme";
 import TechnicalOverview from "./TechnicalOverview";
 import TransformationStory, { SiteProfile } from "./TransformationStory";
 import "./engineering-home.css";
+import "./home-atlas.css";
 
 const Terrain = dynamic(() => import("./EngineeringTerrain"), { ssr:false, loading:()=> <div className="geo-loading">INITIALIZING TERRAIN <span/></div> });
 const chapterNames = ["Site", "Workflow", "Infrastructure", "Design basis", "Your next project"];
@@ -45,8 +48,13 @@ export default function HomePage() {
   const [chapter, setChapter] = useState({ stage:0, progress:0, storytelling:false });
   const [system,setSystem] = useState(3);
   const [structuralView,setStructuralView] = useState(true);
+  const [topDown,setTopDown] = useState(false);
+  const [layers,setLayers] = useState({terrain:true,structure:true,alignment:true,hydrology:true});
+  const [palette,setPalette] = useState<TerrainPalette>("limestone");
+  const [contours,setContours] = useState(true);
+  const [finish,setFinish] = useState<StructureFinish>("concrete");
 
-  const [paused,setPaused] = useState(false);
+  const paused = false;
   const [reduced,setReduced] = useState(false);
   useEffect(()=> {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -83,10 +91,11 @@ export default function HomePage() {
     return ()=> {mobile.removeEventListener("change",syncMobile); document.removeEventListener("visibilitychange",syncVisibility); media.removeEventListener("change",sync); container.removeEventListener("scroll",scroll); window.removeEventListener("resize",resize); cancelAnimationFrame(frame);};
   },[]);
   const technicalScene = !chapter.storytelling && chapter.stage === 9;
-  const sceneState: TerrainState = {...chapter,stage:chapter.storytelling?[0,2,3,4,6,12][workflow]:technicalScene?5:chapter.stage,progress:chapter.storytelling?1:chapter.progress,storytelling:false,system:technicalScene?0:system,structuralView:technicalScene||(chapter.stage===5&&structuralView),topDown:false,terrain:true,structure:chapter.storytelling?workflow>=3:true,alignment:chapter.storytelling?workflow>=2:true,hydrology:true,paused:paused||compact||pageHidden||(!chapter.storytelling&&[8,10,11].includes(chapter.stage)),reduced};
+  const exploring = !chapter.storytelling && chapter.stage === 5;
+  const sceneState: TerrainState = {...chapter,stage:chapter.storytelling?[0,2,3,4,6,12][workflow]:technicalScene?5:chapter.stage,progress:chapter.storytelling?1:chapter.progress,storytelling:false,system:technicalScene?0:system,structuralView:technicalScene||(chapter.stage===5&&structuralView),topDown:exploring&&topDown,terrain:!exploring||layers.terrain,contours,structure:chapter.storytelling?workflow>=3:!exploring||layers.structure,alignment:chapter.storytelling?workflow>=2:!exploring||layers.alignment,hydrology:!exploring||layers.hydrology,paused:paused||compact||pageHidden||(!chapter.storytelling&&[8,10,11].includes(chapter.stage)),reduced,palette,finish};
   const selected = systems[system];
   const chapterIndex = chapter.storytelling ? 1 : ({ 0: 0, 5: 2, 9: 3, 12: 4 } as Record<number, number>)[chapter.stage] ?? 0;
-  return <div ref={root} className="geo-home" data-motion-paused={paused||reduced} data-active-scene={chapter.stage} onPointerMove={e=>{pointer.current={x:e.clientX/window.innerWidth-.5,y:e.clientY/window.innerHeight-.5};}}>
+  return <div ref={root} className="geo-home" data-palette={palette} data-motion-paused={paused||reduced} data-active-scene={chapter.stage} onPointerMove={e=>{pointer.current={x:e.clientX/window.innerWidth-.5,y:e.clientY/window.innerHeight-.5};}}>
     <header className={`geo-nav ${scrolled ? "geo-nav-solid" : ""}`}><a href="#earth" aria-label="StruvoCivil home"><Brand/></a><nav aria-label="Homepage"><a href="#how-it-works">Workflow</a><a href="#projects">Infrastructure</a><a href="#design-basis">Design basis</a></nav><div className="geo-nav-actions"><Launch small/></div></header>
     <div className="geo-journey">
       <div className="geo-persistent-scene" aria-hidden="true"><Terrain state={sceneState} pointer={pointer}/><div className={`geo-scene-shade ${chapter.stage===5 || chapter.stage===7 ? "geo-shade-light" : ""}`}/><div className="geo-scene-grain"/></div>
@@ -94,14 +103,26 @@ export default function HomePage() {
       <section id="earth" data-chapter="0" className="geo-chapter geo-hero">
         <div className="geo-hero-topline"><span><i/> {BRAND_TAGLINE}</span><span>CONCEPT PLANNING PLATFORM / V.01</span></div>
         <div className="geo-hero-copy"><p className="geo-product-label">STRUVOCIVIL / STRUCTURAL ENGINEERING SOFTWARE</p><h1>Model.<br/>Analyze.<br/><em>Design.</em></h1><div className="geo-hero-description"><p>Plan infrastructure against real terrain, site constraints and spatial data — then refine it inside a precision 3D engineering workspace.</p></div><div className="geo-hero-actions"><Launch/><a className="geo-text-link" href="#how-it-works">See how it works <ArrowDown size={15}/></a></div></div>
+        <div className="geo-atlas-frame" aria-hidden="true"><span className="geo-atlas-frame-title"><i/> THE SITE IS THE STARTING POINT</span><span className="geo-atlas-frame-index">01 / SPATIAL STUDY</span><span className="geo-atlas-frame-caption">Terrain. Context. Possibility.</span></div>
         <div className="geo-survey-label geo-hero-label"><span>PROJECT CORRIDOR / A—01</span><strong>ALIGNMENT A—01 / CONCEPT</strong><span>17°26′18″N &nbsp; 78°22′04″E</span></div>
         <div className="geo-hero-scale"><span>N ↑</span><div/><span>NATURAL TERRAIN / CONCEPT VIEW</span></div>
         <div className="geo-hero-bottom"><a href="#how-it-works"><span className="geo-scroll-icon"><ArrowDown size={14}/></span>SCROLL TO EXPLORE</a><span className="geo-demo-note">ILLUSTRATIVE SITE / PRELIMINARY CONCEPT</span></div>
       </section>
 
-      <TransformationStory stage={workflow} onStageChange={setWorkflow}/>
+      <TransformationStory stage={workflow} onStageChange={setWorkflow} reduced={reduced}/>
 
-      <section id="projects" data-chapter="5" className="geo-chapter geo-explorer"><div className="geo-section-top"><Eyebrow n="02">INFRASTRUCTURE EXPLORER</Eyebrow><span>ONE SITE. FOUR WAYS FORWARD.</span></div><h2>ONE TERRAIN.<br/>MULTIPLE SYSTEMS.</h2><div className="geo-structural-view"><span>INSPECT THE MODEL</span><div><button aria-pressed={!structuralView} onClick={()=>setStructuralView(false)}>Site view</button><button aria-pressed={structuralView} onClick={()=>setStructuralView(true)}>Structural view ↗</button></div><p>{["SHOULDERS / BARRIERS / DRAINAGE","GIRDERS / CROSS-BRACING / FOUNDATIONS","JOINTS / SADDLES / VALVE STATIONS","SPILLWAYS / CREST / DOWNSTREAM FACE"][system]}</p></div><div className="geo-system-tabs" role="tablist" aria-label="Infrastructure system">{systems.map((s,i)=><button key={s.name} role="tab" id={`system-${i}`} aria-controls="system-panel" aria-selected={i===system} tabIndex={i===system?0:-1} onClick={()=>setSystem(i)} onKeyDown={e=>{if(["ArrowRight","ArrowLeft","Home","End"].includes(e.key)){e.preventDefault();const next=e.key==="Home"?0:e.key==="End"?3:(i+(e.key==="ArrowRight"?1:3))%4;setSystem(next);document.getElementById(`system-${next}`)?.focus();}}}><small>0{i+1} / {s.code}</small>{s.name}<ArrowUpRight size={21}/></button>)}</div><div className="geo-system-panel" id="system-panel" role="tabpanel" aria-labelledby={`system-${system}`}><h3>{selected.title}</h3><p>{selected.description}</p><dl className="geo-small-data"><div><dt>Alignment</dt><dd>{selected.length}</dd></div><div><dt>Design basis</dt><dd>Illustrative</dd></div><div><dt>Grade</dt><dd>{selected.slope}</dd></div></dl><span className="geo-generated"><Check size={13}/> CONCEPT GENERATED</span><small>{selected.extra} · Illustrative values</small></div><div className="geo-explorer-profile">{system===3?<><span className="geo-tag">UPSTREAM WATER LEVEL / DEMO</span><strong>RL 619.5 m</strong><p>Tapered section · valley-side contact<br/>Hydraulics and stability not verified.</p></>:<SiteProfile kind={system===0?"road":system===2?"pipeline":"bridge"}/>}</div></section>
+      <section id="projects" data-chapter="5" className="geo-chapter geo-explorer"><div className="geo-section-top"><Eyebrow n="02">INFRASTRUCTURE EXPLORER</Eyebrow><span>ONE SITE. FOUR WAYS FORWARD.</span></div><h2>ONE TERRAIN.<br/>MULTIPLE SYSTEMS.</h2><div className="geo-structural-view"><span>INSPECT THE MODEL</span><div><button aria-pressed={!structuralView} onClick={()=>setStructuralView(false)}>Site view</button><button aria-pressed={structuralView} onClick={()=>setStructuralView(true)}>Structural view ↗</button></div><div className="geo-scene-controls" role="group" aria-label="Illustrative scene controls">
+  <div className="geo-control-row"><span>Camera</span><div role="group" aria-label="Camera view"><button aria-pressed={!topDown} onClick={()=>setTopDown(false)}>Perspective</button><button aria-pressed={topDown} onClick={()=>setTopDown(true)}>Top-down</button></div></div>
+  <div className="geo-control-row"><span>Layers</span><div role="group" aria-label="Scene layers">{([["terrain","Terrain"],["structure","Infrastructure"],["alignment","Alignment"],["hydrology","Water"]] as const).map(([key,label])=><button key={key} aria-pressed={layers[key]} onClick={()=>setLayers(current=>({...current,[key]:!current[key]}))}>{label}</button>)}</div></div>
+  <details className="geo-appearance"><summary>Terrain &amp; material <span aria-hidden="true">+</span></summary>
+    <div className="geo-appearance-content">
+      <div className="geo-finish-picker" role="group" aria-label="Explorer terrain color"><span>Terrain color</span><div>{(Object.entries(TERRAIN_PALETTES) as [TerrainPalette, typeof TERRAIN_PALETTES[TerrainPalette]][]).map(([key,option])=><button key={key} type="button" aria-pressed={palette===key} onClick={()=>setPalette(key)}><i style={{background:option.stone}}/>{option.label}</button>)}</div></div>
+      <div className="geo-control-row"><span>Contours</span><div role="group" aria-label="Terrain contours"><button type="button" aria-pressed={!contours} onClick={()=>setContours(false)}>Off</button><button type="button" aria-pressed={contours} onClick={()=>setContours(true)}>On</button></div></div>
+      <div className="geo-finish-picker" role="group" aria-label="3D structure finish"><span>Structure finish</span><div>{(Object.entries(STRUCTURE_FINISHES) as [StructureFinish, typeof STRUCTURE_FINISHES[StructureFinish]][]).map(([key,option])=><button key={key} type="button" aria-pressed={finish===key} onClick={()=>setFinish(key)}><i style={{background:option.concrete}}/>{option.label}</button>)}</div></div>
+    </div>
+  </details>
+  <span>Illustrative scene only · no project changes</span>
+</div><p>{["SHOULDERS / BARRIERS / DRAINAGE","GIRDERS / CROSS-BRACING / FOUNDATIONS","JOINTS / SADDLES / VALVE STATIONS","SPILLWAYS / CREST / DOWNSTREAM FACE"][system]}</p></div><div className="geo-system-tabs" role="tablist" aria-label="Infrastructure system">{systems.map((s,i)=><motion.button key={s.name} role="tab" whileHover={reduced?undefined:{y:-3}} whileTap={reduced?undefined:{scale:.985,y:0}} transition={{type:"spring",stiffness:420,damping:28,mass:.75}} id={`system-${i}`} aria-controls="system-panel" aria-selected={i===system} tabIndex={i===system?0:-1} onClick={()=>setSystem(i)} onKeyDown={e=>{if(["ArrowRight","ArrowLeft","Home","End"].includes(e.key)){e.preventDefault();const next=e.key==="Home"?0:e.key==="End"?3:(i+(e.key==="ArrowRight"?1:3))%4;setSystem(next);document.getElementById(`system-${next}`)?.focus();}}}><small>0{i+1} / {s.code}</small>{s.name}<ArrowUpRight size={21}/></motion.button>)}</div><div className="geo-system-panel" id="system-panel" role="tabpanel" aria-labelledby={`system-${system}`}><h3>{selected.title}</h3><p>{selected.description}</p><dl className="geo-small-data"><div><dt>Alignment</dt><dd>{selected.length}</dd></div><div><dt>Design basis</dt><dd>Illustrative</dd></div><div><dt>Grade</dt><dd>{selected.slope}</dd></div></dl><span className="geo-generated"><Check size={13}/> CONCEPT GENERATED</span><small>{selected.extra} · Illustrative values</small></div><div className="geo-explorer-profile">{system===3?<><span className="geo-tag">UPSTREAM WATER LEVEL / DEMO</span><strong>RL 619.5 m</strong><p>Tapered section · valley-side contact<br/>Hydraulics and stability not verified.</p></>:<SiteProfile kind={system===0?"road":system===2?"pipeline":"bridge"}/>}</div></section>
 
 
       <TechnicalOverview faqs={faqs}/>
@@ -117,7 +138,6 @@ export default function HomePage() {
       </footer>
     </div>
     <div className="geo-chapter-indicator"><span>{String(chapterIndex+1).padStart(2,"0")}</span><i/><span>{chapterNames[chapterIndex]}</span></div>
-    <button className="geo-motion-toggle" onClick={()=>setPaused(!paused)} aria-label={paused?"Resume ambient motion":"Pause ambient motion"}>{paused?<Play size={12}/>:<Pause size={12}/>}<span>{paused?"MOTION PAUSED":"LIVE PERSPECTIVE"}</span></button>
   </div>;
 }
 

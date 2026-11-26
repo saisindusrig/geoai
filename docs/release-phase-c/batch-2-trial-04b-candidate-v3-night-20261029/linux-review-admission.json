@@ -1,0 +1,28 @@
+{
+  "source": "C:\\Users\\ADMIN\\Downloads\\struvocivil-trial04b-v3-linux-review.txt",
+  "source_sha256": "eea8e30de6e15457701edad0d068d9a9e23ba0f99f185d85917cb3eb9be714b8",
+  "independent_environment": "Linux x86_64, GNU Bash 5.2.37",
+  "scope": "Static syntax and pre-correction packet integrity only; no native APT/systemd/ACL qualification",
+  "reviewed_zip_sha256": "2a0ea57ea2e342122001196dfff57fde667fd2df9bae8b6fc994aa255b5b9a42",
+  "linux_bash_n": {
+    "native_probe_v04b.sh": {
+      "sha256": "eb46758b3e153455bbe21a0162a6b525e6764bfd843d0a8e901d0f2f00b629d5",
+      "result": "PASS",
+      "cr_bytes": 0
+    },
+    "linux-bash-syntax-gate.sh": {
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "result": "PASS",
+      "cr_bytes": 0
+    }
+  },
+  "reported_pre_correction_sha256sums": "21/21 PASS",
+  "post_review_changes": [
+    "RUNBOOK.md line 1: v2 to v3 title",
+    "RUNBOOK.md line 48: v2 manifest and checksum references",
+    "TRIAL-04B-READINESS.md companion revision",
+    "candidate-manifest-v3.json and SHA256SUMS regenerated"
+  ],
+  "native_qualification": "PENDING",
+  "owner_authorization": "PENDING"
+}

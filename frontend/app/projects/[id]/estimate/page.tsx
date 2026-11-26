@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -31,7 +31,8 @@ import { useProjectData } from "@/hooks/useProjectData";
 import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { api } from "@/lib/api";
 import { CHART } from "@/lib/chart-theme";
-import { toastPromise } from "@/lib/toast";
+import { toast } from "@/lib/toast";
+import { NumberField } from "@/components/model-editor/NumberField";
 import type { LineItem, QuantityEstimate } from "@/lib/types";
 import { formatCurrency } from "@/lib/utils";
 
@@ -40,31 +41,51 @@ const PHASES = ["all", "foundation", "structure", "road", "pipeline", "finishing
 export default function EstimatePage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
+  return <EstimateContent key={params.id} projectId={projectId} />;
+}
+
+function EstimateContent({projectId}:{projectId:number}) {
   const { project, scenarios, scenarioSummaries, scenario, selectScenario, summaryStats, loading, error, load } =
     useProjectData(projectId);
+  const scenarioId = scenario?.id;
+  const scopeKey = `${projectId}:${scenarioId ?? "none"}`;
+  const currentScope = useRef(scopeKey);
+  useLayoutEffect(()=>{currentScope.current=scopeKey;},[scopeKey]);
+  const alive = useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [estimateLoading, setEstimateLoading] = useState(true);
   const [retryVersion, setRetryVersion] = useState(0);
-  const [estimate, setEstimate] = useState<QuantityEstimate | null>(null);
-  const [items, setItems] = useState<LineItem[]>([]);
+  const [loadedScope, setLoadedScope] = useState("");
+  const [loadedEstimate, setEstimate] = useState<QuantityEstimate | null>(null);
+  const [loadedItems, setItems] = useState<LineItem[]>([]);
+  const estimate = loadedScope === scopeKey ? loadedEstimate : null;
+  const items = useMemo(()=>loadedScope === scopeKey ? loadedItems : [],[loadedScope,scopeKey,loadedItems]);
+  const [pendingNumbers, setPendingNumbers] = useState<Set<string>>(new Set());
   const [dirty, setDirty] = useState(false);
-  useUnsavedChanges(dirty);
+  useUnsavedChanges(dirty || pendingNumbers.size > 0);
   const [loadErr, setLoadErr] = useState("");
   const [phase, setPhase] = useState<(typeof PHASES)[number]>("all");
-
-  const scenarioId = scenario?.id;
 
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) setEstimateLoading(true); });
-    const qs = scenarioId ? `?scenario_id=${scenarioId}` : "";
+    if (!scenarioId) {
+      queueMicrotask(()=>{if(!cancelled){setEstimate(null);setItems([]);setLoadedScope(scopeKey);setLoadErr("");setEstimateLoading(false);setPendingNumbers(new Set());setDirty(false);}});
+      return ()=>{cancelled=true;};
+    }
+    const qs = `?scenario_id=${scenarioId}`;
     api
       .getOptional<QuantityEstimate>(`/api/projects/${projectId}/estimates${qs}`)
       .then((e) => {
         if (!cancelled) {
+          if (e && e.design_scenario_id !== scenarioId) throw new Error("BOQ scenario identity does not match the selected design.");
           setEstimate(e);
           setItems(e?.line_items ?? []);
+          setLoadedScope(scopeKey);
+          setPendingNumbers(new Set());
+          setDirty(false);
           setLoadErr("");
         }
       })
@@ -73,12 +94,14 @@ export default function EstimatePage() {
           setLoadErr(String(e instanceof Error ? e.message : e));
           setEstimate(null);
           setItems([]);
+          setLoadedScope(scopeKey);
+          setPendingNumbers(new Set());
         }
       }).finally(() => { if (!cancelled) setEstimateLoading(false); });
     return () => {
       cancelled = true;
     };
-  }, [projectId, scenarioId, retryVersion]);
+  }, [projectId, scenarioId, scopeKey, retryVersion]);
 
   const filteredItems = useMemo(() => {
     if (phase === "all") return items;
@@ -118,21 +141,26 @@ export default function EstimatePage() {
   };
 
   const save = async () => {
-    if (!estimate || savingRef.current) return;
+    if (!estimate || savingRef.current || pendingNumbers.size || !dirty) return;
     savingRef.current = true;
     setSaving(true);
+    const key = scopeKey;
     try {
-      const updated = await toastPromise(
-        api.put<QuantityEstimate>(`/api/projects/${projectId}/estimates/${estimate.id}/line-items`, { line_items: items }),
-        { loading: "Saving BOQ…", success: "BOQ saved" },
-      );
+      const updated = await api.put<QuantityEstimate>(`/api/projects/${projectId}/estimates/${estimate.id}/line-items`, { line_items: items });
+      if (!alive.current || currentScope.current !== key) return;
+      if (updated.id !== estimate.id || updated.design_scenario_id !== scenarioId) throw new Error("BOQ Save response identity did not match. Reload before retrying; your draft is retained.");
       setEstimate(updated);
       setItems(updated.line_items);
       setDirty(false);
-    } catch {
-      // toastPromise announces the failure; preserve the user's draft for retry.
-    } finally { savingRef.current = false; setSaving(false); }
+      toast("BOQ saved",{variant:"success"});
+    } catch (reason) {
+      if (alive.current && currentScope.current === key) toast(reason instanceof Error ? reason.message : "BOQ Save failed; your draft is retained.",{variant:"error"});
+    } finally { savingRef.current = false; if(alive.current && currentScope.current===key)setSaving(false); }
   };
+
+  const numericPending = (key: string, pending: boolean) => setPendingNumbers(previous=>{
+    const next=new Set(previous);if(pending)next.add(key);else next.delete(key);return next;
+  });
 
   const calc = scenario?.design_output_json?.calculated;
   const cost = calc?.cost_summary;
@@ -145,12 +173,12 @@ export default function EstimatePage() {
       <ResultPageHeader
         title="Material Estimation & BOQ"
         subtitle="Preliminary quantity takeoff and bill of quantities for the selected design scenario."
-        status={estimate ? "Completed" : "Pending design"}
+        status={estimate ? "Recorded planning estimate" : "No recorded estimate"}
         statusVariant={estimate ? "success" : "warning"}
         actions={
           <>
-            {dirty && (
-              <Button size="sm" className="gap-1.5 " onClick={save} disabled={saving} aria-busy={saving}>
+            {(dirty || pendingNumbers.size > 0) && (
+              <Button size="sm" className="gap-1.5 " onClick={save} disabled={saving || pendingNumbers.size > 0} aria-busy={saving}>
                 {saving ? <InlineSpinner /> : <Save className="h-3.5 w-3.5" />}
                 {saving ? "Saving BOQ…" : "Save BOQ"}
               </Button>
@@ -161,7 +189,7 @@ export default function EstimatePage() {
                 Compare
               </Button>
             </Link>
-            <DownloadButton path={`/api/projects/${projectId}/exports/csv`} filename={`boq_project_${projectId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export CSV</DownloadButton>
+            <DownloadButton disabled={!estimate || estimateLoading || dirty || saving || pendingNumbers.size > 0} path={`/api/projects/${projectId}/exports/csv?scenario_id=${scenarioId}`} filename={`boq_project_${projectId}_scenario_${scenarioId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export saved CSV</DownloadButton>
           </>
         }
       />
@@ -173,10 +201,9 @@ export default function EstimatePage() {
           selectedId={scenario?.id ?? null}
           disabled={saving}
           onSelect={(s) => {
-            if (savingRef.current || (dirty && !window.confirm("Discard unsaved BOQ edits and switch scenarios?"))) return;
-            setDirty(false);
+            if (savingRef.current || ((dirty || pendingNumbers.size > 0) && !window.confirm("Discard unsaved BOQ edits and switch scenarios?"))) return;
             const summary = scenarioSummaries.find((x) => x.scenario_id === s.id);
-            if (summary) void selectScenario(summary);
+            if (summary) void selectScenario(summary).then(selected=>{if(selected && alive.current){setDirty(false);setPendingNumbers(new Set());}}).catch(reason=>{if(alive.current)toast(reason instanceof Error ? reason.message : "Scenario could not be opened. Draft retained.",{variant:"error"});});
           }}
         />
       </div>
@@ -188,10 +215,11 @@ export default function EstimatePage() {
             label: p === "all" ? "All Phases" : p.charAt(0).toUpperCase() + p.slice(1),
           }))}
           active={phase}
-          onChange={(id) => setPhase(id as typeof phase)}
+          onChange={(id) => { if (!pendingNumbers.size) setPhase(id as typeof phase); }}
           className="min-w-max"
         />
       </div>
+      {pendingNumbers.size > 0 && <p role="status" className="text-sm text-warning-text">Confirm each numeric field with Enter or restore it with Escape before saving or changing filters. Blank and invalid values are not converted to zero.</p>}
 
       {estimateLoading && <ContentSkeleton label="Loading BOQ…" layout="rows" />}
       {!estimateLoading && !estimate && !loadErr && <EmptyState icon={Package} title="No BOQ available yet" description="This scenario has no saved quantity estimate. Generate an estimate in the workspace to continue." />}
@@ -274,32 +302,34 @@ export default function EstimatePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((item, i) => {
+                  {filteredItems.map((item) => {
                     const idx = items.indexOf(item);
                     return (
-                      <tr key={i}>
+                      <tr key={`${estimate.id}:${idx}`}>
                         <td className="font-mono text-xs">{item.item_code}</td>
                         <td>{item.item_name}</td>
                         <td className="text-xs text-muted-foreground">{item.category}</td>
                         <td className="text-right">
-                          <input
+                          <NumberField
                             disabled={saving}
-                            type="number"
-                            aria-label="Quantity"
+                            label={`Quantity · ${item.item_name} (${item.unit})`}
+                            hideLabel
+                            min={0}
                             value={item.quantity}
-                            onChange={(e) => updateItem(idx, "quantity", parseFloat(e.target.value) || 0)}
-                            className="cell-input ml-auto"
+                            onChange={value => updateItem(idx, "quantity", value)}
+                            onPendingChange={pending=>numericPending(`${idx}:quantity`,pending)}
                           />
                         </td>
                         <td className="text-right text-xs">{item.unit}</td>
                         <td className="text-right">
-                          <input
+                          <NumberField
                             disabled={saving}
-                            type="number"
-                            aria-label="Rate"
+                            label={`Rate · ${item.item_name} (INR/${item.unit})`}
+                            hideLabel
+                            min={0}
                             value={item.rate}
-                            onChange={(e) => updateItem(idx, "rate", parseFloat(e.target.value) || 0)}
-                            className="cell-input ml-auto"
+                            onChange={value => updateItem(idx, "rate", value)}
+                            onPendingChange={pending=>numericPending(`${idx}:rate`,pending)}
                           />
                         </td>
                         <td className="text-[10px] text-muted-foreground">

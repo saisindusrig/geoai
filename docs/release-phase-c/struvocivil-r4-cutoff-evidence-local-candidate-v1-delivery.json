@@ -1,0 +1,21 @@
+{
+  "kind": "StruvoCivil post-R3 local cutoff and evidence candidate v1",
+  "status": "REVIEW_ONLY_NATIVE_EXECUTION_BLOCKED",
+  "zip_sha256": "ba4d8ec83d96fbb1f9bed5d668b503bd7f8c8fb7f89cd835b9936b2fe209acb0",
+  "manifest_sha256": "04270432bed0e66c78aeb66c04ad3fccefa51c3da3876d1b5ccd9d1a4223385f",
+  "sha256sums_sha256": "ade43756d68a4d2c46df6c72d000323b16466173edfb77bedcc6c8cc3207cd97",
+  "implementation_report_sha256": "07157f84784c2cce3199a8a857c83fb0c379ef7c5d30df8e895546bde31a431d",
+  "zip_crc": "PASS",
+  "internal_files": 15,
+  "internal_hashes": "PASS",
+  "local_tests": {
+    "normal": 20,
+    "optimized": 20,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "historical_pins_matching": 8,
+  "nested_r3_tgz_match": true,
+  "cloud_actions": "NONE"
+}

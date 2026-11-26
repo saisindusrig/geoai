@@ -1,0 +1,114 @@
+{
+  "candidate_version": "04b-v1",
+  "status": "BLOCKED_PENDING_SOURCE_RETRIEVAL_AND_OWNER_ADMISSION",
+  "execution_authorized": false,
+  "cloud_changes_authorized": false,
+  "package_installation_authorized": false,
+  "files": [
+    {
+      "name": "acl_bootstrap_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\acl_bootstrap_v04b.py",
+      "size": 6737,
+      "sha256": "904dca8ddfabfb4b9286de5b32da9679f37edaa6291124567b3b9cc7d6288d3f",
+      "target": "/srv/struvocivil-approved-04b/acl_bootstrap_v04b.py"
+    },
+    {
+      "name": "ADMISSION.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\ADMISSION.md",
+      "size": 3325,
+      "sha256": "9c4ebbac9a4658910ee9fbf465d84ff4fafe7ce5ecb0997b021067ea70e2db6b",
+      "target": null
+    },
+    {
+      "name": "apt-inputs.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\apt-inputs.json",
+      "size": 104293,
+      "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+      "target": "/srv/struvocivil-approved-04b/apt-inputs.json"
+    },
+    {
+      "name": "cache_closure_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\cache_closure_v04b.py",
+      "size": 3392,
+      "sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+      "target": "/srv/struvocivil-approved-04b/cache_closure_v04b.py"
+    },
+    {
+      "name": "gate_update.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\gate_update.py",
+      "size": 989,
+      "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf",
+      "target": "/srv/struvocivil-approved-04b/gate_update.py"
+    },
+    {
+      "name": "local-tests.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\local-tests.json",
+      "size": 12986,
+      "sha256": "212884b3be254b2a0a72078159ae007d373d75bb0fade381faa03e669cf0cf1f",
+      "target": null
+    },
+    {
+      "name": "native_probe_v04b.sh",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\native_probe_v04b.sh",
+      "size": 7093,
+      "sha256": "80c8af074e59b6767a00e13c78d82a8d250ef8968c307313b57bf6cb65ba0a40",
+      "target": "/srv/struvocivil-approved-04b/native_probe_v04b.sh"
+    },
+    {
+      "name": "path-review.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\path-review.json",
+      "size": 13368,
+      "sha256": "0b456324de32d6b42ce36b2c2d021345676cd513fbd046ec04ea9e5a2164b025",
+      "target": null
+    },
+    {
+      "name": "preservation.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\preservation.json",
+      "size": 5710,
+      "sha256": "ec8ab208a8ba7ed01e0847f99f380cde36520880444803eb6ecea0c18982a1f7",
+      "target": null
+    },
+    {
+      "name": "repair_layout.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\repair_layout.py",
+      "size": 11914,
+      "sha256": "17fee28a7e258bd476429920ef619317896f45b80a8ecd8fd157b346785e8853",
+      "target": "/srv/struvocivil-approved-04b/repair_layout.py"
+    },
+    {
+      "name": "source-hashes.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\source-hashes.json",
+      "size": 3988,
+      "sha256": "e1b9e70613b94feb6b574d2f5e925544c0005a72a09096c3c0a0ea2f0cebd0ba",
+      "target": null
+    },
+    {
+      "name": "syntax-checks.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\syntax-checks.json",
+      "size": 1749,
+      "sha256": "8754c0a2901103a6bd9033f5c9479212e5f038f22abe948b4862599fa5b8b553",
+      "target": null
+    },
+    {
+      "name": "test_trial04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\test_trial04b.py",
+      "size": 4803,
+      "sha256": "adfc375de7acab01c7a70ad70320aad080babb170a57d02d5ce2f4619fe38c58",
+      "target": null
+    },
+    {
+      "name": "trial03-verification.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\trial03-verification.json",
+      "size": 1196,
+      "sha256": "872994414f5e65f0edf77087533b74346ab286240877d962a50150d68a4b9b16",
+      "target": null
+    },
+    {
+      "name": "TRIAL-04B-READINESS.md",
+      "source": "D:\\layout project\\TRIAL-04B-READINESS.md",
+      "size": 23961,
+      "sha256": "93e0bb302544653f9353b8bf119c589643c67c70ba04796a501d6abdf3d7c20d",
+      "target": null
+    }
+  ]
+}

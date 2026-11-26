@@ -1,13 +1,15 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
-import { firebaseMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
+import { firebaseMode, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 
 /** Remount account-scoped views and reset the existing store on identity changes. */
 export default function SessionBoundary({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [epoch, setEpoch] = useState(sessionRevision);
   const [state, setState] = useState<"checking" | "ready" | "unavailable">("checking");
   useEffect(() => {
@@ -38,5 +40,7 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
   }
   // Preserve the login's pending/error state while the SDK changes identities.
   // Protected account views still remount on every session revision.
-  return <Fragment key={typeof window !== "undefined" && window.location.pathname === "/login" ? "login" : epoch}>{children}</Fragment>;
+  return <Fragment key={pathname === "/login" ? "login" : epoch}>
+    {freshPreviewMode() && <div role="status" aria-label="Fresh preview isolation" className="fixed inset-x-0 bottom-0 z-[100] border-t border-primary/30 bg-background px-4 py-2 text-center text-sm">Fresh local preview · empty stores · read-only · authentication disabled</div>}
+    {children}</Fragment>;
 }

@@ -15,6 +15,7 @@ from app.services.site_profiles.selection import save_selection
 from app.services.site_profiles.service import SiteProfileService, run_profile_job
 from app.services.site_profiles.evidence import WGS84
 from app.domain.assistant_runtime import ProposalRequest, ApplicationApproval, RetryCommand, ProposalView
+from app.domain.specialist_preview import SpecialistPreviewRequest, SpecialistAuthoringRequest, SpecialistAuthoringCreate, SpecialistSuggestionRequest
 from app.services.assistant.proposals import ProposalService
 from app.services.assistant.runtime import queue_run, background_run, retry_run, recover
 
@@ -203,6 +204,30 @@ def create_proposal(project_id:int,body:ProposalRequest,access=Depends(scope)):
     return ProposalService().create(access[0],project_id,access[1],body)
 
 
+@router.post("/specialist-proposals/validate")
+def validate_authored_proposal(project_id:int,body:SpecialistAuthoringRequest,access=Depends(scope)):
+    from app.services.assistant.specialist_authoring import validate_authoring
+    return validate_authoring(access[0],project_id,access[1],body)
+
+
+@router.get("/specialist-proposals/ai-availability")
+def specialist_ai_availability(project_id:int,access=Depends(scope)):
+    from app.services.assistant.specialist_suggestions import availability
+    return availability()
+
+
+@router.post("/specialist-proposals/suggest")
+async def suggest_specialist(project_id:int,body:SpecialistSuggestionRequest,access=Depends(scope)):
+    from app.services.assistant.specialist_suggestions import suggest
+    return await suggest(access[0],project_id,access[1],body)
+
+
+@router.post("/specialist-proposals")
+def create_typed_specialist_proposal(project_id:int,body:SpecialistAuthoringCreate,access=Depends(scope)):
+    from app.services.assistant.specialist_authoring import create_authored_proposal
+    return create_authored_proposal(access[0],project_id,access[1],body)
+
+
 @router.get("/proposals/versions/{version_id}",response_model=ProposalView)
 def read_proposal(project_id:int,version_id:str,access=Depends(scope)):
     return ProposalService().read(access[0],project_id,version_id)
@@ -221,6 +246,12 @@ def reject_proposal(project_id:int,version_id:str,access=Depends(scope)):
 @router.post("/proposals/versions/{version_id}/build")
 def build_proposal(project_id:int,version_id:str,access=Depends(scope)):
     return ProposalService().build(access[0],project_id,version_id)
+
+
+@router.post("/proposals/versions/{version_id}/draft-preview")
+def draft_preview(project_id:int,version_id:str,body:SpecialistPreviewRequest,access=Depends(scope)):
+    from app.services.assistant.draft_preview import preview_candidate
+    return preview_candidate(access[0],project_id,version_id,body)
 
 
 @router.get("/memory")

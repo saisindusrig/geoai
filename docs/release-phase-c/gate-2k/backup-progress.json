@@ -1,0 +1,30 @@
+{
+  "backup": "E:\\backup\\layout project",
+  "source": "D:\\layout project",
+  "complete": false,
+  "counts": {
+    "files": 62077,
+    "bytes": 1203046978,
+    "directory_links": 0,
+    "backup_files_read": 62077
+  },
+  "issues": [
+    {
+      "path": ".gitignore",
+      "reason": "CONTENT_MISMATCH",
+      "source_bytes": 1685,
+      "backup_bytes": 1484
+    },
+    {
+      "path": "github-update.bat",
+      "reason": "CONTENT_MISMATCH",
+      "source_bytes": 4731,
+      "backup_bytes": 4515
+    }
+  ],
+  "source_physical_files_hashed": 62077,
+  "elapsed_seconds": 185.13,
+  "new_gate2k_evidence_excluded": true,
+  "git_commands_executed": false,
+  "backup_writes": 0
+}

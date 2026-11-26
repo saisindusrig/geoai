@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment
 from app.db.session import SessionLocal
 from app.services import jobs
 from app.services.audit import log_audit_event
@@ -39,6 +40,9 @@ RATE_RULES = {
 
 
 def _redis_incr(key: str, window_seconds: int) -> int:
+    if is_secure_environment(settings.ENVIRONMENT):
+        from app.services.shared_limiter import runtime_limiter
+        return runtime_limiter().increment(key, window_seconds)
     r = jobs._get_redis()
     if r is None:
         return -1
@@ -62,15 +66,21 @@ def _memory_incr(key: str, window_seconds: int) -> int:
 
 
 def rate_limit_backend_available() -> bool:
+    if is_secure_environment(settings.ENVIRONMENT):
+        return False  # Actual shared recovery admission is independently blocked.
     return jobs._get_redis() is not None
 
 
 def check_rate_limit(scope: str, *, user_id: int | None = None, ip: str | None = None, subject: str | None = None) -> tuple[bool, int, int]:
     """Return (allowed, current_count, max_calls)."""
     if not settings.RATE_LIMITING_ENABLED:
+        if is_secure_environment(settings.ENVIRONMENT):
+            raise HTTPException(503, 'Shared rate limiting is required; request refused')
         return True, 0, 0
     rule = RATE_RULES.get(scope)
     if rule is None:
+        if is_secure_environment(settings.ENVIRONMENT):
+            raise HTTPException(503, 'Unreviewed rate-limit scope; request refused')
         return True, 0, 0
 
     parts = [rule.key_prefix]
@@ -82,9 +92,14 @@ def check_rate_limit(scope: str, *, user_id: int | None = None, ip: str | None =
         parts.append(f"subject:{subject}")
     key = ":".join(parts)
 
-    count = _redis_incr(key, rule.window_seconds)
+    try:
+        count = _redis_incr(key, rule.window_seconds)
+    except Exception:
+        if is_secure_environment(settings.ENVIRONMENT):
+            raise HTTPException(503, 'Shared rate-limit service unavailable; request refused') from None
+        raise
     if count < 0:
-        if settings.ENVIRONMENT.lower() in ('production', 'prod'):
+        if is_secure_environment(settings.ENVIRONMENT):
             raise HTTPException(503, 'Shared rate-limit service unavailable; request refused')
         count = _memory_incr(key, rule.window_seconds)
 

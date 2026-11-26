@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment
 from app.core.passwords import hash_password, verify_password
 from app.core.plans import PLAN_ADMIN
 from app.core.security import DEV_USER_ID, ROLE_USER, create_access_token, get_current_user, get_current_user_id
@@ -23,17 +24,21 @@ _DUMMY_PASSWORD_HASH = hash_password("struvocivil-non-user-timing-check")
 def _require_legacy_auth():
     if settings.FIREBASE_AUTH_ENABLED:
         raise HTTPException(403, 'Password and development-token login are disabled in Firebase mode')
+    if is_secure_environment(settings.ENVIRONMENT):
+        raise HTTPException(403, 'Legacy authentication is unavailable in staging/production')
 
 
 @router.get('/config')
 def auth_configuration():
     from app.core.firebase_auth import readiness
     state = readiness()
-    return {'mode': 'firebase' if settings.FIREBASE_AUTH_ENABLED else
+    protected = is_secure_environment(settings.ENVIRONMENT)
+    return {'mode': 'firebase' if settings.FIREBASE_AUTH_ENABLED else 'unavailable' if protected else
             'legacy_jwt' if settings.AUTH_REQUIRE_JWT else 'local_development',
             'firebase': state, 'firebase_project_id': settings.FIREBASE_PROJECT_ID if state['enabled'] else None,
-            'password_login_allowed': not settings.FIREBASE_AUTH_ENABLED,
-            'registration_allowed': not settings.FIREBASE_AUTH_ENABLED and settings.ENVIRONMENT.lower() not in {'production', 'prod'}}
+            'local_auth_emulator': settings.LOCAL_FIREBASE_EMULATOR,
+            'password_login_allowed': not settings.FIREBASE_AUTH_ENABLED and not protected,
+            'registration_allowed': not settings.FIREBASE_AUTH_ENABLED and not protected}
 
 
 class TokenRequest(BaseModel):
@@ -69,7 +74,7 @@ def _issue_token(user: User) -> dict:
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     _require_legacy_auth()
-    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+    if is_secure_environment(settings.ENVIRONMENT):
         # Production onboarding belongs to the reviewed Firebase/linking flow.
         # Reject before looking up the address, regardless of account existence.
         raise HTTPException(403, "Legacy registration is unavailable in production")
@@ -138,7 +143,7 @@ def me(user: User = Depends(get_current_user)):
 def issue_token(payload: TokenRequest, db: Session = Depends(get_db)):
     """Dev-only shortcut to mint a JWT without password. Disabled in production."""
     _require_legacy_auth()
-    if settings.AUTH_REQUIRE_JWT or settings.ENVIRONMENT.lower() in ("production", "prod"):
+    if settings.AUTH_REQUIRE_JWT or is_secure_environment(settings.ENVIRONMENT):
         raise HTTPException(403, "Dev token endpoint is disabled when authentication is enforced")
     user = db.get(User, payload.user_id)
     if user is None:

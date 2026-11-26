@@ -1,0 +1,30 @@
+{
+  "state": "LOCAL_VERIFIED_CLOUD_NOT_RUN",
+  "schedule_hash_sha256": "abe8afcf29c6db6abc5c4fcb8b328b0ae92502ba5ea104378696027dfb074d46",
+  "run": "struvocivil-b2i-20261029-04b-v4",
+  "new_schedule_owner_admission": "PENDING",
+  "new_native_apt_simulation_owner_admission": "PENDING",
+  "verified_runtime_changed_files": [
+    "launch_bootstrap_v2.py",
+    "native_probe_v04b.sh",
+    "schedule.json"
+  ],
+  "verified_runtime_unchanged_files": [
+    "acl_bootstrap_v04b.py",
+    "apt-inputs.json",
+    "cache_closure_v04b.py",
+    "cutoff_v2.py",
+    "gate_update.py",
+    "prep_unit_gate_v3.py",
+    "repair_layout.py"
+  ],
+  "python_source_compile": "PASS_ALL_TOP_LEVEL_PY",
+  "bash_syntax": "PASS_ALL_TOP_LEVEL_SH",
+  "tests_schedule_and_ledger": "8_PASS_0_FAILURE",
+  "tests_legacy": "44_PASS_1_ERROR_EXPECTED_MISSING_PARENT_FIXTURE",
+  "legacy_missing_fixture": "/mnt/data/batch-2-apt-security-repair/repair_layout.py",
+  "exact_ubuntu_cloud_shell_run": "NOT_RUN",
+  "vm_and_firewall_creation": "NOT_RUN",
+  "existing_uploaded_0800_candidate_preserved": true,
+  "unlisted_pyc_excluded": true
+}

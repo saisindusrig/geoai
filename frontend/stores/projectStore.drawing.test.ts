@@ -41,3 +41,14 @@ it("cancels edited boundary drafts without changing saved site data", () => {
   expect(useProjectStore.getState()).toMatchObject({pendingSave:null,drawnBoundary:null,activeTool:"select"});
   expect(useProjectStore.getState().project?.boundary_geojson).toEqual(polygon);
 });
+it("clears project-specific selections, jobs and evidence layers on project switch",()=>{
+  const store=useProjectStore.getState();store.setProject({id:5} as Project);
+  useProjectStore.setState({selectedObject3d:{name:"SYNTHETIC prior selection"} as never,activeJob:{job_id:"synthetic-old"} as never,editVertices:[[0,0]],editSnapshot:[[1,1]],designMeshCatalog:[{layer:"old",name:"SYNTHETIC"}],designMeshVisibility:{old:true},scene3dMeasureReadout:"old"});
+  store.setProject({id:6} as Project);
+  expect(useProjectStore.getState()).toMatchObject({selectedObject3d:null,activeJob:null,editVertices:[],editSnapshot:[],designMeshCatalog:[],designMeshVisibility:{},scene3dMeasureReadout:null});
+});
+it("keeps pending edits on a same-project metadata refresh",()=>{
+  const store=useProjectStore.getState();store.setProject({id:5} as Project);store.finishDrawing({kind:"alignment",geometry:line});
+  store.setProject({id:5,name:"Refreshed metadata"} as Project);
+  expect(useProjectStore.getState().pendingSave?.geometry).toEqual(line);
+});

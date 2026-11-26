@@ -1,0 +1,56 @@
+{
+  "fixtureOnly": true,
+  "pages": [
+    {
+      "name": "home",
+      "width": 1600,
+      "height": 900,
+      "background": "rgb(245, 243, 238)",
+      "color": "rgb(24, 45, 53)",
+      "horizontalOverflow": false,
+      "heading": "Model.Analyze.Design.",
+      "canvasCount": 1
+    },
+    {
+      "name": "home",
+      "width": 1440,
+      "height": 900,
+      "background": "rgb(245, 243, 238)",
+      "color": "rgb(24, 45, 53)",
+      "horizontalOverflow": false,
+      "heading": "Model.Analyze.Design.",
+      "canvasCount": 1
+    },
+    {
+      "name": "home",
+      "width": 1280,
+      "height": 800,
+      "background": "rgb(245, 243, 238)",
+      "color": "rgb(24, 45, 53)",
+      "horizontalOverflow": false,
+      "heading": "Model.Analyze.Design.",
+      "canvasCount": 1
+    },
+    {
+      "name": "home",
+      "width": 768,
+      "height": 1024,
+      "background": "rgb(245, 243, 238)",
+      "color": "rgb(24, 45, 53)",
+      "horizontalOverflow": false,
+      "heading": "Model.Analyze.Design.",
+      "canvasCount": 1
+    },
+    {
+      "name": "home",
+      "width": 390,
+      "height": 844,
+      "background": "rgb(245, 243, 238)",
+      "color": "rgb(24, 45, 53)",
+      "horizontalOverflow": false,
+      "heading": "Model.Analyze.Design.",
+      "canvasCount": 1
+    }
+  ],
+  "errors": []
+}

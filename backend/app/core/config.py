@@ -1,14 +1,42 @@
 from pathlib import Path
+import os
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import ValidationError
+from app.core.startup_security import (
+    StartupSecurityError, check_environment_sources, check_protected_process_environment, environment_name,
+    enforce_startup, is_secure_environment,
+    local_process_environment,
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
 
 
 class Settings(BaseSettings):
+    def __init__(self, **values):
+        # Pydantic constructs DotEnvSettingsSource *before* source selection.
+        # Disable that constructor's file reads before calling BaseSettings.
+        selected = check_environment_sources(values, dict(os.environ))
+        if (selected is not None and is_secure_environment(selected)) or values.get('LOCAL_SYNTHETIC_DATA_ROOT') or os.environ.get('LOCAL_SYNTHETIC_DATA_ROOT'):
+            check_protected_process_environment(local_process_environment(values,dict(os.environ)))
+            values['_env_file'] = None
+            values['_secrets_dir'] = None
+        super().__init__(**values)
+
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings):
+        selected = check_environment_sources(init_settings(), dict(os.environ))
+        if (selected is not None and is_secure_environment(selected)) or init_settings().get('LOCAL_SYNTHETIC_DATA_ROOT') or os.environ.get('LOCAL_SYNTHETIC_DATA_ROOT'):
+            # Protected runtimes never evaluate normal dotenv or file secrets.
+            # All protected prerequisites must be supplied explicitly.
+            return init_settings, env_settings
+        file_environment = dotenv_settings().get('ENVIRONMENT')
+        if file_environment is not None:
+            if is_secure_environment(file_environment):
+                raise StartupSecurityError('ENVIRONMENT_EXPLICIT_REQUIRED: staging/production must be selected before dotenv loading.')
+            if selected is not None and environment_name(file_environment) != selected:
+                raise StartupSecurityError('ENVIRONMENT_CONFLICT: remove conflicting dotenv environment selector.')
         def local_nebius_credential():
             # Local .env is the credential authority. Deployment environments
             # retain standard process-env precedence; other settings are untouched.
@@ -26,6 +54,10 @@ class Settings(BaseSettings):
     )
 
     DATABASE_URL: str = "postgresql+psycopg2://geoai:geoai@localhost:5432/geoai"
+    # Opt-in main-PC development namespace; never a production admission flag.
+    LOCAL_SYNTHETIC_DATA_ROOT: str = ""
+    LOCAL_POSTGRES_MIGRATION: bool = False
+    LOCAL_FIREBASE_EMULATOR: bool = False
     REDIS_URL: str = "redis://localhost:6379/0"
 
     S3_ENDPOINT: str = ""
@@ -66,6 +98,8 @@ class Settings(BaseSettings):
     NEBIUS_ENFORCE_AGENT_BUDGET: bool = False
     # Site-wide assistant is opt-in; UI/model text cannot authorize spending.
     ASSISTANT_INFERENCE_APPROVED: bool = False
+    # Separate specialist opt-in; never enables inference or an allowance alone.
+    SPECIALIST_AI_ENABLED: bool = False
     ASSISTANT_BUDGET_USD: float = 0
     ASSISTANT_DAILY_REQUESTS: int = 100
     ASSISTANT_DAILY_TOKENS: int = 200000
@@ -84,6 +118,11 @@ class Settings(BaseSettings):
     # until a separately reviewed workload identity source can be pinned.
     FIREBASE_AUTH_CREDENTIAL_MODE: str = "certificate"
     FIREBASE_AUTH_CREDENTIALS_FILE: str = ""
+    # Gate 2Q: prepared, opt-in managed source; independent startup gates remain.
+    FIREBASE_MANAGED_ENABLED: bool = False
+    FIREBASE_MANAGED_SERVICE_ACCOUNT: str = ""
+    FIREBASE_MANAGED_SERVICE_ACCOUNT_SUBJECT: str = ""
+    FIREBASE_MANAGED_SERVICE: str = ""
     ACCESS_TOKEN_TTL_SECONDS: int = 3600
     DEV_MOCK_USER_ROLE: str = "admin"
     ENVIRONMENT: str = "development"
@@ -105,6 +144,18 @@ class Settings(BaseSettings):
     SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
     LOCAL_STORAGE_DIR: str = str(BACKEND_DIR / "storage")
+    # Explicit local opt-in only; protected environments always require private
+    # generated publication. This flag never qualifies storage or startup.
+    PRIVATE_GENERATED_FILES_ENABLED: bool = False
+    # Protected-environment proposals only; these do not qualify infrastructure.
+    SECURE_DATA_ROOT: str = ""
+    SECURE_DATA_NAMESPACE: str = ""
+    SECURE_STORAGE_BACKEND: str = ""
+    SECURE_STORAGE_BUCKET: str = ""
 
 
-settings = Settings()
+try:
+    settings = Settings()
+except ValidationError:
+    raise StartupSecurityError('SETTINGS_INVALID: review configuration field types; values are withheld.') from None
+enforce_startup(settings)  # Before database engines, directory creation or SDK imports.

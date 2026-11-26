@@ -9,6 +9,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment
 from app.core.plans import PLAN_ADMIN
 from app.db.models import User
 from app.db.session import get_db
@@ -22,6 +23,8 @@ ROLE_ADMIN = "admin"
 
 
 def create_access_token(user_id: int, extra: dict[str, Any] | None = None) -> str:
+    if is_secure_environment(settings.ENVIRONMENT):
+        raise HTTPException(403, 'Legacy authentication is unavailable in protected environments')
     issued = int(time.time())
     payload = {**(extra or {}), "sub": str(user_id), "iat": issued,
         "exp": issued + max(1, settings.ACCESS_TOKEN_TTL_SECONDS)}
@@ -29,6 +32,8 @@ def create_access_token(user_id: int, extra: dict[str, Any] | None = None) -> st
 
 
 def decode_token(token: str) -> int:
+    if is_secure_environment(settings.ENVIRONMENT):
+        raise HTTPException(403, 'Legacy authentication is unavailable in protected environments')
     try:
         payload = jwt.decode(token, settings.APP_SECRET, algorithms=[ALGORITHM], options={"require_exp": True})
         sub = payload.get("sub")
@@ -44,6 +49,8 @@ def get_current_user_id(
     x_mock_user_id: int | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> int:
+    if is_secure_environment(settings.ENVIRONMENT) and not settings.FIREBASE_AUTH_ENABLED:
+        raise HTTPException(503, 'Qualified Firebase authentication is required; no fallback identity accepted')
     if settings.FIREBASE_AUTH_ENABLED:
         from app.core.firebase_auth import verify_identity
         from app.services.identity_links import resolve_link
@@ -72,7 +79,7 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is not None:
         return user
-    if settings.AUTH_REQUIRE_JWT or settings.FIREBASE_AUTH_ENABLED:
+    if settings.AUTH_REQUIRE_JWT or settings.FIREBASE_AUTH_ENABLED or is_secure_environment(settings.ENVIRONMENT):
         raise HTTPException(401, "User not found")
     return User(
         id=user_id,

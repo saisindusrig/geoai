@@ -1,0 +1,19 @@
+{
+  "version": "batch1-frontend-admission-v2",
+  "status": "LOCAL_STATIC_ONLY",
+  "source_v1_sha256": "d12bcbcce6dec0ebdd57dd80088fea67271fdf8d2b07e9109569d8032c7962dd",
+  "source_v1_manifest_sha256": "047b1edd61fe96ac071ccde54ef9a413765ad6f97d52d4bf843a4796f1a96536",
+  "source_v2_sha256": "18f2d4df0b0cd1442450e58e1ed4dfe338eecce0de07776ebd967c8d99dd4502",
+  "source_v2_manifest_sha256": "e8c4aa24b47575c784358746f51de5dd2641be7dfec90e484bda885179c1b8eb",
+  "source_v2_rows": 778,
+  "node": "24.12.0",
+  "npm": "11.6.2",
+  "lock_sha256": "e605d53157e892817a7d06837f33547a4202982ed5afd2b8c7b0373d07c98416",
+  "original_ci_sha256": "2775a0c0ecf705c1e54c378756244b4f25719ed586fa7e84a7eb53b5c6062cde",
+  "candidate_ci_sha256": "7c6e28ad1c07098576656486242e383c958e54bc15c06081106c84cc8cdd7459",
+  "linux_build": "PENDING",
+  "browser": "PENDING",
+  "archived_inrelease_signature_recheck": "5/5_PASS_CRYPTOGRAPHIC_SIGNATURES",
+  "publisher_key_provenance": "REDIS_PENDING_PRIMARY_FINGERPRINT",
+  "target_signed_apt_freshness": "PENDING_GENUINE_UBUNTU"
+}

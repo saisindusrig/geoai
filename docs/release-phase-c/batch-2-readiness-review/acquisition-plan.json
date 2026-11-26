@@ -1,0 +1,1037 @@
+{
+  "status": "PLANNED_NOT_ACQUIRED",
+  "missing_roots": [
+    {
+      "Package": "libunwind8",
+      "Version": "1.6.2-3build1.1",
+      "Architecture": "amd64",
+      "Depends": "libc6 (>= 2.34), liblzma5 (>= 5.1.1alpha+20110809)",
+      "Filename": "pool/main/libu/libunwind/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "SHA256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+      "Size": "55254",
+      "index_member": "struvocivil-offline/evidence/apt-lists/archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "artifact_present": false,
+      "verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent"
+    },
+    {
+      "Package": "python3-pip-whl",
+      "Version": "24.0+dfsg-1ubuntu1.3",
+      "Architecture": "all",
+      "Depends": "ca-certificates",
+      "Filename": "pool/universe/p/python-pip/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "SHA256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+      "Size": "1706638",
+      "index_member": "struvocivil-offline/evidence/apt-lists/archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "artifact_present": false,
+      "verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent"
+    },
+    {
+      "Package": "python3-setuptools-whl",
+      "Version": "68.1.2-2ubuntu1.2",
+      "Architecture": "all",
+      "Depends": null,
+      "Filename": "pool/universe/s/setuptools/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "SHA256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+      "Size": "716284",
+      "index_member": "struvocivil-offline/evidence/apt-lists/archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "artifact_present": false,
+      "verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent"
+    },
+    {
+      "Package": "python3.12-venv",
+      "Version": "3.12.3-1ubuntu0.17",
+      "Architecture": "amd64",
+      "Depends": "python3.12 (= 3.12.3-1ubuntu0.17), python3-pip-whl (>= 22.2), python3-setuptools-whl",
+      "Filename": "pool/universe/p/python3.12/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "SHA256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+      "Size": "5684",
+      "index_member": "struvocivil-offline/evidence/apt-lists/archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "artifact_present": false,
+      "verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent"
+    },
+    {
+      "Package": "strace",
+      "Version": "6.8-0ubuntu2",
+      "Architecture": "amd64",
+      "Depends": "libc6 (>= 2.38), libunwind8",
+      "Filename": "pool/main/s/strace/strace_6.8-0ubuntu2_amd64.deb",
+      "SHA256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "Size": "584172",
+      "index_member": "struvocivil-offline/evidence/apt-lists/archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "artifact_present": false,
+      "verification": "EXPECTED HASH FROM ARCHIVED INDEX ONLY; file absent"
+    }
+  ],
+  "recursive_candidate_closure": {
+    "strace": {
+      "package": "strace",
+      "version": "6.8-0ubuntu2",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38), libunwind8",
+      "pre_depends": "",
+      "filename": "pool/main/s/strace/strace_6.8-0ubuntu2_amd64.deb",
+      "sha256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+      "bytes": "584172",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "MISSING_NOT_DOWNLOADED",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libunwind8",
+          "selected": "libunwind8",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libunwind8": {
+      "package": "libunwind8",
+      "version": "1.6.2-3build1.1",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.34), liblzma5 (>= 5.1.1alpha+20110809)",
+      "pre_depends": "",
+      "filename": "pool/main/libu/libunwind/libunwind8_1.6.2-3build1.1_amd64.deb",
+      "sha256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+      "bytes": "55254",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "MISSING_NOT_DOWNLOADED",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "liblzma5 (>= 5.1.1alpha+20110809)",
+          "selected": "liblzma5",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "liblzma5": {
+      "package": "liblzma5",
+      "version": "5.6.1+really5.4.5-1ubuntu0.4",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.34)",
+      "pre_depends": "",
+      "filename": "pool/main/x/xz-utils/liblzma5_5.6.1+really5.4.5-1ubuntu0.4_amd64.deb",
+      "sha256": "5bcf5da2339331e21d3f42a831e82c61c54c6b2f29804010e8d59abd0ae52167",
+      "bytes": "127704",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libc6": {
+      "package": "libc6",
+      "version": "2.39-0ubuntu8.9",
+      "architecture": "amd64",
+      "depends": "libgcc-s1",
+      "pre_depends": "",
+      "filename": "pool/main/g/glibc/libc6_2.39-0ubuntu8.9_amd64.deb",
+      "sha256": "ff5557d99b51f761c4b7c92368b9cc45565eda17df9bf9eb4b134d09825008be",
+      "bytes": "3264314",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libgcc-s1",
+          "selected": "libgcc-s1",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libgcc-s1": {
+      "package": "libgcc-s1",
+      "version": "14.2.0-4ubuntu2~24.04.1",
+      "architecture": "amd64",
+      "depends": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.1), libc6 (>= 2.35)",
+      "pre_depends": "",
+      "filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-4ubuntu2~24.04.1_amd64.deb",
+      "sha256": "aa7fadbe33b78bcf99885318040601c550c208929565b179891d9a3cc2aa68cd",
+      "bytes": "78392",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "gcc-14-base (= 14.2.0-4ubuntu2~24.04.1)",
+          "selected": "gcc-14-base",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libc6 (>= 2.35)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "gcc-14-base": {
+      "package": "gcc-14-base",
+      "version": "14.2.0-4ubuntu2~24.04.1",
+      "architecture": "amd64",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/main/g/gcc-14/gcc-14-base_14.2.0-4ubuntu2~24.04.1_amd64.deb",
+      "sha256": "b95c172411a7fdae70307cf33a9f5320ba5e056b556454543dd5b679d5ce1c4f",
+      "bytes": "51014",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": []
+    },
+    "python3.12-venv": {
+      "package": "python3.12-venv",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "depends": "python3.12 (= 3.12.3-1ubuntu0.17), python3-pip-whl (>= 22.2), python3-setuptools-whl",
+      "pre_depends": "",
+      "filename": "pool/universe/p/python3.12/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+      "sha256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+      "bytes": "5684",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+        "path": "universe/binary-amd64/Packages",
+        "sha256": "9bb6e8f29ab130b3f98dfa5036496aa289be683566f0543b490d3c721d13d6cc",
+        "size": 10640902,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "MISSING_NOT_DOWNLOADED",
+      "edges": [
+        {
+          "requirement": "python3.12 (= 3.12.3-1ubuntu0.17)",
+          "selected": "python3.12",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "python3-pip-whl (>= 22.2)",
+          "selected": "python3-pip-whl",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "python3-setuptools-whl",
+          "selected": "python3-setuptools-whl",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "python3-setuptools-whl": {
+      "package": "python3-setuptools-whl",
+      "version": "68.1.2-2ubuntu1.2",
+      "architecture": "all",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/universe/s/setuptools/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+      "sha256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+      "bytes": "716284",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+        "path": "universe/binary-amd64/Packages",
+        "sha256": "9bb6e8f29ab130b3f98dfa5036496aa289be683566f0543b490d3c721d13d6cc",
+        "size": 10640902,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "MISSING_NOT_DOWNLOADED",
+      "edges": []
+    },
+    "python3-pip-whl": {
+      "package": "python3-pip-whl",
+      "version": "24.0+dfsg-1ubuntu1.3",
+      "architecture": "all",
+      "depends": "ca-certificates",
+      "pre_depends": "",
+      "filename": "pool/universe/p/python-pip/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+      "sha256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+      "bytes": "1706638",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_universe_binary-amd64_Packages",
+        "path": "universe/binary-amd64/Packages",
+        "sha256": "9bb6e8f29ab130b3f98dfa5036496aa289be683566f0543b490d3c721d13d6cc",
+        "size": 10640902,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "MISSING_NOT_DOWNLOADED",
+      "edges": [
+        {
+          "requirement": "ca-certificates",
+          "selected": "ca-certificates",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "ca-certificates": {
+      "package": "ca-certificates",
+      "version": "20260816ubuntu0.24.04.1",
+      "architecture": "all",
+      "depends": "openssl (>= 1.1.1), debconf (>= 0.5) | debconf-2.0",
+      "pre_depends": "",
+      "filename": "pool/main/c/ca-certificates/ca-certificates_20260816ubuntu0.24.04.1_all.deb",
+      "sha256": "8a0a754aaafed72cc8efb8c1731808133284a84fbfc76a4fcc73fce9e01b4187",
+      "bytes": "138884",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "openssl (>= 1.1.1)",
+          "selected": "openssl",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "debconf (>= 0.5) | debconf-2.0",
+          "selected": "debconf",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "debconf": {
+      "package": "debconf",
+      "version": "1.5.86ubuntu1",
+      "architecture": "all",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/main/d/debconf/debconf_1.5.86ubuntu1_all.deb",
+      "sha256": "bb390da466a7461bfc87aa3e6b7cd145dae84af3e26bf437f2c0c218ba226294",
+      "bytes": "124096",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": []
+    },
+    "openssl": {
+      "package": "openssl",
+      "version": "3.0.13-0ubuntu3.16",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.34), libssl3t64 (>= 3.0.9)",
+      "pre_depends": "",
+      "filename": "pool/main/o/openssl/openssl_3.0.13-0ubuntu3.16_amd64.deb",
+      "sha256": "675b84971ffd4467707008c25ef7520f90ea7c23ef27b7a76b0dccf1d7c4dc3f",
+      "bytes": "1003702",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libssl3t64 (>= 3.0.9)",
+          "selected": "libssl3t64",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libssl3t64": {
+      "package": "libssl3t64",
+      "version": "3.0.13-0ubuntu3.16",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38)",
+      "pre_depends": "",
+      "filename": "pool/main/o/openssl/libssl3t64_3.0.13-0ubuntu3.16_amd64.deb",
+      "sha256": "219f43b1cd836a4da550938db5fda93160d269d39a4edcf1f1ce698a470db797",
+      "bytes": "1945300",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "python3.12": {
+      "package": "python3.12",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "depends": "python3.12-minimal (= 3.12.3-1ubuntu0.17), libpython3.12-stdlib (= 3.12.3-1ubuntu0.17), media-types | mime-support, tzdata",
+      "pre_depends": "",
+      "filename": "pool/main/p/python3.12/python3.12_3.12.3-1ubuntu0.17_amd64.deb",
+      "sha256": "6745c9463432e619d7402b117ad4ac86c31dcd3999ba20daa9e395f6f9909d86",
+      "bytes": "650732",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "python3.12-minimal (= 3.12.3-1ubuntu0.17)",
+          "selected": "python3.12-minimal",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libpython3.12-stdlib (= 3.12.3-1ubuntu0.17)",
+          "selected": "libpython3.12-stdlib",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "media-types | mime-support",
+          "selected": "media-types",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "tzdata",
+          "selected": "tzdata",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "tzdata": {
+      "package": "tzdata",
+      "version": "2026e-0ubuntu0.24.04.1",
+      "architecture": "all",
+      "depends": "debconf (>= 0.5) | debconf-2.0",
+      "pre_depends": "",
+      "filename": "pool/main/t/tzdata/tzdata_2026e-0ubuntu0.24.04.1_all.deb",
+      "sha256": "2f6794a7f31753fc947d9ac02ff03ea46510f34864f9d132a93d7b105e3c4447",
+      "bytes": "282136",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "debconf (>= 0.5) | debconf-2.0",
+          "selected": "debconf",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "media-types": {
+      "package": "media-types",
+      "version": "10.1.0",
+      "architecture": "all",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/main/m/media-types/media-types_10.1.0_all.deb",
+      "sha256": "31bfb7eec55ab6d34a50ba995150e1498d4cb897714085d8025e330d3b529747",
+      "bytes": "27474",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": []
+    },
+    "libpython3.12-stdlib": {
+      "package": "libpython3.12-stdlib",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "depends": "libpython3.12-minimal (= 3.12.3-1ubuntu0.17), media-types | mime-support, netbase, tzdata, libbz2-1.0, libc6 (>= 2.38), libcrypt1 (>= 1:4.1.0), libdb5.3t64, libffi8 (>= 3.4), liblzma5 (>= 5.1.1alpha+20120614), libncursesw6 (>= 6.1), libreadline8t64 (>= 7.0~beta), libsqlite3-0 (>= 3.36.0), libtinfo6 (>= 6)",
+      "pre_depends": "",
+      "filename": "pool/main/p/python3.12/libpython3.12-stdlib_3.12.3-1ubuntu0.17_amd64.deb",
+      "sha256": "45d3f530ba1f9d6e879ad46b92046fabab13fe50a82450e4f65557a3bbad1489",
+      "bytes": "2070530",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libpython3.12-minimal (= 3.12.3-1ubuntu0.17)",
+          "selected": "libpython3.12-minimal",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "media-types | mime-support",
+          "selected": "media-types",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "netbase",
+          "selected": "netbase",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "tzdata",
+          "selected": "tzdata",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libbz2-1.0",
+          "selected": "libbz2-1.0",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libcrypt1 (>= 1:4.1.0)",
+          "selected": "libcrypt1",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libdb5.3t64",
+          "selected": "libdb5.3t64",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libffi8 (>= 3.4)",
+          "selected": "libffi8",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "liblzma5 (>= 5.1.1alpha+20120614)",
+          "selected": "liblzma5",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libncursesw6 (>= 6.1)",
+          "selected": "libncursesw6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libreadline8t64 (>= 7.0~beta)",
+          "selected": "libreadline8t64",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libsqlite3-0 (>= 3.36.0)",
+          "selected": "libsqlite3-0",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libtinfo6 (>= 6)",
+          "selected": "libtinfo6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libtinfo6": {
+      "package": "libtinfo6",
+      "version": "6.4+20240113-1ubuntu2.2",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.34)",
+      "pre_depends": "",
+      "filename": "pool/main/n/ncurses/libtinfo6_6.4+20240113-1ubuntu2.2_amd64.deb",
+      "sha256": "b67a6df2bdab61d273eabebd208bb6a3fb12618a390a067e1ee305a409ff03d9",
+      "bytes": "108086",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libsqlite3-0": {
+      "package": "libsqlite3-0",
+      "version": "3.45.1-1ubuntu2.8",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38)",
+      "pre_depends": "",
+      "filename": "pool/main/s/sqlite3/libsqlite3-0_3.45.1-1ubuntu2.8_amd64.deb",
+      "sha256": "b1190bb72359f5fcc47406aa46065eaf4f1ca208085c51224a52b04bedc0b4bb",
+      "bytes": "701602",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libreadline8t64": {
+      "package": "libreadline8t64",
+      "version": "8.2-4build1",
+      "architecture": "amd64",
+      "depends": "readline-common, libc6 (>= 2.38), libtinfo6 (>= 6)",
+      "pre_depends": "",
+      "filename": "pool/main/r/readline/libreadline8t64_8.2-4build1_amd64.deb",
+      "sha256": "563977a16df03b611f5239cc1e9a0426e86479fcc616b5c9e200ea32063119e5",
+      "bytes": "152856",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "readline-common",
+          "selected": "readline-common",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libtinfo6 (>= 6)",
+          "selected": "libtinfo6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "readline-common": {
+      "package": "readline-common",
+      "version": "8.2-4build1",
+      "architecture": "all",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/main/r/readline/readline-common_8.2-4build1_all.deb",
+      "sha256": "879bfd7f8a9bc4c0f7cdc777cdd8bc6de5f8c4a2ac80c060322a1b22f13504bb",
+      "bytes": "56484",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": []
+    },
+    "libncursesw6": {
+      "package": "libncursesw6",
+      "version": "6.4+20240113-1ubuntu2.2",
+      "architecture": "amd64",
+      "depends": "libtinfo6 (= 6.4+20240113-1ubuntu2.2), libc6 (>= 2.34)",
+      "pre_depends": "",
+      "filename": "pool/main/n/ncurses/libncursesw6_6.4+20240113-1ubuntu2.2_amd64.deb",
+      "sha256": "579c9488755d1ddd70f66480cafd2f68776f68314d15d9cf4b5449d0de0fc968",
+      "bytes": "147816",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libtinfo6 (= 6.4+20240113-1ubuntu2.2)",
+          "selected": "libtinfo6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libffi8": {
+      "package": "libffi8",
+      "version": "3.4.6-1build1",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.34)",
+      "pre_depends": "",
+      "filename": "pool/main/libf/libffi/libffi8_3.4.6-1build1_amd64.deb",
+      "sha256": "637e6a7744de08cd331a41f4efd0d24e6ea9064843dea9d1c6ca87bdb5f038a2",
+      "bytes": "24718",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.34)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libdb5.3t64": {
+      "package": "libdb5.3t64",
+      "version": "5.3.28+dfsg2-7",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38)",
+      "pre_depends": "",
+      "filename": "pool/main/d/db5.3/libdb5.3t64_5.3.28+dfsg2-7_amd64.deb",
+      "sha256": "a78a25c8fad8fdd0b7bc6b297da5d5685579be1e57732aa47870830e4a13161e",
+      "bytes": "734100",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libcrypt1": {
+      "package": "libcrypt1",
+      "version": "1:4.4.36-4build1",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38)",
+      "pre_depends": "",
+      "filename": "pool/main/libx/libxcrypt/libcrypt1_4.4.36-4build1_amd64.deb",
+      "sha256": "9474785cd6f398512bf8c305c3901dbb111569dccb6f5832002373c0a8ac5832",
+      "bytes": "82302",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libbz2-1.0": {
+      "package": "libbz2-1.0",
+      "version": "1.0.8-5.1ubuntu0.1",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.4)",
+      "pre_depends": "",
+      "filename": "pool/main/b/bzip2/libbz2-1.0_1.0.8-5.1ubuntu0.1_amd64.deb",
+      "sha256": "36ee08b00b1ee5018b2fce02881b7d2d73c9b4e32990bde3388400d86c48126a",
+      "bytes": "34562",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.4)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "netbase": {
+      "package": "netbase",
+      "version": "6.4",
+      "architecture": "all",
+      "depends": "",
+      "pre_depends": "",
+      "filename": "pool/main/n/netbase/netbase_6.4_all.deb",
+      "sha256": "8cdbc9c3dca01e660759bf9d840f72e45ac72faf5d19ca1faecacaf6a60c1a87",
+      "bytes": "13112",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "8f6f71ae839c8cba390a7643fcbbdacddb0bc7d12c1583a2dd80a1f8443a30e5",
+        "size": 7165069,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": []
+    },
+    "libpython3.12-minimal": {
+      "package": "libpython3.12-minimal",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.14), libssl3t64 (>= 3.0.0)",
+      "pre_depends": "",
+      "filename": "pool/main/p/python3.12/libpython3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
+      "sha256": "d646ad7112b5adec21ba0e1af015f04ae8ca7f5efdc619622547dd6673c4c14b",
+      "bytes": "838536",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.14)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libssl3t64 (>= 3.0.0)",
+          "selected": "libssl3t64",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "python3.12-minimal": {
+      "package": "python3.12-minimal",
+      "version": "3.12.3-1ubuntu0.17",
+      "architecture": "amd64",
+      "depends": "libpython3.12-minimal (= 3.12.3-1ubuntu0.17), libexpat1 (>= 2.6.0), zlib1g (>= 1:1.2.0)",
+      "pre_depends": "libc6 (>= 2.38)",
+      "filename": "pool/main/p/python3.12/python3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
+      "sha256": "d452689b9660845345a4c3e05e4ad82c082d5474e04031b7aa47f1a6d5610a6e",
+      "bytes": "2334634",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libpython3.12-minimal (= 3.12.3-1ubuntu0.17)",
+          "selected": "libpython3.12-minimal",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "libexpat1 (>= 2.6.0)",
+          "selected": "libexpat1",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        },
+        {
+          "requirement": "zlib1g (>= 1:1.2.0)",
+          "selected": "zlib1g",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "zlib1g": {
+      "package": "zlib1g",
+      "version": "1:1.3.dfsg-3.1ubuntu2.3",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.14)",
+      "pre_depends": "",
+      "filename": "pool/main/z/zlib/zlib1g_1.3.dfsg-3.1ubuntu2.3_amd64.deb",
+      "sha256": "376249c8de139568221dbb242318cc8cb8f02299e3a62b7432948e1754fbddf9",
+      "bytes": "63158",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.14)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    },
+    "libexpat1": {
+      "package": "libexpat1",
+      "version": "2.6.1-2ubuntu0.6",
+      "architecture": "amd64",
+      "depends": "libc6 (>= 2.38)",
+      "pre_depends": "",
+      "filename": "pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.6_amd64.deb",
+      "sha256": "494b8e672f722130c6bca6a7bc4cc31a43ca891a31d60d868bfdd699a3c20b13",
+      "bytes": "98940",
+      "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+      "signature_chain": {
+        "inrelease": "archive.ubuntu.com_ubuntu_dists_noble-updates_InRelease",
+        "index": "archive.ubuntu.com_ubuntu_dists_noble-updates_main_binary-amd64_Packages",
+        "path": "main/binary-amd64/Packages",
+        "sha256": "d43339e791d31fbd4f85aa0064ea71e03c863d8224714f96934b23c22eb922f4",
+        "size": 7606301,
+        "key": "ubuntu.gpg"
+      },
+      "artifact": "PRESENT_IN_VERIFIED_NATIVE_ARCHIVE",
+      "edges": [
+        {
+          "requirement": "libc6 (>= 2.38)",
+          "selected": "libc6",
+          "status": "STATIC_CANDIDATE_NOT_DPKG_VERSION_ACCEPTANCE"
+        }
+      ]
+    }
+  },
+  "unresolved_candidates": [],
+  "index_hash_chain_rechecked": true,
+  "signature_verification_this_task": false,
+  "archived_key_fingerprints": {
+    "redis.gpg": [
+      "54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C",
+      "48263292D8DFBB86A26755E63EC92F655F459FA5"
+    ],
+    "pgdg.gpg": [
+      "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+    ],
+    "ubuntu.gpg": [
+      "790BC7277767219C42C86F933B4FE6ACC0B21F32",
+      "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+      "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+    ]
+  },
+  "source": "Archived noble/noble-updates/noble-security Ubuntu indexes. No network request. Expected package hashes are not verification of absent files.",
+  "version_semantics": "Recursive dependencies and alternatives recorded. Genuine dpkg/APT version, predependency, provider and target installed-state solver acceptance remains mandatory; no Windows approximation is used to claim installability."
+}

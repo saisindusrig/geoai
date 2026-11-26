@@ -1,3 +1,4 @@
+import math
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -10,14 +11,15 @@ from app.db.session import get_db
 router = APIRouter(prefix="/api/projects/{project_id}/estimates", tags=["estimates"])
 
 
-def latest_estimate(db: Session, project_id: int) -> QuantityEstimate | None:
-    return (
+def latest_estimate(db: Session, project_id: int, scenario_id: int | None = None) -> QuantityEstimate | None:
+    query = (
         db.query(QuantityEstimate)
         .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
         .filter(DesignScenario.project_id == project_id)
-        .order_by(QuantityEstimate.created_at.desc())
-        .first()
     )
+    if scenario_id is not None:
+        query = query.filter(DesignScenario.id == scenario_id)
+    return query.order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc()).first()
 
 
 def estimate_out(e: QuantityEstimate) -> dict:
@@ -74,16 +76,36 @@ def update_line_items(
 ):
     """Inline BOQ editing: replace line items and recompute amounts/total."""
     get_owned_project(project_id, db, user_id)
-    estimate = db.get(QuantityEstimate, estimate_id)
+    estimate = (db.query(QuantityEstimate)
+        .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
+        .filter(QuantityEstimate.id == estimate_id, DesignScenario.project_id == project_id)
+        .first())
     if estimate is None:
         raise HTTPException(404, "Estimate not found")
     line_items = payload.get("line_items")
-    if not isinstance(line_items, list):
+    if not isinstance(line_items, list) or len(line_items) > 10000:
         raise HTTPException(422, "Body must contain 'line_items' list")
-    for li in line_items:
-        li["amount"] = round(float(li.get("quantity", 0)) * float(li.get("rate", 0)), 2)
-    estimate.line_items_json = line_items
+    validated = []
+    for item in line_items:
+        if not isinstance(item, dict):
+            raise HTTPException(422, "Each BOQ row must be an object")
+        for field in ('quantity', 'rate'):
+            value = item.get(field)
+            try:
+                valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+            except OverflowError:
+                valid = False
+            if not valid:
+                raise HTTPException(422, "BOQ quantity and rate must be finite, non-negative numbers")
+        amount = float(item['quantity']) * float(item['rate'])
+        if not math.isfinite(amount):
+            raise HTTPException(422, "BOQ amount is outside the supported numeric range")
+        validated.append({**item, 'amount': round(amount, 2)})
+    line_items = validated
     direct = sum(li["amount"] for li in line_items)
+    if not math.isfinite(direct) or not math.isfinite(direct * 1.16):
+        raise HTTPException(422, "BOQ total is outside the supported numeric range")
+    estimate.line_items_json = line_items
     estimate.total_cost_estimate = round(direct * 1.16, 2)  # contingency + soft costs
     db.commit()
     return estimate_out(estimate)

@@ -1,0 +1,18 @@
+[
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+    "sha256": "22b4bfd1dbae423047e249b789636b60580ad5dd69639349c3467c8e37b13bd9"
+  },
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+    "sha256": "7e6ccf92f53592acd9217a56ddaa59b4d07133c8ae3f018ea4392d769d67cf69"
+  },
+  {
+    "path": "frontend/hooks/useEditableModelEditor.ts",
+    "sha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2"
+  },
+  {
+    "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+    "sha256": "e4f4e948619250e8ff6521d21a4de8d96ec714398dc9ff416200c919048cb10b"
+  }
+]

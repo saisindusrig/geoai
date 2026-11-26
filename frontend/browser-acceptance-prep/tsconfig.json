@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "incremental": false, "plugins": [], "resolveJsonModule": true },
+  "include": ["./admission.ts", "./playwright.config.ts", "./observe-webgl.ts", "./homepage.acceptance.ts"],
+  "exclude": ["../node_modules"]
+}

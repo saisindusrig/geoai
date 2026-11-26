@@ -1,0 +1,30 @@
+[
+  {
+    "current": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008",
+    "matches": true,
+    "path": "backend/app/services/design/foundation_system.py",
+    "module": "app.services.design.foundation_system",
+    "recorded": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008"
+  },
+  {
+    "current": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd",
+    "matches": true,
+    "path": "backend/app/services/design/rc_flexure.py",
+    "module": "app.services.design.rc_flexure",
+    "recorded": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd"
+  },
+  {
+    "current": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b",
+    "matches": true,
+    "path": "backend/app/services/design/frame_loads.py",
+    "module": "app.services.design.frame_loads",
+    "recorded": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b"
+  },
+  {
+    "current": "52633089edd4018db3e9f3de7b87f90c4ec3d1bc51143b5dbb70a9a1773f7ddc",
+    "matches": true,
+    "path": "backend/app/services/design/beam_flexure.py",
+    "module": "app.services.design.beam_flexure",
+    "recorded": "52633089edd4018db3e9f3de7b87f90c4ec3d1bc51143b5dbb70a9a1773f7ddc"
+  }
+]

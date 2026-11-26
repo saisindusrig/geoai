@@ -1,0 +1,32 @@
+{
+  "local_artifact_integrity": "PASS",
+  "transfer_packet": "PREPARED_NOT_TRANSFERRED",
+  "complete_linux_execution_admission": "BLOCKED",
+  "allowed_entries": 114,
+  "payload_bytes": 742970749,
+  "excluded": [
+    "backend/dev.db",
+    "all .env files",
+    "production/customer records",
+    "credentials",
+    "runtime context.json",
+    "private keys",
+    "live database files",
+    "venvs",
+    "caches",
+    "raw cloud evidence archive"
+  ],
+  "runtime_layout": {
+    "root": "/srv/struvocivil-qualification",
+    "source": "/srv/struvocivil-qualification/source",
+    "wheelhouse": "/srv/struvocivil-qualification/wheelhouse",
+    "lock": "/srv/struvocivil-qualification/requirements.linux.lock",
+    "environment_candidate": "/srv/struvocivil-qualification/linux-environment.candidate.json",
+    "runs_parent": "/srv/struvocivil-qualification/runs",
+    "fresh_run": "/srv/struvocivil-qualification/runs/trial-batch2-01"
+  },
+  "permissions": "Dedicated non-root account; root and runs parent owned by it at 0700, all ancestors root/test-owned without group/world write; context/certs private keys 0600. No /tmp or shared writable ancestors.",
+  "extraction": "Verify outer SHA256SUMS before unpacking. Verify internal TRANSFER-SHA256SUMS. Admit only listed regular files beneath a private staging root, reject links/traversal. Verify nested source manifest before extracting source into the private source directory.",
+  "post_transfer": "Work/Cloud Shell staging is not Ubuntu execution acceptance. Stage wheels and lock as adjacent paths expected by runner. Native installation and candidate-manifest promotion are not authorized.",
+  "state_changes_this_task": "Only this admission output directory written; all source/evidence/native packages/wheels left unchanged"
+}

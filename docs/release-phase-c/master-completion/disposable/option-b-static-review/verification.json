@@ -1,0 +1,376 @@
+{
+  "schema": "option-b-source-review/1",
+  "observedUtc": "2026-10-26T16:05:40.6155704Z",
+  "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED",
+  "newProposalFiles": [
+    {
+      "path": "bootstrap.proposed.py",
+      "bytes": 2220,
+      "sha256": "0403b7fd25c708a14ba01d44386d25e3d05e4cb8c15fdfa0595e09a64a369f8f",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "identity.proposed.py",
+      "bytes": 2240,
+      "sha256": "9e9fefd1df2b06ac87e84b79d6079ef51751541e8e2f176b64d5ee6ebbcfcafe",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "configuration.template.json",
+      "bytes": 1429,
+      "sha256": "379b0197edd4bf510aa1f2a89b93c995a0fbedcad83e0eccd1b5f5b01a138964",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "provisioner.contract.json",
+      "bytes": 2907,
+      "sha256": "c8b7f5765c9b6e51be445951ef8325098c80ed14c0c3e44dabe9c31f952a11d8",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "playwright.proposed.config.ts",
+      "bytes": 598,
+      "sha256": "484ae928d7147686b7d7547286a970418b6ad11d63e5aa74a899d65d39e68e88",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "http-lane.proposed.ts",
+      "bytes": 12224,
+      "sha256": "8326b58db0a798c05658109256f0fb2755fcc8fa297fcd74989ed42ec541a91a",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "tsconfig.json",
+      "bytes": 234,
+      "sha256": "504ac02a3c6826e4af1adc24b7f7cd7b3ac947be179265f675b0261c309c56f7",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "static_review.py",
+      "bytes": 3327,
+      "sha256": "3c0d90c0367bce7244ada2fbd18dee9d97bf864bf507858ca71c768a96ab8339",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "PROPOSAL.md",
+      "bytes": 20716,
+      "sha256": "032d8ec681d0daa9b6c4c6f7a71f19ba217037bfd1bbb3ba45cf74cd8755e489",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    }
+  ],
+  "reviewHashesSha256": "624ddb61bbd594762ad9ef2a768985250179b0e8114a4e4aae2bef4ed519821e",
+  "existingFilesChanged": [],
+  "staticChecks": {
+    "typeScript": {
+      "command": "Guarded portable Node 24.22.1 node_modules/typescript/bin/tsc --project connected-option-b-review/tsconfig.json --noEmit --incremental false",
+      "exit": 0,
+      "log": "typescript-final.log"
+    },
+    "eslint": {
+      "command": "Guarded portable Node 24.22.1 node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs connected-option-b-review/http-lane.proposed.ts connected-option-b-review/playwright.proposed.config.ts",
+      "exit": 0,
+      "log": "lint-final.log"
+    },
+    "python": {
+      "command": "backend/.venv/Scripts/python.exe -I -S -B frontend/connected-option-b-review/static_review.py",
+      "exit": 0,
+      "parsed": 3,
+      "proposalsParsed": 2,
+      "proposalImports": 0,
+      "log": "python-ast-final.log",
+      "initialFailure": "python-ast.log: strict exec hook rejected stdlib collections namedtuple construction. Retained. AST stdlib loader now runs under file/network/driver/child denial before adding strict proposal-exec denial; no app/driver imports enabled."
+    },
+    "json": "Three proposal JSON documents parse; configuration disabled/PostgreSQL/mock-identity scope checked",
+    "runtimeTestsExecuted": 0,
+    "proposedApiTests": 1,
+    "browserFixtures": 0,
+    "applicationImports": 0,
+    "databaseSessions": 0
+  },
+  "admissionBoundary": "All app/SQL/proposal/runtime execution remains blocked. Only static checker and existing guarded Node TypeScript/lint tools ran. This is not OS isolation proof.",
+  "missingInterfaces": [
+    "Session-neutral PostgreSQL model metadata: current models import db.session.IS_POSTGRES",
+    "Explicit settings/session/router/storage providers before application imports; no default singleton/engine/settings bypass",
+    "Retrieval-free synthetic selection/profile constructor retaining actual dependencies/currentness",
+    "Real independent SQL/files/job witness and admitted PDF content reader",
+    "Approved project-creation/provisioning checkpoint and correct profile/initial-model dependency timing"
+  ],
+  "mapping": "C00-C02 remain external blocked admission/provisioning; API draft covers parts C03/C04/C06-C10; C05 actual frontend rendering/Apply is not performed; C10 embedded PDF, C11 cancellation/outages and C12 disposal remain separately incomplete.",
+  "safeguards": "No production modules, auth, optimistic revision, approval/Save/PDF, renderer, browser preparation, isolation artifacts, historical fingerprints or existing manifests changed.",
+  "preservedSources": [
+    {
+      "path": "frontend/lib/revision-comparison.ts",
+      "sha256": "4357a890a2a01933a69a9f2b01e6a6d548fbb74a3d028c9bb33f74eee743a45e",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/revision-comparison.test.ts",
+      "sha256": "e1a298775e8da819c7cbe2eb469fef304211608c9bc6a3861701c923502be072",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.test.tsx",
+      "sha256": "aa5b5b4ebed0eaa6bde908cade781423ddcafb9ed3d3e05194cceaf231bfe9e8",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.tsx",
+      "sha256": "deea83a36396c55d4724b77b2630311558ceb954f4fffcca9e4721c906108822",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistProposalAuthor.tsx",
+      "sha256": "7a3423c5c1fc521358a1b6be2ec229d8cb93d713348d61053828434de4ce422c",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.tsx",
+      "sha256": "cab5bf88f747833b91e0d5913fc3cc5c6d8eadeb33c3e3476779e28bf1871f79",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/specialist-preview.ts",
+      "sha256": "4285de22584c259f8ece64be08aabb3c542d0982b5309f6222f242cc7b8fdb06",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/specialist-authoring.ts",
+      "sha256": "bacba9f986777c753b0e6b3b42e2e9416280d6136a0eebfd3bf6fbcaa1dfc214",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/project-results/RevisionReportExport.tsx",
+      "sha256": "662832bb1ce460765706190681c806a67ebe68cf224fe59603a7c3389a30e33b",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/report-export.ts",
+      "sha256": "27820e090dfe8d145dbba3b379160b323396c6d19a7507774ad1b21a88cd4a00",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "sha256": "604be5130b5a7cfcb9ecce2ecd7b3957f7496a8e9aa5902f511dc5f6b12e111d",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "backend/app/api/routes/exports.py",
+      "sha256": "c59032461078b86b1ed3f77d62e9b450620bb856ec8f11df8336a34a17a94cc1",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "backend/app/services/exports/pdf_report.py",
+      "sha256": "de34c912197938c8c13e7727213df5be06d7ebb380f13c8265412b792a3ecb05",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.tsx",
+      "sha256": "7c12fdf304bff9fdcea0f1f327672db81bb282b60cc260b62c46ef885dc019c4",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.test.tsx",
+      "sha256": "24cc1a45244c70f79acbdde39da0d87cad16461f168580c69702f29167782cf7",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/sceneContext.ts",
+      "sha256": "001e7dfa2b32af4f5070fc243729dfb30dddac5139e4b74f4c70450ae4ea3ba7",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/vitest.homepage.config.mjs",
+      "sha256": "b09cc377a0e37f5c6b0f5a671be7a8202a94b71150f9b5fed501d768e57ac468",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/tsconfig.homepage.json",
+      "sha256": "719e2438c1f1bba66c30ffb247d02849317fd05745fafdc46d86cf9f95fa9a7c",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/eslint.workflow.config.mjs",
+      "sha256": "bdf9e847cb1af7e6e134f319bcfd4eddab07b3546470d5256f73d883e2670aa3",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/frontend-guard.cjs",
+      "sha256": "3ef6c184e5aaf517d3a3c50f76cb20778e3db462833d87cb257af68ec50db491",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "run-website.bat",
+      "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "start-copilot-review.ps1",
+      "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "start-fresh-preview.ps1",
+      "sha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/firebase-auth.ts",
+      "sha256": "a7c408c0440619510a6f526222fc45008e6e5009d94f4c9f3d2c185d7793f6c3",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "sha256": "73227dc244b74f5e8b77935b2cfb36f508396f324da7a8e6727d31fc872f1529",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/next.config.ts",
+      "sha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/admission.ts",
+      "sha256": "777d06e0fb1167a8542187e70611b527980ea3c54caf5ddd80af078d54811c73",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/playwright.config.ts",
+      "sha256": "78afbaa0de9ad134c3989294df9525608924bcb3454a9b2b411d2337347146f3",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/approval.template.json",
+      "sha256": "36703ff0bf8245c05185735011d6b5773da236f1411631c7bf6829965f77e2cb",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/synthetic-auth.json",
+      "sha256": "6e99e4dcbca9a762a0e4322d5437f5ac5472f97d092e2e5dcd60a668915849d4",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/observe-webgl.ts",
+      "sha256": "2099f0d71ea1b501f45238925e435baa69dfa4d7ba5bb25095bfe407f49ae108",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/homepage.acceptance.ts",
+      "sha256": "cf3bc369a9b5cd5e8ff7d9cfde7fd620dcfd2879c658bb294847c5760887f8ec",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/tsconfig.json",
+      "sha256": "409efd1744be069004a85f0bc680dc734362403935960cbd3cc3077b9dc77763",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/PROTOCOL.md",
+      "sha256": "4aa913c00e68151955e71b45da6efa5b178795d58ddd42f9a61fd9183eae08b5",
+      "matchesPreviousReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/source-manifest.json",
+      "sha256": "93736b42c420d85cf64aca0c60b4005f0f75ea568aae47f655823199a469af0f",
+      "matchesPreviousReadiness": true
+    }
+  ],
+  "historicalEvidence": [
+    {
+      "path": "docs/release-phase-c/isolation-harness/review-proposal-20261026/proposal-manifest.json",
+      "sha256": "79989e0ad4dcef206dd2f3b38e272c6acfb179c67966e7d31a9f87aca6fe8958",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/isolation-harness/source-manifest.json",
+      "sha256": "9700801765f0aba180b92749cc7c33ab505063ffb38e38d6ca1a3a18559e50b5",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/connected-acceptance/verification.json",
+      "sha256": "de8b7838f7dea8ef2f5c77fbc45b599466f264b5fac13821d17a98ebadc7d4aa",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/isolation-harness/review-proposal-20261026/canary.cpp",
+      "sha256": "0c1581efa119e9d1d7e7848cf514e07269e5d5d656d06d51c00a35970a520c72",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/connected-acceptance/SCENARIOS.json",
+      "sha256": "d4cc2744e458850d07d17c6d90ec2279aa5acb371dcf80b54511463bb88160b1",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/isolation-harness/canary.cpp",
+      "sha256": "3db388ca7b3d3788a420570e1b41c50a6c3606bd2563c5e8fe5dbffaa1d7c32c",
+      "matchesRecordedHash": true
+    },
+    {
+      "path": "docs/release-phase-c/connected-acceptance/HANDOFF.md",
+      "sha256": "f71e7eb79e80148ed612e937647021b26f1ea6042296d3679de888b2ef0d0556",
+      "matchesRecordedHash": true
+    }
+  ],
+  "logs": [
+    {
+      "path": "typescript.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "python-ast.log",
+      "sha256": "ab11fca6b1a4f0c41ac0a0feb69be7f06c763153565e18b10b638b8b003da082"
+    },
+    {
+      "path": "python-ast-reviewed.log",
+      "sha256": "0c7af3a9633290b989ae9743a40d15c2582183750a1e556ecf346a933db92b63"
+    },
+    {
+      "path": "typescript-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "python-ast-final.log",
+      "sha256": "bf054a6420722180165d01f0091457466c96f5803e9da5422decafec1b7a608a"
+    }
+  ],
+  "filesCreated": [
+    "frontend/connected-option-b-review/bootstrap.proposed.py",
+    "frontend/connected-option-b-review/identity.proposed.py",
+    "frontend/connected-option-b-review/configuration.template.json",
+    "frontend/connected-option-b-review/provisioner.contract.json",
+    "frontend/connected-option-b-review/playwright.proposed.config.ts",
+    "frontend/connected-option-b-review/http-lane.proposed.ts",
+    "frontend/connected-option-b-review/tsconfig.json",
+    "frontend/connected-option-b-review/static_review.py",
+    "frontend/connected-option-b-review/PROPOSAL.md",
+    "frontend/connected-option-b-review/review-hashes.json",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/typescript.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/lint.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/python-ast.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/python-ast-reviewed.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/typescript-final.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/lint-final.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/python-ast-final.log",
+    "docs/release-phase-c/master-completion/disposable/option-b-static-review/verification.json"
+  ],
+  "next": "Independent review and separate source-design approval of session-neutral construction interfaces plus synthetic current-profile/SQL-witness contracts. No permission to remove blocking guards or execute runtime inferred.",
+  "publicLaunch": "BLOCKED; no engineering, Firebase, database durability, security, browser, GPU or production acceptance"
+}

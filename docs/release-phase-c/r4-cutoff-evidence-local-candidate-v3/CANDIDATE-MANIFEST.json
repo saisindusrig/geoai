@@ -1,0 +1,136 @@
+{
+  "candidate": "StruvoCivil R4 v3 launcher integration review-only",
+  "files": [
+    {
+      "name": "ACCEPTANCE-AND-EXPORT.md",
+      "sha256": "38d3b987b0a0be385c314727290b0f008ce79d2bbe74bc822e66916b45a42b37",
+      "size": 3684
+    },
+    {
+      "name": "cache_receipt_v1.py",
+      "sha256": "46a14bc17548d37a65343a4a8314cbb065bae01072524a925b04ac6af6511259",
+      "size": 5517
+    },
+    {
+      "name": "cutoff_helper_v4.py",
+      "sha256": "ea04b43a903b762ddea70bda81e5d458ad83f3f19d838dd6921dce37e839fafa",
+      "size": 18518
+    },
+    {
+      "name": "DISPOSABLE-SYSTEMD-DUMMY-PLAN.md",
+      "sha256": "c8ef88d27eddf95e9ea99dcbedbff6781f15fe30f8fb40e2e2e8226b7c138efd",
+      "size": 4161
+    },
+    {
+      "name": "dummy_workload_v1.py",
+      "sha256": "397136f1835211178a74be0d30c9018b6c649ab40fb0c0c6f88cbed8817d3c03",
+      "size": 2204
+    },
+    {
+      "name": "EVIDENCE-CAPTURE-CONTRACT-v1.md",
+      "sha256": "ff367bc9d7cf95c53279cdc08b9cb92678c869cadea3f3a4e9171a598924f8a2",
+      "size": 7265
+    },
+    {
+      "name": "IMPLEMENTATION-RESULTS.md",
+      "sha256": "ec7cbad36c3b70808dc88c5662eb4ac011a054b46508b305adf04853ec4fddc2",
+      "size": 8159
+    },
+    {
+      "name": "launch_registry_v1.py",
+      "sha256": "441723442c403c4b120e57afd3fdea83a6acdc62be688491966734fd851f7c5a",
+      "size": 16629
+    },
+    {
+      "name": "LINUX-APPLICATION-QUALIFICATION-PLAN-v1.md",
+      "sha256": "d79f5f4f1a3ee078ee4b1638e6921bf7704bf45e2fcf24c6bcad50068e1d34cd",
+      "size": 5784
+    },
+    {
+      "name": "linux_systemd_backend_v1.py",
+      "sha256": "308c7323c011bc4d4e6176608e0f85783953a16dec8590e2d5c1fab7d74edc89",
+      "size": 23987
+    },
+    {
+      "name": "PRESERVATION-AFTER.json",
+      "sha256": "52e6a182dda8d3c2e901810af96d02dd83ebe9b6afc6707a458feeb77f748e20",
+      "size": 9059
+    },
+    {
+      "name": "PRESERVATION-BEFORE.json",
+      "sha256": "52e6a182dda8d3c2e901810af96d02dd83ebe9b6afc6707a458feeb77f748e20",
+      "size": 9059
+    },
+    {
+      "name": "PRESERVATION-COMPARISON.json",
+      "sha256": "4a27ab110c64770bb135707798c49fb023a6998a7ba802bff31c3edb57f302f3",
+      "size": 68
+    },
+    {
+      "name": "RUNTIME-CODE-MANIFEST.json",
+      "sha256": "bb94b9c33adb1ded3de28838196c3e627d9371e878395bbb4455fac28d27bfcd",
+      "size": 822
+    },
+    {
+      "name": "systemd_show_v1.py",
+      "sha256": "a5ebdfae9c8f902b69d7da3508ac2d7e1122daa3b1355fd29e68aeefbc5b6b3d",
+      "size": 2803
+    },
+    {
+      "name": "TEST-normal.log",
+      "sha256": "63c61dea6faa9fcc55656a9dc88c72f7f12910eab6f8c550571b3e50b4ab24e6",
+      "size": 7623
+    },
+    {
+      "name": "TEST-optimized.log",
+      "sha256": "adc659ba36a3e8526992accdf11b32b32832929796d5980f83c4f43e9f178832",
+      "size": 7623
+    },
+    {
+      "name": "TEST-RESULTS.json",
+      "sha256": "c5e380a6df0647cf6804e28a93289d9e3aab95aebc55a81994d213b04f4d7e07",
+      "size": 1034
+    },
+    {
+      "name": "test_cache_receipt_v1.py",
+      "sha256": "4a3d68b31def2afad63e87e060ac09c9da24bdfcca876e996de2393eadbca840",
+      "size": 4962
+    },
+    {
+      "name": "test_cutoff_helper_v4.py",
+      "sha256": "4072a435dfde287d65570a487a3c01ec6fb5dbc06621576bcb701949bfb4ce5c",
+      "size": 9920
+    },
+    {
+      "name": "test_linux_backend_v1.py",
+      "sha256": "c490c07ee7814746b4043b34df4e44e7593b022422227635bf3e9726260ea461",
+      "size": 1412
+    },
+    {
+      "name": "test_r4_registry_timer.py",
+      "sha256": "b4eac13a8c92939c1730ab8bfd16e6a821402c0c7486dbf49eed167b305056db",
+      "size": 11205
+    },
+    {
+      "name": "test_systemd_show_v1.py",
+      "sha256": "beed93252851514c54f8e6d393eab976865b4fe2952e1654ca6fe4f97205f0da",
+      "size": 5366
+    },
+    {
+      "name": "test_trial_coordinator_v1.py",
+      "sha256": "658612ac23490a3af85fd313342c42b1773c462f86603a6a30807100e77f650d",
+      "size": 8298
+    },
+    {
+      "name": "timer_binding_v1.py",
+      "sha256": "43945ab176b9a3d2476dd96881cb9e8ec092f421a250545264837406acd3231c",
+      "size": 7379
+    },
+    {
+      "name": "trial_coordinator_v1.py",
+      "sha256": "cdbe8ed58d50d88f28d340dd1dbadf8a2535a53056b69932f7179bd70ba58700",
+      "size": 11765
+    }
+  ],
+  "schema": 1
+}

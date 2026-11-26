@@ -1,0 +1,9 @@
+> **Current status: NO-GO.** `CACHE-CLOSURE-FIX-RESULTS.md` documents the one-line parser repair and 148 passing local test executions. The full captured 77-package simulation log is unavailable locally, so its replay remains open. The pinned 30 October 2026 14:00–16:00 IST window is expired; no execution may use it.
+
+# Trial 04B r2 — current decision
+
+**NO-GO at local preparation.** The 14:00–16:00 IST schedule is a proposal, not an approval. The static packet can be tested without creating resources. Before 14:00 IST, the owner must explicitly admit this exact packet/schedule and paid scope; the operator must complete fresh cloud identity, effective IAP/firewall, immutable image, capacity/quota and account-specific gross ₹500 cost checks; and source-copy preflight must be repeated in the external operator environment. The user-supplied Linux Bash 5.2.37 syntax report (`LINUX-SYNTAX-EVIDENCE.txt`, SHA-256 `d0aca90e0957bca733a3162a0796979277df078832b7644258bd0fa8c7a0d72b`) passes `/bin/bash -n` for both exact scripts and matches the preserved baseline ZIP, receipt, schedule and 62/62 manifest entries. This is syntax evidence only; native Ubuntu function remains unqualified. Any open item at 14:00 means this window expires. Do not compress checks, bypass cutoff, or move deadlines in place.
+
+The previous 30 October 11:00 trial reportedly ended with all four resources absent at 11:51 IST; its timer was inactive and APT update/simulation were not run. No result in this packet claims native Ubuntu APT qualification. The local preflight may say `GO_CANDIDATE` for static inputs only.
+
+Pending owner decisions: schedule, paid VM and scoped firewall rules, conditional exact ACL/libacl1 installation, offline APT update plus simulation only, gross cost and sole-operator manual cleanup risk. No Redis/PG/PostGIS/application install. No cloud action, package execution or spending is authorized by this document.

@@ -1,0 +1,4 @@
+{
+  "extends":"./tsconfig.workspace-core.json",
+  "include":["vitest.setup.ts","lib/report-export.ts","lib/report-export.test.ts","lib/download.ts","components/project-results/RevisionReportExport.tsx","components/project-results/RevisionReportExport.test.tsx","components/project-results/ProtectedPdfPreview.tsx"]
+}

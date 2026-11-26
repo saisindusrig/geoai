@@ -1,0 +1,9 @@
+{
+  "run": "struvocivil-b2i-20261029-04b-v4",
+  "start": "OWNER_SELECTED_UTC_RFC3339",
+  "work_stop": "OWNER_SELECTED_UTC_RFC3339",
+  "export_by": "OWNER_SELECTED_UTC_RFC3339",
+  "cleanup_by": "OWNER_SELECTED_UTC_RFC3339",
+  "vm_delete": "OWNER_SELECTED_MANUAL_DELETION_DEADLINE_UTC",
+  "absence_by": "OWNER_SELECTED_UTC_RFC3339"
+}

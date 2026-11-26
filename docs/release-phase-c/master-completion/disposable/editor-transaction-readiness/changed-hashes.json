@@ -1,0 +1,22 @@
+[
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.tsx",
+    "beforeSha256": "22b4bfd1dbae423047e249b789636b60580ad5dd69639349c3467c8e37b13bd9",
+    "afterSha256": "f4fa82bba54a78781cad83c447fbe8f5b0431046370044ab246fc8de93abc511"
+  },
+  {
+    "path": "frontend/components/model-editor/PropertiesPanel.test.tsx",
+    "beforeSha256": "7e6ccf92f53592acd9217a56ddaa59b4d07133c8ae3f018ea4392d769d67cf69",
+    "afterSha256": "98eac1294bab6da7041a7ec6f3ae9b91119fffb68fae6b9325c8e814190cdf29"
+  },
+  {
+    "path": "frontend/hooks/useEditableModelEditor.ts",
+    "beforeSha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2",
+    "afterSha256": "b03cad8d3ad8d6f7d9bfdd8dacf39c61dc1d30ff510b9f8622b873e4511ff7d6"
+  },
+  {
+    "path": "frontend/components/model-editor/EditorWorkflow.test.tsx",
+    "beforeSha256": "e4f4e948619250e8ff6521d21a4de8d96ec714398dc9ff416200c919048cb10b",
+    "afterSha256": "6734f2fa6490612c7e99aba41336561424343fd4e32647d71f1cc53fb6f72785"
+  }
+]

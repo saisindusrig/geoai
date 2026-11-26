@@ -1,0 +1,34 @@
+{
+  "baseline_zip_sha256": "157f6b897b28ac24f3402014d4cad00c268e101789f554c170e7009233d68f90",
+  "baseline_delivery_receipt_sha256": "a5246a7a2eddec895fa9941577efc69f51143257a24339c673cf3fc82cd1c9af",
+  "captured_original_evidence_path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-04b-r2-1400-evidence.tgz",
+  "captured_original_evidence_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+  "changed_files": {
+    "CACHE-CLOSURE-FIX-RESULTS.md": {
+      "baseline_sha256": "0d4ba0810958881bc78d75495f46d54a59fe0475b0f7d0fe72ed2ed6ab6c4706",
+      "candidate_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4"
+    },
+    "GO-NOGO.md": {
+      "baseline_sha256": "eff58bba32bd3c2607d15407d0b6fa97844c50524ef8ac203221c34b59de90b4",
+      "candidate_sha256": "21323ea0beb04626529e7dce0d1cae94c8ac3a38fb16008d896c3264b2dbf591"
+    },
+    "RESULTS.md": {
+      "baseline_sha256": "24a649336c70a5696bf842a2711a5cca277da5cc703d1a68f631ba5bc1f9febd",
+      "candidate_sha256": "690524631412a8b1297cc50a72702956f4fb19ce63e40611f33cf4d57d6fa00f"
+    }
+  },
+  "added_files": {
+    "CACHE-CLOSURE-V2-TEST-RESULTS.json": "7283a23de63d0229b6659f224f8db2d664f5c990fef8d31efface2a129ea71a9",
+    "CAPTURED-R2-EVIDENCE.tgz": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "CAPTURED-R2-REPLAY.json": "a5136b682e529b9024466de2d856a219c081659d0b0c46b97cc15a655dd6301c",
+    "TEST-cache-closure-v2-normal.log": "fe33b2f2cb5e04083de6b2fd73f4f4c3b55dbfc2eb320aaa05b0d4a9d2890f7f",
+    "TEST-cache-closure-v2-optimized.log": "a5367ed0bbc4bf411e7badbc00391a6e32a11f1857b5b390185bc568da45da18",
+    "test_captured_r2_simulation.py": "398f9f85e2c8564ff9359a495448ebf2e283782556e9e446f7d813d54c84875f"
+  },
+  "unchanged_baseline_files_count": 66,
+  "historical_preservation_pins_passed": 7,
+  "full_captured_77_package_parser_replay": "PASS",
+  "native_cache_deb_sha256_and_dpkg_identity": "NOT_VERIFIED",
+  "schedule_status": "EXPIRED_2026-10-30_16:00_IST",
+  "native_ubuntu_qualification": "NOT_RERUN"
+}

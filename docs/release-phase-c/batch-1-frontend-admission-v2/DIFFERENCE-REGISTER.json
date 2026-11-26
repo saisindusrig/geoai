@@ -1,0 +1,18 @@
+{
+  "added": {
+    "frontend/.node-version": "38d8d1f43fc6a2759abe574ea7a05eae49e3b894110006ec85dba94603c5e226",
+    "frontend/.npmrc": "7151cf397def0c2cb0ab65643701d27d335a72c90f775675b5f826bc7005818a"
+  },
+  "modified": {
+    "frontend/package.json": {
+      "v1_sha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+      "v2_sha256": "b1b6110ccc78038d3006346aaafc3982c3ce73284e6c816a8750e489606e1bc9"
+    },
+    "frontend/scripts/copy-cesium.js": {
+      "v1_sha256": "bfd4df6b3e92b46b23668db2fe99db418d44bf03f2b6da6bd0284e9095fa1952",
+      "v2_sha256": "d1b5a831828e0a6a7a75d74bbdc0f345dee3de7cb4ea9b276d35e8c2c83ddfe4"
+    }
+  },
+  "removed": [],
+  "unchanged_count": 774
+}

@@ -1,0 +1,163 @@
+{
+  "schema": "browser-acceptance-preparation/1",
+  "observedUtc": "2026-10-26T15:18:55.8972308Z",
+  "status": "SOURCE_PREPARED_RUNTIME_UNEXECUTED",
+  "filesCreated": [
+    "frontend/browser-acceptance-prep/admission.ts",
+    "frontend/browser-acceptance-prep/playwright.config.ts",
+    "frontend/browser-acceptance-prep/approval.template.json",
+    "frontend/browser-acceptance-prep/synthetic-auth.json",
+    "frontend/browser-acceptance-prep/observe-webgl.ts",
+    "frontend/browser-acceptance-prep/homepage.acceptance.ts",
+    "frontend/browser-acceptance-prep/tsconfig.json",
+    "frontend/browser-acceptance-prep/PROTOCOL.md",
+    "frontend/browser-acceptance-prep/source-manifest.json",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/typescript.log",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/typescript-final.log",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/lint.log",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/typescript-reviewed.log",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/lint-reviewed.log",
+    "docs/release-phase-c/master-completion/disposable/browser-acceptance-prep/verification.json"
+  ],
+  "existingFilesChanged": [],
+  "framework": {
+    "package": "@playwright/test",
+    "metadataVersion": "1.61.1",
+    "browserMetadata": "Chromium revision 1228 / 149.0.7827.55",
+    "binaryAdmission": "NOT_VERIFIED"
+  },
+  "checks": {
+    "typeScript": {
+      "command": "Guarded portable Node 24.22.1 node_modules/typescript/bin/tsc --project browser-acceptance-prep/tsconfig.json --noEmit --incremental false",
+      "exit": 0,
+      "log": "typescript-reviewed.log",
+      "initialIssue": "reducedMotion fixture property unsupported; corrected to contextOptions.reducedMotion; first failure preserved in typescript.log"
+    },
+    "eslint": {
+      "command": "Guarded portable Node 24.22.1 node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs browser-acceptance-prep/admission.ts browser-acceptance-prep/playwright.config.ts browser-acceptance-prep/homepage.acceptance.ts browser-acceptance-prep/observe-webgl.ts",
+      "exit": 0,
+      "log": "lint-reviewed.log"
+    },
+    "guard": "Existing docs/release-phase-c/master-completion/frontend-guard.cjs preload; no native children/network/services",
+    "jsonAndPaths": "Inactive approval flags, disabled auth fixture, absent active approval, finite file hashes and no-reparse source checks PASS",
+    "activeBrowserDefinitions": 4,
+    "deferredDefinitions": 1,
+    "desktopProjects": 2,
+    "preparedActiveCases": 8,
+    "explicitlyUnqualifiedCases": 2,
+    "browserCasesExecuted": 0,
+    "browserCasesPassed": 0,
+    "currentUnitTestsExecuted": 0
+  },
+  "preservation": [
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.tsx",
+      "sha256": "7c12fdf304bff9fdcea0f1f327672db81bb282b60cc260b62c46ef885dc019c4",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.test.tsx",
+      "sha256": "24cc1a45244c70f79acbdde39da0d87cad16461f168580c69702f29167782cf7",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/components/landing/sceneContext.ts",
+      "sha256": "001e7dfa2b32af4f5070fc243729dfb30dddac5139e4b74f4c70450ae4ea3ba7",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/vitest.homepage.config.mjs",
+      "sha256": "b09cc377a0e37f5c6b0f5a671be7a8202a94b71150f9b5fed501d768e57ac468",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/tsconfig.homepage.json",
+      "sha256": "719e2438c1f1bba66c30ffb247d02849317fd05745fafdc46d86cf9f95fa9a7c",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/eslint.workflow.config.mjs",
+      "sha256": "bdf9e847cb1af7e6e134f319bcfd4eddab07b3546470d5256f73d883e2670aa3",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/frontend-guard.cjs",
+      "sha256": "3ef6c184e5aaf517d3a3c50f76cb20778e3db462833d87cb257af68ec50db491",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "run-website.bat",
+      "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "start-copilot-review.ps1",
+      "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "start-fresh-preview.ps1",
+      "sha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/lib/firebase-auth.ts",
+      "sha256": "a7c408c0440619510a6f526222fc45008e6e5009d94f4c9f3d2c185d7793f6c3",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "sha256": "73227dc244b74f5e8b77935b2cfb36f508396f324da7a8e6727d31fc872f1529",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/next.config.ts",
+      "sha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+      "matchesSceneReadinessBaseline": true
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+      "matchesSceneReadinessBaseline": true
+    }
+  ],
+  "historicalEvidence": "Prior 35-test mocked scene run retained as historical source/component evidence; not rerun or recast as browser acceptance",
+  "logs": [
+    {
+      "path": "typescript.log",
+      "sha256": "5c07caaf2a425ec923055711b7ec18fb59862b0748b8a857dddaa3f2b27614fd"
+    },
+    {
+      "path": "typescript-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "typescript-reviewed.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint-reviewed.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "sourceManifestSha256": "93736b42c420d85cf64aca0c60b4005f0f75ea568aae47f655823199a469af0f",
+  "blockers": [
+    "Independent process-tree/filesystem/network and management-channel qualification",
+    "Source/dependency/browser/native/media/build admission and real resource capacity",
+    "Approved synthetic-only serving boundary, same-origin auth fixture, exact build-derived static URL list and bounded supervision",
+    "Pre-attachment genuine context-loss timing seam/instrumentation independently reviewed and approved",
+    "Actual hardware/software renderer classification; no unmasked GPU telemetry read",
+    "Independent screenshot/scene and environment review, controlled evidence export"
+  ],
+  "readyToRequest": "YES: independent review and conditional partial browser execution approval request; NO: execution now or complete context/GPU acceptance",
+  "protectedDataAccessed": false,
+  "applicationExecuted": false,
+  "browserExecuted": false,
+  "vmOperations": false,
+  "isolationHarnessModified": false,
+  "launch": "All existing engineering, authentication, protected staging and public launch gates remain unchanged/BLOCKED"
+}

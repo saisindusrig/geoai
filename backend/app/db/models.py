@@ -14,9 +14,16 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import declarative_base, relationship
 
-from app.db.session import IS_POSTGRES
+# Metadata imports must not construct/connect a runtime engine. Alembic imports
+# these declarations before migrations exist. Engine startup is session.py's job.
+from sqlalchemy.engine import make_url
+from app.core.config import settings
+
+IS_POSTGRES = make_url(settings.DATABASE_URL).get_backend_name() == 'postgresql'
 
 Base = declarative_base()
+from app.db.recovery_schema import tables as _recovery_tables
+_recovery_tables(Base.metadata)
 
 
 def utcnow() -> datetime:

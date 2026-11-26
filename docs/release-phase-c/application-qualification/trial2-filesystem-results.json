@@ -1,0 +1,1 @@
+{"private_directory_mode": "0700", "private_file_mode": "0600", "unprivileged_read": "DENIED", "O_NOFOLLOW_symlink_open": "ELOOP", "file_fsync_atomic_rename_directory_fsync": "PASS", "protected_symlinks": "1"}

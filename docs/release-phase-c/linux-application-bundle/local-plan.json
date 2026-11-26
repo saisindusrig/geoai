@@ -1,0 +1,27 @@
+{
+  "status": "PENDING",
+  "source_files_verified": 349,
+  "host": "Windows",
+  "suites": {
+    "native-files": "PENDING",
+    "migration-chain": "PENDING",
+    "postgres-domain": "PENDING",
+    "postgres-roles": "PENDING",
+    "application-http": "PENDING",
+    "process-recovery": "PENDING",
+    "redis-runtime": "PENDING"
+  },
+  "minimum_runtime_seconds": 11101,
+  "services_started": false,
+  "required": [
+    "Ubuntu 24.04 amd64",
+    "unprivileged dedicated account",
+    "Python 3.12 + complete hashed Linux wheelhouse",
+    "PostgreSQL 17.11 + PostGIS 3.6.4",
+    "Redis 7.4.8 with TLS",
+    "openssl",
+    "strace (child ptrace/injection permitted)",
+    "private trusted ancestor directories",
+    "8 GiB free scratch plus unpacked dependencies; see README"
+  ]
+}

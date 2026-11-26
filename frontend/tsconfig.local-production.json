@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.local-synthetic.json",
+  "compilerOptions": { "incremental": false },
+  "include": ["next-env.d.ts", "app/**/*.ts", "app/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "hooks/**/*.ts", "hooks/**/*.tsx", "lib/**/*.ts", "lib/**/*.tsx", "stores/**/*.ts", ".next-local-production/types/**/*.ts"],
+  "exclude": ["node_modules", "e2e", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"]
+}

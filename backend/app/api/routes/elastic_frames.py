@@ -12,6 +12,7 @@ from app.api.routes.opensees import lock
 from app.services.design import elastic_frame as solver,opensees_benchmark as common
 from app.services.ai import column_agent as agent
 from app.api.routes.column_agent import invoke
+from app.services.design.saved_result_view import cantilever_binding,saved_result_report_response
 
 router=APIRouter(prefix='/api/projects/{project_id}/engineering/elastic',tags=['engineering'])
 INPUT='ELASTIC_FRAME_INPUT';PROPOSAL='AI_FRAME_PROPOSAL';RUN='OPENSEES_ELASTIC_FRAME';EXPLANATION='AI_FRAME_EXPLANATION'
@@ -63,6 +64,9 @@ def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_cu
 def inputs(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  rev,geo=context(project_id,payload.model_revision_id,db,user_id);q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
  if any(q[k]!=geo[k] for k in ('kind','length_m','height_m')):raise HTTPException(422,'Engineering geometry must match saved verification geometry')
+ if q['kind']=='cantilever':
+  try:cantilever_binding(rev.document_json,q)
+  except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error)) from error
  latest=latest_input(project_id,rev.design_scenario_id,db)
  if payload.base_input_id!=(latest.id if latest else None):raise HTTPException(409,'Inputs changed; reload')
  result=dict(inputs=q,scenario_id=rev.design_scenario_id,model_document_sha256=common.digest(rev.document_json),input_sha256=common.digest(q),engineering_approval='DISABLED',code_checks='DISABLED')
@@ -89,10 +93,14 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=
  if not lock.acquire(blocking=False):raise HTTPException(409,'Solver busy')
  try:
   rev,_=context(project_id,row.model_revision_id,db,user_id);input=latest_input(project_id,rev.design_scenario_id,db);q=input.result_json['inputs']
+  graph=cantilever_binding(rev.document_json,q) if q['kind']=='cantilever' else None
   row.status='AUTHORIZED';row.result_json={**r,'authorization':{'actor_user_id':user_id,'scope':'Exact isolated beam/portal verification; not safety approval'}};db.commit()
   suite=solver.suite(q['kind'])
   if suite['status']!='VERIFIED':raise ValueError('Prerequisite suite failed')
   result=solver.run(q);result.update(verification_suite=suite,model_document_sha256=common.digest(rev.document_json),model_revision_id=rev.id,input_record_id=input.id,scenario_id=rev.design_scenario_id)
+  if graph and result['status']=='VERIFIED':
+   result['physical_to_analytical_graph']=graph
+   for element in result['elements']:element['component_id']=graph['component_ids'][0]
   (common.ARTIFACTS/result['run_id']/'manifest.json').write_text(json.dumps(result,indent=2))
   analysis=record(project_id,rev.id,RUN,result['status'],result,db,user_id);row.result_json={**row.result_json,'analysis_id':analysis.id};row.status='SOLVER_COMPLETED';db.commit();return out(analysis,db,user_id)
  except (RuntimeError,ValueError) as error:
@@ -116,3 +124,8 @@ def artifact(project_id:int,analysis_id:int,filename:str,db:Session=Depends(get_
  path=common.ARTIFACTS/row.result_json['run_id']/filename
  if not path.is_file():raise HTTPException(404,'Artifact unavailable')
  return dict(filename=filename,contents=path.read_text(),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+
+@router.get('/{analysis_id}/report')
+def report(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
+ row=owned(project_id,analysis_id,RUN,db,user_id)
+ return saved_result_report_response(project_id,row,out(row,db,user_id)['status'],solver.LIMITS)

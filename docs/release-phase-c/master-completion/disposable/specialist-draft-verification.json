@@ -1,0 +1,208 @@
+{
+  "task": "Safe AI specialist generation and draft-preview integration",
+  "observedAtUtc": "2026-10-25T22:38:30.8962454+00:00",
+  "modifiedFiles": [
+    {
+      "path": "backend/app/domain/specialist_preview.py",
+      "sha256": "d38addd5e9bf748b892cc9b7aa2a292356ee507d6dc68b659a81b0a72793a0cd"
+    },
+    {
+      "path": "backend/app/services/assistant/draft_preview.py",
+      "sha256": "da38656f27b5d7cdd797eca895a2447ff986f6c5332ac0dd002f0ae6c860a8c1"
+    },
+    {
+      "path": "backend/app/services/assistant/ai3d_executor.py",
+      "sha256": "4eaa7c9e7ce01747035fbb0073d4b70f6205b6950579d4db6f86b6e6bd6a57a0"
+    },
+    {
+      "path": "backend/app/api/routes/site_workspace.py",
+      "sha256": "123657388df0ed18323ada43f403075c3993088764fd96d8d9e70d22f5e2cb5f"
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "sha256": "604be5130b5a7cfcb9ecce2ecd7b3957f7496a8e9aa5902f511dc5f6b12e111d"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "45f1de1553503a8aa4e22d6ff60761aa5aff9bbacfb43158790bd1901de712d2"
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.specialist.test.tsx",
+      "sha256": "4966d492011f8a0dabd5fc99963dba227ffe4a710d28e9da2531a97ffdd25011"
+    },
+    {
+      "path": "frontend/lib/specialist-preview.ts",
+      "sha256": "692042583e10a877081be39228426fe3d433187fa48acd337e441f9137f88f43"
+    },
+    {
+      "path": "frontend/lib/specialist-preview.test.ts",
+      "sha256": "69e890e1e12bb4eaa95fa9b623e4f93440159ba7a699f4a4496ae5a04a00e176"
+    },
+    {
+      "path": "frontend/lib/specialist-preview.test-fixture.ts",
+      "sha256": "819f76511667b6aec6a2511fd2cd08f7b111e86a7a672758ddb37523602f4e29"
+    },
+    {
+      "path": "frontend/components/model-editor/AiEditReview.tsx",
+      "sha256": "f25abfd389589b3d8f512ff00262dfc4869d19bed324155bec8eed7c664e4fe8"
+    },
+    {
+      "path": "frontend/components/model-editor/AiEditReview.test.tsx",
+      "sha256": "cb2aadecad55fb8c29bf9e25da166c3e4fc78e35df58fc43856e07d324d4eb15"
+    },
+    {
+      "path": "frontend/components/map/CesiumView.tsx",
+      "sha256": "e2e508ab8002ae88ad23b89eab927e62f140a989b258b05eb6e0f1c3b21230e4"
+    },
+    {
+      "path": "frontend/components/model-editor/ProfessionalModelEditor.tsx",
+      "sha256": "2d56cb9650b97b0852d35b62f4d78fb69c9eda1de28af05f7f5d23870e5c8694"
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.tsx",
+      "sha256": "deea83a36396c55d4724b77b2630311558ceb954f4fffcca9e4721c906108822"
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.test.tsx",
+      "sha256": "3784cb824078058c3806742a49ed3ef6a564fbd08cf43dd950bc112bca477115"
+    },
+    {
+      "path": "frontend/components/workspace/PersistentAssistant.tsx",
+      "sha256": "3c1be25d7bef3e0ccf190d03de94f172aa9b5c479fe5957caec71703692130b1"
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistDraftWorkflow.test.tsx",
+      "sha256": "c475fb985a212bc4a251e612ae4742e710af16aa040f25c15adf7156a587857a"
+    },
+    {
+      "path": "frontend/vitest.specialist-preview.config.mjs",
+      "sha256": "957eabbfe523b426605c089f03490531e56a604ce0880fd5c31cc6294bce1091"
+    },
+    {
+      "path": "frontend/tsconfig.specialist-preview.json",
+      "sha256": "de1988e5ce4a3d63b6e8def3f19aa4d94f1eada87cf633fe88a443572314e802"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/run_specialist_checks.py",
+      "sha256": "38a867e80659907a7f2a79600a0d39bf2d43f93d2a91415143d6d85ed2dbef48"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_specialist_draft_preview.py",
+      "sha256": "04089ee0110ef9e4427432e958d58a0643eb9bc0a08e987bc34c5996316a3c91"
+    }
+  ],
+  "implemented": [
+    "POST /api/projects/{project_id}/proposals/versions/{version_id}/draft-preview with existing scope ownership gate",
+    "Existing generic compiler/converter shared with legacy build, without invoking persistence worker",
+    "Read-only no-autoflush preview, exact current scenario/revision/dependency/proposal hashes and source/candidate SHA256 identities",
+    "Bounded 1-20 append-only independent BOX objects on matching saved metric model and placement; max 500 aggregate components",
+    "Existing renderer displays temporary magenta/translucent additions and emits exact candidate readiness after real render callbacks; Apply gated on readiness",
+    "Connected editor ProposalReview replaces legacy build with temporary preview; legacy callers without editor keep existing build behavior",
+    "Explicit concept approval, approved-source regeneration/revalidation, one-shot draft Apply, then separate ordinary Save",
+    "Optional typed Save binding revalidates approved deterministic candidate before model/file writes; trusted new-object lineage generated server-side only at explicit Save",
+    "Timeout, rejection, logical cancellation, 120-second expiry, stale project/scenario/edit protection, mismatch rejection and failed-generation recovery",
+    "Undo/Redo and ordinary work recovery preserve candidate proof only while its generated components are present"
+  ],
+  "entryPoint": {
+    "input": "Existing typed proposal version ID (READY_FOR_REVIEW or APPROVED) pinned to the active saved project/scenario/revision",
+    "flow": "Review saved proposal > Review proposal > Generate draft preview > wait for renderer confirmation > acknowledge dimensions/limitations > Approve concept and Apply to draft > explicit Save revision",
+    "noNewInference": "This entry point does not create a fresh natural-language specialist proposal or invoke paid AI.",
+    "location": "Existing editor Assistant panel > Review an existing specialist proposal"
+  },
+  "api": {
+    "apply": "Existing /proposals/approve records conceptual review, then read-only preview revalidation. No model revision persisted.",
+    "previewRequestFields": [
+      "scenario_id",
+      "source_revision_id",
+      "proposal_hash",
+      "dependency_hash",
+      "validation_hash",
+      "require_approved"
+    ],
+    "legacy": "Existing /build route and legacy generation support retained; compiler helper extraction covered by box/cylinder compatibility contracts",
+    "save": "Existing model-revisions endpoint accepts optional specialist_preview binding, regenerates with exact approval, compares candidate/source identities and document digest, then uses existing persistence path.",
+    "previewWrites": "None: no revision, engineering result, job, file, approval, audit/accounting insertion or commit in the preview service"
+  },
+  "tests": {
+    "eslint": {
+      "warnings": 0,
+      "log": "specialist-lint.log",
+      "changedFilesChecked": 12,
+      "exitCode": 0,
+      "configuration": "eslint.workflow.config.mjs"
+    },
+    "rendererSyntax": {
+      "errors": 0,
+      "log": "specialist-renderer-syntax.log",
+      "method": "In-memory TypeScript transpileModule on exact CesiumView.tsx source; no imported graph, execution, build or WebGL"
+    },
+    "finalAffected": {
+      "log": "specialist-affected-final.log",
+      "failed": 0,
+      "note": "Overlaps the regression suite; includes final Undo/Redo/manual-recovery fixes. Counts must not be added as unique tests.",
+      "passed": 85,
+      "files": 6,
+      "command": "node node_modules/vitest/vitest.mjs run --config vitest.specialist-preview.config.mjs --configLoader=native hooks/useEditableModelEditor.specialist.test.tsx hooks/useEditableModelEditor.workflow.test.tsx components/model-editor/EditorWorkflow.test.tsx components/workspace/SpecialistDraftWorkflow.test.tsx components/model-editor/AiEditReview.test.tsx lib/specialist-preview.test.ts"
+    },
+    "backend": {
+      "passed": 32,
+      "log": "specialist-backend-final.log",
+      "scope": "Actual selected source bodies, actual Pydantic schemas, actual pure compiler/geometry/layout validators; synthetic read-only rows. Catalogue family lookup, identity/ownership storage and persisted reads mocked. No DB engine or live auth.",
+      "command": "backend/.venv/Scripts/python.exe -B docs/release-phase-c/master-completion/run_specialist_checks.py",
+      "failed": 0
+    },
+    "typescript": {
+      "log": "specialist-types.log",
+      "command": "node node_modules/typescript/bin/tsc --project tsconfig.specialist-preview.json --noEmit --incremental false",
+      "scope": "Explicit specialist/editor roots, not full application/renderer semantic graph",
+      "exitCode": 0
+    },
+    "warnings": "Existing jsdom document-navigation warning does not qualify real Back/Forward/browser behavior.",
+    "frontendRegression": {
+      "passed": 239,
+      "log": "specialist-frontend-final.log",
+      "files": 29,
+      "command": "node node_modules/vitest/vitest.mjs run --config vitest.specialist-preview.config.mjs --configLoader=native",
+      "failed": 0
+    },
+    "execution": "Portable Node 24.22.1 with existing frontend-guard.cjs; Python source-only runner with all database connections, engine creation, child processes and network denied."
+  },
+  "preservation": {
+    "cloudActions": false,
+    "paidCalls": false,
+    "allMatched": true,
+    "missionControlChanges": false,
+    "gitOperations": false,
+    "freshStoresAccessed": false,
+    "comparison": "specialist-preservation.json",
+    "credentialsAccessed": false,
+    "normalServicesStarted": false,
+    "selectedUnchangedSourceLauncherFiles": 7,
+    "engineeringSolversExecuted": false,
+    "originalData": "Not accessed, inspected, hashed, copied or modified. No comprehensive current database/file integrity claim."
+  },
+  "unsupported": [
+    "New first-revision generation without saved source",
+    "Building-specialist regeneration, opening/building patches and alternatives in this new draft path",
+    "CAD, drawings, locked or parametric/attached source models",
+    "Cylinders, sweeps, terrain dependencies and structural relationships in new preview (legacy support unchanged)",
+    "Automatic source-frame substitution",
+    "Editing a partly applied specialist candidate before Save; exact reviewed candidate required unless all additions are undone/removed",
+    "Engineering adequacy, material strength, load/support/connectivity inference, solver execution or code compliance"
+  ],
+  "blockers": [
+    "Real isolated API startup/import, SQL ownership, transaction/concurrency, storage/export durability and lineage round-trip acceptance were not executed.",
+    "No browser/WebGL execution or screenshots; renderer receipt tests use explicitly synthetic events. Actual visual acceptance remains blocked.",
+    "Fresh specialist-proposal creation is not added to the active Nebius-only chat tool allowlist; this path consumes existing typed saved proposals by version ID. Retired legacy chat generation was not re-enabled.",
+    "Normal Firebase/managed-identity, infrastructure and inference activation gates remain unchanged.",
+    "A timed-out/canceled approval may already have been recorded server-side; cancellation removes the local candidate and never claims to undo that record.",
+    "Full application production build and whole import-graph TypeScript remain unqualified; no generated inputs fabricated."
+  ],
+  "next": "Qualify this bounded saved-proposal flow end-to-end on an approved isolated backend/storage/browser fixture, then separately connect fresh Nebius specialist proposal creation if authorized.",
+  "launch": {
+    "internalPreview": "BLOCKED pending isolated runtime acceptance",
+    "publicDemo": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "paidPlatform": "BLOCKED"
+  }
+}

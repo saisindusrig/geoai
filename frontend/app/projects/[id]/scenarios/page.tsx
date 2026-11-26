@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, GitCompare, Pin } from "lucide-react";
 import {
   Bar,
@@ -38,15 +38,26 @@ const pinStorageKey = (projectId: number) => `project-${projectId}-pinned-scenar
 export default function ScenarioComparePage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
+  return <ScenarioCompareContent key={params.id} projectId={projectId} />;
+}
+
+function ScenarioCompareContent({ projectId }: { projectId: number }) {
+  const router = useRouter();
   const { project, scenarioSummaries, loading, error, load, summaryStats, selectScenario } =
     useProjectData(projectId);
-  const [filter, setFilter] = useState<Filter>("completed");
+  const [filter, setFilter] = useState<Filter>("all");
   const [selectedCompare, setSelectedCompare] = useState<number[]>([]);
   const [compareResult, setCompareResult] = useState<ScenarioCompareResult | null>(null);
   const comparingRef = useRef(false);
   const [compareError, setCompareError] = useState("");
   const [comparing, setComparing] = useState(false);
   const [pinVersion, setPinVersion] = useState(0);
+  const [openingId, setOpeningId] = useState<number | null>(null);
+  const opening = useRef(false);
+  const active = useRef(true);
+  const compareEpoch = useRef(0);
+  const invalidateComparison = useCallback(()=>{compareEpoch.current++;},[]);
+  useEffect(() => { active.current = true; return () => { active.current = false; invalidateComparison(); }; }, [invalidateComparison]);
 
   const pinnedId = useMemo(() => {
     if (typeof window === "undefined") return null;
@@ -77,6 +88,8 @@ export default function ScenarioComparePage() {
   }, [chartData]);
 
   const toggleCompare = (id: number) => {
+    compareEpoch.current++;
+    setCompareResult(null);
     setSelectedCompare((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id);
       if (prev.length >= 4) return prev;
@@ -96,19 +109,36 @@ export default function ScenarioComparePage() {
     comparingRef.current = true;
     setCompareError("");
     setComparing(true);
+    const epoch = ++compareEpoch.current;
     try {
       const result = await api.post<ScenarioCompareResult>(
         `/api/projects/${projectId}/scenarios/compare`,
         { scenario_ids: selectedCompare },
       );
-      setCompareResult(result);
+      if (active.current && epoch === compareEpoch.current) setCompareResult(result);
     } catch (error) {
-      setCompareError(error instanceof Error ? error.message : "Comparison could not be loaded. Please retry.");
+      if (active.current && epoch === compareEpoch.current) setCompareError(error instanceof Error ? error.message : "Comparison could not be loaded. Please retry.");
     } finally {
       comparingRef.current = false;
-      setComparing(false);
+      if (active.current) setComparing(false);
     }
   }, [projectId, selectedCompare]);
+
+  const openScenario = async (summary: ScenarioSummary) => {
+    if (opening.current) return;
+    opening.current = true;
+    setOpeningId(summary.scenario_id);
+    setCompareError("");
+    try {
+      const selected = await selectScenario(summary);
+      if (selected && active.current) router.push(`/projects/${projectId}/workspace`);
+    } catch (reason) {
+      if (active.current) setCompareError(reason instanceof Error ? reason.message : "Scenario could not be opened. Your current selection is retained.");
+    } finally {
+      opening.current = false;
+      if (active.current) setOpeningId(null);
+    }
+  };
 
   if (loading) return <ProjectLoading message="Loading scenarios…" />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
@@ -167,12 +197,12 @@ export default function ScenarioComparePage() {
         <GlassCard className="p-10">
           <EmptyState
             icon={GitCompare}
-            title="Generate another design scenario"
-            description="Create at least two completed scenarios with different parameters to compare alternatives."
+            title="Scenario comparison needs two saved alternatives"
+            description="Open the workspace to create a scenario and save a model. Scenario metadata and model revisions do not establish structural adequacy or verified quantities."
           />
           <div className="mt-6 flex justify-center">
             <Link href={`/projects/${projectId}/workspace`}>
-              <Button size="sm">Open AI Design Studio</Button>
+              <Button size="sm">Open workspace</Button>
             </Link>
           </div>
         </GlassCard>
@@ -284,7 +314,7 @@ export default function ScenarioComparePage() {
                           return (
                             <td
                               key={s.scenario_id}
-                              className={cn("text-xs font-data", isBest && "text-[#34D399] font-semibold")}
+                              className={cn("text-xs font-data", isBest && "text-success font-semibold")}
                             >
                               {display}
                             </td>
@@ -319,10 +349,12 @@ export default function ScenarioComparePage() {
                   <div className="flex items-start gap-2 min-w-0">
                     <input
                       type="checkbox"
+                      aria-label={`Compare ${s.name}`}
+                      disabled={s.status !== "completed"}
                       checked={checked}
                       onChange={() => toggleCompare(s.scenario_id)}
                       className="mt-1 shrink-0"
-                      title="Include in compare"
+                    title={s.status === "completed" ? "Include in compare" : "Save a completed scenario before comparing"}
                     />
                     <h3 className="text-sm font-semibold text-foreground truncate">{s.name}</h3>
                   </div>
@@ -362,9 +394,10 @@ export default function ScenarioComparePage() {
                     size="sm"
                     variant="secondary"
                     className="flex-1 h-8 text-[11px]"
-                    onClick={() => void selectScenario(s)}
+                    disabled={openingId !== null}
+                    onClick={() => void openScenario(s)}
                   >
-                    View in studio
+                    {openingId === s.scenario_id ? "Opening…" : "View in studio"}
                   </Button>
                   <Button
                     size="sm"

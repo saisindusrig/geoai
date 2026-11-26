@@ -1,0 +1,26 @@
+{
+  "kind": "Trial 04B R2 cache-closure parser repair; review-only candidate",
+  "generated_utc": "2026-10-30T15:22:14Z",
+  "status": "BLOCKED_FULL_CAPTURE_REPLAY_AND_EXPIRED_SCHEDULE",
+  "baseline_zip_sha256": "5dcac8ea4d9266a73f2407fcfc5c6551b0c2ff1db2ca7a4d3f45cb0a379c9183",
+  "baseline_receipt_sha256": "587a2674239b69e2e1967370f231dfe71ea7ab74eec0ade33d487917ad213017",
+  "candidate_zip_sha256": "157f6b897b28ac24f3402014d4cad00c268e101789f554c170e7009233d68f90",
+  "candidate_manifest_sha256": "44053c9b6eeebdc8150639fbef901586c9e98310e61f7f60ee880bdc148e21e2",
+  "candidate_sha256sums_sha256": "c04f77229332ab65a27540445887cfa9d7cd06f4668f051fb9711edc01d26473",
+  "cache_closure_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+  "focused_tests_sha256": "63d28494ef8b418ed8c6b7bb22ebc8dba257794f95bf076ae00d8cf6c6658126",
+  "schedule_sha256": "5b84e29723b47d7bb6f8540bf0decc83c3d337d2a287ff95bed5a07b33ca139f",
+  "zip_crc": "PASS",
+  "internal_manifest_entries": 71,
+  "internal_hashes": "PASS",
+  "tests": {
+    "normal": 74,
+    "optimized": 74,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "historical_preservation_pins_passed": 7,
+  "captured_77_package_replay": "NOT_RUN_COMPLETE_LOG_MISSING",
+  "native_ubuntu_runtime": "NOT_RUN"
+}

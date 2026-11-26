@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "normal",
+    "tests": 85,
+    "exit_code": 0,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "TEST-r3-normal.log",
+    "seconds": 0.955
+  },
+  {
+    "mode": "optimized",
+    "tests": 85,
+    "exit_code": 0,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "log": "TEST-r3-optimized.log",
+    "seconds": 0.945
+  }
+]

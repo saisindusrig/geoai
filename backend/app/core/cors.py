@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment
 
 _LOCAL_ORIGINS = (
     "http://localhost:3000",
@@ -14,7 +15,7 @@ _NETLIFY_ORIGIN_REGEX = r"https://[\w-]+(?:--[\w-]+)?\.netlify\.app"
 
 
 def build_cors_origins() -> list[str]:
-    origins: set[str] = set() if settings.ENVIRONMENT.lower() in ('production', 'prod') else set(_LOCAL_ORIGINS)
+    origins: set[str] = set() if is_secure_environment(settings.ENVIRONMENT) else set(_LOCAL_ORIGINS)
     if settings.NEXT_PUBLIC_APP_URL:
         origins.add(settings.NEXT_PUBLIC_APP_URL.rstrip("/"))
     for raw in settings.CORS_ALLOWED_ORIGINS.split(","):
@@ -25,6 +26,6 @@ def build_cors_origins() -> list[str]:
 
 
 def build_cors_origin_regex() -> str | None:
-    if settings.CORS_ALLOW_NETLIFY:
+    if settings.CORS_ALLOW_NETLIFY and not is_secure_environment(settings.ENVIRONMENT):
         return _NETLIFY_ORIGIN_REGEX
     return None

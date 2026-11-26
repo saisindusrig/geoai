@@ -140,7 +140,13 @@ def run(inputs, *, assembly_graph=None, verification_offsets=None, verification_
  folder=solver.ARTIFACTS/str(uuid4());folder.mkdir(parents=True);text=model_text(q);(folder/'model.tcl').write_text(text,encoding='utf-8',newline='\n')
  result=dict(run_id=folder.name,timestamp=datetime.now(timezone.utc).isoformat(),inputs=q,inputs_sha256=solver.digest(q),solver=solver.provenance(),canonical_input_text_sha256=hashlib.sha256(text.encode()).hexdigest(),input_file_sha256=hashlib.sha256((folder/'model.tcl').read_bytes()).hexdigest(),status='FAILED',engineering_approval='DISABLED',code_checks='DISABLED',limitations=LIMITS)
  try:
-  proc=subprocess.run([result['solver']['executable'],'model.tcl'],cwd=folder,capture_output=True,text=True,timeout=20,shell=False,creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
+  child_env=None
+  if os.environ.get('STRUVOCIVIL_MEMBER_BENCHMARK'):
+   from pathlib import Path
+   exe=Path(result['solver']['executable'])
+   child_env={k:os.environ[k] for k in ('SystemRoot','WINDIR')}
+   child_env.update(PATH=str(exe.parent)+';'+str(Path(os.environ['SystemRoot'])/'System32'),TEMP=str(folder),TMP=str(folder),TCL_LIBRARY=str(exe.parent.parent/'lib/tcl8.6'),USERPROFILE=str(folder),HOME=str(folder),OMP_NUM_THREADS='1')
+  proc=subprocess.run([result['solver']['executable'],'model.tcl'],cwd=folder,capture_output=True,text=True,timeout=20,shell=False,env=child_env,creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
   for name in ('stdout','stderr'):(folder/f'{name}.txt').write_text(getattr(proc,name))
   result['exit_code']=proc.returncode
   if proc.returncode:raise ValueError('OpenSees nonzero exit; inspect retained stderr')

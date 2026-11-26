@@ -1,0 +1,53 @@
+{
+  "flexure": {
+    "status": "WITHIN_IMPLEMENTED_CHECK",
+    "demand": 100.0,
+    "resistance": 142.1947285,
+    "unit": "kN m",
+    "ratio": 0.7032609510555801,
+    "clause": "IS456:2000 38.1; bounded design stress block",
+    "neutral_axis_mm": 133.72222222222223,
+    "neutral_axis_limit_mm": 216.0
+  },
+  "required_steel": {
+    "status": "SUPPORTED_DEFORMED_STEEL",
+    "flexural_mm2": 671.8195361380153,
+    "minimum_mm2": 180.0,
+    "required_mm2": 671.8195361380153,
+    "reconstructed_moment_knm": 100.0,
+    "moment_residual_knm": 0.0
+  },
+  "flexure_evidence": {
+    "method": "IS456_RECTANGULAR_FLEXURE_DOMAIN_V2",
+    "inputs": {
+      "units": "MM_MPA_KNM",
+      "width_mm": 300.0,
+      "thickness_mm": 500.0,
+      "effective_depth_mm": 450.0,
+      "cube_strength_mpa": 25,
+      "steel_yield_mpa": 415,
+      "steel_modulus_mpa": 200000,
+      "provided_area_mm2": 1000.0,
+      "moment_knm": 100.0
+    },
+    "units": "length mm; area mm2; stress MPa=N/mm2; moment kN m",
+    "neutral_axis_mm": 133.72222222222223,
+    "neutral_axis_limit_mm": 216.0,
+    "limiting_area_mm2": 1615.2887411715828,
+    "limiting_moment_knm": 209.53209599999997,
+    "provided_domain": "SUPPORTED",
+    "demand_domain": "SUPPORTED",
+    "concrete_compression_n": 361050.0,
+    "steel_tension_n": 361050.0,
+    "force_residual_n": 0.0,
+    "formula": "T=0.87fyAs; xu=T/(0.36fckb); M=T(d-0.42xu)/1e6; xu/d<=0.48 Fe415 or 0.46 Fe500",
+    "reference": "https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m3l5.pdf",
+    "edition_status": "LEGACY_2000_A1A2_PROFILE_LATER_AMENDMENTS_NOT_QUALIFIED",
+    "engineering_approval": "DISABLED",
+    "limitations": [
+      "Rectangular singly reinforced footing strip, pure bending, Es=200000 MPa; no axial force or compression steel",
+      "Footing mat minimum 0.12 percent gross area only; not a beam reinforcement design",
+      "No shear, seismic detailing, serviceability, full-code compliance or construction approval"
+    ]
+  }
+}

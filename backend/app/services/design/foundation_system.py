@@ -10,7 +10,7 @@ from pydantic import Field,model_validator
 from app.services.design.frame_loads import Strict
 from app.services.design import footing_flexure,rc_flexure,soil_contact,rectangular_bearing,demand_transport
 
-VERSION='FOUNDATION_INTEGRATED_V1'
+VERSION='FOUNDATION_INTEGRATED_V2'
 ACI='https://www.concrete.org/portals/0/files/pdf/318-example-1_rf_r1.pdf'
 IS='https://law.resource.org/pub/in/bis/S03/is.456.2000.pdf'
 PROFILES={
@@ -49,16 +49,76 @@ class Input(Strict):
  @model_validator(mode='after')
  def materials(self):
   if self.profile=='IS456-2000-A1A2' and self.steel_yield_mpa not in (415,500):raise ValueError('IS subset requires explicitly declared Fe415 or Fe500 deformed steel')
+  if self.profile=='IS456-2000-A1A2' and self.steel_modulus_mpa!=200000:raise ValueError('IS flexure subset requires explicit Es=200000 MPa; other strain-limit profiles are not qualified')
   return self
 
 def disabled(reason):return dict(status='DISABLED',reason=reason)
 def check(demand,resistance,unit,clause,**extra):
  return dict(status='WITHIN_IMPLEMENTED_CHECK' if demand<=resistance else 'EXCEEDS_IMPLEMENTED_CHECK',demand=demand,resistance=resistance,unit=unit,ratio=demand/resistance if resistance else None,clause=clause,**extra)
 
+class ISFlexureSection(Strict):
+ """Explicit mm/MPa/kN-m section inputs, not a beam/detailing design."""
+ units:Literal['MM_MPA_KNM']
+ width_mm:float=Field(gt=0,le=20000,strict=True)
+ thickness_mm:float=Field(gt=0,le=5000,strict=True)
+ effective_depth_mm:float=Field(gt=0,le=5000,strict=True)
+ cube_strength_mpa:Literal[20,25,30,35,40]
+ steel_yield_mpa:Literal[415,500]
+ steel_modulus_mpa:Literal[200000]
+ provided_area_mm2:float=Field(gt=0,le=200000,strict=True)
+ moment_knm:float=Field(ge=0,le=1000000,strict=True)
+ @model_validator(mode='after')
+ def depth(self):
+  if self.effective_depth_mm>=self.thickness_mm:raise ValueError('Effective depth must be smaller than total thickness')
+  return self
+
+def is_rectangular_flexure_core(q:ISFlexureSection):
+ """Existing IS stress-block equations, bounded inverse and explicit evidence.
+
+ Rounded published xu/d limits retained; never evaluate over-reinforced
+ resistance using yielded steel. No member-specific reinforcement minimum
+ or maximum is applied here. No new solver or load generation.
+ """
+ b,h,d=q.width_mm,q.thickness_mm,q.effective_depth_mm
+ fck,fy,As,Mu=q.cube_strength_mpa,q.steel_yield_mpa,q.provided_area_mm2,q.moment_knm
+ limit=.48 if fy==415 else .46
+ xlim=limit*d;K=.36*fck*b;T=.87*fy*As;xu=T/K
+ max_area=K*xlim/(.87*fy);maxM=K*xlim*(d-.42*xlim)/1e6
+ flexure=check(Mu,T*(d-.42*xu)/1e6,'kN m','IS456:2000 38.1; bounded design stress block',neutral_axis_mm=xu,neutral_axis_limit_mm=xlim) if xu<=xlim else disabled('Over-reinforced IS design section; yielded-steel resistance not evaluated')
+ if Mu>maxM:
+  required=disabled('Demand exceeds singly reinforced limiting moment; no extrapolated steel area')
+ else:
+  lo=0.;hi=max_area
+  # Preserve the existing bounded inverse rather than a new design method.
+  for _ in range(90):
+   mid=(lo+hi)/2;x=.87*fy*mid/K
+   if .87*fy*mid*(d-.42*x)/1e6<Mu:lo=mid
+   else:hi=mid
+  area=0. if Mu==0 else (lo+hi)/2
+  reconstructed=.87*fy*area*(d-.42*.87*fy*area/K)/1e6
+  if not math.isclose(reconstructed,Mu,rel_tol=1e-12,abs_tol=1e-10):raise ValueError('IS flexure inverse equilibrium verification failed')
+  required=dict(status='SUPPORTED_DEFORMED_STEEL',flexural_mm2=area,reconstructed_moment_knm=reconstructed,moment_residual_knm=reconstructed-Mu)
+ evidence=dict(method='IS456_RECTANGULAR_FLEXURE_DOMAIN_V2',inputs=q.model_dump(),units='length mm; area mm2; stress MPa=N/mm2; moment kN m',neutral_axis_mm=xu,neutral_axis_limit_mm=xlim,limiting_area_mm2=max_area,limiting_moment_knm=maxM,provided_domain='SUPPORTED' if xu<=xlim else 'OVER_REINFORCED',demand_domain='SUPPORTED' if Mu<=maxM else 'ABOVE_LIMIT',concrete_compression_n=K*xu,steel_tension_n=T,force_residual_n=K*xu-T,formula='T=0.87fyAs; xu=T/(0.36fckb); M=T(d-0.42xu)/1e6; xu/d<=0.48 Fe415 or 0.46 Fe500',reference='https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m3l5.pdf',edition_status='LEGACY_2000_A1A2_PROFILE_LATER_AMENDMENTS_NOT_QUALIFIED',engineering_approval='DISABLED',limitations=['Rectangular singly reinforced footing strip, pure bending, Es=200000 MPa; no axial force or compression steel','Footing mat minimum 0.12 percent gross area only; not a beam reinforcement design','No shear, seismic detailing, serviceability, full-code compliance or construction approval'])
+ evidence.update(method='IS456_RECTANGULAR_SECTION_CORE_V1',limitations=['Pure rectangular singly reinforced section equilibrium only; no member-specific reinforcement rules','No axial force, compression steel, shear, detailing or engineering approval'])
+ return dict(flexure=flexure,required_steel=required,flexure_evidence=evidence)
+
+def is_rectangular_flexure(q:ISFlexureSection):
+ """Footing adapter: retain Gate 2U's mat minimum outside the shared math."""
+ result=is_rectangular_flexure_core(q)
+ result['flexure_evidence'].update(method='IS456_RECTANGULAR_FLEXURE_DOMAIN_V2',limitations=['Rectangular singly reinforced footing strip, pure bending, Es=200000 MPa; no axial force or compression steel','Footing mat minimum 0.12 percent gross area only; not a beam reinforcement design','No shear, seismic detailing, serviceability, full-code compliance or construction approval'])
+ required=result['required_steel']
+ if required['status']!='DISABLED':
+  minimum=.0012*q.width_mm*q.thickness_mm
+  required.update(minimum_mm2=minimum,required_mm2=max(required['flexural_mm2'],minimum))
+  if required['required_mm2']>result['flexure_evidence']['limiting_area_mm2']:
+   result['required_steel']=disabled('Footing minimum steel exceeds supported singly reinforced domain; section redesign required')
+ return result
+
 def rc_checks(q:Input,B,c,h,Mu,pressure):
  """B,c,h mm; Mu kN m; pressure factored NET kPa. Straight uniform mats.
  No holes/edges/moment transfer, prestress, shear steel, hooks, laps or dowels.
  """
+ if not all(math.isfinite(v) for v in (B,c,h,Mu,pressure)) or Mu<0 or pressure<0:raise ValueError('Finite geometry and nonnegative moment/pressure in declared mm, kN m, kPa units required')
  if c>=B or c<=0 or B<=0 or h<=0:raise ValueError('Positive square footing and smaller concentric column required')
  d1=h-q.cover_mm-q.east_west.diameter_mm/2
  d2=h-q.cover_mm-q.east_west.diameter_mm-q.north_south.diameter_mm/2
@@ -108,20 +168,11 @@ def rc_checks(q:Input,B,c,h,Mu,pressure):
     row['development']=check(ld,a-q.cover_mm,'mm','ACI318-14 25.4.2.2/25.4.2.4; uncoated bottom bars >=No8, normalweight, Ktr=0',required_mm=ld,available_mm=a-q.cover_mm)
    else:row['development']=disabled('Published development subset limited to uncoated bottom bars >=25.4mm and <=304.8mm concrete below')
   elif q.profile=='IS456-2000-A1A2':
-   xu=.87*q.steel_yield_mpa*As/(.36*q.concrete_cube_mpa*B);limit=.48 if q.steel_yield_mpa==415 else .46
-   Mr=.87*q.steel_yield_mpa*As*(depth-.42*xu)/1e6
-   row['flexure']=check(Mu,Mr,'kN m','IS456:2000 38.1; design stress block, not nominal strength',neutral_axis_mm=xu,neutral_axis_limit_mm=limit*depth) if xu<=limit*depth else disabled('Over-reinforced IS design section; steel design stress not assumed')
-   lo=0.;hi=.36*q.concrete_cube_mpa*B*limit*depth/(.87*q.steel_yield_mpa)
-   maxM=.87*q.steel_yield_mpa*hi*(depth-.42*limit*depth)/1e6
-   if Mu<=maxM:
-    for _ in range(90):
-     mid=(lo+hi)/2;x=.87*q.steel_yield_mpa*mid/(.36*q.concrete_cube_mpa*B)
-     if .87*q.steel_yield_mpa*mid*(depth-.42*x)/1e6<Mu:lo=mid
-     else:hi=mid
-    required=max((lo+hi)/2,.0012*B*h)
-    row['required_steel']=dict(status='SUPPORTED_DEFORMED_STEEL',flexural_mm2=(lo+hi)/2,minimum_mm2=.0012*B*h,required_mm2=required,minimum_bar_count=math.ceil(required/(math.pi*bar.diameter_mm**2/4)))
+   row.update(is_rectangular_flexure(ISFlexureSection(units='MM_MPA_KNM',width_mm=B,thickness_mm=h,effective_depth_mm=depth,cube_strength_mpa=q.concrete_cube_mpa,steel_yield_mpa=q.steel_yield_mpa,steel_modulus_mpa=q.steel_modulus_mpa,provided_area_mm2=As,moment_knm=Mu)))
+   if row['required_steel']['status']!='DISABLED':
+    required=row['required_steel']['required_mm2']
+    row['required_steel']['minimum_bar_count']=math.ceil(required/(math.pi*bar.diameter_mm**2/4))
     row['steel_area']=check(required,As,'mm2','IS456 26.5.2.1,34.3; square uniform distribution')
-   else:row['required_steel']=disabled('Demand exceeds singly reinforced limiting moment')
    row['one_way']=disabled('IS456 Amendment 1, PDF page12, corrects 34.2.4.1(a): soil cut at d, piles at d/2. Soil-cut demand is calculated. Table19 resistance, interpolation and applicability remain independently unvalidated; resistance stays disabled.')
    minclear=max(bar.diameter_mm,q.aggregate_mm+5)
    row['spacing']=dict(minimum_clear=check(minclear,clear,'mm','IS456 26.3.2; no placement exception used'),maximum_centres=check(spacing,min(3*depth,300),'mm','IS456 26.3.3(b)(1)'))

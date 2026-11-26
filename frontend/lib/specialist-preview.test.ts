@@ -1,0 +1,22 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {boundedSpecialistRequest,specialistRequest,verifySpecialistCandidate} from './specialist-preview';
+import {syntheticSpecialist,specialistHashes} from './specialist-preview.test-fixture';
+import {documentFromGeometrySpec} from './editable-model';
+import type {Project} from './types';
+const source=()=>documentFromGeometrySpec({id:91001,project_type:'building',center_lat:0,center_lng:0} as Project,92001,{objects:[{kind:'box',name:'Synthetic original',layer:'column',size:[.3,.4,3],center:[0,0,1.5]}]});
+afterEach(()=>vi.useRealTimers());
+it('validates append-only geometry and returns a detached candidate',()=>{const doc=source(),c=syntheticSpecialist(doc);const v=verifySpecialistCandidate(c,doc,1,'synthetic-proposal',specialistRequest(c.binding,false));expect(v).toEqual(c);expect(v).not.toBe(c);expect(doc.components).toHaveLength(1);});
+it.each(['project','scenario','revision','source','replacement','quantity','approval','binding','duplicate'] as const)('rejects mismatched %s',kind=>{
+ const doc=source(),c=syntheticSpecialist(doc);
+ if(kind==='project')c.project_id++;
+ if(kind==='scenario')c.scenario_id++;
+ if(kind==='revision')c.source_revision_id++;
+ if(kind==='source')c.source_document.components[0].name='Other source';
+ if(kind==='replacement')c.candidate_document.components[0].name='Changed existing';
+ if(kind==='quantity')c.candidate_document.components[1].quantity={included:true};
+ if(kind==='approval')c.candidate_document.components[1].metadata!.approvalId='unverified';
+ if(kind==='binding')c.binding.proposal_hash='f'.repeat(64);
+ if(kind==='duplicate')c.added_component_ids=['synthetic-design:column','synthetic-design:column'];
+ expect(()=>verifySpecialistCandidate(c,doc,1,'synthetic-proposal',{...specialistHashes,scenario_id:92001,source_revision_id:1})).toThrow();
+});
+it('times out with no automatic retry or eventual acceptance',async()=>{vi.useFakeTimers();const action=vi.fn(()=>new Promise<void>(()=>{})),promise=boundedSpecialistRequest(action(),20);const checked=expect(promise).rejects.toThrow('timed out');await vi.advanceTimersByTimeAsync(21);await checked;expect(action).toHaveBeenCalledOnce();});

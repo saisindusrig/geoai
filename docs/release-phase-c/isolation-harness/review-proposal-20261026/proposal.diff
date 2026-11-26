@@ -1,0 +1,48 @@
+--- a/docs/release-phase-c/isolation-harness/canary.cpp
++++ b/docs/release-phase-c/isolation-harness/review-proposal-20261026/canary.cpp
+@@ -38,2 +38,11 @@
+-static std::string ascii(const std::wstring& s) { return std::string(s.begin(), s.end()); }
+-static void require(bool ok) { if (!ok) throw std::runtime_error("BOUNDARY_REJECTED"); }
++static void require(bool ok) { if (!ok) throw std::runtime_error("BOUNDARY_REJECTED"); }
++// Conversion is deliberately ASCII-only, not locale/code-page-dependent narrowing.
++// Callers must still restrict JSON values to validated nonce/role/registered IDs.
++static std::string ascii(const std::wstring& s) {
++    std::string result; result.reserve(s.size());
++    for (wchar_t c : s) {
++        require(static_cast<std::uint32_t>(c) <= 0x7fU);
++        result.push_back(static_cast<char>(c));
++    }
++    return result;
++}
+@@ -229,13 +238,18 @@
+-static bool environment(bool full = true) {
+-    const std::map<std::wstring,std::wstring> expected = {{L"SYSTEMROOT",L"C:\\Windows"},{L"WINDIR",L"C:\\Windows"},
+-        {L"COMSPEC",L"C:\\Windows\\System32\\cmd.exe"},{L"PATH",L"C:\\Windows\\System32"},
+-        {L"TEMP",base+L"\\temp"},{L"TMP",base+L"\\temp"},{L"STRUVO_CANARY_NONCE",nonce},{L"STRUVO_CANARY_SENTINEL",nonce}};
+-    if (!full) return expected.count(L"NODE_OPTIONS") == 0 && expected.count(L"HTTP_PROXY") == 0 && expected.count(L"GOOGLE_APPLICATION_CREDENTIALS") == 0;
+-    LPWCH block = GetEnvironmentStringsW(); if (!block) return false; bool ok = true; size_t count = 0;
+-    for (const wchar_t* p = block; *p; p += wcslen(p)+1) {
+-        std::wstring entry(p); const auto split = entry.find(L'='); if (split == 0 || split == std::wstring::npos) {ok=false;break;}
+-        std::wstring key=entry.substr(0,split); std::transform(key.begin(),key.end(),key.begin(),[](wchar_t c){return static_cast<wchar_t>(towupper(c));});
+-        const auto it=expected.find(key); if(it==expected.end() || it->second!=entry.substr(split+1)) {ok=false;break;} ++count;
+-    }
+-    FreeEnvironmentStringsW(block); return ok && count == expected.size();
+-}
++static bool environment(bool full = true) {
++    const std::map<std::wstring,std::wstring> expected = {{L"SYSTEMROOT",L"C:\\Windows"},{L"WINDIR",L"C:\\Windows"},
++        {L"COMSPEC",L"C:\\Windows\\System32\\cmd.exe"},{L"PATH",L"C:\\Windows\\System32"},
++        {L"TEMP",base+L"\\temp"},{L"TMP",base+L"\\temp"},{L"STRUVO_CANARY_NONCE",nonce},{L"STRUVO_CANARY_SENTINEL",nonce}};
++    // Both modes inspect the actual process environment; never infer absence
++    // of hostile variables from the constants in the expected allowlist.
++    LPWCH block = GetEnvironmentStringsW(); if (!block) return false; bool ok = true; size_t count = 0;
++    for (const wchar_t* p = block; *p; p += wcslen(p)+1) {
++        std::wstring entry(p); const auto split = entry.find(L'='); if (split == 0 || split == std::wstring::npos) {ok=false;break;}
++        std::wstring key=entry.substr(0,split); std::transform(key.begin(),key.end(),key.begin(),[](wchar_t c){return static_cast<wchar_t>(towupper(c));});
++        if (!full) {
++            if (key == L"NODE_OPTIONS" || key == L"HTTP_PROXY" || key == L"GOOGLE_APPLICATION_CREDENTIALS") {ok=false;break;}
++            continue;
++        }
++        const auto it=expected.find(key); if(it==expected.end() || it->second!=entry.substr(split+1)) {ok=false;break;} ++count;
++    }
++    FreeEnvironmentStringsW(block); return ok && (!full || count == expected.size());
++}

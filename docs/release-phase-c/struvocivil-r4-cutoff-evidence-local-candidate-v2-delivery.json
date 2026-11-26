@@ -1,0 +1,25 @@
+{
+  "kind": "StruvoCivil R4 cutoff reliability local candidate v2",
+  "status": "REVIEW_ONLY_NATIVE_EXECUTION_NO_GO",
+  "zip_sha256": "117043c2a8ee9d5326710c160aaa76a21d5fdab7867f641756d6a5cb44add212",
+  "manifest_sha256": "9683a097c9f5a07a41b2f5a4abf7869ffeb176f5a3bae808a0679eda8ee896c0",
+  "sha256sums_sha256": "d1e7f9f9d38bef3f27b382eff618c12dc280514f73915d4aa11d37bfe7392b18",
+  "implementation_report_sha256": "581d23b11f73a23c3754b230ccbb1321903f8068c53e3bfcee1b81d858e7c817",
+  "cutoff_helper_v4_sha256": "3938b620a3881b48ca538831b7a248b2e1fb905e72a7a8ef0df8920b58e63226",
+  "launch_registry_v1_sha256": "332324ec472450c6a7031986ba40ab0efb8267c139c0f0a383045eb0fa35db3c",
+  "timer_binding_v1_sha256": "7910303ef9ce4e34c6f3b928d47bb05729eaf19f6a6e0154e2825f19c2447d7c",
+  "zip_crc": "PASS",
+  "zip_entries": 20,
+  "zip_unix_file_mode": "0600",
+  "internal_hashes": "PASS",
+  "local_tests": {
+    "normal": 35,
+    "optimized": 35,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "historical_pins_match": 17,
+  "native_systemd": "NOT_RUN",
+  "cloud_actions": "NONE"
+}

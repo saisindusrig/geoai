@@ -2,19 +2,18 @@
 
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
   Calendar,
   FileJson,
   FileSpreadsheet,
-  FileText,
   Layers,
   Mountain,
   Ruler,
 } from "lucide-react";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
-import ProtectedPdfPreview from "@/components/project-results/ProtectedPdfPreview";
+import RevisionReportExport from "@/components/project-results/RevisionReportExport";
 import ExportCard from "@/components/project-results/ExportCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
@@ -32,7 +31,6 @@ import { formatCurrency } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 
 const EXPORTS = [
-  { id: "pdf", label: "Download PDF Report", desc: "Full preliminary planning report with assumptions", icon: FileText, preview: "Executive summary, BOQ snapshot, risks", fileType: "PDF" },
   { id: "csv", label: "Download Excel BOQ", desc: "Bill of quantities spreadsheet (CSV)", icon: FileSpreadsheet, preview: "Line items, rates, quantities", fileType: "CSV" },
   { id: "dxf", label: "Download DXF", desc: "CAD exchange format for site layout", icon: Ruler, preview: "Boundary and alignment linework", fileType: "DXF" },
   { id: "json", label: "Download Project Data", desc: "Complete structured JSON export", icon: FileJson, preview: "Parameters, geometry, estimates", fileType: "JSON" },
@@ -43,7 +41,7 @@ export default function ReportPage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
   const desktopEditing = useWorkspaceDevice() === "desktop";
-  const { project, design, summaryStats, loading, error, load, modelFile, calc, estimate, scenario } =
+  const { project, design, summaryStats, loading, error, load, modelFile, calc, estimate, scenario, scenarioSummaries, selectScenario } =
     useProjectData(projectId);
   const serverAssumptions = scenario?.assumptions_json ?? [];
   const [editing, setEditing] = useState(false);
@@ -51,33 +49,45 @@ export default function ReportPage() {
   const [saving, setSaving] = useState(false);
   const [draftAssumptions, setDraftAssumptions] = useState<string[]>([]);
   useUnsavedChanges(editing && JSON.stringify(draftAssumptions) !== JSON.stringify(serverAssumptions));
-  const [showPdfPreview, setShowPdfPreview] = useState(false);
-  const [surveyStatus, setSurveyStatus] = useState<SurveyStatus | null>(null);
+  const [surveyResource, setSurveyResource] = useState<{projectId:number;value:SurveyStatus|null}|null>(null);
+  const surveyStatus=surveyResource?.projectId===projectId?surveyResource.value:null;
+  const requestEpoch = useRef(0);
+  const invalidateRequests=useCallback(()=>{requestEpoch.current++;},[]);
+  useEffect(()=>{
+    invalidateRequests();
+    savingRef.current=false;
+    let active=true;
+    queueMicrotask(()=>{if(active){setEditing(false);setDraftAssumptions([]);setSaving(false);}});
+    return()=>{active=false;invalidateRequests();};
+  },[projectId,scenario?.id,invalidateRequests]);
   const assumptions = editing && desktopEditing ? draftAssumptions : serverAssumptions;
 
   useEffect(() => {
+    let cancelled=false;
     api
       .getOptional<SurveyStatus>(`/api/projects/${projectId}/survey/status`)
-      .then(setSurveyStatus)
-      .catch(() => setSurveyStatus(null));
+      .then(value=>{if(!cancelled)setSurveyResource({projectId,value});})
+      .catch(() => {if(!cancelled)setSurveyResource({projectId,value:null});});
+    return()=>{cancelled=true;};
   }, [projectId]);
 
   const saveAssumptions = async () => {
     if (!scenario || savingRef.current) return;
     savingRef.current = true;
+    const epoch=requestEpoch.current;
     setSaving(true);
     try {
       await api.put(`/api/projects/${projectId}/scenarios/${scenario.id}/assumptions`, {
         assumptions: draftAssumptions,
       });
+      if(epoch!==requestEpoch.current)return;
       setEditing(false);
       toast("Assumptions saved", { variant: "success" });
-      await load();
+      try { await load(); } catch { if(epoch===requestEpoch.current)toast("Assumptions saved; report refresh failed. Reload to review the saved notes.", { variant:"error" }); }
     } catch (reason) {
-      toast(reason instanceof Error ? reason.message : "Assumptions could not be saved. Retry with your draft retained.", { variant: "error" });
+      if(epoch===requestEpoch.current)toast(reason instanceof Error ? reason.message : "Assumptions could not be saved. Retry with your draft retained.", { variant: "error" });
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if(epoch===requestEpoch.current){savingRef.current = false;setSaving(false);}
     }
   };
 
@@ -95,7 +105,14 @@ export default function ReportPage() {
       />
 
       <ProjectValidationPanel projectId={projectId} className="mb-1" readOnly={!desktopEditing} />
+      <section aria-label="Export scope" className="rounded border border-border p-3 text-xs text-muted-foreground">
+        <p>Project {project.id} · selected scenario {scenario?.id ?? "none"} (viewing context only).</p>
+        {!!scenarioSummaries?.length&&<label className="block">Report source scenario<select aria-label="Report source scenario" className="ml-2 border border-border bg-background" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
+        <p>The PDF control below explicitly selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest and are not exact revision reports. Unsaved edits and previews are excluded.</p>
+        <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
+      </section>
 
+      <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null}/>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {EXPORTS.map(({ id, label, desc, icon, preview, fileType }) => (
           <ExportCard
@@ -114,7 +131,6 @@ export default function ReportPage() {
                   ? "Generate a design in AI Design Studio first."
                   : undefined
             }
-            onPreview={id === "pdf" ? () => setShowPdfPreview(true) : undefined}
           />
         ))}
 
@@ -171,18 +187,6 @@ export default function ReportPage() {
           />
         </Link>
       </div>
-
-      {showPdfPreview && (
-        <GlassCard className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <h3 className="text-sm font-semibold text-foreground">PDF report preview</h3>
-            <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowPdfPreview(false)}>
-              Close
-            </button>
-          </div>
-          <ProtectedPdfPreview path={`/api/projects/${projectId}/exports/pdf`} />
-        </GlassCard>
-      )}
 
       {design ? (
         <GlassCard className="p-4 sm:p-6 space-y-5">

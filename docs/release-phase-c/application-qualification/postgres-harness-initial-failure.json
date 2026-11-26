@@ -1,0 +1,17 @@
+{
+  "database": "struvocivil_bd15dec607934784",
+  "fixture_root": "D:\\layout project\\.local-development\\synthetic_bd15dec607934784",
+  "checks": [
+    {
+      "name": "Unexpected failure: ProgrammingError",
+      "pass_": false
+    }
+  ],
+  "passed": 0,
+  "failed": 1,
+  "cleanup": {
+    "database_absent": true,
+    "roles_absent": true
+  },
+  "scope": "Real PostgreSQL and original ASGI HTTP routes; Windows file fixture; no genuine Redis or Linux filesystem qualification"
+}

@@ -1,0 +1,68 @@
+{
+  "status": "PASS_CRYPTOGRAPHIC_SIGNATURES",
+  "scope": "existing archived releases and archived public keyrings only",
+  "archive_sha256": "b4893cd2b342baa0f59f38d7ca4cc3845d6324ef6bca022223468b12331c4937",
+  "records": [
+    {
+      "release": "apt.postgresql.org_pub_repos_apt_dists_noble-pgdg",
+      "sha256": "894a99c3de50ebb8975165f785cd49b1b7c86bfd825c39c913cfde051b56c310",
+      "keyring_sha256": "8ca1b2fb3a2533cc44b87ee146a03858f6e8ea31c1f165dfd38dc270c04ada0f",
+      "expected_signer": "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
+      "observed_valid_signers": [
+        "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+      ],
+      "gpgv_exit": 0,
+      "gpgv_stderr": "gpgv: Signature made Tue Oct 27 17:37:06 2026 IST\ngpgv:                using RSA key B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8\ngpgv: Good signature from \"PostgreSQL Debian Repository\"\n",
+      "cryptographic_pass": true
+    },
+    {
+      "release": "archive.ubuntu.com_ubuntu_dists_noble-updates",
+      "sha256": "3fae033aab32bb1fc34dcc3c609495cec55a519d1c39abf9f79253f9d1c4b96d",
+      "keyring_sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31",
+      "expected_signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "observed_valid_signers": [
+        "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+      ],
+      "gpgv_exit": 0,
+      "gpgv_stderr": "gpgv: Signature made Wed Oct 28 12:49:18 2026 IST\ngpgv:                using RSA key F6ECB3762474EDA9D21B7022871920D1991BC93C\ngpgv: Good signature from \"Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>\"\n",
+      "cryptographic_pass": true
+    },
+    {
+      "release": "archive.ubuntu.com_ubuntu_dists_noble",
+      "sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+      "keyring_sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31",
+      "expected_signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "observed_valid_signers": [
+        "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+      ],
+      "gpgv_exit": 0,
+      "gpgv_stderr": "gpgv: Signature made Thu Apr 25 20:41:21 2024 IST\ngpgv:                using RSA key F6ECB3762474EDA9D21B7022871920D1991BC93C\ngpgv: Good signature from \"Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>\"\n",
+      "cryptographic_pass": true
+    },
+    {
+      "release": "packages.redis.io_deb_dists_noble",
+      "sha256": "7d380c6700573e41017dd0876ffe05143d3f0f9109e28f65d6be95999ade8596",
+      "keyring_sha256": "6d0e38c45f40666f507fb21ccdb9a5c164efe98d551434c57cad9765ea1bd1c3",
+      "expected_signer": "54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C",
+      "observed_valid_signers": [
+        "54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C"
+      ],
+      "gpgv_exit": 0,
+      "gpgv_stderr": "gpgv: Signature made Mon Oct 26 18:19:30 2026 IST\ngpgv:                using RSA key 54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C\ngpgv:                issuer \"redis-packages@redis.io\"\ngpgv: Good signature from \"Redis (Package Signing) <redis-packages@redis.io>\"\n",
+      "cryptographic_pass": true
+    },
+    {
+      "release": "security.ubuntu.com_ubuntu_dists_noble-security",
+      "sha256": "03b4a340344bee27fe5de728cf9060b9a30a102a85ca30f25c209980c0d4f184",
+      "keyring_sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31",
+      "expected_signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "observed_valid_signers": [
+        "F6ECB3762474EDA9D21B7022871920D1991BC93C"
+      ],
+      "gpgv_exit": 0,
+      "gpgv_stderr": "gpgv: Signature made Tue Oct 27 23:17:52 2026 IST\ngpgv:                using RSA key F6ECB3762474EDA9D21B7022871920D1991BC93C\ngpgv: Good signature from \"Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>\"\n",
+      "cryptographic_pass": true
+    }
+  ],
+  "trust_provenance": "Ubuntu and PGDG fingerprints cross-checked against publisher pages; Redis fingerprint provenance still requires independent primary confirmation"
+}

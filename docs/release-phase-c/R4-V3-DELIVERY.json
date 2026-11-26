@@ -1,0 +1,14 @@
+{
+  "candidate_zip": "D:\\layout project\\docs\\release-phase-c\\struvocivil-r4-v3-launcher-local-candidate-20261031.zip",
+  "implementation_report_sha256": "ec7cbad36c3b70808dc88c5662eb4ac011a054b46508b305adf04853ec4fddc2",
+  "internal_sha256sums": "PASS",
+  "members": 28,
+  "preservation_comparison_sha256": "4a27ab110c64770bb135707798c49fb023a6998a7ba802bff31c3edb57f302f3",
+  "runtime_manifest_sha256": "bb94b9c33adb1ded3de28838196c3e627d9371e878395bbb4455fac28d27bfcd",
+  "schema": 1,
+  "sha256sums_sha256": "6feb8b7825cdd256a21d7767e1df60c46210737f68281fe7b68beb649b51a662",
+  "zip_integrity": "PASS",
+  "zip_sha256": "97e8d03e63cb311d72ba427367d9042da710de3d039a750648fc7e9e6f5655c8",
+  "zip_size": 65651,
+  "zip_unix_regular_mode_0600": "PASS"
+}

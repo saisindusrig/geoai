@@ -112,3 +112,17 @@ it("reviews a generic composition and requires saved state before generation", a
   fireEvent.click(screen.getByRole("button", { name: "Approve & Generate 3D" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Generic 3D concept saved as revision 11");
 });
+it('resets review and acknowledgment across project/version changes and ignores late actions',async()=>{
+ const {rerender}=render(<ProposalReview projectId={1} versionId="pv"/>);fireEvent.click(await screen.findByRole('button',{name:'Review proposal'}));fireEvent.click(screen.getByRole('checkbox'));
+ let resolve!:(v:unknown)=>void;vi.mocked(api.post).mockReturnValue(new Promise(r=>{resolve=r;}));fireEvent.click(screen.getByRole('button',{name:'Approve proposal'}));
+ const old=await api.get<import('@/lib/generated/stage1').ProposalView>('synthetic');vi.mocked(api.get).mockResolvedValue({...old,id:'pv2'});rerender(<ProposalReview projectId={2} versionId="pv2"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review proposal'}));expect(screen.getByRole('checkbox')).not.toBeChecked();
+ const {act}=await import('@testing-library/react');await act(async()=>resolve({}));expect(screen.getByRole('button',{name:'Approve proposal'})).toBeDisabled();expect(screen.queryByRole('status')).toBeNull();
+});
+it('rejects a wrong proposal identity and never exposes an approval',async()=>{
+ const value=await api.get<import('@/lib/generated/stage1').ProposalView>('synthetic');vi.mocked(api.get).mockResolvedValue({...value,id:'another'});render(<ProposalReview projectId={1} versionId="pv"/>);expect(await screen.findByRole('alert')).toHaveTextContent('Proposal identity');expect(screen.queryByRole('button',{name:'Approve proposal'})).toBeNull();expect(api.post).not.toHaveBeenCalled();
+});
+it('uses the nonpersisting editor preview and hides legacy build/approval actions when connected',async()=>{
+ const preview=vi.fn().mockResolvedValue({}),editor={previewSpecialist:preview,saving:false,dirty:false,baseRevision:{id:7}} as unknown as import('@/hooks/useEditableModelEditor').EditableModelEditor;
+ render(<ProposalReview projectId={1} versionId="pv" editor={editor}/>);fireEvent.click(await screen.findByRole('button',{name:'Review proposal'}));expect(screen.queryByRole('button',{name:'Approve proposal'})).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Generate draft preview'}));await waitFor(()=>expect(preview).toHaveBeenCalledWith('pv',{proposal_hash:'h',dependency_hash:'d',validation_hash:'v'}));expect(api.post).not.toHaveBeenCalled();
+});

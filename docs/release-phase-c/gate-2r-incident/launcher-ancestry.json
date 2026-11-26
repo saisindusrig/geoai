@@ -1,0 +1,26 @@
+[
+  {
+    "pid": 10512,
+    "parent_pid": 10468,
+    "name": "powershell.exe",
+    "created_utc": "2026-10-24T13:10:35.9439230Z",
+    "starts_normal_launcher": true,
+    "is_test_harness": false
+  },
+  {
+    "pid": 10468,
+    "parent_pid": 15172,
+    "name": "cmd.exe",
+    "created_utc": "2026-10-24T13:10:34.6754770Z",
+    "starts_normal_launcher": true,
+    "is_test_harness": false
+  },
+  {
+    "pid": 15172,
+    "parent_pid": 15244,
+    "name": "explorer.exe",
+    "created_utc": "2026-10-24T13:06:06.6357510Z",
+    "starts_normal_launcher": false,
+    "is_test_harness": false
+  }
+]

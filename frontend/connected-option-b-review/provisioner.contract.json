@@ -1,0 +1,21 @@
+{
+  "status": "BLOCKED_INTERFACE_DRAFT_NOT_A_SEED_SCRIPT",
+  "imports_allowed_before_independent_admission": [],
+  "preconditions": ["Qualified isolated guest/process-tree/network/filesystem", "Admitted PostgreSQL/PostGIS/tool binaries and new database identity", "Reviewed migrations and constraint/role checks", "Separate administrator and runtime/provisioner identities", "Initially empty application tables and private storage", "Session-neutral application imports and retrieval-free profile constructor"],
+  "new_rows": {
+    "users": "Two synthetic records, role=user; no real identity, matching-email lookup or automatic account merge. Tokens bind to independently provisioned IDs in test process memory only.",
+    "projects": "Create A and B through actual POST /api/projects under the two synthetic actors. Provisioning continues only using captured returned IDs.",
+    "design_scenarios": "Use the existing DesignScenario model for one new scenario per captured project. No /design/generate call and no job scheduling.",
+    "initial_document": "Use existing geometry_spec_to_document for a synthetic box [0.3,0.4,3] m at [0,0,1.5]. First revision is saved through the actual revisions HTTP route with base_revision_id=null.",
+    "site_selection_and_profile": "Must use actual current-version/dependency contracts, with explicitly synthetic provenance, no elevation/engineering truth claims and no retrieval. Directly fabricating a current=true payload or omitting manifests is forbidden. Constructor interface not yet qualified."
+  },
+  "manual_authoring": {"units": "mm", "title": "Synthetic manual boxes", "boxes": [{"id": "box-1", "role": "BOX", "dimensions": [300,400,3000], "center": [5000,0,1500], "heading_deg": 0}]},
+  "runtime_receipt": {
+    "status": "UNPROVISIONED",
+    "required_fields": ["runId", "operatorReference", "reviewerReference", "databaseIdentityReference", "sourceManifestReference", "schemaHead", "projectA", "scenarioA", "projectB", "scenarioB", "selectionVersion", "profileVersion", "sourceDocument", "projectCreationEvidenceReference", "expiresUtc"],
+    "secret_delivery": "Two test-only opaque 64-hex bearer values delivered separately in memory; never put actual values in this proposal, receipt exports, browser storage or logs.",
+    "no_hardcoded_ids_or_hashes": true
+  },
+  "durability": "Each HTTP request uses a distinct real Session from an injected sessionmaker. Verify commits with a fresh independent PostgreSQL connection and canonical document receipt. Connection/session close is not server restart/crash recovery.",
+  "cleanup": "No automatic deletion. A separate operator verifies exact database name/owner/run nonce/endpoint and guest storage identity; retain evidence; close only owned sessions; dispose only that approved namespace. Never force-drop other sessions, use wildcards, mount original stores or touch VM disk/checkpoint chains."
+}

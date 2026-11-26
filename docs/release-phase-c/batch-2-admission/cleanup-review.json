@@ -1,0 +1,33 @@
+{
+  "status": "BLOCKED_UNCONDITIONAL_CLEANUP_CLAIM",
+  "observed": [
+    "Owned Popen handles recorded",
+    "15s terminate wait then kill and 10s wait",
+    "Startup/per-suite SIGALRM and SIGTERM hook",
+    "SIGKILL fixtures target checked owned child PIDs",
+    "Private forensic state is retained"
+  ],
+  "limitations": [
+    {
+      "issue": "Constructor occurs before runner try/finally",
+      "effect": "Early directory/port validation failure can retain private scratch; no child services are started in constructor."
+    },
+    {
+      "issue": "stop() disposes engines before child termination without per-operation exception guards",
+      "effect": "A disposal exception or stall can prevent reaching later child cleanup; cannot certify cleanup on all failures statically."
+    },
+    {
+      "issue": "spawn uses new sessions but stop signals direct child handles; command() subprocess children are not in self.children",
+      "effect": "Whole process-group/strace descendant cleanup is not guaranteed for interrupted commands. Require reviewed containment/supervisor or harness hardening before execution."
+    },
+    {
+      "issue": "SIGTERM/normal exceptions enter cleanup; parent SIGKILL/power loss cannot",
+      "effect": "Need independent owner-controlled watchdog and exact resource identity inventory. Application stop never deletes VM/disks."
+    },
+    {
+      "issue": "No OS hard global deadline; alarms are Python-level",
+      "effect": "Use a separately approved supervisor/cgroup boundary and external cutoff. Do not treat timeout sum as guaranteed cleanup completion."
+    }
+  ],
+  "source_unchanged": true
+}

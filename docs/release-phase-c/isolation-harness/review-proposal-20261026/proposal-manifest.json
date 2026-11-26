@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "status": "UNAPPROVED_PROPOSAL",
+  "files": [
+    {
+      "path": "canary.cpp",
+      "bytes": 25359,
+      "sha256": "0c1581efa119e9d1d7e7848cf514e07269e5d5d656d06d51c00a35970a520c72",
+      "admission": "UNAPPROVED"
+    },
+    {
+      "path": "proposal.diff",
+      "bytes": 3543,
+      "sha256": "3381f091efa2d294b71e4b9bbd425620eab4e13e97531d3daf8ddcaa7e8cb9a5",
+      "admission": "UNAPPROVED"
+    },
+    {
+      "path": "static-review.json",
+      "bytes": 4335,
+      "sha256": "e10b9e1739a1c2dd3ac522652e50fb9afeb7da2476d2fc05936ddfee5a301fe7",
+      "admission": "UNAPPROVED"
+    },
+    {
+      "path": "REVIEW.md",
+      "bytes": 6771,
+      "sha256": "5440feeea5d483fe3845fde51e01c1bd2f4af3324dc51047842d399c15366ae2",
+      "admission": "UNAPPROVED"
+    }
+  ],
+  "original_fingerprints": {
+    "source-manifest.json": "9700801765f0aba180b92749cc7c33ab505063ffb38e38d6ca1a3a18559e50b5",
+    "canary.cpp": "3db388ca7b3d3788a420570e1b41c50a6c3606bd2563c5e8fe5dbffaa1d7c32c"
+  },
+  "diff_reconstruction": "MATCH_TWO_HUNKS",
+  "compiled": false,
+  "executed": false,
+  "self_hash_omitted": true
+}

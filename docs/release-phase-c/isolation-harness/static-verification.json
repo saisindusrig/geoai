@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-10-26T08:08:03.6935399Z",
+  "verification": "SOURCE_ONLY",
+  "support_sources_executed": false,
+  "compiled": false,
+  "canaries_created": false,
+  "vm_accessed": false,
+  "checks": [
+    {
+      "file": "Invoke-Commissioning.ps1",
+      "check": "PowerShell AST parse and prohibited-command scan only",
+      "parseErrors": 0,
+      "messages": [],
+      "prohibitedCommands": []
+    },
+    {
+      "file": "Canary-Listener.ps1",
+      "check": "PowerShell AST parse and prohibited-command scan only",
+      "parseErrors": 0,
+      "messages": [],
+      "prohibitedCommands": []
+    },
+    {
+      "file": "Test-MediaNames.ps1",
+      "check": "PowerShell AST parse and prohibited-command scan only",
+      "parseErrors": 0,
+      "messages": [],
+      "prohibitedCommands": []
+    },
+    {
+      "file": "approval.template.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "listener-approval.template.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "input-manifest.template.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "evidence.schema.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "handoff.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "namespace-cases.json",
+      "check": "JSON parse only",
+      "passed": true
+    },
+    {
+      "file": "inputs.template.tsv",
+      "check": "Static TSV framing",
+      "lines": 23,
+      "duplicateKeys": 0,
+      "invalidLines": 0,
+      "operative": false
+    },
+    {
+      "file": "canary.cpp",
+      "check": "Lexical delimiters only, NOT C++ compilation",
+      "balanced": true,
+      "protectedLiteralPaths": 0
+    },
+    {
+      "file": "canary.cpp + evidence.schema.json",
+      "check": "Exact static evidence field agreement",
+      "nativeFields": 16,
+      "schemaRequiredFields": 16,
+      "passed": true
+    }
+  ]
+}

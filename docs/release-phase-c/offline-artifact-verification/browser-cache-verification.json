@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "cacheRoot": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright",
+  "locations": [
+    {
+      "name": "chromium-1228",
+      "status": "ABSENT"
+    },
+    {
+      "name": "chromium_headless_shell-1228",
+      "status": "ABSENT"
+    },
+    {
+      "name": "ffmpeg-1011",
+      "status": "PRESENT"
+    },
+    {
+      "name": "winldd-1007",
+      "status": "PRESENT"
+    }
+  ],
+  "files": [
+    {
+      "sha256": "b634ab5640e258563c536e658cad87080553df6f34f62269a21d554844e58bfe",
+      "admission": "NOT_APPROVED",
+      "size": 26526,
+      "cacheRelativePath": "ffmpeg-1011/COPYING.LGPLv2.1",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\ffmpeg-1011\\COPYING.LGPLv2.1"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "admission": "NOT_APPROVED",
+      "size": 0,
+      "cacheRelativePath": "ffmpeg-1011/DEPENDENCIES_VALIDATED",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\ffmpeg-1011\\DEPENDENCIES_VALIDATED"
+    },
+    {
+      "sha256": "5b8f3f59ba61685828939ff3c833109748adbdea2fff4b4ae570c9fc0fc1ff4d",
+      "admission": "NOT_APPROVED",
+      "size": 3490816,
+      "cacheRelativePath": "ffmpeg-1011/ffmpeg-win64.exe",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\ffmpeg-1011\\ffmpeg-win64.exe"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "admission": "NOT_APPROVED",
+      "size": 0,
+      "cacheRelativePath": "ffmpeg-1011/INSTALLATION_COMPLETE",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\ffmpeg-1011\\INSTALLATION_COMPLETE"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "admission": "NOT_APPROVED",
+      "size": 0,
+      "cacheRelativePath": "winldd-1007/DEPENDENCIES_VALIDATED",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\winldd-1007\\DEPENDENCIES_VALIDATED"
+    },
+    {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "admission": "NOT_APPROVED",
+      "size": 0,
+      "cacheRelativePath": "winldd-1007/INSTALLATION_COMPLETE",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\winldd-1007\\INSTALLATION_COMPLETE"
+    },
+    {
+      "sha256": "020bac54c953c65a0940b314c8afadd2854de2d83125e7b1393054fafd21f330",
+      "admission": "NOT_APPROVED",
+      "size": 258560,
+      "cacheRelativePath": "winldd-1007/PrintDeps.exe",
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\winldd-1007\\PrintDeps.exe"
+    }
+  ],
+  "issues": [],
+  "executables": [
+    {
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\ffmpeg-1011\\ffmpeg-win64.exe",
+      "machine": "0x8664",
+      "embeddedCertificateTablePresent": false,
+      "cmsCryptographicSignature": "NOT_PRESENT",
+      "authenticodeFileDigest": "NOT_VERIFIED",
+      "publisherTrustAndRevocation": "NOT_VERIFIED_NO_NETWORK"
+    },
+    {
+      "path": "C:\\Users\\ADMIN\\AppData\\Local\\ms-playwright\\winldd-1007\\PrintDeps.exe",
+      "machine": "0x8664",
+      "embeddedCertificateTablePresent": false,
+      "cmsCryptographicSignature": "NOT_PRESENT",
+      "authenticodeFileDigest": "NOT_VERIFIED",
+      "publisherTrustAndRevocation": "NOT_VERIFIED_NO_NETWORK"
+    }
+  ],
+  "verification": "READ_ONLY_NO_EXECUTABLE_LAUNCH",
+  "signatureLimit": "CMS validation alone does not establish PE digest binding, trust or revocation",
+  "cacheSearchScope": "FOUR_EXACT_VERSION_DIRECTORIES_ONLY"
+}

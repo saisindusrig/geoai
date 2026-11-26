@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mock = vi.hoisted(() => ({ initializeApp: vi.fn(), initializeAuth: vi.fn(), signIn: vi.fn(), popup: vi.fn(), parameters: vi.fn(), signOut: vi.fn(), recovery: vi.fn(), changed: undefined as undefined | ((user: unknown) => void) }));
+const mock = vi.hoisted(() => ({ initializeApp: vi.fn(), initializeAuth: vi.fn(), connectEmulator: vi.fn(), signIn: vi.fn(), popup: vi.fn(), parameters: vi.fn(), signOut: vi.fn(), recovery: vi.fn(), changed: undefined as undefined | ((user: unknown) => void) }));
 vi.mock("firebase/app", () => ({ getApps: () => [], initializeApp: mock.initializeApp }));
 vi.mock("firebase/auth", () => ({ initializeAuth: mock.initializeAuth, inMemoryPersistence: "MEMORY_ONLY",
+  connectAuthEmulator: mock.connectEmulator,
   signInWithEmailAndPassword: mock.signIn, signOut: mock.signOut, sendPasswordResetEmail: mock.recovery,
   GoogleAuthProvider: class { setCustomParameters = mock.parameters; }, signInWithPopup: mock.popup, browserPopupRedirectResolver: "POPUP_ONLY",
   onIdTokenChanged: (_: unknown, next: (user: unknown) => void) => { mock.changed = next; return vi.fn(); } }));
@@ -181,4 +182,23 @@ it("permits a Google-only configuration without enabling password or legacy logi
   expect(b.firebaseGoogleSignInAllowed(configuration)).toBe(true);
   expect(b.passwordSignInAllowed(configuration)).toBe(false);
   await expect(b.firebaseSignIn("synthetic", "synthetic")).rejects.toThrow("unavailable");
+});
+
+it('requires matching backend and frontend emulator gates and a demo project',async()=>{
+ const b=await import('./firebase-auth');
+ const client={...b.browserFirebaseConfiguration(),emulator:true};
+ expect(b.firebaseSignInAllowed(configuration,client)).toBe(false);
+ expect(b.firebaseSignInAllowed({...configuration,local_auth_emulator:true},client)).toBe(false);
+ await b.prepareFirebase({...configuration,local_auth_emulator:true},client);
+ expect(mock.initializeApp).not.toHaveBeenCalled();expect(mock.connectEmulator).not.toHaveBeenCalled();
+});
+it('connects only the explicit demo auth emulator with in-memory persistence',async()=>{
+ mock.initializeApp.mockReturnValue({name:'synthetic-demo'});
+ const b=await import('./firebase-auth');
+ const config={...configuration,local_auth_emulator:true,firebase_project_id:'demo-struvocivil-local'};
+ const client={...b.browserFirebaseConfiguration(),emulator:true,projectId:'demo-struvocivil-local',authDomain:'demo-struvocivil-local.firebaseapp.com',googleProvider:false,recovery:false};
+ await b.prepareFirebase(config,client);
+ expect(mock.connectEmulator).toHaveBeenCalledWith(expect.anything(),'http://127.0.0.1:9099');
+ expect(mock.initializeAuth).toHaveBeenCalledWith({name:'synthetic-demo'},{persistence:'MEMORY_ONLY'});
+ expect(localStorage.length).toBe(0);expect(fetch).not.toHaveBeenCalled();
 });

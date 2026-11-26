@@ -5,20 +5,35 @@ import math
 import re
 import threading
 import time
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import HTTPException
 from app.core.config import settings
+from app.core.startup_security import APPROVED_FIREBASE_PROJECT, is_secure_environment, local_emulator_allowed
 
 _lock = threading.Lock()
 _APPROVED_ADC_PROJECT = 'struvocivil-918c9'
+_certificate_apps = {}
+_emulator_apps = {}
 
 
 def _credential_mode_error():
     """Never discover ambient ADC, including cached developer Google logins."""
     mode = settings.FIREBASE_AUTH_CREDENTIAL_MODE
+    if mode == 'emulator':
+        if not local_emulator_allowed(settings) or os.environ.get('FIREBASE_AUTH_EMULATOR_HOST')!='127.0.0.1:9099':
+            return ('LOCAL_EMULATOR_REJECTED','Emulator requires an explicit disposable local demo configuration.')
+        return None
     if mode == 'certificate':
+        return None
+    if mode == 'managed_cloud_run':
+        from app.core.managed_firebase import local_binding, ManagedIdentityError
+        try:
+            local_binding(settings)
+        except ManagedIdentityError as error:
+            return (str(error), 'Managed Firebase prerequisites are incomplete; no fallback permitted.')
         return None
     if mode == 'adc':
         if settings.FIREBASE_PROJECT_ID != _APPROVED_ADC_PROJECT:
@@ -39,6 +54,20 @@ def readiness() -> dict:
     """Sanitized, local-only prerequisite inspection; never initializes the SDK."""
     if not settings.FIREBASE_AUTH_ENABLED:
         return dict(enabled=False, ready=False, code='DISABLED', message='Firebase authentication is disabled.')
+    if getattr(settings,'LOCAL_FIREBASE_EMULATOR',False):
+        error=_credential_mode_error()
+        ready=not error and importlib.util.find_spec('firebase_admin') is not None
+        return dict(enabled=True,ready=ready,code='LOCAL_EMULATOR' if ready else 'LOCAL_EMULATOR_REJECTED',
+                    message='Local Firebase Auth Emulator only; unsigned test tokens are not live Firebase authentication.' if ready else 'Local emulator configuration rejected.')
+    if is_secure_environment(settings.ENVIRONMENT):
+        if settings.FIREBASE_PROJECT_ID != APPROVED_FIREBASE_PROJECT:
+            code = 'FIREBASE_PROJECT_NOT_APPROVED'
+        else:
+            error = _credential_mode_error()
+            code = error[0] if error else ('MANAGED_RUNTIME_NOT_QUALIFIED'
+                    if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run' else 'FIREBASE_VERIFIER_NOT_QUALIFIED')
+        return dict(enabled=True, ready=False, code=code,
+                    message='Protected Firebase verifier is unqualified; no credential discovery or fallback permitted.')
     checks = [
         (settings.AUTH_REQUIRE_JWT, 'AUTH_ENFORCEMENT_REQUIRED'),
         (bool(re.fullmatch(r'[a-z][a-z0-9-]{4,28}[a-z0-9]', settings.FIREBASE_PROJECT_ID)), 'PROJECT_REQUIRED'),
@@ -62,30 +91,61 @@ def readiness() -> dict:
 
 
 def _sdk_verify(token: str) -> dict:
+    if settings.FIREBASE_AUTH_CREDENTIAL_MODE=='emulator':
+        error=_credential_mode_error()
+        if error:raise HTTPException(503,error[1])
+        import firebase_admin
+        from firebase_admin import auth,initialize_app
+        from google.auth.credentials import AnonymousCredentials
+        key=(firebase_admin,settings.FIREBASE_PROJECT_ID,settings.LOCAL_SYNTHETIC_DATA_ROOT,'127.0.0.1:9099')
+        with _lock:
+            app=_emulator_apps.get(key)
+            if app is None:
+                app=initialize_app(AnonymousCredentials(),{'projectId':settings.FIREBASE_PROJECT_ID,'httpTimeout':5},
+                    name='struvocivil-local-emulator-'+hashlib.sha256(repr(key[1:]).encode()).hexdigest())
+                _emulator_apps[key]=app
+        return auth.verify_id_token(token,app=app,check_revoked=True,clock_skew_seconds=0)
+    if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run':
+        from app.core.managed_firebase import verify_token, ManagedIdentityError
+        try:
+            return verify_token(token, settings)
+        except ManagedIdentityError:
+            raise HTTPException(503, 'Managed Firebase identity is unavailable or rejected; no fallback permitted') from None
+    if is_secure_environment(settings.ENVIRONMENT):
+        raise HTTPException(503, 'Protected Firebase verifier is unqualified; no fallback permitted')
     # This function is the sole trust boundary. Tests replace it, never the decoder.
     # Check before SDK imports/app reuse: switching mode cannot reuse a certificate
-    # app or trigger SDK default-credential discovery. ADC is not implemented yet.
+    # app or trigger SDK default-credential discovery. Generic ADC stays blocked.
     mode_error = _credential_mode_error()
     if mode_error:
         raise HTTPException(503, mode_error[1])
-    from firebase_admin import auth, credentials, get_app, initialize_app
+    import firebase_admin
+    from firebase_admin import auth, credentials, initialize_app
     project = settings.FIREBASE_PROJECT_ID
-    name = 'struvocivil-auth-' + project
     with _lock:
-        try:
-            app = get_app(name)
-        except ValueError:
-            credential = credentials.Certificate(settings.FIREBASE_AUTH_CREDENTIALS_FILE)
-            if credential.project_id != project:
-                raise HTTPException(503, 'Firebase credentials do not match the configured project')
+        # Official certificate parsing remains development-only. Resolve identity
+        # before cache use so switching same-project key files cannot adopt an
+        # app authenticated as another principal. Never trust global get_app().
+        credential = credentials.Certificate(settings.FIREBASE_AUTH_CREDENTIALS_FILE)
+        if credential.project_id != project or not credential.service_account_email:
+            raise HTTPException(503, 'Firebase credentials do not match the configured project')
+        key = (firebase_admin, project, str(Path(settings.FIREBASE_AUTH_CREDENTIALS_FILE).resolve()),
+               credential.service_account_email)
+        app = _certificate_apps.get(key)
+        if app is None:
+            name = 'struvocivil-certificate-' + hashlib.sha256(repr(key[1:]).encode()).hexdigest()
             app = initialize_app(credential, {'projectId': project}, name=name)
+            if app.project_id != project:
+                raise HTTPException(503, 'Firebase application project mismatch')
+            _certificate_apps[key] = app
     # Mandatory remote account/revocation check on every verification; no positive cache.
     return auth.verify_id_token(token, app=app, check_revoked=True, clock_skew_seconds=0)
 
 
 def verify_identity(token: str) -> FirebaseIdentity:
     state = readiness()
-    if not state['enabled'] or not state['ready']:
+    managed = settings.FIREBASE_AUTH_ENABLED and settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run'
+    if not state['enabled'] or (not state['ready'] and not managed):
         raise HTTPException(503, state['message'])
     if not isinstance(token, str) or not token or len(token) > 16384:
         raise HTTPException(401, 'Invalid Firebase identity token')

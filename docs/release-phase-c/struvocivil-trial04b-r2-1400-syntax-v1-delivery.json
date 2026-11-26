@@ -1,0 +1,18 @@
+{
+  "kind": "Trial 04B R2 independent Linux syntax evidence addendum; no runtime change",
+  "generated_utc": "2026-10-30T07:56:17Z",
+  "status": "NO_GO_PENDING_OWNER_AND_CLOUD_ADMISSION",
+  "baseline_zip_sha256": "0274b14bc099769138446dde463c96aad8c6abb2bc4ff2ee65dbfbefdf609e87",
+  "baseline_delivery_receipt_sha256": "2b63299d34e08116d46e303cd75143bca0e1cb55412ce685d9ed6e124d273f23",
+  "original_evidence_sha256": "d0aca90e0957bca733a3162a0796979277df078832b7644258bd0fa8c7a0d72b",
+  "new_zip_sha256": "5dcac8ea4d9266a73f2407fcfc5c6551b0c2ff1db2ca7a4d3f45cb0a379c9183",
+  "new_manifest_sha256": "dcf7d2f4e1630165e4c337d9bd89510ceae889d64eabd31c7d1c8bfc90a467fc",
+  "new_sha256sums_sha256": "f23940b6c42cc82ec6e23492d910b055ac0c86cd38e4c18409b11c38d1a1e63c",
+  "schedule_sha256": "5b84e29723b47d7bb6f8540bf0decc83c3d337d2a287ff95bed5a07b33ca139f",
+  "zip_crc": "PASS",
+  "internal_manifest_entries": 65,
+  "internal_hashes": "PASS",
+  "executable_scripts_unchanged": true,
+  "independent_linux_bash_syntax": "PASS_REPORTED_FOR_EXACT_BYTES",
+  "native_ubuntu_runtime": "NOT_RUN"
+}

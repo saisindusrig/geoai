@@ -1,0 +1,7 @@
+# Trial 04B r3 manual-only admission record
+
+**PENDING.** Proposed 31 October 2026, 14:00–16:00 IST schedule SHA-256 `0fcc9569eedcb04b64e9b911b03092ba74da6ab7fb36b15e8355ca197d10607c`; new run ID `struvocivil-b2i-20261031-04b-r3-1400`. No prior trial approval or 11:00 Cloud Shell receipt authorizes this run. The owner is the sole cleanup operator, with no cloud-level automatic VM deletion or second cleanup operator. Boot disk autoDelete applies only when the VM is manually deleted.
+
+Before paid creation, require signed-off packet ZIP SHA-256, internal manifest pass, independent source/verifier staging receipt, owner receipt in the external ledger, fresh project/quota/capacity/image-ID/IAP/OS Login/effective firewall and four-name absence checks, plus a current gross INR estimate including taxes, ancillary charges and contingency at or below ₹500 before credits. The gross ceiling is a planning gate, **not** a technical spending limit. If any gate is open at 14:00 IST, NO-GO without deadline extension.
+
+The in-VM timer stops work at 15:15 IST, evidence must be exported and hash-verified off-VM by 15:30, manual cleanup begins 15:45, VM deletion is due 15:55, and VM, 100-GB disk and two firewall rules must each be genuinely absent by 16:00. A 403, timeout or unclear response is not absence. No Redis, PostgreSQL, PostGIS or application service installation is authorized. ACL installation requires separate conditional approval, and APT is update plus simulation only.

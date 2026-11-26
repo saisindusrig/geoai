@@ -19,11 +19,19 @@ def _build(db,project_id,version_id):
     from app.services.assistant.proposals import ProposalService
     lock_project(db,project_id)
     owned_row(db,"design_proposal_versions",project_id,version_id)
+    from app.services.private_publication import require_generated_ready,post_commit_coordinator
+    def ready(revision):
+        from app.services.private_publication import generated_enabled
+        if generated_enabled():
+            approval=owned_row(db,'proposal_approvals',project_id,identity(version_id,'approval'))
+            require_generated_ready(db,approval['approved_by'],project_id,revision.design_scenario_id,revision.id)
     for revision in db.query(ModelRevision).filter_by(project_id=project_id,source="building_specialist").all():
         if revision.document_json.get("metadata",{}).get("buildingProposalVersionId")==version_id:
+            ready(revision)
             db.commit();return {"modelRevisionId":str(revision.id),"scenarioId":revision.design_scenario_id,"status":"BUILT"}
     for revision in db.query(ModelRevision).filter_by(project_id=project_id).all():
         if version_id in {revision.document_json.get("metadata",{}).get("buildingPatchProposalVersionId"),revision.document_json.get("metadata",{}).get("ai3dProposalVersionId")}:
+            ready(revision)
             db.commit();return {"modelRevisionId":str(revision.id),"scenarioId":revision.design_scenario_id,"status":"BUILT"}
     svc=ProposalService();view=svc.assert_build_current(db,project_id,version_id)
     routing=ExecutionRouter().route_approved(db,project_id,version_id)
@@ -116,5 +124,14 @@ def _build(db,project_id,version_id):
     scenario.status="completed"
     scenario.design_output_json={**(scenario.design_output_json or {}),"editable_model_revision_id":revision.id,
         "editable_model_revision_number":number,"building_proposal_version_id":version_id,"concept_only":True}
-    svc.transition(db,project_id,version_id,"BUILT");db.commit()
+    svc.transition(db,project_id,version_id,"BUILT")
+    from app.services.private_publication import generated_enabled
+    publication=None
+    if generated_enabled():
+        approval=owned_row(db,'proposal_approvals',project_id,identity(version_id,'approval'))
+        publication=post_commit_coordinator(db,approval['approved_by'],project_id)
+        publication.stage(revision,{})
+        publication.prepare()
+    db.commit()
+    if publication:publication.finish()
     return {"modelRevisionId":str(revision.id),"scenarioId":revision.design_scenario_id,"status":"BUILT"}

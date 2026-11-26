@@ -28,3 +28,12 @@ it("does not block modified clicks that open another tab", () => {
   fireEvent.click(view.getByText("Dashboard"), { ctrlKey: true });
   expect(confirm).not.toHaveBeenCalled();
 });
+it("allows explicit scenario switching only after draft-discard confirmation",()=>{
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);render(<Draft dirty/>);
+  const denied=new Event("geoai:before-scenario-change",{cancelable:true});expect(window.dispatchEvent(denied)).toBe(false);
+  confirm.mockReturnValue(true);expect(window.dispatchEvent(new Event("geoai:before-scenario-change",{cancelable:true}))).toBe(true);
+});
+it("does not ask again for an already-cancelled scenario switch",()=>{
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);render(<Draft dirty/>);
+  const event=new Event("geoai:before-scenario-change",{cancelable:true});event.preventDefault();window.dispatchEvent(event);expect(confirm).not.toHaveBeenCalled();
+});

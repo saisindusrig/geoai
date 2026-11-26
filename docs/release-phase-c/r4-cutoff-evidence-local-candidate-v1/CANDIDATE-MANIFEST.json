@@ -1,0 +1,68 @@
+{
+  "files": {
+    "EVIDENCE-CAPTURE-CONTRACT.md": {
+      "bytes": 7265,
+      "sha256": "ff367bc9d7cf95c53279cdc08b9cb92678c869cadea3f3a4e9171a598924f8a2"
+    },
+    "IMPLEMENTATION-RESULTS.md": {
+      "bytes": 7326,
+      "sha256": "07157f84784c2cce3199a8a857c83fb0c379ef7c5d30df8e895546bde31a431d"
+    },
+    "LINUX-APPLICATION-QUALIFICATION-PLAN.md": {
+      "bytes": 5784,
+      "sha256": "d79f5f4f1a3ee078ee4b1638e6921bf7704bf45e2fcf24c6bcad50068e1d34cd"
+    },
+    "PRESERVATION-AFTER.json": {
+      "bytes": 1796,
+      "sha256": "285c97e52ae8d5026aa3ef7d1ceeadbcd67d1a21ce262f689786fbcd3aa5b62c"
+    },
+    "PRESERVATION-BEFORE.json": {
+      "bytes": 1796,
+      "sha256": "285c97e52ae8d5026aa3ef7d1ceeadbcd67d1a21ce262f689786fbcd3aa5b62c"
+    },
+    "PRESERVATION-COMPARISON.json": {
+      "bytes": 2840,
+      "sha256": "e61dee23b7cfa25ad2b29f1d27ce6e5a0924687236521809baea7ddca4b2d1c5"
+    },
+    "TEST-RESULTS.json": {
+      "bytes": 516,
+      "sha256": "1e4bbc961e306b15af02ae9b0c4242c27324385561848a08daf4de2e7537e3ad"
+    },
+    "TEST-normal.log": {
+      "bytes": 102,
+      "sha256": "eb5b3dd30d9a7dc63c99cefe1f34f8a7ee947e7e70ea6debf4df0e5bf437a594"
+    },
+    "TEST-optimized.log": {
+      "bytes": 102,
+      "sha256": "69db1b42650fdbd8a9515c391c2099673d3557242a99c48324ef107a89d2739f"
+    },
+    "cache_receipt_v1.py": {
+      "bytes": 5517,
+      "sha256": "46a14bc17548d37a65343a4a8314cbb065bae01072524a925b04ac6af6511259"
+    },
+    "cutoff_helper_v3.py": {
+      "bytes": 13354,
+      "sha256": "f4135488fc959d1a3400fd9da8da841cdd5334b5e9a902d16a57fb61e93ec0d9"
+    },
+    "test_cache_receipt_v1.py": {
+      "bytes": 4962,
+      "sha256": "4a3d68b31def2afad63e87e060ac09c9da24bdfcca876e996de2393eadbca840"
+    },
+    "test_cutoff_helper_v3.py": {
+      "bytes": 8908,
+      "sha256": "dcf6736943381d3dd0929a73eb290d310337010dbdedd391bd7c55c4b30863d7"
+    }
+  },
+  "historical_r3_changed": false,
+  "kind": "StruvoCivil post-R3 local cutoff and evidence candidate v1",
+  "local_tests": {
+    "errors": 0,
+    "failures": 0,
+    "normal": 20,
+    "optimized": 20,
+    "skips": 0
+  },
+  "native_tests": "NOT_RUN",
+  "schedule": "NOT_BOUND",
+  "status": "REVIEW_ONLY_NATIVE_EXECUTION_BLOCKED"
+}

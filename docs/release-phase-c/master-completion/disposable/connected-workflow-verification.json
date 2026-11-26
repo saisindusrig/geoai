@@ -1,0 +1,128 @@
+{
+  "schema": "connected-workflow-verification/1",
+  "observedUtc": "2026-10-26T06:51:34.8067425Z",
+  "modifiedFiles": [
+    {
+      "path": "frontend/hooks/useProjectData.ts",
+      "sha256": "5d3b729de3b328392106bf78ea5803dd8511cd39a6762c5d5e00adca04df7ece"
+    },
+    {
+      "path": "frontend/hooks/useProjectData.workflow.test.tsx",
+      "sha256": "620169a1ef7e2cc742bd48887ed178e1939ac61b4236c771f0fbcf5793d0a593"
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.tsx",
+      "sha256": "cab5bf88f747833b91e0d5913fc3cc5c6d8eadeb33c3e3476779e28bf1871f79"
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.test.tsx",
+      "sha256": "d4212756b3fd0e94f9669393f14e97936a5d4ba7ab53a4c48c6058c78e334756"
+    },
+    {
+      "path": "frontend/components/project-results/RevisionReportExport.tsx",
+      "sha256": "662832bb1ce460765706190681c806a67ebe68cf224fe59603a7c3389a30e33b"
+    },
+    {
+      "path": "frontend/components/project-results/RevisionReportExport.test.tsx",
+      "sha256": "8eb69a53c8562a26195eef9304e4badcc1b2f16f219b2acc3e348ffcbb2f2a6a"
+    }
+  ],
+  "fixes": [
+    "Exclude project-latest estimates belonging to another scenario from active estimate and summary stats; preserve matched estimates",
+    "Clear stale mesh catalogue when refreshed scenario history is empty, missing or inapplicable; synchronize legacy empty detail",
+    "Reset revision panel selections/errors/pending operations by project/scenario so a stalled old read cannot block the new workspace",
+    "Remove previously selected exact revision from latest-state PDF filename"
+  ],
+  "reproduction": {
+    "firstThreeDefects": "connected-before.log: 3 failed, 22 passed",
+    "estimateMismatch": "connected-estimate-before.log: 1 failed, 7 intentionally filtered/skipped",
+    "resolution": "All four new regression cases pass after fixes. No persistence/authentication/formula changes."
+  },
+  "executionBoundary": {
+    "frontend": "Existing frontend-guard.cjs preload, Node 24.22.1 and vitest configLoader=native; jsdom/mocked transport only",
+    "backend": "Existing guarded Python source-body/contract runners reject DB engines/connections, service/credential/solver imports, network and native subprocesses",
+    "osIsolationQualified": false,
+    "realHttpTested": false,
+    "disposableDatabaseTested": false,
+    "browserWebGLTested": false
+  },
+  "tests": {
+    "frontend": {
+      "passed": 265,
+      "failed": 0,
+      "skipped": 0,
+      "files": 31,
+      "command": "Guarded portable Node node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native",
+      "log": "connected-frontend.log"
+    },
+    "focusedFinal": {
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0,
+      "overlapsFullSuite": true,
+      "command": "Same Vitest command filtered to hooks/useProjectData.workflow.test.tsx components/model-editor/RevisionsPanel.test.tsx components/project-results/RevisionReportExport.test.tsx",
+      "log": "connected-focused.log"
+    },
+    "backendAuthoring": {
+      "passed": 55,
+      "failed": 0,
+      "skipped": 0,
+      "command": "backend\\.venv\\Scripts\\python.exe -B docs/release-phase-c/master-completion/run_authoring_checks.py",
+      "log": "connected-backend-authoring.log"
+    },
+    "backendReport": {
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0,
+      "command": "backend\\.venv\\Scripts\\python.exe -B docs/release-phase-c/master-completion/run_report_checks.py",
+      "log": "connected-backend-report.log"
+    },
+    "typeScript": {
+      "command": "Guarded portable Node node_modules/typescript/bin/tsc --project CONFIG --noEmit --incremental false",
+      "passed": [
+        "tsconfig.workspace-core.json",
+        "tsconfig.report-export.json",
+        "tsconfig.specialist-authoring.json"
+      ],
+      "blocked": {
+        "log": "connected-types-workflow.log",
+        "error": "TS2732 lib/asset-types.ts: asset-types.generated.json cannot be resolved under existing scoped JSON settings",
+        "remediation": "No catalogue read, generated, fabricated or compiler bypass introduced. Broader project-data type acceptance remains blocked.",
+        "config": "tsconfig.workflow.json"
+      },
+      "correctedTestIssue": "New revision-panel fixture initially omitted ModelRevision type fields; used existing typed fixture fields and reran scoped checker successfully"
+    },
+    "lint": {
+      "passed": true,
+      "command": "Guarded portable Node node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs followed by the six modified frontend files",
+      "log": "connected-lint.log"
+    }
+  },
+  "preservation": {
+    "selectedNonDataFilesUnchanged": 7,
+    "comparison": "connected-preservation.json",
+    "protectedFilesAccessed": false,
+    "scope": "Selected source/launcher comparison only, not a new original-data audit",
+    "servicesStarted": false,
+    "gitOperations": false,
+    "vmOrSecurityChanges": false
+  },
+  "acceptance": [
+    "Synthetic connected manual proposal creation, temporary preview, renderer-event gating, explicit approval/Apply and exact Save regressions pass",
+    "Synthetic history reads, project/scenario races, navigation guards, duplicate requests and Save failure/recovery regressions pass",
+    "PDF source identity/snapshot route bodies tested with synthetic ownership/storage contracts, not real authenticated HTTP or database access",
+    "Scenario-matched quantities remain scenario evidence only; this does not establish exact model-revision or engineering validation"
+  ],
+  "remaining": [
+    "Qualified isolated application execution with admitted staged backend/frontend inputs and disposable schema/storage",
+    "Actual authenticated ownership, concurrent SQL behavior, durable Save/reopen and revision/PDF digest acceptance over HTTP",
+    "Real browser navigation, screenshots and rendering confirmation; VM GPU acceptance is not assumed",
+    "Project-data TypeScript graph remains blocked on existing generated catalogue import; no fabricated substitute"
+  ],
+  "launch": {
+    "internal3DPreview": "Existing synthetic coverage; real connected runtime acceptance BLOCKED",
+    "publicDemo": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "paidPlatform": "BLOCKED"
+  }
+}

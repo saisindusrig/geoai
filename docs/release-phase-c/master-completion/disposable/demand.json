@@ -1,0 +1,232 @@
+{
+  "manual": {
+    "method": "IS456_2000_RECTANGULAR_BEAM_FLEXURE_LIMITED_V1",
+    "status": "WITHIN_LIMITED_CHECKS",
+    "inputs": {
+      "units": "MM_MPA_KNM",
+      "width_mm": 300.0,
+      "thickness_mm": 500.0,
+      "effective_depth_mm": 450.0,
+      "cube_strength_mpa": 25,
+      "steel_yield_mpa": 415,
+      "steel_modulus_mpa": 200000,
+      "provided_area_mm2": 1000.0,
+      "moment_knm": 100.0,
+      "classification": "SYNTHETIC_VERIFICATION",
+      "profile": "IS456_2000_LIMITED_BEAM_PROVISIONS",
+      "section_shape": "RECTANGULAR_SINGLY_REINFORCED",
+      "tension_face": "BOTTOM_POSITIVE_BENDING",
+      "axial_force_kn": 0,
+      "torsion_knm": 0,
+      "material_source": "Explicit synthetic M25 and Fe415 test materials, not site evidence",
+      "reinforcement_source": "Explicit synthetic tension area 1000 square millimetres",
+      "effective_depth_source": "Explicit synthetic effective depth 450 millimetres",
+      "factored_demand_source": "Independent synthetic factored moment 100 kNm; no solver or code combination",
+      "load_case": "Synthetic factored case A",
+      "reviewed_section_assumptions": true
+    },
+    "minimum_steel_mm2": 276.50602409638554,
+    "maximum_steel_mm2": 6000.0,
+    "minimum_check": "WITHIN",
+    "maximum_check": "WITHIN",
+    "provided_steel_mm2": 1000.0,
+    "required_steel_mm2": 671.8195361380153,
+    "flexural_steel_mm2": 671.8195361380153,
+    "provided_moment_knm": 142.1947285,
+    "limiting_moment_knm": 209.53209599999997,
+    "limiting_steel_mm2": 1615.2887411715828,
+    "trial_neutral_axis_mm": 133.72222222222223,
+    "neutral_axis_limit_mm": 216.0,
+    "inverse_moment_residual_knm": 0.0,
+    "force_residual_n": 0.0,
+    "clauses": {
+      "flexure": "IS456:2000 38.1 / Annex G; rounded Fe415 .48 / Fe500 .46 limits",
+      "minimum": "26.5.1.1(a): 0.85 b d / fy",
+      "maximum": "26.5.1.1(b): 0.04 b D; D is total depth"
+    },
+    "standards_status": "HISTORICAL_2000_PROVISIONS_CORROBORATED; COMPLETE_AMENDMENT_AND_SUPERSESSION_PACK_UNQUALIFIED",
+    "references": [
+      "https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m6l16.pdf",
+      "https://archive.nptel.ac.in/content/storage2/courses/105105104/pdf/m3l5.pdf",
+      "https://fire.py.gov.in/sites/default/files/nbc-2016-volume-1.pdf"
+    ],
+    "assumptions": [
+      "Pure positive bending, bottom tension, rectangular singly reinforced section; no axial force/torsion",
+      "Factored action, effective depth, steel area and materials are explicit source declarations, not authenticated evidence",
+      "Rounded published neutral-axis limits with Es=200000 MPa; no extrapolation"
+    ],
+    "limitations": [
+      "Flexural section validation only, not complete beam adequacy or current IS compliance",
+      "Shear, deflection, cracking, anchorage, bar fit/spacing, ductile/seismic detailing, stability and whole-member design unqualified",
+      "No automatic reinforcement selection, Apply, Save or engineering approval"
+    ],
+    "demand_provenance": {
+      "status": "MANUAL_DECLARED_UNVERIFIED",
+      "factored_status": "DECLARED_FACTORED_NOT_VERIFIED",
+      "verified_saved_design_demand": false,
+      "source": "EXPLICIT_TYPED_VALUE",
+      "load_case": "Synthetic factored case A",
+      "moment_knm": 100.0,
+      "units": "kN m",
+      "supported_direction": "DECLARED_POSITIVE_BOTTOM_TENSION_ONLY",
+      "combination_qualification": "BLOCKED_NO_QUALIFIED_PROFILE",
+      "warning": "WITHIN_LIMITED_CHECKS describes arithmetic on supplied inputs, never verified saved demand"
+    },
+    "engineering_approval": "DISABLED",
+    "saved": false
+  },
+  "independent": {
+    "version": "BEAM_DEMAND_PROVENANCE_V2",
+    "status": "REFERENCE_ONLY",
+    "action_basis": "UNQUALIFIED_FACTORED_STATUS_NOT_IDENTIFIED",
+    "source_metadata_status": "CONSISTENT_WITH_SUPPORTED_SAVED_FORMAT",
+    "freshness": "CURRENT_AT_REQUEST",
+    "component_id": "synthetic-beam",
+    "case_name": "D",
+    "load_identity": {
+      "kind": "INDEPENDENT_LINEAR_LOAD_CASE",
+      "name": "D",
+      "source": "Synthetic dead action declaration only",
+      "input_sha256": "2748bb62681c5dde847555630bc139a0060fb875d691f8a4bab8be321d4bfb12"
+    },
+    "units": {
+      "solver_input": "N-mm",
+      "saved_moment": "N m",
+      "display_moment": "kN m",
+      "position": "planar metres; X East, Y Up"
+    },
+    "axes": {
+      "member": "East",
+      "element": "i to j increasing East",
+      "moment": "Saved signed internal diagram: -Mi + Vi*x + qlocal_y*x^2/2",
+      "bottom_tension_mapping": "UNQUALIFIED_DO_NOT_ABSOLUTE_PEAK_TO_POSITIVE_DESIGN"
+    },
+    "signed_min_knm": -40.0,
+    "signed_max_knm": 80.0,
+    "absolute_sample_peak_knm": 80.0,
+    "sample_count": 3,
+    "samples": [
+      {
+        "position_planar_m": [
+          0.0,
+          3.0
+        ],
+        "moment_nm": -40000.0,
+        "moment_knm": -40.0,
+        "axial_n": 0.0
+      },
+      {
+        "position_planar_m": [
+          2.0,
+          3.0
+        ],
+        "moment_nm": 80000.0,
+        "moment_knm": 80.0,
+        "axial_n": 0.0
+      },
+      {
+        "position_planar_m": [
+          4.0,
+          3.0
+        ],
+        "moment_nm": -20000.0,
+        "moment_knm": -20.0,
+        "axial_n": 0.0
+      }
+    ],
+    "sample_sha256": "5130b69dd6a483153acce3acb0b03a5e7b7a395adf58ce6cda0d9a2601cd9c81",
+    "verified_saved_design_demand": false,
+    "design_moment_knm": null,
+    "combination_qualification": "BLOCKED_NO_AUTHENTICATED_INDIAN_COMBINATION_PROFILE_OR_LOAD_TYPES",
+    "warnings": [
+      "Numerical VERIFIED is not factored/design verification",
+      "Sample extrema are not a whole-member design envelope",
+      "No DL/IL category or qualified combination factors exist in current input schema",
+      "Axial/torsional/bending-face applicability cannot be established as pure positive flexure from a sample peak",
+      "Manual demand is independent and never promoted by linking this reference"
+    ],
+    "engineering_approval": "DISABLED"
+  },
+  "combination": {
+    "version": "BEAM_DEMAND_PROVENANCE_V2",
+    "status": "REFERENCE_ONLY",
+    "action_basis": "UNQUALIFIED_FACTORED_STATUS_NOT_IDENTIFIED",
+    "source_metadata_status": "CONSISTENT_WITH_SUPPORTED_SAVED_FORMAT",
+    "freshness": "CURRENT_AT_REQUEST",
+    "component_id": "synthetic-beam",
+    "case_name": "UserCombo",
+    "load_identity": {
+      "kind": "USER_DECLARED_LINEAR_COMBINATION_NOT_CODE_QUALIFIED",
+      "name": "UserCombo",
+      "source": "Explicit arbitrary synthetic superposition, not code qualified",
+      "factors": [
+        {
+          "case_name": "D",
+          "factor": 1.2
+        },
+        {
+          "case_name": "L",
+          "factor": 1.3
+        }
+      ],
+      "input_sha256": "3f861c85e7a797af935cbf113bdf14a2b798ef3d84272aad9ebfd45d063833e1"
+    },
+    "units": {
+      "solver_input": "N-mm",
+      "saved_moment": "N m",
+      "display_moment": "kN m",
+      "position": "planar metres; X East, Y Up"
+    },
+    "axes": {
+      "member": "East",
+      "element": "i to j increasing East",
+      "moment": "Saved signed internal diagram: -Mi + Vi*x + qlocal_y*x^2/2",
+      "bottom_tension_mapping": "UNQUALIFIED_DO_NOT_ABSOLUTE_PEAK_TO_POSITIVE_DESIGN"
+    },
+    "signed_min_knm": -61.0,
+    "signed_max_knm": 122.0,
+    "absolute_sample_peak_knm": 122.0,
+    "sample_count": 3,
+    "samples": [
+      {
+        "position_planar_m": [
+          0.0,
+          3.0
+        ],
+        "moment_nm": -61000.0,
+        "moment_knm": -61.0,
+        "axial_n": 0.0
+      },
+      {
+        "position_planar_m": [
+          2.0,
+          3.0
+        ],
+        "moment_nm": 122000.0,
+        "moment_knm": 122.0,
+        "axial_n": 0.0
+      },
+      {
+        "position_planar_m": [
+          4.0,
+          3.0
+        ],
+        "moment_nm": -30500.0,
+        "moment_knm": -30.5,
+        "axial_n": 0.0
+      }
+    ],
+    "sample_sha256": "928c9c47a26d92f4c1849bfa42a4843ad2efde110d97ad1036274d1d3c9ef029",
+    "verified_saved_design_demand": false,
+    "design_moment_knm": null,
+    "combination_qualification": "BLOCKED_NO_AUTHENTICATED_INDIAN_COMBINATION_PROFILE_OR_LOAD_TYPES",
+    "warnings": [
+      "Numerical VERIFIED is not factored/design verification",
+      "Sample extrema are not a whole-member design envelope",
+      "No DL/IL category or qualified combination factors exist in current input schema",
+      "Axial/torsional/bending-face applicability cannot be established as pure positive flexure from a sample peak",
+      "Manual demand is independent and never promoted by linking this reference"
+    ],
+    "engineering_approval": "DISABLED"
+  }
+}

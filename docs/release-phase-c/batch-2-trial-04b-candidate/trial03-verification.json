@@ -1,0 +1,32 @@
+[
+  {
+    "member": "acl-install-v2.log",
+    "expected": "2965ec43d01aa9c73cad2d87c26302055b2196f2faefe3b0f5f4b2ae297583dc",
+    "actual": "2965ec43d01aa9c73cad2d87c26302055b2196f2faefe3b0f5f4b2ae297583dc",
+    "match": true
+  },
+  {
+    "member": "transfer-verification.log",
+    "expected": "f1f1ba17c1386c8adf55680ac4b80ace85d85104f1aae12800f3aa592e041b7f",
+    "actual": "f1f1ba17c1386c8adf55680ac4b80ace85d85104f1aae12800f3aa592e041b7f",
+    "match": true
+  },
+  {
+    "member": "nested-archive-check.log",
+    "expected": "1699c210e87322d7c3546b72c6c2d8cbd59ba24c94179580994ed0fc9b83adeb",
+    "actual": "1699c210e87322d7c3546b72c6c2d8cbd59ba24c94179580994ed0fc9b83adeb",
+    "match": true
+  },
+  {
+    "member": "nested-links-check.log",
+    "expected": "ff6b1dca0978d2dbb5dc177cd73b635f88579659335c7c977f79246979eec9b9",
+    "actual": "ff6b1dca0978d2dbb5dc177cd73b635f88579659335c7c977f79246979eec9b9",
+    "match": true
+  },
+  {
+    "member": "trial-summary.txt",
+    "expected": "6f0f38182260d776214babd4d94c272215e70da7a5d59b178817824c75e0698d",
+    "actual": "6f0f38182260d776214babd4d94c272215e70da7a5d59b178817824c75e0698d",
+    "match": true
+  }
+]

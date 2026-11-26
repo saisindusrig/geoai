@@ -2,8 +2,11 @@
 import json,threading,time
 from pathlib import Path
 from app.core.config import settings
+from app.core.startup_security import enforce_qualified_dependencies
 _lock=threading.Lock()
-def path():return Path(settings.ASSISTANT_HISTORY_DB).with_suffix('.workspace.jsonl')
+def path():
+    enforce_qualified_dependencies(settings)
+    return Path(settings.ASSISTANT_HISTORY_DB).with_suffix('.workspace.jsonl')
 def history(owner):
     if not path().exists():return []
     with _lock:

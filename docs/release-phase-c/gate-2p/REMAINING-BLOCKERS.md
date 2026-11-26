@@ -1,0 +1,24 @@
+# Gate 2P remaining blockers and next approval
+
+24 October 2026. **Protected staging/production startup remains refused by code.** No configuration flag, mocked result, valid bucket name or ordinary prerequisite file can declare it qualified.
+
+## Not implemented or not qualified
+
+1. **Managed Firebase verifier:** ADC still `ADC_IDENTITY_NOT_QUALIFIED`; protected certificate mode is also unqualified and cannot use a private key shortcut. Need pinned managed workload/project/principal, environment/metadata override protection, reviewed IAM/deployment trust and official SDK verification with mandatory revocation/disabled checks. This milestone performs no credential discovery or genuine verification. Development certificate behavior/Google+Email UI remain intact.
+2. **PostgreSQL/PostGIS:** actual service/version/extension, private network/TLS or reviewed IAM connector profile, migrations, runtime grants, immutable evidence guards and restored integrity are untested. Offline syntax requires a new explicit database namespace; default `geoai`, SQLite and old paths cannot satisfy it. Existing Alembic head probe remains read-only and never runs migrations. A synthetic schema check is not Cloud SQL qualification.
+3. **Identity provisioning:** users/audit/link column and unique-constraint prerequisites are inspected; that does not supply a reviewed migration for separate identity MetaData, approver bootstrap, atomic audited link procedure, real role permissions or authorized synthetic provisioning. No users were added to any original/fresh store. Existing exact UID resolution and ownership checks remain authoritative.
+4. **Private GCS:** native keyless adapter, bucket/IAM/public prevention, server-authorized object access, safe publication/failure recovery and download lifetime remain missing/unqualified. The current S3/local implementation is blocked in protected environments; no downloaded SA/HMAC keys or bucket HEAD can bypass it.
+5. **Durable assistant persistence/accounting:** SQLite task ledger and JSONL history are refused before protected I/O. Need an approved shared durable store preserving task/approval/history and conservative spending reservations across restarts. Keep inference off; do not create an empty ephemeral ledger to pass startup.
+6. **Limiter recovery:** missing, disabled and operation-failing shared limiter denies access; TLS/shared descriptor is only configuration. Actual Redis connection, outage behavior, counter continuity/recovery quarantine and resource controls need qualification. No memory fallback, relaxed auth or permanent account lockout workaround. Direct Firebase browser sign-in still needs provider abuse-control acceptance; legacy endpoint limiter is not proof of that.
+7. **Fresh deployment isolation:** only explicit process settings, no original dotenv/mounts/data; reviewed immutable container allowlist, actual new SQL/storage permissions, trusted proxy, exact origins and security headers. The new guarded policy intentionally does not allow deploying default development settings to Cloud Run. General absolute external root proposals are not verified mount ownership; the deployment must deny original-data access independently.
+8. **Recovery/operations/privacy:** actual backup/PITR/object generation integrity, restore targets and operator permissions, monitoring/incident response and provider residency require Gate 2O's independent approvals. No cloud service is represented as operational. Public release and Indian-code validation remain independent blockers.
+
+## Safe next decision
+
+The smallest next approval is a **bounded local managed-keyless verifier implementation/review**, using existing official SDKs and mocked managed-identity interfaces only, naming the exact expected project and proposed service account already recorded in Gate 2O. No credentials, local ADC discovery, cloud resources, role grants or live sign-in should be included in that approval.
+
+Separately scope native private GCS, durable history/accounting and limiter recovery integration. Only after implementation review, owner-specific billing/IAM/database/storage/deployment/synthetic-user/live acceptance gates may qualify actual services. Use Gate 2O's [ten independent approval decisions](../gate-2o/APPROVAL-CHECKLIST.md), with current rates, named operators and rollback. No subsequent approval is implied by completion of Gate 2P.
+
+Removing/replacing an unqualified-dependency blocker requires a reviewed code change tied to actual implementation and evidence; do not add an operator-settable `qualified=true` switch or alter protected environment selection to development. Do not switch the normal website or fresh gateway as part of that work without its own explicit scope.
+
+**STOP after Gate 2P. Real authentication, public deployment, paid inference, solver execution and engineering-compliance claims remain BLOCKED.**

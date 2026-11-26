@@ -1,0 +1,62 @@
+[
+  {
+    "check": "python compile without execution",
+    "path": "acl_bootstrap_v04b.py",
+    "pass": true
+  },
+  {
+    "check": "python compile without execution",
+    "path": "cache_closure_v04b.py",
+    "pass": true
+  },
+  {
+    "check": "python compile without execution",
+    "path": "gate_update.py",
+    "pass": true
+  },
+  {
+    "check": "python compile without execution",
+    "path": "repair_layout.py",
+    "pass": true
+  },
+  {
+    "check": "python compile without execution",
+    "path": "test_trial04b.py",
+    "pass": true
+  },
+  {
+    "command": [
+      "C:/Program Files/Git/bin/bash.exe",
+      "-n",
+      "docs\\release-phase-c\\batch-2-trial-04b-candidate\\native_probe_v04b.sh"
+    ],
+    "returncode": 3221225794,
+    "stdout": "",
+    "stderr": "      0 [main] bash (16380) C:\\Program Files\\Git\\bin\\..\\usr\\bin\\bash.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n",
+    "scope": "Windows Bash syntax only; no shell commands executed"
+  },
+  {
+    "check": "compile inline Python without executing",
+    "block": 0,
+    "pass": true
+  },
+  {
+    "check": "compile inline Python without executing",
+    "block": 1,
+    "pass": true
+  },
+  {
+    "check": "compile inline Python without executing",
+    "block": 2,
+    "pass": true
+  },
+  {
+    "command": [
+      "C:/Program Files/Git/bin/bash.exe",
+      "-n",
+      "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate\\native_probe_v04b.sh"
+    ],
+    "returncode": 0,
+    "scope": "Final version: successful Git for Windows Bash -n syntax-only check after sandbox initialization failure; no script commands executed"
+  }
+]

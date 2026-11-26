@@ -178,7 +178,7 @@ export default function CesiumView({
   },[dimensionsVisible]);
   const [elasticState,setElasticResults]=useState<{sourceScope?:string;assistantCommand?:WorkspaceCommand;paths:number[][][];label:string;mode:string;overlayThroughSolids?:boolean;fit?:boolean;componentIds?:string[];colors?:string[];focus?:number[];fitRange?:number;fitPitch?:number;fitHeadingOffset?:number;focusComponentIds?:string[];fitPoints?:number[][];nodeMarkers?:{name:string;position:number[];componentId?:string;inspectionKey?:string}[];polygons?:{positions:number[][];basePositions?:number[][];color:string;componentId:string;alpha?:number;inspectionKey?:string}[];arrowIndices?:number[];bars?:FoundationOverlay['bars'];visualMode?:string;hideModel?:boolean;displayOpacity?:Record<string,number>;pathStyles?:string[];selectedComponentId?:string;inspectionKeys?:string[];floorSystem?:boolean;animation?:{basePaths:number[][][];periodSeconds:number}}|null>(null);
   const overlayScope=`${editableModel?.project_id}:${modelRevisionId}`;
-  const elasticResults=editor?.platformPreview?.proposal ? null : elasticState?.sourceScope===overlayScope ? elasticState : null;
+  const elasticResults=editor?.platformPreview?.proposal || editor?.platformPreview?.specialist ? null : elasticState?.sourceScope===overlayScope ? elasticState : null;
   const structuralOpacityKey=JSON.stringify(elasticResults?.displayOpacity??{});
   const solverDiagram = !!elasticResults && ["deformation", "axial", "shear", "moment", "reactions", "loads"].includes(elasticResults.mode);
   const analysisFocusKey=(elasticResults?.focusComponentIds ?? (solverDiagram ? elasticResults?.componentIds : undefined))?.join('\n')??'';
@@ -517,7 +517,7 @@ export default function CesiumView({
     viewer.scene.globe.show = !modelView;
     if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = !modelView;
     if (viewer.scene.skyBox) viewer.scene.skyBox.show = !modelView;
-    viewer.scene.backgroundColor = C.Color.fromCssColorString("#18232e");
+    viewer.scene.backgroundColor = C.Color.fromCssColorString(getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim());
     if (viewer.scene.sun) viewer.scene.sun.show = !modelView;
     if (viewer.scene.moon) viewer.scene.moon.show = !modelView;
     viewer.scene.screenSpaceCameraController.enableCollisionDetection = !modelView && !undergroundView;
@@ -620,8 +620,9 @@ export default function CesiumView({
         if (cancelled) return;
         setCadMeshError(null);
         const primitiveProposal=editor?.platformPreview?.proposal;
-        const visualDocument=primitiveProposal?renderedDocument:elasticResults?.hideModel ? {...renderedDocument,components:[]} : analysisFocusKey ? {...renderedDocument,components:renderedDocument.components.filter(c=>analysisFocusKey.split('\n').includes(c.id))} : renderedDocument;
-        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIds, ground, analysisClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{})});
+        const specialistProposal=editor?.platformPreview?.specialist;
+        const visualDocument=specialistProposal?{...renderedDocument,components:renderedDocument.components.map(c=>specialistProposal.added_component_ids.includes(c.id)?{...c,material:{...c.material,color:'#d946ef'}}:c)}:primitiveProposal?renderedDocument:elasticResults?.hideModel ? {...renderedDocument,components:[]} : analysisFocusKey ? {...renderedDocument,components:renderedDocument.components.filter(c=>analysisFocusKey.split('\n').includes(c.id))} : renderedDocument;
+        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIds, ground, analysisClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))});
         for(const entity of ds.entities.values)if(entity.id.startsWith('platform-dimension:')||entity.id.startsWith('selected-label:'))entity.show=dimensionsVisibleRef.current&&!connectionInspectionRef.current;
         for(const entity of ds.entities.values)if(entity.id.startsWith('editable:')&&entity.label)entity.label.show=new Cesium.ConstantProperty(foundationInspectionRef.current===false);
         sandboxCollection = preview.collection;
@@ -641,8 +642,8 @@ export default function CesiumView({
           translationSnap: editor.snapMeters, rotationSnap: editor.rotationSnap, scaleSnap: editor.scaleSnap,
         }, preview.collection, editor.commitTransforms, setTransformReadout, alignment, ds.entities.values, setTransformPointer);
         viewer.scene.requestRender();
-        const originKey = JSON.stringify([renderedDocument.project_id,renderedDocument.origin,primitiveProposal?.actionId]);
-        if (!analysisOverlayActive.current && (localSandbox || modelViewRef.current) && preview.bounds && (!sandboxWasFitted.current || sandboxLastOrigin.current !== originKey)) {
+        const originKey = JSON.stringify([renderedDocument.project_id,renderedDocument.origin,primitiveProposal?.actionId,specialistProposal?.candidate_id]);
+        if ((specialistProposal || !analysisOverlayActive.current) && (localSandbox || modelViewRef.current) && preview.bounds && (!sandboxWasFitted.current || sandboxLastOrigin.current !== originKey)) {
           sandboxWasFitted.current = true;
           sandboxLastOrigin.current = originKey;
           sandboxCameraReady.current = false;
@@ -654,7 +655,7 @@ export default function CesiumView({
           viewer.camera.flyToBoundingSphere(framed.sphere, { offset: new Cesium.HeadingPitchRange(0.45, Cesium.Math.toRadians(-28), framed.range), duration: 0.9, complete: () => { if (flight === sandboxFlightGeneration.current) {viewer.camera.moveRight(framed.range*Math.tan(fovy/2)*(viewer.canvas.clientWidth-availableWidth)/Math.max(1,viewer.canvas.clientHeight));sandboxCameraReady.current = true;viewer.scene.requestRender();} }, cancel: () => { if (flight === sandboxFlightGeneration.current) sandboxCameraReady.current = false; } });
         }
         removePostRender = viewer.scene.postRender.addEventListener(() => {
-          if (cancelled || (preview.bounds && !analysisOverlayActive.current && !sandboxCameraReady.current)) return;
+          if (cancelled || (preview.bounds && (specialistProposal || !analysisOverlayActive.current) && !sandboxCameraReady.current)) return;
           for (let i = 0; i < preview.collection.length; i++) if (!preview.collection.get(i).ready) return;
           if(primitiveProposal?.candidate){const position=ds.entities.getById(`editable:${primitiveProposal.candidate.id}`)?.position?.getValue(viewer.clock.currentTime),point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position),right=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left??viewer.canvas.clientWidth;if(!point||point.x<90||point.x>right||point.y<0||point.y>viewer.canvas.clientHeight)return;}
           viewer.scene.canvas.dataset.sandboxReady = "true";
@@ -662,6 +663,11 @@ export default function CesiumView({
           viewer.scene.canvas.dataset.modelRevision=String(modelRevisionId);
           if(primitiveProposal){viewer.scene.canvas.dataset.primitivePreview=primitiveProposal.actionId;outcome(primitiveProposal,true,`Temporary ${primitiveProposal.candidate?.category} preview rendered. This receipt records a preview only; current approval status is shown in the editor.`);}
           else delete viewer.scene.canvas.dataset.primitivePreview;
+          if(specialistProposal){
+            for(const id of specialistProposal.added_component_ids){const position=ds.entities.getById(`editable:${id}`)?.position?.getValue(viewer.clock.currentTime),point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position),right=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left??viewer.canvas.clientWidth;if(!point||point.x<90||point.x>right||point.y<0||point.y>viewer.canvas.clientHeight)return;}
+            viewer.scene.canvas.dataset.specialistPreview=specialistProposal.candidate_id;
+            window.dispatchEvent(new CustomEvent('geoai:specialist-preview-rendered',{detail:{candidateId:specialistProposal.candidate_id,projectId:specialistProposal.project_id,scenarioId:specialistProposal.scenario_id,revisionId:specialistProposal.source_revision_id,ok:true}}));
+          }else delete viewer.scene.canvas.dataset.specialistPreview;
           removePostRender?.(); removePostRender = null;
         });
         return;

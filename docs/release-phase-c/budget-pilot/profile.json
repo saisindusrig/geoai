@@ -1,0 +1,73 @@
+{
+  "profile": "budget-pilot-review-only",
+  "activation_authorized": false,
+  "runtime_implemented": false,
+  "environment": "staging",
+  "monthly_budget_inr": 1000,
+  "date": "2026-10-28 Asia/Calcutta",
+  "users": 5,
+  "resources": {
+    "arch": "Linux x86_64",
+    "vcpus": 2,
+    "ram_mib": 4096,
+    "ram_plan_mib": {"os_proxy_tunnel": 512, "postgres": 768, "redis": 192, "next_production": 640, "fastapi_one_worker": 768, "serial_backup": 256, "headroom": 960},
+    "disk_gb": 40,
+    "disk_plan_gb": {"os": 8, "two_releases": 6, "postgres": 6, "artifacts": 5, "redis": 1, "logs": 1, "encrypted_spool": 3, "free": 10},
+    "build_on_vps": false,
+    "acceptance": "Planning reservations only, not measured Linux usage. Prebuild exact Linux x64 Next/Node native modules and Python wheels on separately approved tooling; never ship Windows node_modules. Test peak PDF, concurrent requests and backup under cgroup limits; no solver/AI workers. Reject OOM or disk pressure; do not use swap as RAM qualification. One app worker, DB max_connections 10, shared_buffers 128MiB, work_mem 4MiB; Redis maxmemory 64MiB with noeviction and rewrite headroom; tune only after load/restart tests. Serial backups; bounded request/body/time limits; no uploads until independently qualified. Single machine is a single failure domain, not HA."
+  },
+  "network": {
+    "public_listeners": [],
+    "ingress": "cloudflare_tunnel_access_only",
+    "ssh": "keys_only_operator_allowlist_or_access_ssh_no_password_no_root",
+    "private_binds": ["127.0.0.1:8080", "127.0.0.1:3000", "127.0.0.1:8000"],
+    "postgres_transport": "unix_socket_peer_mapped_runtime_role",
+    "redis_transport": "unix_socket_acl",
+    "default_deny_ipv4_ipv6": true,
+    "egress": "Only reviewed Cloudflare tunnel destinations TCP/UDP7844, Access/JWKS HTTPS443, chosen auth/backup endpoints, approved DNS/NTP and time-boxed security update sources. No general application internet or paid-provider destinations. Final exact FQDN/IP policy remains unqualified.",
+    "proxy": "cloudflared -> loopback reverse proxy -> same-origin Next and /api FastAPI; never tunnel SQL/Redis/admin ports; exact staging hostname, catch-all404. Validate Access JWT issuer/audience/signature/expiry at connector/proxy; strip spoofed identity/forwarded headers and set trusted values. FastAPI trusts only immediate loopback proxy; never forwarded-allow-ips=*. No public origin A/AAAA listener. Access policy exact invitations plus MFA, no bypass policies. Loss of identity/tunnel closes access.",
+    "browser": "One approved HTTPS origin; no wildcard CORS or credentialed cross-origin requests. Secure HttpOnly SameSite=Strict app session design requires implementation and review; Origin plus CSRF token for unsafe cookie-auth operations. Current bearer transport is not silently converted to cookies. HSTS initially max-age86400 then31536000 after validation; no preload/includeSubDomains without domain approval. CSP nonce/hash qualification required for Next and WebGL workers; frame-ancestors none, object-src none, base-uri self, restrictive connect-src; no disabling CSP to pass. Auth/results/downloads private,no-store; no CDN caching private responses."
+  },
+  "identity": {
+    "mode": "existing_application_identity_requires_separate_pilot_qualification",
+    "cloudflare_is_only_outer_layer": true,
+    "synthetic_accounts_allowed_online": false,
+    "public_registration": false,
+    "requirements": "Use reviewed existing application auth, never a second account system. Preferred decision: qualify owner-provisioned real app accounts with strong password handling, short sessions, revocation, logout/recovery, disabled-account checks, account-aware limits and secure token handling. Current native JWT is development-only in protected mode; no ENVIRONMENT=development workaround. Alternatively use existing official Firebase verifier after separately qualifying VPS keyless identity (managed Cloud Run mode is not applicable). Both branches remain blocked; no personal ADC or downloaded service-account keys. Access email/display claims never create or merge an app account. Explicit user/project/scenario/revision ownership remains final authority."
+  },
+  "storage": {
+    "mode": "private_local_requires_protected_adapter",
+    "memory_fallback": false,
+    "requirements": "Fresh dedicated data root outside releases/webroot; dedicated non-login service UID, directories0700/files0600, no symlinks/hardlinks/path traversal, exact immutable revision/object manifest with SHA256 and owner. Authenticated streamed downloads through existing owner checks; never static public files or blanket proxy file serving. Crash-safe temp-write/fsync/atomic rename, database publication/cleanup reconciliation and file identity checks must qualify. Existing protected save_file/download guards remain blocked; do not simply permit development helper in staging. Storage failure returns unavailable and cannot acknowledge Save."
+  },
+  "limiter": {
+    "durable": true,
+    "memory_fallback": false,
+    "requirements": "Separate Redis ACL/Unix socket, AOF appendfsync always, persistence-volume permissions, noeviction, bounded memory, no public port or admin commands to app. AOF alone does not qualify counter recovery: existing shared limiter needs durable epoch admission, restart quarantine/reconciliation and fail-closed outage tests. No reset to recover budget or login counters. Assistant jobs/history/accounting must be durable or disabled explicitly; no in-memory worker fallback."
+  },
+  "backup": {
+    "encrypted_offsite": true,
+    "key_separate_from_vps": true,
+    "retention_days": 7,
+    "weekly_versions": 4,
+    "remote_capacity_budget_gb": 40,
+    "rpo_hours": 24,
+    "rto_hours_target_unverified": 4,
+    "procedure": "Quiesce writes briefly; existing consistent pg_dump exported snapshot plus exact immutable file generations and SHA256 manifest; validate DB/file/revision/ownership/result references before release of write pause. Encrypt with reviewed backup tooling (e.g. restic) before offsite upload to private independent account/bucket with least privilege and retention protection. Encryption/restore key recovery copy offline with owner; do not embed key or backup credentials in reports/images. Keep 7 daily and4 weekly versions within40GB, stop/alert on cap rather than delete unapproved data. Disk-spool3GB requires streaming/volume strategy for larger backups; capacity and encryption-tool admission unqualified. VPS snapshot included by vendor is not independent offsite backup. Restore decrypts to new isolated DB and file root, checks SHA256/ownership/provenance/reports, runs two-user HTTP/browser tests, then separately approves cutover. Never overwrite active DB. Test unavailable/corrupt backup and lost-VPS recovery. No original dev users/data migration. App rollback switches pinned prior code/assets only; schema expand/contract and no destructive DB downgrade."
+  },
+  "operations": "Systemd least-privilege services, protected secret files/LoadCredential after admission, no secrets in release, browser or logs; redact tokens/prompts/model/account data; bounded journal/log rotation, disk/RAM/DB/Redis/backup-age alerts and operator response. Patch/reboot procedure, Access deny-all/tunnel stop as first rollback step, retain evidence. Failure of app identity, limiter or private storage denies protected operations. Single-server availability and backup RPO are limited and must be accepted.",
+  "safety": {"solver": false, "paid_ai": false, "live_firebase": false, "certification_claims": false},
+  "cost_comparison": {
+    "currency_assumptions": "Stress-planning rates only, not current FX quotes: EUR110 INR, USD95 INR. GST18% provision, final invoice/tax treatment unverified. Monthly domain amortization; annual cash payments may exceed monthly cash budget.",
+    "common_monthly_inr": {"domain_renewal_allowance": 120, "encrypted_offsite_backup_allowance": 100, "payment_fx_fee_allowance": 25, "contingency": 100, "cloudflare_access_tunnel_free_tier": 0, "postgres_redis_os_tls_local_monitoring": 0},
+    "candidates": [
+      {"provider": "OVHcloud VPS-1", "base_inr": 420, "taxed_compute_inr": 495.60, "total_envelope_inr": 840.60, "quote_verified": false, "location": "Exact region/stock and price combination unverified; Mumbai/Singapore has500GB traffic then10Mbps throttle", "terms": "Official public FROM price, 2vCore/4GB/40GB NVMe, IPv4 and vendor daily backup listed; KVM VPS and99.9% SLA documented. Configure link selects upfront12: exact month-to-month rate, renewal, setup fees and regional terms unavailable without further public checkout review. SLA credits do not provide HA. Not a purchase recommendation."},
+      {"provider": "Hetzner CX23 EU", "base_eur": 5.49, "ipv4_allowance_eur": 0.50, "taxed_compute_inr": 777.50, "total_envelope_inr": 1122.50, "quote_verified": false, "location": "Germany/Finland candidate; exact stock unverified", "terms": "Official June2026 new-order net rate5.49EUR; cost-optimized page currently says unavailable. Shared x86_64/KVM specification and20TB/40GB must be reconfirmed for exact offer; no blanket monthly-price lock. Included-backup assumption not used; independent encrypted offsite allowance retained. Exceeds budget under stated envelope."}
+    ],
+    "backup_source": "B2 published6.95USD/TB-month, first10GB free, egress up to3x average stored data free then0.01USD/GB. At40GB, conservative full-storage calculation40*0.00695*95*1.18=31.16INR before any unverified fees;100INR reserved. Verify region, billing minimum/rounding, retention charges and restore traffic. Hard stop before overruns; alerts are not spending caps.",
+    "domain_source": "Porkbun public .com registration/renewal11.08USD/year; planning11.08*95*1.18/12=103.51INR/month, rounded up to120 allowance. Actual name availability, premium status, renewal increases and final fees not verified."
+  },
+  "runtime_blockers": ["Protected self-hosted storage adapter and download qualification missing", "Durable local Redis recovery admission missing", "Real owner-approved app identity/session lifecycle not qualified", "Existing strict managed-cloud startup rejects this topology; separate reviewed pilot runtime composition NOT implemented", "Linux prebuilt artifact admission, peak resource test and offsite encryption/restore missing", "Origin/Access JWT/proxy/CSRF/CSP security and live deny tests missing", "No complete binding recurring quote including region/renewal/tax/payment/domain fees within1000INR", "Owner/provider/account/domain/backup and operator approvals absent"],
+  "sources": ["https://www.ovhcloud.com/en-in/vps/", "https://www.ovhcloud.com/en-in/vps/vps-kvm/", "https://www.ovhcloud.com/en-in/vps/configurator/?brick=VPS%2BModel%2B1&planCode=vps-2027-model1&pricing=upfront12&storage=40__SSD__NVMe&vcore=2__vCore", "https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/", "https://www.hetzner.com/cloud/", "https://www.cloudflare.com/sase/products/access/", "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/", "https://www.backblaze.com/cloud-storage/pricing", "https://porkbun.com/products/domains"]
+}
+

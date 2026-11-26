@@ -1,0 +1,82 @@
+[
+  {
+    "suite": "r2-candidate",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 63,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-r2-candidate-normal.log"
+  },
+  {
+    "suite": "repaired-offline",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-repaired-offline-normal.log"
+  },
+  {
+    "suite": "historical-patch",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 7,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-historical-patch-normal.log"
+  },
+  {
+    "suite": "historical-repair",
+    "mode": "normal",
+    "exit": 0,
+    "executions": 15,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-historical-repair-normal.log"
+  },
+  {
+    "suite": "r2-candidate",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 63,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-r2-candidate-optimized.log"
+  },
+  {
+    "suite": "repaired-offline",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 12,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-repaired-offline-optimized.log"
+  },
+  {
+    "suite": "historical-patch",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 7,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-historical-patch-optimized.log"
+  },
+  {
+    "suite": "historical-repair",
+    "mode": "optimized",
+    "exit": 0,
+    "executions": 15,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "transcript": "TEST-historical-repair-optimized.log"
+  }
+]

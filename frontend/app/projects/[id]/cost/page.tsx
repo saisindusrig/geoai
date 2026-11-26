@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { Download, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import ChartCard from "@/components/project-results/ChartCard";
 import MetricCard from "@/components/project-results/MetricCard";
@@ -33,6 +34,7 @@ import { api } from "@/lib/api";
 import { pctDiff } from "@/lib/format-display";
 import { CHART } from "@/lib/chart-theme";
 import { formatCurrency } from "@/lib/utils";
+import type { QuantityEstimate } from "@/lib/types";
 
 const PHASES = ["all", "foundation", "structure", "road", "pipeline", "finishing"] as const;
 const CAT_COLORS = CHART.colors;
@@ -40,30 +42,37 @@ const CAT_COLORS = CHART.colors;
 export default function CostDashboardPage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
-  const { project, scenarios, scenarioSummaries, scenario, selectScenario, estimate, calc, summaryStats, loading, error, load } =
+  const { project, scenarios, scenarioSummaries, scenario, selectScenario, calc, summaryStats, loading, error, load } =
     useProjectData(projectId);
   const [phase, setPhase] = useState<(typeof PHASES)[number]>("all");
-  const [scenarioEstimate, setScenarioEstimate] = useState(estimate);
+  const [retryVersion, setRetryVersion] = useState(0);
+  const [resource, setResource] = useState<{key:string;value:QuantityEstimate|null;error:string}|null>(null);
 
   const scenarioId = scenario?.id;
+  const resourceKey = `${projectId}:${scenarioId ?? "none"}:${retryVersion}`;
 
   useEffect(() => {
     let cancelled = false;
-    const qs = scenarioId ? `?scenario_id=${scenarioId}` : "";
+    if (!scenarioId) return;
     api
-      .getOptional<typeof estimate>(`/api/projects/${projectId}/estimates${qs}`)
+      .getOptional<QuantityEstimate>(`/api/projects/${projectId}/estimates?scenario_id=${scenarioId}`)
       .then((e) => {
-        if (!cancelled) setScenarioEstimate(e);
+        if (cancelled) return;
+        if (e && e.design_scenario_id !== scenarioId) throw new Error("Estimate scenario does not match the selected design. No cost data displayed.");
+        setResource({key:resourceKey,value:e,error:""});
       })
-      .catch(() => {
-        if (!cancelled) setScenarioEstimate(null);
+      .catch((reason) => {
+        if (!cancelled) setResource({key:resourceKey,value:null,error:reason instanceof Error ? reason.message : "Cost data could not be loaded."});
       });
     return () => {
       cancelled = true;
     };
-  }, [projectId, scenarioId, estimate]);
+  }, [projectId, scenarioId, resourceKey]);
 
-  const activeEstimate = scenarioEstimate ?? estimate;
+  const currentResource = resource?.key === resourceKey ? resource : null;
+  const estimateLoading = !!scenarioId && currentResource === null;
+  const estimateError = currentResource?.error ?? "";
+  const activeEstimate = currentResource?.value ?? null;
   const activeCalc = scenario?.design_output_json?.calculated ?? calc;
 
   const filteredItems = useMemo(() => {
@@ -116,7 +125,7 @@ export default function CostDashboardPage() {
         status={activeEstimate ? undefined : "Pending design"}
         actions={
           activeEstimate ? (
-            <DownloadButton path={`/api/projects/${projectId}/exports/csv`} filename={`boq_project_${projectId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export CSV</DownloadButton>
+            <DownloadButton path={`/api/projects/${projectId}/exports/csv?scenario_id=${scenarioId}`} filename={`boq_project_${projectId}_scenario_${scenarioId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export CSV</DownloadButton>
           ) : undefined
         }
       />
@@ -128,16 +137,18 @@ export default function CostDashboardPage() {
           selectedId={scenario?.id ?? null}
           onSelect={(s) => {
             const summary = scenarioSummaries.find((x) => x.scenario_id === s.id);
-            if (summary) void selectScenario(summary);
+            if (summary) void selectScenario(summary).catch(reason=>setResource({key:resourceKey,value:null,error:reason instanceof Error ? reason.message : "Scenario could not be selected."}));
           }}
         />
       </div>
 
-      {!activeEstimate && (
+      {estimateLoading && <p role="status" className="text-sm text-muted-foreground">Loading costs for the selected scenario…</p>}
+      {estimateError && <div role="alert" className="rounded border border-destructive/30 p-4 text-sm"><p>{estimateError} No previous scenario costs are shown.</p><Button variant="secondary" size="sm" className="mt-2" onClick={()=>setRetryVersion(value=>value+1)}>Retry cost data</Button></div>}
+      {!estimateLoading && !estimateError && !activeEstimate && (
         <GlassCard className="p-8">
           <EmptyState
             title="No cost data yet"
-            description="Generate a design first to see cost breakdowns and charts."
+            description="This scenario has no recorded planning estimate. A saved model or conceptual proposal alone does not establish verified quantities or costs."
           />
         </GlassCard>
       )}

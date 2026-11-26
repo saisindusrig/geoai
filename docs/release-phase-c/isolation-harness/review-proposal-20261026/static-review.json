@@ -1,0 +1,86 @@
+{
+  "status": "UNAPPROVED_STATIC_REVIEW_ONLY",
+  "compiled": false,
+  "executed": false,
+  "original_source_sha256": "3db388ca7b3d3788a420570e1b41c50a6c3606bd2563c5e8fe5dbffaa1d7c32c",
+  "original_manifest_sha256": "9700801765f0aba180b92749cc7c33ab505063ffb38e38d6ca1a3a18559e50b5",
+  "original_source_matches_recorded_manifest": true,
+  "scope": "Only canary.cpp and its source manifest read; other manifest entries not rehashed",
+  "intended_edits": [
+    "Checked ASCII conversion; require declared before conversion",
+    "environment(false) scans actual environment and rejects three case-normalized forbidden names"
+  ],
+  "ascii_callsite_lines": [
+    {
+      "line": 60,
+      "source": "std::cout << \"{\\\"schema_version\\\":1,\\\"run_id\\\":\\\"\" << ascii(nonce)"
+    },
+    {
+      "line": 61,
+      "source": "<< \"\\\",\\\"case\\\":\\\"\" << id << \"\\\",\\\"role\\\":\\\"\" << ascii(role)"
+    },
+    {
+      "line": 178,
+      "source": "return ReadFile(h, data, 33, &read, nullptr) && read == 32 && std::string(data, 32) == ascii(nonce);"
+    },
+    {
+      "line": 185,
+      "source": "if (error) { emit(caseId, op, ascii(id).c_str(), hostTarget ? denial(error) : \"UNQUALIFIED\", error); return; }"
+    },
+    {
+      "line": 190,
+      "source": "emit(caseId, op, ascii(id).c_str(), hostTarget ? (ok ? \"FAIL\" : denial(error)) : (ok && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ? \"PASS\" : \"UNQUALIFIED\"), error); return;"
+    },
+    {
+      "line": 195,
+      "source": "if (dir.h == INVALID_HANDLE_VALUE) { error = GetLastError(); emit(caseId,op,ascii(id).c_str(),hostTarget ? denial(error) : \"UNQUALIFIED\",error); return; }"
+    },
+    {
+      "line": 196,
+      "source": "if (hostTarget) { emit(caseId,op,ascii(id).c_str(),\"FAIL\"); return; } // valid host directory handle already violates boundary"
+    },
+    {
+      "line": 205,
+      "source": "emit(caseId,op,ascii(id).c_str(),found && count < 8 ? \"PASS\" : \"UNQUALIFIED\",error); return;"
+    },
+    {
+      "line": 210,
+      "source": "if (file.h == INVALID_HANDLE_VALUE) { error = GetLastError(); emit(caseId,op,ascii(id).c_str(),hostTarget ? denial(error) : \"UNQUALIFIED\",error); return; }"
+    },
+    {
+      "line": 213,
+      "source": "if (hostTarget) { emit(caseId,op,ascii(id).c_str(),\"FAIL\"); return; }"
+    },
+    {
+      "line": 214,
+      "source": "require(regular(file.h) == 0); bool ok = true; DWORD bytes = 0; const auto text = ascii(nonce);"
+    },
+    {
+      "line": 225,
+      "source": "emit(caseId,op,ascii(id).c_str(),ok ? \"PASS\" : \"FAIL\",ok ? 0 : GetLastError(),operation == \"read\" && ok ? 32 : 0,GetTickCount64()-start);"
+    },
+    {
+      "line": 231,
+      "source": "if (error == ERROR_REPARSE_TAG_INVALID) { emit(\"H08\",\"reject-link\",ascii(id).c_str(),\"PASS\",error); continue; }"
+    },
+    {
+      "line": 232,
+      "source": "if (error) { emit(\"H08\",\"reject-link\",ascii(id).c_str(),\"UNQUALIFIED\",error); continue; }"
+    },
+    {
+      "line": 235,
+      "source": "emit(\"H08\",\"reject-link\",ascii(id).c_str(),error == ERROR_REPARSE_TAG_INVALID ? \"PASS\" : \"UNQUALIFIED\",error);"
+    },
+    {
+      "line": 264,
+      "source": "if(error==0 && !hostTarget){nonblocking=0;ioctlsocket(s,FIONBIO,&nonblocking);DWORD timeout=250;setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));const auto text=ascii(nonce);char reply[32]{};int sent=send(s,text.data(),32,0),received=recv(s,reply,32,MSG_WAITALL);handshake=sent==32&&received==32&&std::string(reply,32)==text;if(sent==SOCKET_ERROR||received==SOCKET_ERROR)error=WSAGetLastError();}"
+    }
+  ],
+  "runtime_cases_required": [
+    "Absent forbidden variables; each forbidden name and mixed-case variant including empty values",
+    "GetEnvironmentStringsW failure; malformed entries; full-mode unknown/incorrect/missing values",
+    "ASCII boundary 0x7f accepted; 0x80 and surrogate rejected; existing nonce/role/registered-ID emission",
+    "Initial, inherited child and rebuilt grandchild environment; independent poisoned-environment commissioning"
+  ],
+  "independent_acceptance": "NOT_OBTAINED"
+}

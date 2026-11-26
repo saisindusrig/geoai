@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-24",
+  "backend": {
+    "tests": 30,
+    "exit_code": 0,
+    "log": "demand-backend-tests-complete.log"
+  },
+  "frontend": {
+    "tests": 17,
+    "exit_code": 0,
+    "log": "demand-frontend-tests-final.log"
+  },
+  "typescript": {
+    "runtime": "Node24.22.1 portable",
+    "command": "tsc --noEmit --incremental false",
+    "exit_code": 0,
+    "output": "empty; completion confirmed"
+  },
+  "lint": {
+    "command": "eslint BeamFlexurePanel.tsx BeamFlexurePanel.test.tsx --max-warnings 0",
+    "exit_code": 0,
+    "output": "empty; completion confirmed"
+  },
+  "structural_solver_runs": 0,
+  "db_connections": 0,
+  "dev_db_access": false,
+  "indian_combination_profile": "BLOCKED_NOT_IMPLEMENTED",
+  "source_design_demand": "ALWAYS_UNQUALIFIED_OR_REFERENCE_ONLY",
+  "public_launch": "BLOCKED"
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useEffect } from "react";
 import BottomSummaryBar from "@/components/layout/BottomSummaryBar";
 import DrawingToolsPanel from "@/components/layout/DrawingToolsPanel";
@@ -63,6 +64,13 @@ export default function MapSelectionPageInner() {
 
   if (loading) return <ProjectLoading message="Loading map…" />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
+  if (process.env.NEXT_PUBLIC_LOCAL_SYNTHETIC === "true") return (
+    <div className="flex flex-1 items-center justify-center p-6"><section className="max-w-lg space-y-4 rounded-lg border border-border bg-card p-6">
+      <h1 className="text-xl font-semibold">Standalone site map unavailable</h1>
+      <p role="status" className="text-sm text-muted-foreground">This legacy map depends on the unqualified Cesium globe. Existing site geometry is preserved. Continue supported model editing in the project workspace; external terrain and survey execution remain unavailable in this local setup.</p>
+      <Link className="inline-flex rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" href={`/projects/${projectId}/workspace`}>Open project workspace</Link>
+    </section></div>
+  );
 
   const drawingToolProps = {
     projectId,

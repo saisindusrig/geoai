@@ -19,8 +19,8 @@ def test_report_untrusted_markup_cannot_reach_image_loader(monkeypatch):
     blocked=Mock(side_effect=AssertionError('Image URL loading forbidden'))
     monkeypatch.setattr(parser,'ImageReader',blocked)
     attack='<img src="https://invalid.example.test/proof.png" width="1" height="1"/>'
-    project=SimpleNamespace(name=attack,project_type='building',units='metric',location_name=attack,center_lat=None,center_lng=None,status='draft')
-    scenario=SimpleNamespace(design_output_json={'summary':attack,'assumptions':[attack], 'construction_sequence':[attack],'design_review':{'conceptual_disclaimer':attack,'warnings':[attack]}})
+    project=SimpleNamespace(id=901,name=attack,project_type='building',units='metric',location_name=attack,center_lat=None,center_lng=None,status='draft')
+    scenario=SimpleNamespace(id=902,design_output_json={'summary':attack,'assumptions':[attack], 'construction_sequence':[attack],'design_review':{'conceptual_disclaimer':attack,'warnings':[attack]}})
     result=pdf_report.build_pdf(project,None,scenario,None,validation={'warnings':[attack]})
     assert result.startswith(b'%PDF') and not blocked.called
     assert pdf_report.Paragraph('<b>literal & text</b>',pdf_report.BODY).getPlainText()=='<b>literal & text</b>'
@@ -135,7 +135,8 @@ def test_production_configuration_rejects_unsafe_modes(production,monkeypatch,fi
 
 def test_production_cors_excludes_development_origins(production):
     from app.core.cors import build_cors_origins
-    enforce_production_security()
+    # Correct CORS is necessary but cannot qualify Firebase/storage/ledgers.
+    with pytest.raises(RuntimeError):enforce_production_security()
     assert build_cors_origins()==['https://synthetic.example.test']
 
 
@@ -198,9 +199,9 @@ def test_production_database_never_falls_back(monkeypatch):
     from app.db import session
     monkeypatch.setattr(session.settings,'ENVIRONMENT','production')
     monkeypatch.setattr(session.settings,'DATABASE_URL','sqlite:///synthetic.db')
-    with pytest.raises(RuntimeError,match='requires configured PostgreSQL'):session._resolve_engine()
+    with pytest.raises(RuntimeError,match='ISOLATED_POSTGRESQL_REQUIRED'):session._resolve_engine()
     monkeypatch.setattr(session.settings,'DATABASE_URL','postgresql://synthetic.invalid/test')
     factory=Mock(side_effect=RuntimeError('synthetic unavailable'))
     monkeypatch.setattr(session,'create_engine',factory)
-    with pytest.raises(RuntimeError,match='startup stopped'):session._resolve_engine()
-    assert factory.call_count==1
+    with pytest.raises(RuntimeError,match='ISOLATED_POSTGRESQL_REQUIRED'):session._resolve_engine()
+    assert factory.call_count==0  # Rejected before any connection or fallback.

@@ -8,6 +8,7 @@ import {api,formatApiErrorMessage} from '@/lib/api';
 import type {EditableModelEditor} from '@/hooks/useEditableModelEditor';
 import type {EditableModelDocument} from '@/lib/types';
 import FoundationVisualExplorer from './FoundationVisualExplorer';
+import ISFlexureEvidence from './ISFlexureEvidence';
 import type {FoundationData,FoundationAlternative} from '@/lib/foundation-visual';
 const EMPTY_ALTERNATIVES:FoundationAlternative[]=[];
 
@@ -75,6 +76,7 @@ function Content({editor,projectId}:{editor:EditableModelEditor;projectId:number
  return <section aria-label="Integrated foundation workflow" data-busy={busy} className="mb-4 space-y-3 rounded border border-border p-3 text-sm [&_input:not([type=checkbox])]:w-full [&_input]:bg-background [&_select]:w-full [&_select]:bg-background [&_textarea]:w-full [&_textarea]:bg-background [&_button]:rounded [&_button]:border [&_button]:p-2">
 
  <h3 className="font-semibold">Foundation engineering</h3><p className="text-xs text-muted-foreground">Synthetic review · saved CAD identities · no engineering approval</p>
+ {computed&&result?.result.inputs.inputs.profile==='IS456-2000-A1A2'&&<ISFlexureEvidence layers={computed.rc.layers} stale={stale}/>}
 
  {!study?<button disabled={busy||blocked||!rid||projectId!==804} onClick={()=>void task(async()=>{const v=await api.post<{project_id:number}>(`${base}/copy`,{model_revision_id:rid,authorize_separate_study:true});window.location.assign(`/projects/${v.project_id}/workspace`);})}>Create separate foundation study from 804</button>:<>
 

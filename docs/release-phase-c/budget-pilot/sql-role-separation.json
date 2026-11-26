@@ -1,0 +1,81 @@
+{
+  "status": "DISPOSABLE_SQL_ROLE_SEPARATION_PASS_PROTECTED_STAGING_BLOCKED",
+  "scope": "New disposable PostgreSQL database only; fake Redis only",
+  "database": "struvocivil_roletrial_078922c47c00",
+  "schema": "trial_078922c47c00",
+  "role_checks": 36,
+  "role_failures": 0,
+  "recovery_regression": 43,
+  "offline_regression": 30,
+  "redis": "MOCKED_ONLY",
+  "source_changes": [
+    {
+      "path": "backend/app/services/assistant/accounting.py",
+      "sha256": "926C6E8B3A47789B38FABDAC9EA8700A88C7C99351604898066C2C57F4C660B3"
+    },
+    {
+      "path": "backend/app/services/assistant/site_provider.py",
+      "sha256": "DC80CE02FBA800FECC69331644A1DFD66B6F5B5752889EB83A3A67E2E9605223",
+      "before_sha256": "60861F542458A8C7721AB89367E6D9B8C6EC87EA39A87C80BE2AE0D29C258241"
+    },
+    {
+      "path": "backend/app/services/sql_recovery.py",
+      "sha256": "A25A8475EA6CA29FAA03341E662242FBDFAC6D59CF7944050DBA578E58861D09",
+      "before_sha256": "D14EF215AA8594C139CA098A575F54E752ABB0BF21C9678B23C107F409CE8685"
+    },
+    {
+      "path": "scripts/check_recovery_sql_roles.py",
+      "sha256": "DE060FFFDB70ED594957FFF1D975459668F37FC4DBB26B06F6AFF30C1EA19AB0"
+    }
+  ],
+  "preserved": [
+    {
+      "path": "backend/app/core/startup_security.py",
+      "before": "153D556BDE18D5AC0F30FF2E199DD9305D71E8EBEB8F0A5DFCA09CB94E5938C7",
+      "after": "153D556BDE18D5AC0F30FF2E199DD9305D71E8EBEB8F0A5DFCA09CB94E5938C7",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/check_restricted_staging.py",
+      "before": "47BC4D9E075AA00EB6C08E4D575272BC904C8CBB9453061865A9C4A5F27022ED",
+      "after": "47BC4D9E075AA00EB6C08E4D575272BC904C8CBB9453061865A9C4A5F27022ED",
+      "unchanged": true
+    },
+    {
+      "path": "docs/release-phase-c/restricted-staging-prep/staging.template.json",
+      "before": "04530A0417E0D2D23795D58076E8E5C67C357277DF1FA53E3DC6BC37041F0FF1",
+      "after": "04530A0417E0D2D23795D58076E8E5C67C357277DF1FA53E3DC6BC37041F0FF1",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-synthetic-local.ps1",
+      "before": "676454171218DFB1122617774E0349BE060816BBABE1CC3DECA761A9C8881E86",
+      "after": "676454171218DFB1122617774E0349BE060816BBABE1CC3DECA761A9C8881E86",
+      "unchanged": true
+    },
+    {
+      "path": "scripts/start-restored-local.ps1",
+      "before": "8C5130E9959D241C232E2ADDCFF4F497E81DDA7B37D00E6F84B4C5B84049030F",
+      "after": "8C5130E9959D241C232E2ADDCFF4F497E81DDA7B37D00E6F84B4C5B84049030F",
+      "unchanged": true
+    },
+    {
+      "path": "run-website.bat",
+      "before": "74E782DCF32B6CAB3D9A00E347F3D3244378C4B04644A9F4270DC6D0C888CFB0",
+      "after": "74E782DCF32B6CAB3D9A00E347F3D3244378C4B04644A9F4270DC6D0C888CFB0",
+      "unchanged": true
+    }
+  ],
+  "existing_migration": "013 unchanged; disposable trial only",
+  "normal_sites": "3047/3048 not restarted",
+  "limitations": [
+    "Genuine Redis unavailable/unqualified",
+    "Protected production SQL credentials and operator approval flow unqualified",
+    "Linux private filesystem, Firebase identity and ingress unqualified"
+  ],
+  "failed_trial_cleanup": {
+    "removed_databases": 6,
+    "retained_database": "struvocivil_roletrial_078922c47c00",
+    "scope": "Only failed roletrial databases and matching roles created during this task; catalog owner/schema/no-active-session checks passed"
+  }
+}

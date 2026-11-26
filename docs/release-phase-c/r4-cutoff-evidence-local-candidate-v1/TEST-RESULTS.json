@@ -1,0 +1,27 @@
+{
+  "tests": [
+    {
+      "mode": "normal",
+      "count": 20,
+      "exit": 0,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0,
+      "log": "TEST-normal.log"
+    },
+    {
+      "mode": "optimized",
+      "count": 20,
+      "exit": 0,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0,
+      "log": "TEST-optimized.log"
+    }
+  ],
+  "python_ast_files": 4,
+  "python_ast_failures": [],
+  "native_systemd": "NOT_RUN",
+  "native_deb": "NOT_RUN",
+  "cloud_actions": "NONE"
+}

@@ -283,6 +283,14 @@ export default function MapView({
         maxZoom: basemapMaxZoom(basemapRef.current, satelliteMaxZoomRef.current),
         canvasContextAttributes: { preserveDrawingBuffer: true },
       });
+      // A screenshot must wait for complete raster tiles and the final fade frame.
+      // Readiness is observational; it does not change imagery or overlay rendering.
+      const publishReadiness = () => {
+        map.getContainer().dataset.mapReady = String(map.loaded() && map.areTilesLoaded());
+      };
+      map.getContainer().dataset.mapReady = "false";
+      map.on("dataloading", () => { map.getContainer().dataset.mapReady = "false"; });
+      map.on("idle", publishReadiness);
       map.addControl(new maplibregl.NavigationControl(), "top-right");
       map.doubleClickZoom.disable();
 

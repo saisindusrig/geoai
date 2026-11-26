@@ -1,0 +1,92 @@
+[
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\apt-inputs.json",
+    "size": 104293,
+    "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\gate_update.py",
+    "size": 989,
+    "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\local-evidence.json",
+    "size": 9675,
+    "sha256": "30aee046d5575d85841a9f86a2963b76d479da9570871a1beaa4edf6eda3d84a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\overlay-manifest.json",
+    "size": 2252,
+    "sha256": "5472112cf93b4f2e19296a58e7e27026da7b5f3aa00e75735c888c0916633c2a"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\repair_layout.py",
+    "size": 11913,
+    "sha256": "e3c7d23744d65f595f8f84c561466a04253e90e569b254c2ee7f3798664f27c2"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\REPORT.md",
+    "size": 10454,
+    "sha256": "1d438d68a96598f85f0aeeaea51d8ad8dd206e6dfde1465e363bb1fc29341a0f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\SHA256SUMS",
+    "size": 670,
+    "sha256": "30fa217a9d2b602fcbbffdfab4c08de27ba026cfda4b87a432453f90d7c50783"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-b2i-20261029-01-evidence.tar.gz",
+    "size": 214389,
+    "sha256": "6d987fba4e148a780e633a4a25f2b807e19506898a454602d13ed8086b989cdf"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-b2i-20261029-03-evidence.tar.gz",
+    "size": 1784,
+    "sha256": "ada7351c759202c6682fa758030ae5e64cc7a85090b1b1716e8fe77d5efc6043"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\TARGET-PROCEDURE.md",
+    "size": 11351,
+    "sha256": "f962808d2038d628f45cd3f9dad50a7aa28c9cdc7b215d19e177aa417bf8a9eb"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\test_repair_layout.py",
+    "size": 8485,
+    "sha256": "d4f737415a3d27b7c3f12a5326d3abca145add36763f74dec5a87c99bd5e016c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\build_install_config.py",
+    "size": 3251,
+    "sha256": "55e201e8f7784f9cabe4c9b3f243f52108637088ed4b977b16f0e26142848ab8"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\INSTALL-DESIGN.md",
+    "size": 9439,
+    "sha256": "87f5c821e3484efebba4e707b70656f8e99bf29836e592ffb3c98b4b9eca7d7c"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\patch_verifier.py",
+    "size": 4569,
+    "sha256": "a84bdfffdf4432110af19ac8e51cd74a3ff2ea19d24b4d7f6c3496c896edf5b1"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\RESULTS.md",
+    "size": 16274,
+    "sha256": "f18ab777f99b0a4fcf67ebc52309a6f2e3bfb6eeb2dba43f6b9b4eedbf9f9742"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\SHA256SUMS",
+    "size": 429,
+    "sha256": "f46ec63e45a974c04a97c82317ef0b89d3bb556165ebefaef1c4260b5530173f"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-installation-rehearsal\\test_patch_verifier.py",
+    "size": 8135,
+    "sha256": "9e5aec2a4a0338c9ed6c23c15031c5f3c7018f98f14998afd47d8747770aa2e9"
+  },
+  {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+    "size": 743219200,
+    "sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c"
+  }
+]

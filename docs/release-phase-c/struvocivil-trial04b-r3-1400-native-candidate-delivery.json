@@ -1,0 +1,27 @@
+{
+  "kind": "StruvoCivil Trial 04B r3 native Ubuntu qualification candidate",
+  "generated_utc": "2026-10-30T16:23:29Z",
+  "status": "REVIEW_ONLY_EXECUTION_BLOCKED",
+  "candidate_zip_sha256": "ce81c777fba033b4a601abb86f9aa7a8bc4f62c82589229d626d4ca21dfc0812",
+  "candidate_manifest_sha256": "b04f7ee380fc8f65983dd643753b2f54adf07c047bfd05fe6c255750068cf02a",
+  "candidate_sha256sums_sha256": "0a0b28598bd7876b8bdccd5658397ed500b9e85c59c5135870598f5fc3cea633",
+  "readiness_report_sha256": "a7ee484fe3e63e7d771736f69f93964408962de88d8dac9bfa08e7c6bd5e853b",
+  "schedule_sha256": "0fcc9569eedcb04b64e9b911b03092ba74da6ab7fb36b15e8355ca197d10607c",
+  "cache_closure_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+  "apt_inputs_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+  "native_probe_sha256": "d2ab8f30c86db63655f176e4f4afe1814780f0c48683e75ef6fd75d454e51f62",
+  "zip_crc": "PASS",
+  "internal_manifest_entries": 60,
+  "internal_hashes": "PASS",
+  "local_tests": {
+    "normal": 85,
+    "optimized": 85,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "preservation_pins_passed": 14,
+  "genuine_linux_bash_syntax": "PENDING_CHANGED_PROBE",
+  "native_ubuntu_cache_169": "NOT_RUN",
+  "cloud_actions": "NONE"
+}

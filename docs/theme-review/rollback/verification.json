@@ -1,0 +1,94 @@
+{
+  "baseline": "b559aa1a",
+  "files": [
+    {
+      "path": "frontend/app/globals.css",
+      "baseline_blob": "cfbd5203fd4573c26cf22d3c241bab42c190a8c6",
+      "restored_blob": "cfbd5203fd4573c26cf22d3c241bab42c190a8c6"
+    },
+    {
+      "path": "frontend/components/landing/engineering-home.css",
+      "baseline_blob": "161cab78227a4ac0df94f46d78ef5c6c7806183c",
+      "restored_blob": "161cab78227a4ac0df94f46d78ef5c6c7806183c"
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.tsx",
+      "baseline_blob": "935f79a437058ae5f3435eda49a067b4a7545277",
+      "restored_blob": "935f79a437058ae5f3435eda49a067b4a7545277"
+    },
+    {
+      "path": "frontend/components/dashboard/dashboard-hub.css",
+      "baseline_blob": "cdb2493143f2b98df76970becd47a7c927b8ca4e",
+      "restored_blob": "cdb2493143f2b98df76970becd47a7c927b8ca4e"
+    },
+    {
+      "path": "frontend/components/ui/card.tsx",
+      "baseline_blob": "abc8069949ed24c160f6aa873f42327719e1e39c",
+      "restored_blob": "abc8069949ed24c160f6aa873f42327719e1e39c"
+    },
+    {
+      "path": "frontend/components/map/WorkspacePanels.module.css",
+      "baseline_blob": "0f32a8135072324654948198c0d2f082f85c8a89",
+      "restored_blob": "0f32a8135072324654948198c0d2f082f85c8a89"
+    },
+    {
+      "path": "frontend/app/icon.svg",
+      "baseline_blob": "10ad0e2b1416ef8fbb7a5930c1d883215714fc50",
+      "restored_blob": "10ad0e2b1416ef8fbb7a5930c1d883215714fc50"
+    },
+    {
+      "path": "frontend/public/brand/animated-dark.svg",
+      "baseline_blob": "ed75a31695a8b1896b6054671e24168075ac095c",
+      "restored_blob": "ed75a31695a8b1896b6054671e24168075ac095c"
+    },
+    {
+      "path": "frontend/public/brand/main-dark.svg",
+      "baseline_blob": "43beca85ffb7ca40321c37a33b80a0a85be4a4a1",
+      "restored_blob": "43beca85ffb7ca40321c37a33b80a0a85be4a4a1"
+    },
+    {
+      "path": "frontend/public/brand/secondary-dark.svg",
+      "baseline_blob": "e32854c6216773031420dd413fc446de7584a7fe",
+      "restored_blob": "e32854c6216773031420dd413fc446de7584a7fe"
+    },
+    {
+      "path": "frontend/public/brand/simplified-dark.svg",
+      "baseline_blob": "e9a9884a42604d816eb4fa45c61d0ee68ab10f38",
+      "restored_blob": "e9a9884a42604d816eb4fa45c61d0ee68ab10f38"
+    },
+    {
+      "path": "frontend/public/brand/submark-dark.svg",
+      "baseline_blob": "10ad0e2b1416ef8fbb7a5930c1d883215714fc50",
+      "restored_blob": "10ad0e2b1416ef8fbb7a5930c1d883215714fc50"
+    }
+  ],
+  "unrelated_files_preserved": [
+    "backend/app/api/routes/auth.py",
+    "backend/app/api/routes/projects.py",
+    "backend/app/core/config.py",
+    "backend/app/core/cors.py",
+    "backend/app/core/production.py",
+    "backend/app/core/security.py",
+    "backend/app/db/demo_seed.py",
+    "backend/app/db/init_db.py",
+    "backend/app/db/session.py",
+    "backend/app/main.py",
+    "backend/app/services/assistant/site_store.py",
+    "backend/app/services/assistant/workspace_history.py",
+    "backend/app/services/rate_limit.py",
+    "backend/app/services/storage.py",
+    "frontend/app/login/LoginPageInner.tsx",
+    "frontend/components/auth/RequireAuth.tsx",
+    "frontend/components/auth/SessionBoundary.tsx",
+    "frontend/components/map/MapView.tsx",
+    "frontend/lib/api.ts",
+    "frontend/lib/firebase-auth.ts",
+    "frontend/next.config.ts"
+  ],
+  "preservation_verified_immediately_after_reverse_patch": true,
+  "unrelated_files_changed_externally_during_validation": [
+    "backend/app/api/routes/auth.py",
+    "backend/app/core/config.py",
+    "backend/app/db/init_db.py"
+  ]
+}

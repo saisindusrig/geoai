@@ -1,0 +1,40 @@
+{
+  "status": "PENDING",
+  "suites": [
+    {
+      "id": "native-files",
+      "status": "PENDING"
+    },
+    {
+      "id": "migration-chain",
+      "status": "PENDING"
+    },
+    {
+      "id": "postgres-domain",
+      "status": "PENDING"
+    },
+    {
+      "id": "postgres-roles",
+      "status": "PENDING"
+    },
+    {
+      "id": "application-http",
+      "status": "PENDING"
+    },
+    {
+      "id": "process-recovery",
+      "status": "PENDING"
+    },
+    {
+      "id": "redis-runtime",
+      "status": "PENDING"
+    }
+  ],
+  "expected_exit_code_after_all_actual_success": 0,
+  "no_mock_redis": true,
+  "native_private_local": true,
+  "real_process_sigkill_cases": 6,
+  "real_cooldown_seconds": 3600,
+  "minimum_budget_seconds": 11101,
+  "known_source_risk": "Fresh migration 001 imports current Base metadata; 013 creates the same recovery tables without checkfirst. Linux run must expose any collision as FAIL."
+}

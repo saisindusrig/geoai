@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "root": "docs/release-phase-c/offline-artifact-verification/guest-prep",
+  "files": [
+    {
+      "path": "guest-guard.mjs",
+      "bytes": 5284,
+      "sha256": "507f93dc8b4d49ddc9ecd79989bd434d359a2392d6594455f0b304c244002d22",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "fixture-models.mjs",
+      "bytes": 15023,
+      "sha256": "ccfa225f5737b503b93aba7d97b7e2552c45a767f3e1cfb238cf8ea0667c31bd",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "fixture-assertions.mjs",
+      "bytes": 7131,
+      "sha256": "2316a305728d4510f9be636e31fb4028e38c15310902fee3c1dedea88dd4c0f4",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "generate-fixtures.mjs",
+      "bytes": 2822,
+      "sha256": "5b23676adc2904330e2fb1b059221757262b9c4d3b10c95197813f630bdf0821",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "synthetic-gateway.mjs",
+      "bytes": 4504,
+      "sha256": "766c403ffa673008515b693791d5556d46458bfea4c475de1643e74d2da7072a",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "verify-denials.mjs",
+      "bytes": 6610,
+      "sha256": "117d800099422930ddc8c8aa6ce52bc9c2f09c0d3da078cdf1715b1607ad22f6",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "passive-homepage.mjs",
+      "bytes": 8813,
+      "sha256": "ffdb28ae8a8bc50136ab6c5717e651263e569184455981645d7ab000c54c95bb",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "Invoke-Guest.ps1",
+      "bytes": 24857,
+      "sha256": "3ccb3dc95898ff6462e75cb80fbb2bc4630dfd18792ab592efac97bcd080de28",
+      "classification": "UNEXECUTED_TEST_SUPPORT_SOURCE",
+      "transferApproved": false
+    },
+    {
+      "path": "rc-flexure.schema.json",
+      "bytes": 3900,
+      "sha256": "680500abea8612a3db2192802d5d0cc817918ffd85cabfd7cc49e545db2ebac8",
+      "classification": "BLOCKED_SCHEMA_PROPOSAL",
+      "transferApproved": false
+    },
+    {
+      "path": "approval.template.json",
+      "bytes": 1922,
+      "sha256": "5b72b1c96a4efd932f8fe9885c31f499544855136d5c67fd7ac411972f5fc29d",
+      "classification": "REVIEW_METADATA_NOT_APPROVAL",
+      "transferApproved": false
+    },
+    {
+      "path": "handoff.json",
+      "bytes": 17241,
+      "sha256": "12a0ad22795099033a1946176298cd3763f29ec9b806c0ab1f7020b949995426",
+      "classification": "REVIEW_METADATA_NOT_APPROVAL",
+      "transferApproved": false
+    }
+  ],
+  "sourceFileCount": 11,
+  "manifestSelfHash": "EXCLUDED_TO_AVOID_SELF_REFERENCE",
+  "verification": {
+    "applicationToolsExecuted": false,
+    "fixturesGenerated": false,
+    "javaScriptParsed": false,
+    "browserExecuted": false,
+    "powerShellStaticallyParsed": true,
+    "assertionsExecuted": false,
+    "vmOperations": false,
+    "generatorExecuted": false,
+    "gatewayStarted": false,
+    "jsonParsed": true,
+    "originalJsonRead": false
+  },
+  "admission": "INDEPENDENT_REVIEW_REQUIRED_NOT_TRANSFER_APPROVED",
+  "hardening": {
+    "review": "FINAL_STATIC_HARDENING_NOT_EXECUTED",
+    "priorManifestSha256": "9a0506142c754f23234e87ec09d2a34e17be3297cb10a0e39ab67e0c4f12a292",
+    "modifiedSupportFiles": [
+      "guest-guard.mjs",
+      "generate-fixtures.mjs",
+      "synthetic-gateway.mjs",
+      "verify-denials.mjs",
+      "passive-homepage.mjs",
+      "Invoke-Guest.ps1",
+      "approval.template.json",
+      "handoff.json"
+    ],
+    "runtimeTestsExecuted": false,
+    "transferApproved": false
+  }
+}

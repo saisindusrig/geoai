@@ -1,0 +1,36 @@
+{
+  "status": "BLOCKED",
+  "activation_authorized": false,
+  "template_inactive": true,
+  "placeholders_remaining": true,
+  "configuration_findings": [
+    "ISOLATED_DATA_PATHS_REQUIRED",
+    "EXPLICIT_PRIVATE_STORAGE_REQUIRED",
+    "FIREBASE_REQUIRED"
+  ],
+  "dependency_block": "STARTUP_DEPENDENCIES_UNQUALIFIED: MANAGED_RUNTIME_IAM_NOT_QUALIFIED, PRIVATE_GCS_NOT_QUALIFIED, DURABLE_ASSISTANT_STORE_NOT_QUALIFIED, LIMITER_RECOVERY_NOT_QUALIFIED, IDENTITY_SCHEMA_NOT_QUALIFIED. Complete separately reviewed integration and real-service qualification first.",
+  "required_acceptance": [
+    "Named owner approval for hosting, project, domain, billing and IAM before any activation",
+    "Managed identity pinned to approved workload; revoked/disabled Firebase checks and approved UID links; genuine F01-F07",
+    "Fresh PostgreSQL/PostGIS schema, private connectivity, verify-full CA, separate migration/runtime roles and ownership denial",
+    "Private GCS owner-scoped read/write/download receipts, uniform bucket access, public-access prevention and object-generation integrity",
+    "Shared TLS limiter and durable recovery; no memory fallback; durable assistant/accounting or explicitly unavailable feature",
+    "HTTPS-only ingress, HSTS and reviewed CSP, exact CORS, explicit trusted proxies; private backend ingress",
+    "Secret-manager mounted/runtime delivery; no service-account key, browser secret, dotenv or credential-bearing logs",
+    "Coordinated database/object recovery on target services; RPO/RTO and retention approved; rollback to previous immutable application version without destructive schema rollback",
+    "Sanitized monitoring, alerts and availability checks; token/prompt/model/account data excluded; operator shutdown procedure",
+    "Engineer review scope acknowledged; numerical benchmark status is not certification; solver and paid AI remain disabled"
+  ],
+  "cost_inputs": {
+    "status": "UNPRICED; no current INR quotation or spending authorization",
+    "candidate_region": "asia-south1; subject to owner and provider verification",
+    "trial_hours": 48,
+    "monthly_hours_for_estimate": 730,
+    "application": "Frontend and backend CPU/RAM/request seconds; min/max instances, build and registry retention",
+    "postgres": "Always-on vCPU/RAM hours, SSD GiB-month, backup/PITR GiB, private-network charges; single-zone versus HA decision",
+    "limiter": "Qualified shared Redis minimum capacity and always-on hours; private connectivity",
+    "storage": "Objects, versions and soft-delete GiB-month, operations, egress; retention after shutdown",
+    "operations": "DNS/domain, secret accesses, monitoring/log volume and retention; egress; INR FX and applicable tax",
+    "controls": "Budgets/alerts are not hard caps; stopping app instances does not stop SQL, Redis, storage or retention charges"
+  }
+}

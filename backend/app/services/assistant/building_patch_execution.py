@@ -32,9 +32,11 @@ def _execute(db, project_id, version_id, view, spec_row):
         if component["id"] in preview["affectedComponentIds"]:
             component["metadata"] = {**component.get("metadata",{}),"patchProvenance":provenance}
     document["metadata"]["buildingPatchProposalVersionId"] = version_id
+    from app.services.private_publication import post_commit_coordinator
+    publication=post_commit_coordinator(db,approval['approved_by'],project_id)
     result = persist_revision(project_id,preview["source"]["design_scenario_id"],RevisionCreate(
         base_revision_id=int(patch.source_model_revision_id),document=document,source="ai_edit"),
-        db,db.get(User,approval["approved_by"]),commit=False,
+        db,db.get(User,approval["approved_by"]),commit=False,publication=publication,
         lineage_updates={oid:provenance for oid in preview["affectedComponentIds"]})
     revision = db.get(ModelRevision,result["id"])
     existing = {r["object_id"] for r in rows(db,"model_object_lineage",project_id) if r["model_revision_id"] == revision.id}
@@ -48,5 +50,7 @@ def _execute(db, project_id, version_id, view, spec_row):
         insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,model_revision_id=revision.id,
                object_id=component["id"],component_id=component["id"],payload=payload,**fields)
     service.transition(db,project_id,version_id,"BUILT")
+    if publication:publication.prepare()
     db.commit()
+    if publication:publication.finish()
     return {"modelRevisionId":str(revision.id),"scenarioId":revision.design_scenario_id,"status":"BUILT"}

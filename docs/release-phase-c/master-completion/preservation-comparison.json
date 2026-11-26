@@ -1,0 +1,9 @@
+{
+  "selected": 35,
+  "unchanged": 33,
+  "changed": [
+    "backend/app/db/readiness.py",
+    "backend/app/services/design/beam_demand.py"
+  ],
+  "excluded": "All application databases, CAD, private saved results, credential/environment files. No dev.db access including stat/hash."
+}

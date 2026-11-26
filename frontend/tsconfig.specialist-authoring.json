@@ -1,0 +1,4 @@
+{
+ "extends":"./tsconfig.specialist-preview.json",
+ "include":["vitest.setup.ts","lib/specialist-authoring.ts","lib/specialist-preview.ts","hooks/useEditableModelEditor.ts","hooks/useEditableModelEditor.authoring.test.tsx","components/workspace/SpecialistProposalAuthor.tsx","components/workspace/SpecialistProposalAuthor.test.tsx","components/workspace/PersistentAssistant.tsx"]
+}

@@ -1,0 +1,227 @@
+[
+  {
+    "path": "frontend/node_modules/@esbuild/win32-x64/esbuild.exe",
+    "sha256": "44ce6728d54c891b1c5a6d7dbfb1a0f13419884cca0b090f1fbcf0dcd8bee0e9",
+    "machine": "0x8664",
+    "staticImports": [
+      "kernel32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@img/sharp-win32-x64/lib/libvips-42.dll",
+    "sha256": "06dab07cc386748513337a31672b1d5269fbc770a14ff403080575665bf0813f",
+    "machine": "0x8664",
+    "staticImports": [
+      "ADVAPI32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "api-ms-win-crt-convert-l1-1-0.dll",
+      "api-ms-win-crt-environment-l1-1-0.dll",
+      "api-ms-win-crt-filesystem-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-locale-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-multibyte-l1-1-0.dll",
+      "api-ms-win-crt-private-l1-1-0.dll",
+      "api-ms-win-crt-process-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "api-ms-win-crt-time-l1-1-0.dll",
+      "api-ms-win-crt-utility-l1-1-0.dll",
+      "bcrypt.dll",
+      "bcryptprimitives.dll",
+      "DNSAPI.dll",
+      "IPHLPAPI.DLL",
+      "KERNEL32.dll",
+      "ntdll.dll",
+      "ole32.dll",
+      "SHELL32.dll",
+      "SHLWAPI.dll",
+      "USER32.dll",
+      "WS2_32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@img/sharp-win32-x64/lib/libvips-cpp-8.18.7.dll",
+    "sha256": "25001dbd05305a0a29119ab49933622c70b4a20ea12ef1d5d20ca40181db53bf",
+    "machine": "0x8664",
+    "staticImports": [
+      "KERNEL32.dll",
+      "libvips-42.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64-0.35.5.node",
+    "sha256": "971048779f9c8598df14641dfc03c625885c93f473a788e65ca2deb50d0b083e",
+    "machine": "0x8664",
+    "staticImports": [
+      "KERNEL32.dll",
+      "libvips-42.dll",
+      "libvips-cpp-8.18.7.dll"
+    ],
+    "delayImportDirectoryPresent": true,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node",
+    "sha256": "5972ff75e20ec5f5afe39a755505afecd1ff11ee54b42cdf1d111242e6d56b2f",
+    "machine": "0x8664",
+    "staticImports": [
+      "advapi32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "bcrypt.dll",
+      "bcryptprimitives.dll",
+      "crypt32.dll",
+      "kernel32.dll",
+      "ntdll.dll",
+      "ws2_32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@rollup/rollup-win32-x64-gnu/rollup.win32-x64-gnu.node",
+    "sha256": "d046465cddcd0a26486c61bbab4039fb464b56104426f9de519235a0b24ddaeb",
+    "machine": "0x8664",
+    "staticImports": [
+      "ADVAPI32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "api-ms-win-crt-convert-l1-1-0.dll",
+      "api-ms-win-crt-heap-l1-1-0.dll",
+      "api-ms-win-crt-math-l1-1-0.dll",
+      "api-ms-win-crt-private-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "bcryptprimitives.dll",
+      "kernel32.dll",
+      "libnode.dll",
+      "ntdll.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node",
+    "sha256": "25f3aff7df413483e9aa3c5d9c59a166a6e07d9ba3e7e85a81fe8c00a2c289e3",
+    "machine": "0x8664",
+    "staticImports": [
+      "ADVAPI32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "bcryptprimitives.dll",
+      "kernel32.dll",
+      "ntdll.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@tailwindcss/oxide-win32-x64-msvc/tailwindcss-oxide.win32-x64-msvc.node",
+    "sha256": "78c3811d4d336c6e82602c2b3e8d1e00bd41d76e833abea7e41d451b2bddb781",
+    "machine": "0x8664",
+    "staticImports": [
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "bcryptprimitives.dll",
+      "kernel32.dll",
+      "ntdll.dll",
+      "USERENV.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/@unrs/resolver-binding-win32-x64-msvc/resolver.win32-x64-msvc.node",
+    "sha256": "19654fe888473d39f326eb79b23fc0c29890a3ba129b01fb68f136e3353b1bc5",
+    "machine": "0x8664",
+    "staticImports": [
+      "ADVAPI32.dll",
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "api-ms-win-crt-convert-l1-1-0.dll",
+      "api-ms-win-crt-runtime-l1-1-0.dll",
+      "api-ms-win-crt-stdio-l1-1-0.dll",
+      "api-ms-win-crt-string-l1-1-0.dll",
+      "bcryptprimitives.dll",
+      "kernel32.dll",
+      "ntdll.dll",
+      "VCRUNTIME140_1.dll",
+      "VCRUNTIME140.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/lightningcss-win32-x64-msvc/lightningcss.win32-x64-msvc.node",
+    "sha256": "83e7e838ef1bbf5454c651103574fec31a1cec0b453b999d1173365cbc6c7841",
+    "machine": "0x8664",
+    "staticImports": [
+      "api-ms-win-core-synch-l1-2-0.dll",
+      "bcryptprimitives.dll",
+      "kernel32.dll",
+      "ntdll.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/texture-compressor/bin/win32/astcenc.exe",
+    "sha256": "1114bfbe9d60ef493072843a3b5e547f0feaaddb7edd344b4b6c426a16978af7",
+    "machine": "0x8664",
+    "staticImports": [
+      "KERNEL32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/texture-compressor/bin/win32/crunch.exe",
+    "sha256": "e41d3f300e13353c9ae1b7dea3587ca51580a85d4e766e6289e0df02ae046d2d",
+    "machine": "0x8664",
+    "staticImports": [
+      "KERNEL32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  },
+  {
+    "path": "frontend/node_modules/texture-compressor/bin/win32/PVRTexToolCLI.exe",
+    "sha256": "244eace8440c03a63fdf77d4245b3f33c05ddeec227084f4eb70e082c7dbd6d5",
+    "machine": "0x8664",
+    "staticImports": [
+      "KERNEL32.dll"
+    ],
+    "delayImportDirectoryPresent": false,
+    "delayAndDynamicDependencies": "NOT_FULLY_QUALIFIED",
+    "signature": "NOT_VERIFIED",
+    "guestDllAvailability": "NOT_INSPECTED"
+  }
+]

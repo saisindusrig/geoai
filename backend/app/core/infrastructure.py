@@ -5,11 +5,27 @@ import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from app.core.config import BACKEND_DIR, settings
+from app.core.startup_security import is_secure_environment
 from app.db.session import engine, IS_POSTGRES
 
 
+def identity_schema_present(connection):
+    """Read-only structural prerequisite, NOT grant/audit-transaction qualification."""
+    inspector = sa.inspect(connection)
+    required = {
+        'users': {'id', 'role'},
+        'auth_identity_links': {'id', 'issuer', 'subject', 'user_id', 'approved_by', 'audit_id', 'state'},
+        'audit_logs': {'id', 'user_id', 'action', 'entity_type', 'entity_id', 'metadata_json'},
+    }
+    for table, columns in required.items():
+        if not inspector.has_table(table) or not columns.issubset({c['name'] for c in inspector.get_columns(table)}):
+            return False
+    unique = {frozenset(c['column_names']) for c in inspector.get_unique_constraints('auth_identity_links')}
+    return {frozenset({'issuer', 'subject'}), frozenset({'issuer', 'user_id'}), frozenset({'audit_id'})}.issubset(unique)
+
+
 def database_status():
-    result = {"backend":"postgresql" if IS_POSTGRES else "sqlite", "status":"UNAVAILABLE", "postgis":False, "schema":"UNKNOWN"}
+    result = {"backend":"postgresql" if IS_POSTGRES else "sqlite", "status":"UNAVAILABLE", "postgis":False, "schema":"UNKNOWN", "identity_links_schema":"MISSING"}
     try:
         config = Config(); config.set_main_option("script_location",str(BACKEND_DIR / "alembic"))
         heads = set(ScriptDirectory.from_config(config).get_heads())
@@ -23,6 +39,14 @@ def database_status():
                 versions = set(connection.execute(sa.text("SELECT version_num FROM alembic_version")).scalars())
                 result["schema"] = "CURRENT" if versions == heads else "OUTDATED"
             else: result["schema"] = "MISSING"
+            result['identity_links_schema'] = 'PRESENT' if identity_schema_present(connection) else 'MISSING'
+            if is_secure_environment(settings.ENVIRONMENT):
+                from app.db.models import Base
+                from app.db.readiness import schema_contract_errors
+                errors = schema_contract_errors(connection, Base.metadata, settings.SECURE_DATA_NAMESPACE, heads)
+                result['contract_errors'] = errors
+                if errors:
+                    result['schema'] = 'MISMATCHED'
     except Exception:
         result["status"] = "UNAVAILABLE"
     return result

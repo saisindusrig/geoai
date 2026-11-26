@@ -1,0 +1,75 @@
+pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:
+fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:
+uid:-::::1791466597::B7A02867A0C1D32B594B36C00E20C8C57E397748::Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: keybox '/d/layout project/docs/release-phase-c/batch-2-acquisition/run-0547d5b051eb4c77bdf65f88917a46e6/gpg-home/pubring.kbx' created
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+gpg: /d/layout project/docs/release-phase-c/batch-2-acquisition/run-0547d5b051eb4c77bdf65f88917a46e6/gpg-home/trustdb.gpg: trustdb created
+
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+gpg: key 3B4FE6ACC0B21F32: public key "Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>" imported
+gpg: error running '/usr/bin/gpg-agent': exit status 2
+gpg: failed to start gpg-agent '/usr/bin/gpg-agent': General error
+gpg: can't connect to the gpg-agent: General error
+gpg: Total number processed: 1
+gpg:               imported: 1
+gpg: no ultimately trusted keys found
+
+pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:
+fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:
+uid:-::::1791466597::B7A02867A0C1D32B594B36C00E20C8C57E397748::Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+gpg: key 3B4FE6ACC0B21F32: "Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>" not changed
+gpg: Total number processed: 1
+gpg:              unchanged: 1
+
+pub:-:4096:1:871920D1991BC93C:1537196506:::-:::scSC::::::23::0:
+fpr:::::::::F6ECB3762474EDA9D21B7022871920D1991BC93C:
+uid:-::::1537196506::BE438F08F546424C0EA810FD722053597EB5127B::Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 871920D1991BC93C: 6 signatures not checked due to missing keys
+
+gpg: key 871920D1991BC93C: 6 signatures not checked due to missing keys
+gpg: key 871920D1991BC93C: public key "Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>" imported
+gpg: can't connect to the gpg-agent: File name too long
+gpg: no gpg-agent running in this session
+gpg: Total number processed: 1
+gpg:               imported: 1
+gpg: no ultimately trusted keys found
+
+pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:
+fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:
+uid:-::::1791466597::B7A02867A0C1D32B594B36C00E20C8C57E397748::Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+
+
+pub:-:4096:1:871920D1991BC93C:1537196506:::-:::scSC::::::23::0:
+fpr:::::::::F6ECB3762474EDA9D21B7022871920D1991BC93C:
+uid:-::::1537196506::BE438F08F546424C0EA810FD722053597EB5127B::Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 871920D1991BC93C: 6 signatures not checked due to missing keys
+
+
+pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:
+fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:
+uid:-::::1791466597::B7A02867A0C1D32B594B36C00E20C8C57E397748::Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+
+
+pub:-:4096:1:871920D1991BC93C:1537196506:::-:::scSC::::::23::0:
+fpr:::::::::F6ECB3762474EDA9D21B7022871920D1991BC93C:
+uid:-::::1537196506::BE438F08F546424C0EA810FD722053597EB5127B::Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 871920D1991BC93C: 6 signatures not checked due to missing keys
+
+
+pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:
+fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:
+uid:-::::1791466597::B7A02867A0C1D32B594B36C00E20C8C57E397748::Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 3B4FE6ACC0B21F32: 26 signatures not checked due to missing keys
+
+
+pub:-:4096:1:871920D1991BC93C:1537196506:::-:::scSC::::::23::0:
+fpr:::::::::F6ECB3762474EDA9D21B7022871920D1991BC93C:
+uid:-::::1537196506::BE438F08F546424C0EA810FD722053597EB5127B::Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>::::::::::0:
+gpg: key 871920D1991BC93C: 6 signatures not checked due to missing keys
+
+

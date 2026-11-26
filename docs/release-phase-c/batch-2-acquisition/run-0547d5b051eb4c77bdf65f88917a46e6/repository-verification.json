@@ -1,0 +1,256 @@
+{
+  "status": "PASS",
+  "records": [
+    {
+      "type": "key",
+      "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32",
+      "sha256": "06de21b7db174f2987cd7c45d7573ed79b42ae25e605afece0b25cd80cce08ce",
+      "trust_reference": "https://wiki.ubuntu.com/Security/FAQ",
+      "scope": "Ubuntu archive signing key; no secret key imported"
+    },
+    {
+      "type": "key",
+      "fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "sha256": "85309b698b7bdac6f21de64aa1eaa998470bbd9c8c853ea274d0c27a95013210",
+      "trust_reference": "https://wiki.ubuntu.com/Security/FAQ",
+      "scope": "Ubuntu archive signing key; no secret key imported"
+    },
+    {
+      "type": "release",
+      "suite": "noble-updates",
+      "sha256": "dde65505d79602a02abdf88976ece41212ff81a388fec3d4efb3c47f48c20ee1",
+      "signature": "VALID",
+      "signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "freshness": {
+        "now_utc": "2026-10-28T16:37:11.448160+00:00",
+        "date": "2026-10-28T14:14:15+00:00",
+        "valid_until": null,
+        "policy": "Signed Date <= now+10min; updates <=7days old if no Valid-Until; immutable noble base may be older. Explicit expiry always enforced."
+      },
+      "freshness_result": "PASS"
+    },
+    {
+      "type": "release",
+      "suite": "noble",
+      "sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+      "signature": "VALID",
+      "signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+      "freshness": {
+        "now_utc": "2026-10-28T16:37:11.448160+00:00",
+        "date": "2024-04-25T15:10:33+00:00",
+        "valid_until": null,
+        "policy": "Signed Date <= now+10min; updates <=7days old if no Valid-Until; immutable noble base may be older. Explicit expiry always enforced."
+      },
+      "freshness_result": "PASS"
+    },
+    {
+      "type": "index",
+      "suite": "noble-updates",
+      "component": "main",
+      "path": "main/binary-amd64/Packages.xz",
+      "sha256": "a5fac3178157eb87f80cb488375b1c9d9821ee0fbc4de78deffcc516162467d8",
+      "bytes": 1406108,
+      "authenticated": true,
+      "matching_package_records": [
+        {
+          "Package": "libunwind8",
+          "Source": "libunwind",
+          "Priority": "optional",
+          "Section": "libs",
+          "Installed-Size": "187",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Architecture": "amd64",
+          "Version": "1.6.2-3build1.1",
+          "Replaces": "libgcc1 (<< 1:4.0.0-2)",
+          "Depends": "libc6 (>= 2.34), liblzma5 (>= 5.1.1alpha+20110809)",
+          "Conflicts": "libunwind1-dev",
+          "Filename": "pool/main/libu/libunwind/libunwind8_1.6.2-3build1.1_amd64.deb",
+          "Size": "55254",
+          "MD5sum": "7ecd8e6a3868c47cc3b42c441970c4ea",
+          "SHA1": "7c778b0e5485bda1135972de3681144488e64d7e",
+          "SHA256": "825cb8724bb6b3389587e30c03ab3381f56a2422cafe3b1945f37e055c65e942",
+          "SHA512": "31df8d6e853dd0810cb651902fdecae9b513da340843d64b770daaf76011d1f37d27fa68825f96b634d6d16bf4da6dd4a08768427de42135c89b6d99b523f4c1",
+          "Homepage": "http://www.nongnu.org/libunwind",
+          "Description": "library to determine the call-chain of a program - runtime",
+          "Description-md5": "7095fd22983044140f5faf099162a263",
+          "Multi-Arch": "same",
+          "Original-Maintainer": "Adrian Bunk <bunk@debian.org>",
+          "Origin": "Ubuntu",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug",
+          "Task": "standard, ubuntu-wsl"
+        }
+      ]
+    },
+    {
+      "type": "index",
+      "suite": "noble-updates",
+      "component": "universe",
+      "path": "universe/binary-amd64/Packages.xz",
+      "sha256": "8850fc58d2fba2acbe92bfa0987eab8ff4fe3381cbc118c2fb466069ca596e28",
+      "bytes": 1707204,
+      "authenticated": true,
+      "matching_package_records": [
+        {
+          "Package": "python3-pip-whl",
+          "Source": "python-pip",
+          "Priority": "optional",
+          "Section": "universe/python",
+          "Installed-Size": "1809",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Architecture": "all",
+          "Version": "24.0+dfsg-1ubuntu1.3",
+          "Replaces": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+          "Depends": "ca-certificates",
+          "Breaks": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+          "Filename": "pool/universe/p/python-pip/python3-pip-whl_24.0+dfsg-1ubuntu1.3_all.deb",
+          "Size": "1706638",
+          "MD5sum": "b64dbf00316e9681ae7f634e440227a9",
+          "SHA1": "9d8b629bda83c35f210e2076743d964e97b5f8f3",
+          "SHA256": "4b7c50db8f261b208c1d9cde8db148c1f682cc516957b986ada5088cfcee1359",
+          "SHA512": "c7faf5b3340eff51178604183785538f470badb7bcd9c94d020d579db8696785a41482a3e0436f3c0b010c0cb5b262da03e866246065dfd7e3eb2e9ce1cf5289",
+          "Homepage": "https://pip.pypa.io/en/stable/",
+          "Description": "Python package installer (pip wheel)",
+          "Description-md5": "ab97ef931cbcd89f89c3ef1661772645",
+          "Multi-Arch": "foreign",
+          "Original-Maintainer": "Debian Python Team <team+python@tracker.debian.org>",
+          "Origin": "Ubuntu",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug"
+        },
+        {
+          "Package": "python3-setuptools-whl",
+          "Source": "setuptools",
+          "Priority": "optional",
+          "Section": "universe/python",
+          "Installed-Size": "875",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Architecture": "all",
+          "Version": "68.1.2-2ubuntu1.2",
+          "Replaces": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+          "Breaks": "python-pip-whl (<< 21.3.1+dfsg-2~)",
+          "Filename": "pool/universe/s/setuptools/python3-setuptools-whl_68.1.2-2ubuntu1.2_all.deb",
+          "Size": "716284",
+          "MD5sum": "646c089a4d4a8da594059af850716589",
+          "SHA1": "b3089f3d802e34ce061f8f33daccf20286671d5c",
+          "SHA256": "edfa94cc1f6a33af99cfaf6ebfe35dbcd9c4bdd8555b90c0d8e78479faf5c8f0",
+          "SHA512": "68b1d7990be3b11289b16644c04808f3c2e9a22be808ecc9ebe660cdb9b139c81ac8c578385207504a54cc17ef6572d853f921bca411da2c66d6fe9649f1969c",
+          "Homepage": "https://pypi.python.org/pypi/setuptools",
+          "Description": "Python Distutils Enhancements (wheel package)",
+          "Description-md5": "398006ad36d8a53e427dd26e4307b523",
+          "Original-Maintainer": "Matthias Klose <doko@debian.org>",
+          "Origin": "Ubuntu",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug"
+        },
+        {
+          "Package": "python3.12-venv",
+          "Source": "python3.12",
+          "Priority": "optional",
+          "Section": "universe/python",
+          "Installed-Size": "28",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Architecture": "amd64",
+          "Version": "3.12.3-1ubuntu0.17",
+          "Depends": "python3.12 (= 3.12.3-1ubuntu0.17), python3-pip-whl (>= 22.2), python3-setuptools-whl",
+          "Breaks": "python3-pip (<< 1.5.6-4)",
+          "Filename": "pool/universe/p/python3.12/python3.12-venv_3.12.3-1ubuntu0.17_amd64.deb",
+          "Size": "5684",
+          "MD5sum": "e791b7c98b475c05ddc89322182095e8",
+          "SHA1": "d628ed03939986511b303b746c3cbf5dc395f719",
+          "SHA256": "b8d4bfea3df63945b6a202bd0773caf7727dde86d2df91df6e88a8ccf7c18b7e",
+          "SHA512": "371aff245047b7fb50933fb6b5a5ebeff86ce8b13e7ccb674a59205eb020cb421638d6ba89df099341abfa78f2423a228b219833d641b428044e1fe2d8a672cb",
+          "Description": "Interactive high-level object-oriented language (pyvenv binary, version 3.12)",
+          "Description-md5": "1541a921c4cf1a31fd5c4c49c0b86732",
+          "Multi-Arch": "allowed",
+          "Original-Maintainer": "Matthias Klose <doko@debian.org>",
+          "Origin": "Ubuntu",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug"
+        }
+      ]
+    },
+    {
+      "type": "index",
+      "suite": "noble",
+      "component": "main",
+      "path": "main/binary-amd64/Packages.xz",
+      "sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+      "bytes": 1401160,
+      "authenticated": true,
+      "matching_package_records": [
+        {
+          "Package": "libunwind8",
+          "Architecture": "amd64",
+          "Version": "1.6.2-3build1",
+          "Multi-Arch": "same",
+          "Priority": "optional",
+          "Section": "libs",
+          "Source": "libunwind",
+          "Origin": "Ubuntu",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Original-Maintainer": "Adrian Bunk <bunk@debian.org>",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug",
+          "Installed-Size": "187",
+          "Depends": "libc6 (>= 2.34), liblzma5 (>= 5.1.1alpha+20110809)",
+          "Conflicts": "libunwind1-dev",
+          "Replaces": "libgcc1 (<< 1:4.0.0-2)",
+          "Filename": "pool/main/libu/libunwind/libunwind8_1.6.2-3build1_amd64.deb",
+          "Size": "55198",
+          "MD5sum": "e8b89899a3fdfebbc959faf233dc499b",
+          "SHA1": "6aff8cee27ce09ea93742772884e3c38404f7110",
+          "SHA256": "658977d18976149b75391850ba0ccacaf7bde3201f0284189da50cd634334d17",
+          "SHA512": "7889fa3619e3ce0cfa4a1a38d3c1b3413ba6e14e4e91c12ebb865308aa21c2e7239aa2a5fb78dd1556724fcab55ceb3f709fc59e1742a69790ec434c5c4128ec",
+          "Homepage": "http://www.nongnu.org/libunwind",
+          "Description": "library to determine the call-chain of a program - runtime",
+          "Task": "standard, ubuntu-wsl",
+          "Description-md5": "7095fd22983044140f5faf099162a263"
+        },
+        {
+          "Package": "strace",
+          "Architecture": "amd64",
+          "Version": "6.8-0ubuntu2",
+          "Priority": "standard",
+          "Section": "utils",
+          "Origin": "Ubuntu",
+          "Maintainer": "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>",
+          "Original-Maintainer": "Steve McIntyre <93sam@debian.org>",
+          "Bugs": "https://bugs.launchpad.net/ubuntu/+filebug",
+          "Installed-Size": "2103",
+          "Depends": "libc6 (>= 2.38), libunwind8",
+          "Filename": "pool/main/s/strace/strace_6.8-0ubuntu2_amd64.deb",
+          "Size": "584172",
+          "MD5sum": "2d3d59b0847b63de9cbd7b68ee69851e",
+          "SHA1": "e871ffd8339b154ed5775fd6bce3f1d356d719e1",
+          "SHA256": "d588810ae26b06fee6678dc81e5b54f6efcde8e718e4589adb4d11d254b9820b",
+          "SHA512": "69c689799b6076482b8a1821a93794a883c471b2b08c849d09ba4f5448478e16f0758c95218937e44de92427bb07e493578b7dacf5a7e44e9fdff83a29bda8b9",
+          "Homepage": "https://strace.io",
+          "Description": "System call tracer",
+          "Task": "standard",
+          "Description-md5": "a6e8380fce2adad855bb56e32092b29f"
+        }
+      ]
+    }
+  ],
+  "failure": null,
+  "checked_at_utc": "2026-10-28T16:37:11.448160+00:00",
+  "TLS_verification": true,
+  "signature_bypass": false,
+  "tools": [
+    {
+      "path": "C:\\Program Files\\Git\\usr\\bin\\gpg.exe",
+      "sha256": "14953ed8b4549020e185c0f7ab600bb9d0384457ea74da9d574e8d31139aff4f"
+    },
+    {
+      "path": "C:\\Program Files\\Git\\usr\\bin\\gpgv.exe",
+      "sha256": "e5b9f232083ac4c7427ad4923e21d26bae0c8b8554db3344ef388088f92919fe"
+    },
+    {
+      "path": "D:\\layout project\\.local-tooling\\postgresql-17.11-local\\pgsql\\bin\\libzstd.dll",
+      "sha256": "f216ea8efb5b3bb9ad3d938fb9ac07e3b8f78c2c92faab03d2c468d0b6798a5a"
+    }
+  ],
+  "verification_script_sha256": "6e64d3ded3f0686092b514c19ff8756f2a026f132cf8a56d02fa46d0370c67a8",
+  "initial_tool_issues": [
+    "MSYS Windows path translation corrected",
+    "gpg-agent not required; explicit fingerprint-checked keyring and gpgv used",
+    "Python tarfile lacks zstd; existing libzstd used for bounded in-memory decompression"
+  ],
+  "trust_reference": "https://wiki.ubuntu.com/Security/FAQ"
+}

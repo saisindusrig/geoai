@@ -1,0 +1,12 @@
+{
+  "extends": "../../../frontend/tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": [
+    "../../../frontend/next-env.d.ts",
+    "../../../frontend/app/**/*.ts", "../../../frontend/app/**/*.tsx",
+    "../../../frontend/components/**/*.ts", "../../../frontend/components/**/*.tsx",
+    "../../../frontend/lib/**/*.ts", "../../../frontend/lib/**/*.tsx",
+    "../../../frontend/hooks/**/*.ts", "../../../frontend/hooks/**/*.tsx"
+  ],
+  "exclude": ["../../../frontend/node_modules", "../../../frontend/**/*.test.ts", "../../../frontend/**/*.test.tsx", "../../../frontend/e2e"]
+}

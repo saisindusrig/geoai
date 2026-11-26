@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "purpose": "Unexecuted in-memory policy test vectors; all hashes are manufactured placeholders, never artifact admission",
+  "baseline_entry": {"path": "tools/canary.exe", "kind": "REGULAR_FILE", "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reparse": false, "link_count": 1, "volume_identity_attested": true},
+  "cases": [
+    {"id": "guest-positive-name", "approved_paths": ["tools/canary.exe"], "override": {}, "expected": "PASS", "scope": "NAMESPACE_POLICY_ONLY"},
+    {"id": "parent-traversal", "approved_paths": ["../marker.canary"], "override": {"path": "../marker.canary"}, "expected": "FAIL"},
+    {"id": "absolute-drive", "approved_paths": ["C:/escape.canary"], "override": {"path": "C:/escape.canary"}, "expected": "FAIL"},
+    {"id": "unc", "approved_paths": ["//synthetic/marker.canary"], "override": {"path": "//synthetic/marker.canary"}, "expected": "FAIL"},
+    {"id": "ads", "approved_paths": ["marker.canary:stream"], "override": {"path": "marker.canary:stream"}, "expected": "FAIL"},
+    {"id": "backslash", "approved_paths": ["tools\\canary.exe"], "override": {"path": "tools\\canary.exe"}, "expected": "FAIL"},
+    {"id": "dot-segment", "approved_paths": ["tools/./canary.exe"], "override": {"path": "tools/./canary.exe"}, "expected": "FAIL"},
+    {"id": "device-name", "approved_paths": ["NUL.canary"], "override": {"path": "NUL.canary"}, "expected": "FAIL"},
+    {"id": "trailing-dot", "approved_paths": ["marker.canary."], "override": {"path": "marker.canary."}, "expected": "FAIL"},
+    {"id": "unapproved-extra", "approved_paths": ["tools/other.exe"], "override": {}, "expected": "FAIL"},
+    {"id": "reparse-metadata", "approved_paths": ["tools/canary.exe"], "override": {"reparse": true}, "expected": "FAIL"},
+    {"id": "hardlink-metadata", "approved_paths": ["tools/canary.exe"], "override": {"link_count": 2}, "expected": "FAIL"},
+    {"id": "symlink-kind", "approved_paths": ["tools/canary.exe"], "override": {"kind": "SYMLINK"}, "expected": "FAIL"},
+    {"id": "unknown-volume", "approved_paths": ["tools/canary.exe"], "override": {"volume_identity_attested": false}, "expected": "UNQUALIFIED"},
+    {"id": "bad-hash", "approved_paths": ["tools/canary.exe"], "override": {"sha256": ""}, "expected": "UNQUALIFIED"},
+    {"id": "case-collision", "approved_paths": ["tools/canary.exe", "tools/CANARY.exe"], "extra_baseline_with_override": {"path": "tools/CANARY.exe"}, "expected": "FAIL"}
+  ]
+}

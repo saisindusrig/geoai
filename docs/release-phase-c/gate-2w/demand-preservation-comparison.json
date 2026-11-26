@@ -1,0 +1,7 @@
+{
+  "scope": "Gate2V selected preservation allowlist; hashes only, no SQL connections",
+  "dev_db_access": false,
+  "prior_report_archive_sha256": "8a921510fabcdcb1f7475a95b70220c86c3edf56d93641a0c3dddcb16d67724d",
+  "changed": [],
+  "checked": 35
+}

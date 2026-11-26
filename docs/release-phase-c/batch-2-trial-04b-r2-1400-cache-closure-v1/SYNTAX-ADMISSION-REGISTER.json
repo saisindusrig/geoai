@@ -1,0 +1,32 @@
+{
+  "baseline_zip_sha256": "0274b14bc099769138446dde463c96aad8c6abb2bc4ff2ee65dbfbefdf609e87",
+  "baseline_receipt_sha256": "2b63299d34e08116d46e303cd75143bca0e1cb55412ce685d9ed6e124d273f23",
+  "original_evidence_path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-candidate\\evidence\\StruvoCivil_R2_1400_Linux_Syntax_Proof_20261030.txt",
+  "original_evidence_sha256": "d0aca90e0957bca733a3162a0796979277df078832b7644258bd0fa8c7a0d72b",
+  "changed_documentation": {
+    "CLOUD-COMMANDS-REVIEW.md": {
+      "baseline_sha256": "4c4a4ba5145d80f32e8a0ebd1f817cdad151345aae0301076ff6328340458795",
+      "syntax_v1_sha256": "bc8457be08b5dad55db315a73c45559da2ccd6bb2d9464ae6dc6439349160966"
+    },
+    "CLOUD-QUICK-STEPS.md": {
+      "baseline_sha256": "ae3b275b6c027a389e81d2497e71fcce27393282544ae44f4bef26c50f525965",
+      "syntax_v1_sha256": "64d9d0103a12d06fba28554f6685e96c728c11683c058ef28dc7677847d9b11a"
+    },
+    "GO-NOGO.md": {
+      "baseline_sha256": "5af41ea6787e60822d33d1535356571cbf9e4998db4df38fb7ac9e5bafae2ddb",
+      "syntax_v1_sha256": "ad9911a21d20fd90dcb8590a6af4c9a418e3a7ce139522c484804afce89efc42"
+    },
+    "RESULTS.md": {
+      "baseline_sha256": "4c43e569a24cd1848158097c5f4f5ae5ca4556f2a4121f3ecde47710b6f19c4e",
+      "syntax_v1_sha256": "c4b2845a1c0571dfd75179962b9ca036cce786cdb98ab6dc0aec72bf4c53306e"
+    }
+  },
+  "added_evidence_files": {
+    "LINUX-SYNTAX-EVIDENCE.txt": "d0aca90e0957bca733a3162a0796979277df078832b7644258bd0fa8c7a0d72b",
+    "INDEPENDENT-LINUX-SYNTAX-EVIDENCE.json": "227792144dc3fdac0ab2fdd72d4e6356a188ca85f5f359af02ede90bfcf69bfb"
+  },
+  "executable_script_hashes_unchanged": true,
+  "schedule_hash_unchanged": "5b84e29723b47d7bb6f8540bf0decc83c3d337d2a287ff95bed5a07b33ca139f",
+  "historical_test_results_reused": "194/194 passed; no executable/test changes",
+  "native_ubuntu_qualification": "NOT_RUN"
+}

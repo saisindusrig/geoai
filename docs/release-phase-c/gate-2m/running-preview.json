@@ -1,0 +1,9 @@
+{
+  "controller_pid": 20352,
+  "frontend_pid": 21352,
+  "gateway_pid": 15384,
+  "url": "http://127.0.0.1:3027",
+  "api": "http://127.0.0.1:8027",
+  "mode": "fresh_preview",
+  "full_authenticated_backend": false
+}

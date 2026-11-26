@@ -1,0 +1,7 @@
+{
+  "status": "PENDING",
+  "target": {"os": "Ubuntu 24.04", "architecture": "amd64", "python": "3.12"},
+  "lock_sha256": null,
+  "packages": [],
+  "instructions": "Complete on a matching clean Linux build environment. Include the full transitive wheel closure and exact installed versions. Every package needs name, version, wheel filename and sha256. This template cannot admit execution."
+}

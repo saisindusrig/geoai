@@ -1,0 +1,16 @@
+{
+  "enabled": false,
+  "nonce": "REPLACE_WITH_32_LOWERCASE_HEX",
+  "side": "guest",
+  "operations": [],
+  "script_sha256": "",
+  "operator_id": "",
+  "reviewer_id": "",
+  "media_hardlinks_acl_races_accepted": false,
+  "issued_utc": "2000-01-01T00:00:00Z",
+  "expires_utc": "2000-01-01T00:00:00Z",
+  "ipv4": "127.0.0.1",
+  "port": 49171,
+  "duration_seconds": 30,
+  "max_connections": 8
+}

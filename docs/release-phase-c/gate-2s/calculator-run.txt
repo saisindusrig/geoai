@@ -1,0 +1,25 @@
+				213 text ₹84.67 / month
+					10 combo box (collapsed) Use case, Value: Custom: User-defined configuration, Secondary Actions: Expand
+					216 text Select a "Use case" to quickly apply recommended Cloud Run settings and usage estimates, or choose Custom for full control
+				254 combo box (collapsed) Region, Value: asia-south1 (Mumbai) - Tier 1 - GPU Supported, Secondary Actions: Expand
+				256 combo box (collapsed) Number of requests per month, Value: 30,417 (1,000 per day), Secondary Actions: Expand
+				232 text When "Number of concurrent requests per instance" is 1, each request requires its own instance, rendering the traffic shape irrelevant for cost estimation
+					235 text Billing
+				39 radio button (settable, integer) Description: Charged only when processing requests. CPU is limited outside of requests., Value: 1, ID: 481cpuAllocatedDuringProcessing
+				236 text Charged only when processing requests. CPU is limited outside of requests.
+				44 combo box (collapsed) Committed use discounts, Value: None, Secondary Actions: Expand
+				263 combo box (collapsed) CPU amount per instance, Value: 1 vCPU, Secondary Actions: Expand
+				292 combo box (collapsed) Memory amount per instance, Value: 2 GiB, Secondary Actions: Expand
+				294 combo box (collapsed) Execution time per request, Value: 1 second, Secondary Actions: Expand
+				296 combo box (collapsed) Number of concurrent requests per instance, Value: 1, Secondary Actions: Expand
+				285 combo box (collapsed) Minimum number of instances, Value: 0, Secondary Actions: Expand
+				289 combo box (collapsed) Network internet data transfer out per month, Value: 0 Bytes (B), Secondary Actions: Expand
+				244 text ₹84.67
+					249 text ₹84.67
+				251 text ₹13,874.50
+					62 text ₹6,166.61
+					68 text ₹7,707.90
+				252 text ₹34.08
+					75 text ₹34.08
+				78 text ₹13,993.25
+The focused UI element is 294 combo box (collapsed) Execution time per request, Value: 1 second, Secondary Actions: Expand

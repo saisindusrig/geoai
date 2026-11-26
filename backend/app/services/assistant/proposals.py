@@ -87,7 +87,7 @@ class ProposalService:
             error(409, "INVALID_TRANSITION", "Proposal cannot enter this state.")
         update(db, "proposal_version_states", project_id, state["id"], status=status)
 
-    def create(self, db, project_id, actor_id, request):
+    def create(self, db, project_id, actor_id, request, *, commit=True):
         lock_project(db, project_id)
         # Preview assumptions use the existing visible, acknowledged proposal-memory mechanism.
         assumptions=list(request.assumptions)
@@ -111,7 +111,7 @@ class ProposalService:
         if existing:
             if existing["payload"]["requestHash"] != digest(request_data):
                 error(409, "IDEMPOTENCY_CONFLICT", "Proposal request key was already used.")
-            db.commit()
+            if commit:db.commit()
             return self.read(db, project_id, vid)
         message = owned_row(db, "conversation_messages", project_id, request.message_id)
         context = message["context"]
@@ -274,7 +274,8 @@ class ProposalService:
             state=owned_row(db,"proposal_version_states",project_id,identity(parent["id"],"state"))
             if state["status"] in {"APPROVED","READY_FOR_REVIEW","HAS_ISSUES"}:
                 self.transition(db,project_id,parent["id"],"STALE")
-        db.commit()
+        if commit:db.commit()
+        else:db.flush()
         return self.read(db,project_id,vid)
 
     def read(self,db,project_id,version_id):

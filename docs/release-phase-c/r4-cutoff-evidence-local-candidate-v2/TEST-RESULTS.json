@@ -1,0 +1,52 @@
+{
+  "tests": [
+    {
+      "mode": "normal",
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2",
+        "-p",
+        "test_*.py",
+        "-q"
+      ],
+      "tests": 35,
+      "exit_code": 0,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0,
+      "log": "TEST-normal.log"
+    },
+    {
+      "mode": "optimized",
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\layout project\\docs\\release-phase-c\\r4-cutoff-evidence-local-candidate-v2",
+        "-p",
+        "test_*.py",
+        "-q"
+      ],
+      "tests": 35,
+      "exit_code": 0,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0,
+      "log": "TEST-optimized.log"
+    }
+  ],
+  "python_ast_count": 7,
+  "python_ast_failures": [],
+  "native_systemd": "NOT_RUN",
+  "native_ubuntu": "NOT_RUN",
+  "cloud_actions": "NONE"
+}

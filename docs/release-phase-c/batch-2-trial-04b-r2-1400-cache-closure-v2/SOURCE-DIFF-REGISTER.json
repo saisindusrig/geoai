@@ -1,0 +1,79 @@
+[
+  {
+    "file": "acl_bootstrap_v04b.py",
+    "baseline_sha256": "b829e55b9a79f1a91c5fb28e8a3ba19481a07d7d635be7c76d0e77af2b121214",
+    "candidate_sha256": "41a3415e0be05dd39055af0a544031b3852aa2203c53d13130eedbf05f24655e",
+    "unchanged": false,
+    "reason": "conditional exact two-DEB path when both ACL/libacl1 cleanly absent; no upgrade"
+  },
+  {
+    "file": "apt-inputs.json",
+    "baseline_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "candidate_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "unchanged": true,
+    "reason": "unchanged signed package inventory"
+  },
+  {
+    "file": "cache_closure_v04b.py",
+    "baseline_sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+    "candidate_sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+    "unchanged": true,
+    "reason": "unchanged strict closure"
+  },
+  {
+    "file": "cutoff_v2.py",
+    "baseline_sha256": "a096fbc4113284f6f95b783104e0baa500fed7e82e091649a294db9b450d4929",
+    "candidate_sha256": "ff94a76f42d654a530c9defbdb2b12ab2b99e5fe06c00234c1c69b008f05d218",
+    "unchanged": false,
+    "reason": "new run-specific units and timer"
+  },
+  {
+    "file": "gate_update.py",
+    "baseline_sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf",
+    "candidate_sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf",
+    "unchanged": true,
+    "reason": "unchanged APT warning/root-fallback gate"
+  },
+  {
+    "file": "launch_bootstrap_v2.py",
+    "baseline_sha256": "8038d7367f329d45a3bd31b6b3bb427a41037f0ef76fd51638ade8c9f1468fc4",
+    "candidate_sha256": "b2c72ded8a86ca9d2a831eea95d0b9d19add0305a9938e6aa3cb1b06ffa03061",
+    "unchanged": false,
+    "reason": "new schedule digest and private run paths"
+  },
+  {
+    "file": "native_probe_v04b.sh",
+    "baseline_sha256": "08bb5d03398854f59fb031186f1183fc62bec72d36cd350faa0fecff2ca500b3",
+    "candidate_sha256": "56027490d75b8645d859e03b7a55625ef13f17d74349eb4fafe00eb2c44dfa40",
+    "unchanged": false,
+    "reason": "new schedule/run paths; source/copy manifest and inode verification before APT"
+  },
+  {
+    "file": "operator_ledger.py",
+    "baseline_sha256": "2971df990e03cbd9ce431ea6d3e472b018d38d8d992a262c2b65dcf4ceda2cc7",
+    "candidate_sha256": "89d39d4af287ba408e34b799467307a739bbba51f978760d2971c2b5e494ff47",
+    "unchanged": false,
+    "reason": "new resource identities, schedule, owner decision and deadline"
+  },
+  {
+    "file": "prep_unit_gate_v3.py",
+    "baseline_sha256": "22bca03b373fe3084efd68dd4bec5f00767c83f9ead11e400178492ebbaf340e",
+    "candidate_sha256": "bf8aec9ad2a811e7f0ab8434a89e17731a77c13570f392d112c59c9d0076b9fc",
+    "unchanged": false,
+    "reason": "new unit and source path"
+  },
+  {
+    "file": "repair_layout.py",
+    "baseline_sha256": "fd29a7e7f8a0b674d32fbd753c2cf5e1b44e2629ba3cab55c8bb74193bb99114",
+    "candidate_sha256": "eacef730cd1e391b8fdb8163c57b1e49c297066317d2a8bc0d313ad2f0125633",
+    "unchanged": false,
+    "reason": "new run-specific APT destination only, generated from historical repair source"
+  },
+  {
+    "file": "linux-bash-syntax-gate.sh",
+    "baseline_sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+    "candidate_sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+    "unchanged": true,
+    "reason": "unchanged Linux syntax gate"
+  }
+]

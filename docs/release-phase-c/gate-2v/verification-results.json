@@ -1,0 +1,35 @@
+{
+  "date": "2026-10-24",
+  "backend": {
+    "passed": 23,
+    "beam_and_route_cases": 13,
+    "gate2u_regressions": 10,
+    "exit_code": 0,
+    "log": "backend-tests-final.log"
+  },
+  "frontend": {
+    "passed": 13,
+    "beam": 8,
+    "footing_regressions": 5,
+    "exit_code": 0,
+    "log": "frontend-tests-complete.log"
+  },
+  "typescript": {
+    "command": "portable Node24.22.1 node_modules/typescript/bin/tsc --noEmit --incremental false",
+    "exit_code": 0,
+    "stdout_stderr": "empty; exit confirmed"
+  },
+  "lint": {
+    "command": "portable Node24.22.1 eslint BeamFlexurePanel.tsx BeamFlexurePanel.test.tsx StructuralVisualPanel.tsx --max-warnings 0",
+    "exit_code": 0,
+    "stdout_stderr": "empty; exit confirmed"
+  },
+  "database_connections": 0,
+  "dev_db_access": false,
+  "structural_solver_runs": 0,
+  "website_restart": false,
+  "live_auth": false,
+  "saved_application_results": false,
+  "preservation_selected_unchanged": 35,
+  "public_launch": "BLOCKED"
+}

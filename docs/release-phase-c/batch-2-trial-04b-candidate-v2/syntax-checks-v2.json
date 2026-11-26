@@ -1,0 +1,71 @@
+[
+  {
+    "file": "acl_bootstrap_v04b.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "cache_closure_v04b.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "cutoff_v2.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "gate_update.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "launch_bootstrap_v2.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "repair_layout.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "test_retained_contracts.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "file": "test_v2_guards.py",
+    "check": "Python compile, no execution",
+    "pass": true
+  },
+  {
+    "check": "shell embedded Python compile",
+    "block": 0,
+    "pass": true
+  },
+  {
+    "check": "shell embedded Python compile",
+    "block": 1,
+    "pass": true
+  },
+  {
+    "check": "shell embedded Python compile",
+    "block": 2,
+    "pass": true
+  },
+  {
+    "check": "shell embedded Python compile",
+    "block": 3,
+    "pass": true
+  },
+  {
+    "command": [
+      "C:/Program Files/Git/bin/bash.exe",
+      "-n",
+      "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v2\\native_probe_v04b.sh"
+    ],
+    "returncode": 0,
+    "scope": "Windows Bash syntax-only validation; no shell commands executed"
+  }
+]

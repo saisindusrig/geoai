@@ -1,6 +1,9 @@
 """PDF report generation with ReportLab (all 14 sections from the spec)."""
 
 import io
+import json
+import hashlib
+from copy import deepcopy
 from pathlib import Path
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape
@@ -40,7 +43,15 @@ def _bullets(items: list[str]) -> list:
     return [Paragraph(f"\u2022 {item}", BODY) for item in items]
 
 
-def _kv_table(rows: list[tuple[str, str]]) -> Table:
+def _bounded_rows(rows):
+    """Preserve every character while allowing large JSON values to paginate."""
+    return [(key if offset == 0 else f"{key} (continued)", str(value)[offset:offset + 512])
+            for key, value in rows for offset in range(0, max(1, len(str(value))), 512)]
+
+
+def _kv_table(rows: list[tuple[str, str]], *, bounded=False) -> Table:
+    if bounded:
+        rows = _bounded_rows(rows)
     table = Table([[_MarkupParagraph(f"<b>{escape(str(k))}</b>", BODY), Paragraph(str(v), BODY)] for k, v in rows],
                   colWidths=[6 * cm, 10 * cm])
     table.setStyle(TableStyle([
@@ -100,7 +111,75 @@ def _validation_section(validation: dict | None) -> list:
     return out
 
 
-def build_pdf(project, analysis, scenario, estimate, validation: dict | None = None) -> bytes:
+def revision_report_snapshot(project_id, scenario_id, revision):
+    """Detach only persisted model data. Never attach mutable/latest calculations."""
+    document = deepcopy(revision.document_json)
+    if (revision.project_id != project_id or revision.design_scenario_id != scenario_id
+            or not isinstance(document, dict) or document.get("project_id") != project_id
+            or document.get("scenario_id") != scenario_id or document.get("schema_version") != 1
+            or document.get("units") != "metric" or not isinstance(document.get("components"), list)
+            or any(not isinstance(c, dict) for c in document["components"])
+            or not isinstance(document.get("structural_layout", {}), dict)):
+        raise ValueError("SAVED_REPORT_SNAPSHOT_UNSUPPORTED")
+    try:
+        raw = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("SAVED_REPORT_SNAPSHOT_UNSUPPORTED") from exc
+    return dict(mode="exact_revision", project_id=project_id, scenario_id=scenario_id,
+                revision_id=revision.id, revision_number=revision.revision_number,
+                saved_at=revision.created_at.isoformat(), source=revision.source,
+                document_sha256=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+                digest_format="sorted-json-utf8-v1", document=document)
+
+
+def build_revision_pdf(snapshot) -> bytes:
+    """Saved model record, deliberately not a backfilled engineering calculation."""
+    snap = deepcopy(snapshot)
+    document = snap["document"]
+    if snap["mode"] != "exact_revision" or document["project_id"] != snap["project_id"] or document["scenario_id"] != snap["scenario_id"]:
+        raise ValueError("REPORT_SNAPSHOT_IDENTITY_MISMATCH")
+    raw = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    if hashlib.sha256(raw.encode("utf-8")).hexdigest() != snap["document_sha256"]:
+        raise ValueError("REPORT_SNAPSHOT_DIGEST_MISMATCH")
+    buf = io.BytesIO()
+    pdf = SimpleDocTemplate(buf, pagesize=A4, title=f"StruvoCivil Saved Model Revision {snap['revision_id']}")
+    story = [Paragraph("StruvoCivil — Exact Saved Model Revision", H1), Paragraph(
+        "LIMITED MODEL RECORD. Engineering calculations, design approval and certification are not included.", WARN)]
+    story.append(_kv_table([(key, str(snap[key])) for key in (
+        "mode", "project_id", "scenario_id", "revision_id", "revision_number", "saved_at", "source", "document_sha256", "digest_format")]))
+    story.extend([Paragraph("Snapshot scope and exclusions", H2), Paragraph(
+        "Only the immutable saved model document is represented. Unsaved drafts and previews are excluded. "
+        "Historical project names, scenario inputs, mutable scenario assumptions, site analysis, BOQ, costs, "
+        "solver results and engineering validation are not revision-snapshotted by this contract and are excluded. "
+        "No latest result or current project placement is substituted. Stored metadata is provenance, not verified evidence or approval.", WARN)])
+    story.append(Paragraph("Saved inputs and units", H2))
+    story.append(_kv_table([("Model units", "metric: local ENU metres; rotations degrees; scale unitless"),
+                           ("Project type (saved)", document.get("project_type", "unknown")),
+                           ("Saved origin", json.dumps(document.get("origin", {}), sort_keys=True)),
+                           ("Saved generator inputs (unverified)", json.dumps(document.get("generator_parameters", {}), sort_keys=True))], bounded=True))
+    layout = document.get("structural_layout") or {}
+    story.append(Paragraph("Saved layout assumptions and rule inputs (unqualified)", H2))
+    story.append(Paragraph(json.dumps({key: layout.get(key) for key in ("assumptions", "rule_preset")}, ensure_ascii=False, sort_keys=True), BODY))
+    story.append(Paragraph("Saved components", H2))
+    for component in document["components"]:
+        if not isinstance(component, dict):
+            raise ValueError("SAVED_REPORT_SNAPSHOT_UNSUPPORTED")
+        story.append(_kv_table([(key, json.dumps(component.get(key), ensure_ascii=False, sort_keys=True)) for key in (
+            "id", "name", "category", "parent_id", "visible", "locked", "geometry", "transform", "material", "quantity", "metadata")], bounded=True))
+        story.append(Spacer(1, .2 * cm))
+    if not document["components"]:
+        story.append(Paragraph("Saved model contains no components.", NOTE))
+    story.append(Paragraph("Saved document provenance (unverified)", H2))
+    story.append(Paragraph(json.dumps(document.get("metadata", {}), ensure_ascii=False, sort_keys=True), BODY))
+    story.append(Paragraph("Engineering limitations", H2))
+    story.append(Paragraph("No calculation results or professional approvals are authenticated by this model record. "
+                           "A complete engineering report requires independently qualified results bound to this exact document hash, revision, method and load case.", WARN))
+    story.append(Paragraph(DISCLAIMER, WARN))
+    pdf.build(story)
+    return buf.getvalue()
+
+
+def build_pdf(project, analysis, scenario, estimate, validation: dict | None = None, *, report_context=None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, title=f"StruvoCivil Preliminary Plan - {project.name}")
     design = (scenario.design_output_json or {}) if scenario else {}
@@ -113,6 +192,10 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
     story.append(Paragraph(f"Preliminary Planning Report: {project.name}", H2))
     story.append(Paragraph(f"Project type: {project.project_type.title()} | Units: {project.units}", BODY))
     story.append(Paragraph(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", BODY))
+    context = report_context or {"mode": "latest_saved", "project_id": project.id, "scenario_id": scenario.id if scenario else None}
+    story.append(_kv_table([(key, str(value)) for key, value in context.items()]))
+    story.append(Paragraph("LATEST SAVED PLANNING STATE — not an exact model-revision report. "
+                           "Project-level analysis and estimates may have independent timestamps and are not verified as matching a model revision. Unsaved work is excluded.", WARN))
     story.append(Spacer(1, 2 * cm))
     story.append(Paragraph(DISCLAIMER, WARN))
     story.append(PageBreak())
@@ -172,7 +255,7 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
 
     # 6. Assumptions
     story.append(Paragraph("6. Input Assumptions", H2))
-    story.extend(_bullets(design.get("assumptions", []) if scenario else []))
+    story.extend(_bullets((scenario.assumptions_json if getattr(scenario, "assumptions_json", None) is not None else design.get("assumptions", [])) if scenario else []))
 
     # 7 & 8. Design concept + dimensions
     story.append(Paragraph("7. Proposed Design Concept", H2))

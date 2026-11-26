@@ -1,0 +1,102 @@
+{
+  "checks": [
+    {
+      "name": "fresh reaches actual Alembic head 013",
+      "passed": true
+    },
+    {
+      "name": "fresh has four recovery tables",
+      "passed": true
+    },
+    {
+      "name": "fresh negative accounting rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "fresh orphan settlement rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "fresh rollback retains no task",
+      "passed": true
+    },
+    {
+      "name": "existing012 reaches actual Alembic head 013",
+      "passed": true
+    },
+    {
+      "name": "existing012 has four recovery tables",
+      "passed": true
+    },
+    {
+      "name": "Existing synthetic user preserved",
+      "passed": true
+    },
+    {
+      "name": "existing012 negative accounting rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "existing012 orphan settlement rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "existing012 rollback retains no task",
+      "passed": true
+    },
+    {
+      "name": "compatible012 reaches actual Alembic head 013",
+      "passed": true
+    },
+    {
+      "name": "compatible012 has four recovery tables",
+      "passed": true
+    },
+    {
+      "name": "Existing accounting hold and tokens preserved",
+      "passed": true
+    },
+    {
+      "name": "compatible012 negative accounting rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "compatible012 orphan settlement rejected by genuine constraint",
+      "passed": true
+    },
+    {
+      "name": "compatible012 rollback retains no task",
+      "passed": true
+    },
+    {
+      "name": "Incompatible preexisting recovery table rejected",
+      "passed": true
+    },
+    {
+      "name": "Failed 013 leaves revision 012",
+      "passed": true
+    }
+  ],
+  "cleanup": [
+    {
+      "database": "struvocivil_2cf6ad01aa22492a",
+      "role": "struvocivil_migrate_2cf6ad01aa22492a",
+      "absent": true
+    },
+    {
+      "database": "struvocivil_398556aa255d43a8",
+      "role": "struvocivil_migrate_398556aa255d43a8",
+      "absent": true
+    },
+    {
+      "database": "struvocivil_27ab88c9526041d6",
+      "role": "struvocivil_migrate_27ab88c9526041d6",
+      "absent": true
+    },
+    {
+      "database": "struvocivil_57757a715aa5432e",
+      "role": "struvocivil_migrate_57757a715aa5432e",
+      "absent": true
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "status": "TRANSFER_READY",
+  "artifact_checks": "PASS",
+  "debs_present_and_rehashed": 5,
+  "total_deb_bytes": 3068032,
+  "original_archive_bytes": 743219200,
+  "original_archive_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+  "manifest_file_entries": 120,
+  "tar_entries": 122,
+  "authenticated_index_records_reparsed": true,
+  "prior_signature_verification_preserved": true,
+  "signature_verification_rerun": false,
+  "presence_labels_corrected_separately": true,
+  "original_manifests_preserved": [
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-acquisition\\run-0547d5b051eb4c77bdf65f88917a46e6\\SHA256SUMS",
+      "sha256": "e3c1e180457b736a91a919a3570ba056355ad538a490fd4d565d15a275b87377"
+    },
+    {
+      "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\SHA256SUMS",
+      "sha256": "72f82faf2e4b36b0beaf6c99bffcb144963c39bf0a47d2e0dc9d6c83c74db0c7"
+    }
+  ],
+  "target_capacity": "BLOCKED_UNMEASURED",
+  "linux_qualified": false,
+  "no_transfers_or_installs": true
+}

@@ -1,0 +1,294 @@
+{
+  "version": "04b-v4-manual-draft",
+  "status": "SCHEDULE_NOT_ADMITTED",
+  "verdict": "BLOCKED",
+  "original_zip_sha256": "fcdf5075f4e19f88dbbc7e1a2bdb71c06cd296415f9e86ed269b65d8f4b5ec82",
+  "execution_authorized": false,
+  "cloud_spending_authorized": false,
+  "schedule_template_sha256": "7e9bcd8b13424aca08e44e5d739d016ac520789227e479a101ef6743f4de272b",
+  "schedule_executable": false,
+  "native_linux_syntax_changed_script": "PENDING",
+  "owner_approval": "PENDING",
+  "files": [
+    {
+      "name": "acl_bootstrap_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\acl_bootstrap_v04b.py",
+      "size": 17195,
+      "sha256": "b829e55b9a79f1a91c5fb28e8a3ba19481a07d7d635be7c76d0e77af2b121214",
+      "destination": "/srv/struvocivil-approved-04b-v4/acl_bootstrap_v04b.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "apt-inputs.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\apt-inputs.json",
+      "size": 104293,
+      "sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+      "destination": "/srv/struvocivil-approved-04b-v4/apt-inputs.json",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "cache_closure_v04b.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\cache_closure_v04b.py",
+      "size": 3392,
+      "sha256": "c5f9e3b5e4b9fbe823f2bfbba45926fa88cd3743591d540af912c593ef664d9a",
+      "destination": "/srv/struvocivil-approved-04b-v4/cache_closure_v04b.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "candidate-manifest-v3.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\candidate-manifest-v3.json",
+      "size": 8207,
+      "sha256": "bf631482e9729fcc0b2e66f61a12281dbcc8423ee7df7ba5c504768209cc5ad6",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "candidate-manifest-v3.original.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\candidate-manifest-v3.original.json",
+      "size": 8207,
+      "sha256": "bf631482e9729fcc0b2e66f61a12281dbcc8423ee7df7ba5c504768209cc5ad6",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "cutoff_v2.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\cutoff_v2.py",
+      "size": 5931,
+      "sha256": "a096fbc4113284f6f95b783104e0baa500fed7e82e091649a294db9b450d4929",
+      "destination": "/srv/struvocivil-approved-04b-v4/cutoff_v2.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "gate_update.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\gate_update.py",
+      "size": 989,
+      "sha256": "c48b353ab5a9071c1bf1421ad84e8f6c9bde8b70a804d89daf24f7abf7736ccf",
+      "destination": "/srv/struvocivil-approved-04b-v4/gate_update.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "launch_bootstrap_v2.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\launch_bootstrap_v2.py",
+      "size": 3044,
+      "sha256": "2c56e565f74f76795a327a24d589af430b6f6ccf2b9741bc823ea7ed60e076ef",
+      "destination": "/srv/struvocivil-approved-04b-v4/launch_bootstrap_v2.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "linux-bash-syntax-gate.sh",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\linux-bash-syntax-gate.sh",
+      "size": 276,
+      "sha256": "6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "linux-review-admission.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\linux-review-admission.json",
+      "size": 1199,
+      "sha256": "18c3afccac114aea8fa9c4715038bb3cb58a598f70cee2a564e9567e5296c2a1",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "local-syntax-v4.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\local-syntax-v4.json",
+      "size": 1030,
+      "sha256": "35f98a25b0779df8d3f6a2c15433d1909163bf56744451f2b27dac0295c0ae1a",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "local-tests-v3.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\local-tests-v3.json",
+      "size": 34351,
+      "sha256": "1dffa3fdb1af07b5fb4595db1ceade3e723a3459151d5145faf1dd30905d15e5",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "local-tests-v4.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\local-tests-v4.json",
+      "size": 47529,
+      "sha256": "c83a63ddbf50c5ceee22e72a075a88e60e4949052d622e6c90e9fafb4e02a04b",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "MANUAL-ONLY-ADMISSION.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\MANUAL-ONLY-ADMISSION.md",
+      "size": 2956,
+      "sha256": "03789bace3ef5dda328bf7d88acbfb982ba2894649f7fe5e662cc3ba9dc23632",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "MANUAL-ONLY-ADMISSION.original-v3.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\MANUAL-ONLY-ADMISSION.original-v3.md",
+      "size": 3341,
+      "sha256": "c3c663bccf1f37b4b3a0c93fed2b2dd1b25ba8d11c976808255d55e269beb31d",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "native_probe_v04b.sh",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\native_probe_v04b.sh",
+      "size": 8166,
+      "sha256": "8ab2b245aab17966e71ead68431b71fe894e5687eda142c4fdf0b383ca53a741",
+      "destination": "/srv/struvocivil-approved-04b-v4/native_probe_v04b.sh",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "prep_unit_gate_v3.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\prep_unit_gate_v3.py",
+      "size": 3923,
+      "sha256": "22bca03b373fe3084efd68dd4bec5f00767c83f9ead11e400178492ebbaf340e",
+      "destination": "/srv/struvocivil-approved-04b-v4/prep_unit_gate_v3.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "preservation-baseline.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\preservation-baseline.json",
+      "size": 13851,
+      "sha256": "cc85ae11938df80bb48fa37e92f390165dd8580074a932a17dc6179f80f2b9a2",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "preservation-v4.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\preservation-v4.json",
+      "size": 6678,
+      "sha256": "6351efb70bb7349ab835a4a13cf5549ae8f1063f29d1e4d2da6ceca2bdbcb224",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "preservation-verification.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\preservation-verification.json",
+      "size": 21848,
+      "sha256": "cf8761ef6f2f749419f12816ddbc3280c30d2df5054d345351ed689cc47e11a4",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "READINESS.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\READINESS.md",
+      "size": 8098,
+      "sha256": "7a582d90bc5017376ada1260d038bfa821dc7086ad45a9f72ad45b5fdb0541ff",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "repair_layout.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\repair_layout.py",
+      "size": 11917,
+      "sha256": "fd29a7e7f8a0b674d32fbd753c2cf5e1b44e2629ba3cab55c8bb74193bb99114",
+      "destination": "/srv/struvocivil-approved-04b-v4/repair_layout.py",
+      "role": "runtime candidate"
+    },
+    {
+      "name": "RUNBOOK.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\RUNBOOK.md",
+      "size": 14572,
+      "sha256": "e9c13d8187ab6548ccd0ca1be3ed127ea1a6912d90012e7b228fe26755a441ac",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "schedule.expired-v3.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\schedule.expired-v3.json",
+      "size": 279,
+      "sha256": "a176003e46375d821fe2292f6edd18e012c4c40f4f90915ae3a78a5c7ce568a7",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "schedule.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\schedule.json",
+      "size": 341,
+      "sha256": "7e9bcd8b13424aca08e44e5d739d016ac520789227e479a101ef6743f4de272b",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "schedule.synthetic-test-only.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\schedule.synthetic-test-only.json",
+      "size": 288,
+      "sha256": "c07d0e6d9ded81e9e52480859f9c364a9093270c22784450c485277ea38af210",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "SHA256SUMS.original-v3",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\SHA256SUMS.original-v3",
+      "size": 2021,
+      "sha256": "4fc54e123b894c855a9f716c67dfc98da980655b2dcf4cc1cd7c30b2e0e99f24",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "SOURCE-BASELINE.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\SOURCE-BASELINE.json",
+      "size": 4394,
+      "sha256": "7383c30c45adc30313e9c8ad302f2738189bef87f4c79cfeeeb5d774bf5e3f03",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "syntax-verification-v3.json",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\syntax-verification-v3.json",
+      "size": 1609,
+      "sha256": "34e304d648233bb5c728f0a3878181a7e18229908d26e732f422bea7ba9590c3",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "test_retained_contracts.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\test_retained_contracts.py",
+      "size": 4895,
+      "sha256": "bf1524bd6f737aa69749787204983bd2d98c313f12aad2c6d7f3d85035dedc76",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "test_v2_guards.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\test_v2_guards.py",
+      "size": 18947,
+      "sha256": "981d14f660c272f56a1e38ede05342903e2795ba2033483a37a9c46083f061b4",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "test_v3_hardening.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\test_v3_hardening.py",
+      "size": 3125,
+      "sha256": "035dfbf586882ab092cee17f764eddbbdebb753c1d8f87492d7751cc3aa08726",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "test_v4_schedule.py",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\test_v4_schedule.py",
+      "size": 1360,
+      "sha256": "46c2a9e48266d67a3bb7d08d27d3067273d5ed176b1e5d79a39daec51cc0cf37",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "TRIAL-04B-READINESS-original-v3.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\TRIAL-04B-READINESS-original-v3.md",
+      "size": 7716,
+      "sha256": "25f80731edce470569a91b62fa75699a83bebf66f5c2a8bf72a44666457ff56f",
+      "destination": null,
+      "role": "local draft/evidence"
+    },
+    {
+      "name": "TRIAL-04B-READINESS.pre-v3.md",
+      "source": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-candidate-v4-manual-draft\\TRIAL-04B-READINESS.pre-v3.md",
+      "size": 11638,
+      "sha256": "b94a4510bed3956e8e9f44f3c9d4c48fefc6c1020631bdbd3570df2a96953a93",
+      "destination": null,
+      "role": "local draft/evidence"
+    }
+  ]
+}

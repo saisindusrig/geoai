@@ -4,6 +4,8 @@ import bundleAnalyzer from "@next/bundle-analyzer";
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
+const localProductionBuild = !!process.env.LOCAL_SYNTHETIC_DATA_ROOT && process.env.STRUVOCIVIL_LOCAL_PRODUCTION_BUILD === "true";
+const localRestored = /synthetic_[a-f0-9]{16}_restore_[0-9]{14}_[a-f0-9]{6}$/.test(process.env.LOCAL_SYNTHETIC_DATA_ROOT ?? "");
 
 const localPort = process.env.GEOAI_LOCAL_API_PORT ?? "8001";
 if (!/^\d{1,5}$/.test(localPort) || Number(localPort) < 1024 || Number(localPort) > 65535) {
@@ -11,7 +13,9 @@ if (!/^\d{1,5}$/.test(localPort) || Number(localPort) < 1024 || Number(localPort
 }
 
 const nextConfig: NextConfig = {
-  distDir: process.env.GEOAI_BETA_VALIDATION === "true" ? ".next-beta" : process.env.GEOAI_LOCAL_REVIEW === "true" ? ".next-phase1" : ".next",
+  distDir: localRestored ? ".next-local-restored" : localProductionBuild ? ".next-local-production" : process.env.LOCAL_SYNTHETIC_DATA_ROOT ? ".next-local-synthetic" : process.env.STRUVOCIVIL_FRESH_PREVIEW === "true" ? ".next-fresh-preview" : process.env.GEOAI_BETA_VALIDATION === "true" ? ".next-beta" : process.env.GEOAI_LOCAL_REVIEW === "true" ? ".next-phase1" : ".next",
+  ...(process.env.LOCAL_SYNTHETIC_DATA_ROOT ? { typescript: { tsconfigPath: localProductionBuild ? "tsconfig.local-production.json" : "tsconfig.local-synthetic.json" } } : {}),
+  ...(process.env.STRUVOCIVIL_FRESH_PREVIEW === "true" ? { typescript: { tsconfigPath: "tsconfig.fresh-preview.json" } } : {}),
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: [
@@ -22,7 +26,10 @@ const nextConfig: NextConfig = {
       { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
     ] }];
   },
-  env: process.env.GEOAI_LOCAL_REVIEW === "true" ? {NEXT_PUBLIC_API_URL:"/local-api"} : {},
+  env: {
+    ...(process.env.GEOAI_LOCAL_REVIEW === "true" ? {NEXT_PUBLIC_API_URL:"/local-api"} : {}),
+    ...(process.env.LOCAL_SYNTHETIC_DATA_ROOT ? {NEXT_PUBLIC_LOCAL_SYNTHETIC:"true"} : {}),
+  },
   // Local review keeps browser traffic on one origin. Backend authentication and
   // authorization still run unchanged; no user-supplied proxy destination.
   async rewrites() {

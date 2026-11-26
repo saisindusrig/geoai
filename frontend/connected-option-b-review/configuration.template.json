@@ -1,0 +1,19 @@
+{
+  "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED",
+  "execution_enabled": false,
+  "identity_verification": "MOCKED_SYNTHETIC_ONLY",
+  "isolation_reference": "MISSING",
+  "tool_manifest_reference": "MISSING",
+  "database_receipt_reference": "MISSING",
+  "database_kind": "postgresql",
+  "database_name_rule": "struvocivil_acceptance_<32 lowercase hex run ID>",
+  "namespace_rule": "new database plus reviewed schema; no existing records",
+  "guest_root_rule": "C:\\StruvoConnectedAcceptance\\<run-id>",
+  "api_origin": "http://127.0.0.1:18002",
+  "runtime_role": "NEW_NAMESPACE_RUNTIME_ONLY_NO_DDL",
+  "schema_admin_role": "SEPARATE_MIGRATION_ROLE",
+  "fixture_role": "SEPARATE_SYNTHETIC_PROVISIONER_ROLE",
+  "blocked_interfaces": ["session-neutral models", "explicit settings provider with no import-time startup", "selected actual routers constructible without global engine/default storage", "retrieval-free synthetic current selection/profile construction"],
+  "forbidden": ["SQLite", "development or legacy identity fallback", "sys.modules substitution", "app.main import before admission", "protected startup bypass", "create_all or ordinary init_db", "original data paths or host mounts", "provider/solver/generation jobs"],
+  "admission_note": "References/booleans are not approval or proof. This template cannot unblock bootstrap.proposed.py. No DSN, token, user or credential is supplied."
+}

@@ -1,0 +1,70 @@
+{
+  "selected_files": 31,
+  "unchanged_selected_files": 16,
+  "expected_application_source_changes": [
+    "backend/app/main.py",
+    "backend/app/core/config.py",
+    "backend/app/core/firebase_auth.py",
+    "backend/app/core/security.py",
+    "backend/app/core/production.py",
+    "backend/app/db/session.py",
+    "backend/app/db/init_db.py",
+    "backend/app/services/storage.py",
+    "backend/app/db/demo_seed.py",
+    "backend/app/api/routes/auth.py",
+    "backend/app/api/routes/projects.py",
+    "backend/app/services/rate_limit.py",
+    "backend/app/services/assistant/site_store.py",
+    "backend/app/services/assistant/workspace_history.py",
+    "backend/app/core/infrastructure.py"
+  ],
+  "original_and_fresh_database_hashes_unchanged": true,
+  "launchers_unchanged": true,
+  "engineering_source_hashes_unchanged": true,
+  "fresh_stores": {
+    ".fresh-local/gate2k/application.db": {
+      "tables": 62,
+      "total_rows": 0,
+      "nonempty": {}
+    },
+    ".fresh-local/gate2k/assistant-history.db": {
+      "tables": 1,
+      "total_rows": 0,
+      "nonempty": {}
+    }
+  },
+  "fresh_private_files": 0,
+  "fresh_workspace_history_present": false,
+  "python_sources_compiled_without_import_or_pyc": 22,
+  "application_files": [
+    "backend/app/core/startup_security.py",
+    "backend/app/core/config.py",
+    "backend/app/core/production.py",
+    "backend/app/core/cors.py",
+    "backend/app/core/security.py",
+    "backend/app/core/firebase_auth.py",
+    "backend/app/core/infrastructure.py",
+    "backend/app/main.py",
+    "backend/app/db/session.py",
+    "backend/app/db/init_db.py",
+    "backend/app/db/demo_seed.py",
+    "backend/app/api/routes/auth.py",
+    "backend/app/api/routes/projects.py",
+    "backend/app/services/storage.py",
+    "backend/app/services/rate_limit.py",
+    "backend/app/services/assistant/site_store.py",
+    "backend/app/services/assistant/workspace_history.py"
+  ],
+  "test_and_harness_files": [
+    "backend/startup_tests/test_startup_security.py",
+    "backend/tests/test_security_release.py",
+    "backend/tests/test_release_phase_b.py",
+    "backend/tests/test_nebius_env_precedence.py",
+    "scripts/run_gate2p_checks.py"
+  ],
+  "final_test_log": "focused-checks-repository-paths-final.log",
+  "focused_tests_passed": 217,
+  "dependency_warnings": 1,
+  "cloud_services_qualified": false,
+  "normal_runtime_changed": false
+}

@@ -1,0 +1,4 @@
+{
+ "extends":"./tsconfig.workspace-core.json",
+ "include":["vitest.setup.ts","hooks/useEditableModelEditor.ts","hooks/useEditableModelEditor.workflow.test.tsx","hooks/useWorkspaceAssistant.ts","hooks/useWorkspaceAssistant.test.tsx","hooks/useAssistantPositionPreview.ts","hooks/useAssistantPositionPreview.test.tsx","components/model-editor/AiEditReview.tsx","components/model-editor/AiEditReview.test.tsx","components/model-editor/PropertiesPanel.tsx","components/model-editor/PropertiesPanel.test.tsx","lib/ai-edit-preview.ts","components/workspace/ProposalReview.tsx","components/workspace/ProposalReview.test.tsx","components/model-editor/SupervisedPrimitiveControls.tsx","components/model-editor/SupervisedPrimitiveControls.workflow.test.tsx","components/model-editor/EditorWorkflow.test.tsx","components/ai/SiteAssistant.tsx","components/ai/SiteAssistant.test.tsx","lib/revision-comparison.test.ts","components/model-editor/EditorSaveStatus.test.tsx"]
+}

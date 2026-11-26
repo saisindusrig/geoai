@@ -1,0 +1,43 @@
+{
+  "utc": "2026-10-29T20:23:58.910072+00:00",
+  "source_checks": 45,
+  "source_failures": [],
+  "candidate_changed_from_parent": [
+    {
+      "file": "CLOUD-COMMANDS-REVIEW.md",
+      "parent_sha256": "14f8849fc8feb7c31c750d06c36c9a8c53562f2dfdc07023049b29e9425deeae",
+      "candidate_sha256": "2976f45a0c6e4ab12f10cf82522ac1145ecc97c2c6d14177b499e4302c27458d"
+    },
+    {
+      "file": "launch_bootstrap_v2.py",
+      "parent_sha256": "b4b5d5b00543a234a122cb3d5c49af00987068a49cd9cb182d711a79b0431499",
+      "candidate_sha256": "a3831a504afa1312b20548be96e75652c4b97192955c28cf4bf4e038bc2e9420"
+    },
+    {
+      "file": "MANUAL-ONLY-ADMISSION.md",
+      "parent_sha256": "8a3ffecb2fd0c47de9ee7f90c44ab748059efd208b9f2471f36f67a9bdb01884",
+      "candidate_sha256": "2c06b68d36f73e4a1d951fbd3629c3ee0bbe0232569822a77128f39e8589717f"
+    },
+    {
+      "file": "native_probe_v04b.sh",
+      "parent_sha256": "cfc10cda0b78103bf91b85bb06c731d508b4277f91280fa3686adaeb8adc211d",
+      "candidate_sha256": "80c0c3de6d91adbdd40b5fcf818da3ec2e4a768f8707bd9ae43e8050f9e348dc"
+    },
+    {
+      "file": "RUNBOOK.md",
+      "parent_sha256": "1784a1344e5cdd093abeb71aa8a06b9e814307b4f602f5ed44b60dab85ddb17f",
+      "candidate_sha256": "d8820cc8389ed750883708649df8a7093f71f4966658d14f9a2d16494d6da3ef"
+    },
+    {
+      "file": "schedule.json",
+      "parent_sha256": "3ffcd2f0e527ed85c58bb8ca13691dfe3e9ed5792446c7569add10e0bf7fe350",
+      "candidate_sha256": "3b0ff4009c5d511f878c87337da3574f694e5946d378a149d98f64e119ef1525"
+    },
+    {
+      "file": "test_v4_schedule.py",
+      "parent_sha256": "46f9344fc87766c82d2cf503fddb775ab025007ce4284c0a4d043d2e57088953",
+      "candidate_sha256": "6819d4bbae406951ff87ac1b76d39504786f125509d39468cb1c3790e7ebd4a7"
+    }
+  ],
+  "original_v4_zip_sha256": "e197ca3db406121166a65cd1cd08fb36d3da901fdfcd686871ff11632d229920"
+}

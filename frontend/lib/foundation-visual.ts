@@ -1,11 +1,12 @@
 /** Saved numerical evidence -> temporary ENU display geometry. No solver or model writes. */
+import type {FlexureEvidence} from '@/components/model-editor/ISFlexureEvidence';
 export const FOUNDATION_MODES = [
   ['loads','Loads and reactions'],['soil','Soil pressure and settlement'],['bending','Bending moments'],
   ['one-way','One-way shear'],['punching','Punching shear'],['reinforcement','Reinforcement and anchorage'],['alternatives','Foundation alternatives'],
 ] as const;
 export type FoundationMode=typeof FOUNDATION_MODES[number][0];
 export type FoundationCheck={status:string;demand?:number;resistance?:number;unit?:string;reason?:string;ratio?:number;required_mm?:number;available_mm?:number};
-export type FoundationLayer={direction:string;effective_depth_mm:number;steel_area_mm2:number;bar_diameter_mm:number;bar_count:number;spacing_mm:number;clear_spacing_mm:number;one_way_section_from_center_mm:number;one_way_demand_kn:number;flexure:FoundationCheck;one_way:FoundationCheck;development:FoundationCheck;nominal:{nominal_moment_knm?:number;status?:string}};
+export type FoundationLayer={direction:string;effective_depth_mm:number;steel_area_mm2:number;bar_diameter_mm:number;bar_count:number;spacing_mm:number;clear_spacing_mm:number;one_way_section_from_center_mm:number;one_way_demand_kn:number;flexure:FoundationCheck;flexure_evidence?:FlexureEvidence;one_way:FoundationCheck;development:FoundationCheck;nominal:{nominal_moment_knm?:number;status?:string}};
 export type FoundationData={geometry:{footing_id:string;column_id:string;center_east_north_m:number[];footing_size_m:number[];column_size_m:number[];column_face_up_m:number;bearing_up_m:number};actions:{service_column_kn:number;service_footing_weight_kn:number;service_gross_soil_kn:number;factored_column_kn:number;factored_net_pressure_kpa:number};contact:{pmin_pa:number;pmax_pa:number;delta_down_m:number;pressure_samples?:{x_m:number;p_pa:number;down_m:number}[]};factored_bending:{faces:{face:string;projection_m:number;full_cut_moment_knm:number;diagram:{distance_from_face_m:number;moment_knm_per_m:number}[]}[]};rc:{layers:FoundationLayer[];punching:FoundationCheck&{effective_depth_mm:number;perimeter_mm:number;demand_kn:number};quantities:{concrete_gross_m3:number;steel_mass_kg:number}};limitations:string[]};
 export type FoundationAlternative={width_m:number;thickness_m:number;additional_bars_each_direction?:number;status?:string;reason?:string;factored_moment_knm?:number;settlement_mm?:number;punching?:FoundationCheck;layers?:FoundationLayer[];quantities?:{concrete_gross_m3:number;steel_mass_kg:number}};
 type Point=number[];

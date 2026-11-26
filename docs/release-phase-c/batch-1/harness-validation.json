@@ -1,0 +1,93 @@
+{
+  "suites": [
+    {
+      "suite": "native-files",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "PrivateLocal",
+        "strace injection",
+        "trusted 0700 paths"
+      ],
+      "timeouts": "90s per syscall worker"
+    },
+    {
+      "suite": "migration-chain",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "PostgreSQL17.11",
+        "PostGIS3.6.4 + postgis_raster",
+        "Alembic"
+      ],
+      "timeouts": "180s migration child"
+    },
+    {
+      "suite": "postgres-domain",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "genuine SQL",
+        "pyproj/PROJ",
+        "NumPy"
+      ],
+      "timeouts": "90s helper child; SQL connect 3s"
+    },
+    {
+      "suite": "postgres-roles",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "distinct restricted SQL roles",
+        "original recovery schema"
+      ],
+      "timeouts": "SQL connect 3s"
+    },
+    {
+      "suite": "application-http",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "FastAPI TestClient",
+        "native PrivateLocal",
+        "ReportLab/trimesh"
+      ],
+      "timeouts": "in-process; owned cleanup finally"
+    },
+    {
+      "suite": "process-recovery",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "owned SIGKILL children",
+        "private markers",
+        "fresh interpreter"
+      ],
+      "timeouts": "90s marker/worker, 15s kill, actual301s lease"
+    },
+    {
+      "suite": "redis-runtime",
+      "syntax": "PASS",
+      "execution": "PENDING_LINUX",
+      "dependencies": [
+        "Redis7.4.8 TLS/AOF",
+        "real SQL admission",
+        "ephemeral CA"
+      ],
+      "timeouts": "three real ~3600s intervals, bounded socket3s"
+    }
+  ],
+  "minimum_runtime_seconds": 11101,
+  "global_watchdog": "External operator deadline required; cleanup uses owned child handles only",
+  "source": "Static inspection plus preparation tests; no Linux runtime acceptance",
+  "suite_alarms_seconds": {
+    "native-files": 300,
+    "migration-chain": 300,
+    "postgres-domain": 300,
+    "postgres-roles": 180,
+    "application-http": 300,
+    "process-recovery": 900,
+    "redis-runtime": 12000
+  },
+  "sigterm_cleanup": "Handler enters owned-child cleanup finally; SIGKILL of parent cannot be handled"
+}

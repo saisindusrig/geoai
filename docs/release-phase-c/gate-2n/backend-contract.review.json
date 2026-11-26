@@ -1,0 +1,23 @@
+{
+  "status": "INACTIVE_REVIEW_ONLY_NOT_ENV_OR_LAUNCHER",
+  "startup_admission": "BLOCKED",
+  "firebase_auth_enabled": false,
+  "firebase_project_id": "struvocivil-918c9",
+  "backend_adc": "ADC_IDENTITY_NOT_QUALIFIED",
+  "auth_require_jwt": true,
+  "legacy_authentication_allowed": false,
+  "database_fallback_allowed": false,
+  "automatic_seeding_allowed": false,
+  "normal_environment_files_loaded": false,
+  "inference_allowed": false,
+  "solver_execution_allowed": false,
+  "application_database_backend_required": "postgresql+psycopg2",
+  "postgis_required": true,
+  "application_database_url": null,
+  "private_object_storage": null,
+  "credential_source": null,
+  "runtime_identity": null,
+  "data_root": "D:\\layout project\\.fresh-local\\gate2k",
+  "assistant_history_database": "D:\\layout project\\.fresh-local\\gate2k\\assistant-history.db",
+  "private_storage": "D:\\layout project\\.fresh-local\\gate2k\\private-files"
+}

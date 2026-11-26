@@ -14,7 +14,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "text-card-foreground bg-card/90 transition-colors duration-200 hover:border-primary/45",
+        "text-card-foreground bg-card transition-colors duration-[180ms] hover:border-primary/45",
         float ? "panel-elevated" : "panel",
         glow && "border-primary/40",
         className,
@@ -26,12 +26,12 @@ export function Card({
 }
 
 export function CardHeader({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("flex flex-col gap-1 p-5 pb-2", className)}>{children}</div>;
+  return <div className={cn("flex flex-col gap-1 p-6 pb-2", className)}>{children}</div>;
 }
 
 export function CardTitle({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <h3 className={cn("font-semibold text-[15px] tracking-[-0.02em] text-foreground", className)}>
+    <h3 className={cn("font-semibold text-[17px] tracking-[-0.02em] text-foreground", className)}>
       {children}
     </h3>
   );
@@ -42,5 +42,5 @@ export function CardDescription({ className, children }: { className?: string; c
 }
 
 export function CardContent({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("p-5 pt-2", className)}>{children}</div>;
+  return <div className={cn("p-6 pt-2", className)}>{children}</div>;
 }

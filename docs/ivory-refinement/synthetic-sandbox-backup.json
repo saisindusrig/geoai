@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "draft": {
+    "name": "Local 3D Sandbox",
+    "projectType": "flyover",
+    "crossing": "road",
+    "start": {
+      "lat": 12.971598,
+      "lng": 77.594566
+    },
+    "end": {
+      "lat": 12.97321,
+      "lng": 77.60212
+    },
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+  },
+  "document": {
+    "schema_version": 1,
+    "project_id": 999999,
+    "scenario_id": 0,
+    "project_type": "flyover",
+    "units": "metric",
+    "origin": {
+      "lng": 77.598343,
+      "lat": 12.972404,
+      "elevation_m": 0,
+      "heading_deg": 0
+    },
+    "generator_parameters": {},
+    "components": [
+      {
+        "id": "528e0cae-69a1-448b-98f3-1e1425df6c32",
+        "parent_id": null,
+        "name": "column 1",
+        "category": "column",
+        "visible": true,
+        "locked": false,
+        "geometry": {
+          "kind": "box",
+          "size": [
+            0.8,
+            0.4,
+            3
+          ]
+        },
+        "transform": {
+          "position": [
+            -5,
+            -2.5,
+            1.5
+          ],
+          "rotation_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "material": {
+          "name": "Conceptual component",
+          "color": "#60A5FA",
+          "roughness": 0.75,
+          "metalness": 0
+        },
+        "quantity": {
+          "included": true
+        }
+      }
+    ],
+    "metadata": {
+      "source": "local_sandbox",
+      "frame": "local_enu_meters"
+    }
+  },
+  "view": "grid",
+  "savedAt": "2026-10-27T08:58:56.548Z"
+}

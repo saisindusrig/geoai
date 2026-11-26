@@ -1,0 +1,128 @@
+{
+  "time_utc": "2026-10-29T09:49:23.660238+00:00",
+  "platform": "win32",
+  "results": [
+    {
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-apt-security-repair",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "test_acl_least_privilege (test_repair_layout.RepairContracts.test_acl_least_privilege) ... ok\ntest_archived_signed_sources_legitimate_control (test_repair_layout.RepairContracts.test_archived_signed_sources_legitimate_control) ... ok\ntest_create_repeat_tamper_and_interruption_mocked_posix (test_repair_layout.RepairContracts.test_create_repeat_tamper_and_interruption_mocked_posix) ... ok\ntest_exit_zero_root_fallback_is_rejected (test_repair_layout.RepairContracts.test_exit_zero_root_fallback_is_rejected) ... ok\ntest_explicit_real_status_and_no_host_sources (test_repair_layout.RepairContracts.test_explicit_real_status_and_no_host_sources) ... ok\ntest_external_or_insecure_sources_rejected (test_repair_layout.RepairContracts.test_external_or_insecure_sources_rejected) ... ok\ntest_inventory_bad_hash (test_repair_layout.RepairContracts.test_inventory_bad_hash) ... ok\ntest_inventory_coverage (test_repair_layout.RepairContracts.test_inventory_coverage) ... ok\ntest_optimized_validation (test_repair_layout.RepairContracts.test_optimized_validation) ... ok\ntest_pins_and_timesyncd_not_requested (test_repair_layout.RepairContracts.test_pins_and_timesyncd_not_requested) ... ok\ntest_subprocess_failure_propagates (test_repair_layout.RepairContracts.test_subprocess_failure_propagates) ... ok\ntest_symlink_and_special_file_rejected_mock (test_repair_layout.RepairContracts.test_symlink_and_special_file_rejected_mock) ... ok\ntest_unexpected_paths (test_repair_layout.RepairContracts.test_unexpected_paths) ... ok\ntest_untrusted_ownership_rejected_mock (test_repair_layout.RepairContracts.test_untrusted_ownership_rejected_mock) ... ok\ntest_windows_cannot_apply (test_repair_layout.RepairContracts.test_windows_cannot_apply) ... ok\n\n----------------------------------------------------------------------\nRan 15 tests in 0.739s\n\nOK\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-apt-security-repair",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "test_acl_least_privilege (test_repair_layout.RepairContracts.test_acl_least_privilege) ... ok\ntest_archived_signed_sources_legitimate_control (test_repair_layout.RepairContracts.test_archived_signed_sources_legitimate_control) ... ok\ntest_create_repeat_tamper_and_interruption_mocked_posix (test_repair_layout.RepairContracts.test_create_repeat_tamper_and_interruption_mocked_posix) ... ok\ntest_exit_zero_root_fallback_is_rejected (test_repair_layout.RepairContracts.test_exit_zero_root_fallback_is_rejected) ... ok\ntest_explicit_real_status_and_no_host_sources (test_repair_layout.RepairContracts.test_explicit_real_status_and_no_host_sources) ... ok\ntest_external_or_insecure_sources_rejected (test_repair_layout.RepairContracts.test_external_or_insecure_sources_rejected) ... ok\ntest_inventory_bad_hash (test_repair_layout.RepairContracts.test_inventory_bad_hash) ... ok\ntest_inventory_coverage (test_repair_layout.RepairContracts.test_inventory_coverage) ... ok\ntest_optimized_validation (test_repair_layout.RepairContracts.test_optimized_validation) ... ok\ntest_pins_and_timesyncd_not_requested (test_repair_layout.RepairContracts.test_pins_and_timesyncd_not_requested) ... ok\ntest_subprocess_failure_propagates (test_repair_layout.RepairContracts.test_subprocess_failure_propagates) ... ok\ntest_symlink_and_special_file_rejected_mock (test_repair_layout.RepairContracts.test_symlink_and_special_file_rejected_mock) ... ok\ntest_unexpected_paths (test_repair_layout.RepairContracts.test_unexpected_paths) ... ok\ntest_untrusted_ownership_rejected_mock (test_repair_layout.RepairContracts.test_untrusted_ownership_rejected_mock) ... ok\ntest_windows_cannot_apply (test_repair_layout.RepairContracts.test_windows_cannot_apply) ... ok\n\n----------------------------------------------------------------------\nRan 15 tests in 0.718s\n\nOK\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-installation-rehearsal",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "test_copy_patch_and_original_preservation (test_patch_verifier.TestVerifierOverlay.test_copy_patch_and_original_preservation) ... ok\ntest_install_config_binds_real_status_and_local_sources (test_patch_verifier.TestVerifierOverlay.test_install_config_binds_real_status_and_local_sources) ... ok\ntest_mismatch_fails_without_touching_file (test_patch_verifier.TestVerifierOverlay.test_mismatch_fails_without_touching_file) ... ok\ntest_optimized_python_rejects_invalid_package (test_patch_verifier.TestVerifierOverlay.test_optimized_python_rejects_invalid_package) ... ok\ntest_original_pin_and_single_change (test_patch_verifier.TestVerifierOverlay.test_original_pin_and_single_change) ... ok\ntest_private_temp_and_failure_propagation_with_synthetic_package (test_patch_verifier.TestVerifierOverlay.test_private_temp_and_failure_propagation_with_synthetic_package) ... ok\ntest_unsafe_temp_and_failed_patching (test_patch_verifier.TestVerifierOverlay.test_unsafe_temp_and_failed_patching) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.800s\n\nOK\n"
+    },
+    {
+      "command": [
+        "C:\\Program Files\\Python313\\python.exe",
+        "-O",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs\\release-phase-c\\batch-2-installation-rehearsal",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "test_copy_patch_and_original_preservation (test_patch_verifier.TestVerifierOverlay.test_copy_patch_and_original_preservation) ... ok\ntest_install_config_binds_real_status_and_local_sources (test_patch_verifier.TestVerifierOverlay.test_install_config_binds_real_status_and_local_sources) ... ok\ntest_mismatch_fails_without_touching_file (test_patch_verifier.TestVerifierOverlay.test_mismatch_fails_without_touching_file) ... ok\ntest_optimized_python_rejects_invalid_package (test_patch_verifier.TestVerifierOverlay.test_optimized_python_rejects_invalid_package) ... ok\ntest_original_pin_and_single_change (test_patch_verifier.TestVerifierOverlay.test_original_pin_and_single_change) ... ok\ntest_private_temp_and_failure_propagation_with_synthetic_package (test_patch_verifier.TestVerifierOverlay.test_private_temp_and_failure_propagation_with_synthetic_package) ... ok\ntest_unsafe_temp_and_failed_patching (test_patch_verifier.TestVerifierOverlay.test_unsafe_temp_and_failed_patching) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.749s\n\nOK\n"
+    }
+  ],
+  "integrity": [
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\RESULTS.md",
+      "size": 16274,
+      "sha256": "f18ab777f99b0a4fcf67ebc52309a6f2e3bfb6eeb2dba43f6b9b4eedbf9f9742",
+      "match": true
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\INSTALL-DESIGN.md",
+      "size": 9439,
+      "sha256": "87f5c821e3484efebba4e707b70656f8e99bf29836e592ffb3c98b4b9eca7d7c",
+      "match": true
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\patch_verifier.py",
+      "size": 4569,
+      "sha256": "a84bdfffdf4432110af19ac8e51cd74a3ff2ea19d24b4d7f6c3496c896edf5b1",
+      "match": true
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\build_install_config.py",
+      "size": 3251,
+      "sha256": "55e201e8f7784f9cabe4c9b3f243f52108637088ed4b977b16f0e26142848ab8",
+      "match": true
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\test_patch_verifier.py",
+      "size": 8135,
+      "sha256": "9e5aec2a4a0338c9ed6c23c15031c5f3c7018f98f14998afd47d8747770aa2e9",
+      "match": true
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-installation-rehearsal\\SHA256SUMS",
+      "size": 429,
+      "sha256": "f46ec63e45a974c04a97c82317ef0b89d3bb556165ebefaef1c4260b5530173f"
+    },
+    {
+      "path": "docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+      "size": 743219200,
+      "sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c"
+    },
+    {
+      "path": "C:\\Users\\ADMIN\\Downloads\\recovery-vm-evidence-20261029-IST.tar.gz",
+      "size": 14929,
+      "sha256": "1d40df8fadccb3a3d75d83ebc8bed74e491068792c9da3c5542b0a03001a6bd2"
+    }
+  ],
+  "python": "3.13.6 (tags/v3.13.6:4e66535, Aug  6 2025, 14:36:00) [MSC v.1944 64 bit (AMD64)]",
+  "syntax_compile": "PASS; in-memory compile of all new Python scripts",
+  "development_limitations": [
+    "Actual Windows synthetic hardlink creation was denied by sandbox (WinError5); no bypass attempted. Hardlink-count rejection uses mocked metadata; native acceptance pending."
+  ]
+}

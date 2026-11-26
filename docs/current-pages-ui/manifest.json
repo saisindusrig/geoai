@@ -1,0 +1,196 @@
+{
+  "captured_on": "2026-10-27",
+  "capture_type": "Desktop viewport screenshots",
+  "project": "Demo Flyover (Bengaluru), id 5",
+  "pages": [
+    {
+      "title": "Home",
+      "route": "/",
+      "image": "01-home.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Dashboard",
+      "route": "/dashboard",
+      "image": "02-dashboard.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "New project",
+      "route": "/projects/new",
+      "image": "03-new-project.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Login",
+      "route": "/login",
+      "image": "04-login.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Privacy",
+      "route": "/privacy",
+      "image": "05-privacy.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Settings",
+      "route": "/settings",
+      "image": "06-settings.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "API keys / Provider status",
+      "route": "/settings/api-keys",
+      "image": "07-api-keys.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Diagnostics",
+      "route": "/diagnostics",
+      "image": "08-diagnostics.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Admin / Audit",
+      "route": "/admin/audit",
+      "image": "09-admin-audit.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Admin / Rates",
+      "route": "/admin/rates",
+      "image": "10-admin-rates.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Admin / Templates",
+      "route": "/admin/templates",
+      "image": "11-admin-templates.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "Admin / Usage",
+      "route": "/admin/usage",
+      "image": "12-admin-usage.jpg",
+      "dimensions": {
+        "width": 1274,
+        "height": 720
+      }
+    },
+    {
+      "title": "3D workspace",
+      "route": "/projects/5/workspace",
+      "image": "13-workspace.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Project map",
+      "route": "/projects/5/map",
+      "image": "14-project-map.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "3D model viewer",
+      "route": "/projects/5/model",
+      "image": "15-project-model.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Site analysis",
+      "route": "/projects/5/analysis",
+      "image": "16-project-analysis.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Material estimate / BOQ",
+      "route": "/projects/5/estimate",
+      "image": "17-project-estimate.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Cost analysis",
+      "route": "/projects/5/cost",
+      "image": "18-project-cost.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Construction timeline",
+      "route": "/projects/5/timeline",
+      "image": "19-project-timeline.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Scenario comparison",
+      "route": "/projects/5/scenarios",
+      "image": "20-project-scenarios.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    },
+    {
+      "title": "Reports / Export",
+      "route": "/projects/5/report",
+      "image": "21-project-report.jpg",
+      "dimensions": {
+        "width": 1434,
+        "height": 900
+      }
+    }
+  ]
+}

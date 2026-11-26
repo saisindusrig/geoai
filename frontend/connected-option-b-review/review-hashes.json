@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED",
+  "files": [
+    {
+      "path": "bootstrap.proposed.py",
+      "bytes": 2220,
+      "sha256": "0403b7fd25c708a14ba01d44386d25e3d05e4cb8c15fdfa0595e09a64a369f8f",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "identity.proposed.py",
+      "bytes": 2240,
+      "sha256": "9e9fefd1df2b06ac87e84b79d6079ef51751541e8e2f176b64d5ee6ebbcfcafe",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "configuration.template.json",
+      "bytes": 1429,
+      "sha256": "379b0197edd4bf510aa1f2a89b93c995a0fbedcad83e0eccd1b5f5b01a138964",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "provisioner.contract.json",
+      "bytes": 2907,
+      "sha256": "c8b7f5765c9b6e51be445951ef8325098c80ed14c0c3e44dabe9c31f952a11d8",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "playwright.proposed.config.ts",
+      "bytes": 598,
+      "sha256": "484ae928d7147686b7d7547286a970418b6ad11d63e5aa74a899d65d39e68e88",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "http-lane.proposed.ts",
+      "bytes": 12224,
+      "sha256": "8326b58db0a798c05658109256f0fb2755fcc8fa297fcd74989ed42ec541a91a",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "tsconfig.json",
+      "bytes": 234,
+      "sha256": "504ac02a3c6826e4af1adc24b7f7cd7b3ac947be179265f675b0261c309c56f7",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "static_review.py",
+      "bytes": 3327,
+      "sha256": "3c0d90c0367bce7244ada2fbd18dee9d97bf864bf507858ca71c768a96ab8339",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    },
+    {
+      "path": "PROPOSAL.md",
+      "bytes": 20716,
+      "sha256": "032d8ec681d0daa9b6c4c6f7a71f19ba217037bfd1bbb3ba45cf74cd8755e489",
+      "status": "TEST COMPOSITION PROPOSED — NOT EXECUTED — NOT QUALIFIED"
+    }
+  ],
+  "purpose": "New source-review identities only; no transfer, runtime or independent acceptance",
+  "self_hash_omitted": true
+}

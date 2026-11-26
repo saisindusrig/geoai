@@ -100,6 +100,8 @@ def _geometry_identity(definition):
 
 def execute_review(db, *, project_id, user_id, version_id, store=None, compiler=None):
     require_cad(db, project_id, user_id)
+    from app.services.private_publication import post_commit_coordinator
+    publication=post_commit_coordinator(db,user_id,project_id)
     store = store or PrivateStore()
     lock_project(db, project_id)
     row, snapshot = _snapshot(db, project_id, version_id, store)
@@ -111,6 +113,9 @@ def execute_review(db, *, project_id, user_id, version_id, store=None, compiler=
         for compiled in manifest.results:
             for artifact in (compiled.brep, compiled.mesh):
                 retrieve(db, user_id=user_id, project_id=project_id, catalog_id=done.metadata_json["catalogId"], artifact_hash=artifact.sha256, store=store)
+        from app.services.private_publication import require_generated_ready
+        require_generated_ready(db,user_id,project_id,done.metadata_json['result']['scenarioId'],done.model_revision_id,
+                                publication.store if publication else None)
         return deepcopy(done.metadata_json["result"])
     geometry = Geometry.model_validate(snapshot["geometry"])
     view = ProposalService().assert_build_current(db, project_id, version_id, str(geometry.source.revision_id))
@@ -163,6 +168,9 @@ def execute_review(db, *, project_id, user_id, version_id, store=None, compiler=
         if winner:
             response = deepcopy(winner.metadata_json["result"])
             db.rollback()
+            from app.services.private_publication import require_generated_ready
+            require_generated_ready(db,user_id,project_id,response['scenarioId'],response['modelRevisionId'],
+                                    publication.store if publication else None)
             return response
         ProposalService().assert_build_current(db, project_id, version_id, str(source))
         results = [cached[d.component_id] for d in geometry.definitions]
@@ -173,7 +181,7 @@ def execute_review(db, *, project_id, user_id, version_id, store=None, compiler=
             proposal_id=version_id, snapshot_hash=digest(snapshot))
         from app.api.routes.model_revisions import persist_revision, RevisionCreate
         result = persist_revision(project_id, base.design_scenario_id, RevisionCreate(base_revision_id=source,
-            document=document, source="import"), db, db.get(User, user_id), commit=False, cad_publication=True,
+            document=document, source="import"), db, db.get(User, user_id), commit=False, cad_publication=True, publication=publication,
             lineage_updates={c["id"]: c["metadata"] for c in document["components"] if c.get("metadata", {}).get("cadProposalVersionId") == version_id})
         revision_id = result["id"]
         catalog.model_revision_id = revision_id
@@ -195,7 +203,9 @@ def execute_review(db, *, project_id, user_id, version_id, store=None, compiler=
             file_url="cad-private:" + catalog.metadata_json["manifestHash"],
             metadata_json={"proposalVersionId": version_id, "catalogId": catalog.id, "result": response}))
         ProposalService().transition(db, project_id, version_id, "BUILT")
+        if publication:publication.prepare()
         db.commit()
+        if publication:publication.finish()
         return response
     except Exception:
         db.rollback()

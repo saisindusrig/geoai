@@ -1,0 +1,12 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const ts=require('../../../frontend/node_modules/typescript');
+const source=fs.readFileSync('frontend/lib/firebase-auth.ts','utf8');
+const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const exportsObject={};let imports=0;
+vm.runInNewContext(code,{exports:exportsObject,AbortController,process:{env:{}},require:()=>{imports++;throw Error('SDK import forbidden')},console});
+const config={mode:'fresh_preview',password_login_allowed:false,registration_allowed:false,firebase_project_id:'struvocivil-918c9',firebase:{enabled:false,ready:false,code:'INACTIVE',message:'Preview'}};
+(async()=>{const b=exportsObject;assert.equal(b.isAuthConfiguration(config),true);assert.equal(b.isAuthConfiguration({...config,password_login_allowed:true}),false);assert.equal(b.isAuthConfiguration({...config,firebase:{...config.firebase,enabled:true}}),false);
+await b.prepareFirebase(config);assert.equal(b.freshPreviewMode(),true);assert.equal(b.firebaseMode(),true);assert.equal(b.firebaseSignedIn(),false);assert.equal(b.passwordSignInAllowed(config),false);assert.equal(b.firebaseSignInAllowed(config),false);assert.equal(imports,0);
+await assert.rejects(b.firebaseIdToken(),/unavailable/);assert.match(b.signInPreparation(config),/authentication disabled/);
+fs.writeFileSync('docs/release-phase-c/gate-2m/frontend-mode-check.json',JSON.stringify({freshModeValidated:true,legacyIdentityUnavailable:true,sdkImports:imports,realFirebase:false},null,2));
+})().catch(error=>{console.error(error);process.exitCode=1});

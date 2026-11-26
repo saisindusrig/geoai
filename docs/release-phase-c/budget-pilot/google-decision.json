@@ -1,0 +1,79 @@
+{
+  "status": "BLOCKED for deployment and 2000INR always-on post-credit target",
+  "date": "2026-10-28 Asia/Calcutta",
+  "region": "asia-south1",
+  "price_evidence": "Official pricing HTML embedded data tables parsed as JSON, matched Mumbai region labels; no page scripts executed",
+  "rates_usd": {
+    "pd_balanced_gib_month": 0.12,
+    "sql_enterprise_vcpu_per_hour": 0.0496,
+    "sql_enterprise_ram_gib_hour": 0.0084,
+    "redis_standard_m1_gib_hour": 0.11,
+    "sql_ssd_gib_month": 0.204,
+    "redis_basic_m1_gib_hour": 0.063,
+    "e2_medium_per_hour": 0.04024218,
+    "gcs_standard_gib_month": 0.02,
+    "sql_g1_small_per_hour": 0.042,
+    "external_ipv4_hour": 0.005,
+    "sql_backup_used_gib_month": 0.096
+  },
+  "assumptions": {
+    "domain_trial": "48/730 of allowance for comparison only; annual purchase cash is extra upfront unless existing domain is used",
+    "hours_trial": 48,
+    "gst_percent": 18,
+    "egress_ops_reserve_usd": {
+      "trial_operations": 0.05,
+      "month_operations": 0.5,
+      "month_network": 2.5,
+      "trial_network": 0.25
+    },
+    "secret_logging": "0 only within remaining applicable no-cost allowances; existing account consumption not inspected",
+    "auth": "2-5 non-SMS Firebase users assumed within no-cost quota; real identity integration still unqualified",
+    "fx": "planning conversion, not a binding INR SKU quote",
+    "hours_month": 730,
+    "inr_per_usd": 95,
+    "trial_credits": "Owner-reported Blaze; eligibility, remaining credit, scope and expiry NOT verified; no automatic new credit or tax offset assumed",
+    "domain_monthly_allowance_inr": 120
+  },
+  "compute_engine": {
+    "description": "Existing prebuilt Linux x64 app on one e2-medium,40GiB balanced PD, self-hosted PostgreSQL/PostGIS and Redis AOF/noeviction, private files,40GiB encrypted GCS backup; TLS/Access tunnel no paid load balancer; external IPv4 with deny-ingress firewall and reviewed operator access",
+    "monthly_inr_with_tax_domain": 4808.78,
+    "limitations": "4GB RAM/2 shared vCPU needs measured Linux peak PDF/backup acceptance; do not build on VPS or run solvers. Single failure domain. Attached service-account keyless Firebase boundary requires qualification; existing managed Cloud Run mode cannot be reused blindly.",
+    "trial_inr_with_tax_domain": 327.71,
+    "monthly_usd_before_tax": 41.8267914,
+    "trial_usd_before_tax": 2.8529945030136985
+  },
+  "cloud_run": {
+    "description": "Two scale-to-zero services, direct IAP HTTPS without paid load balancer, private Cloud SQL/PostGIS g1-small candidate1.7GiB/10GiB SSD,10GiB backup used; private GCS5GiB artifacts+40GiB encrypted backup;1GiB Standard Redis RDB/HA candidate",
+    "monthly_inr_with_tax_domain": 13690.83,
+    "limitations": "g1-small is a price candidate, not a proven minimum; shared-core SQL lacks SLA. A 1vCPU/3.75GiB SQL candidate adds about3200INR/month. Memorystore Redis has RDB, not AOF: recovery epoch/quarantine and durable counter reconstruction remain unqualified; HA alone is insufficient. No in-memory substitute. Scale-to-zero must not lose background work.",
+    "allowances": "Cloud Run3USD/month and0.20USD/trial, registry0.20USD/month; Direct VPC private-ranges networking, no paid connector/NAT/LB assumed. Actual quotas, network charges, routes and service-to-service IAM need qualification.",
+    "trial_inr_with_tax_domain": 912.04,
+    "monthly_usd_before_tax": 121.06,
+    "trial_usd_before_tax": 8.06558904109589
+  },
+  "required_approvals": [
+    "Read-only owner confirmation of billing currency, credit balance/expiry and existing commitments; no credentials in chat",
+    "Choose VM48h trial only or raise730h budget; approve total trial spend and retained-resource costs separately",
+    "Approve exact fresh project/namespace, Mumbai zone, data scope, named operator and IAM principal grants",
+    "Qualify real application identities/UID links and keyless verifier, HTTPS invite ingress, private storage and persistent limiter; no development-mode bypass",
+    "Admit Linux release artifacts and resource limits; qualify coordinated encrypted cloud backup/restore and rollback",
+    "Separate explicit resource/API/network/deployment/Firebase activation authority after all blockers cleared"
+  ],
+  "post_credit": "Neither candidate meets2000INR/730h. VM estimate about4809INR/month before extra reserve; cloud-managed about13691INR. Stop/retention plan must be approved before credit expiry. Disk, GCS retention, Redis/SQL and reserved IP can keep billing after app stops. Alerts are not spending caps.",
+  "sources": [
+    "https://cloud.google.com/products/compute/pricing/general-purpose?hl=en",
+    "https://cloud.google.com/compute/disks-image-pricing",
+    "https://cloud.google.com/sql/pricing",
+    "https://cloud.google.com/memorystore/docs/redis/pricing",
+    "https://cloud.google.com/storage/pricing",
+    "https://cloud.google.com/vpc/pricing",
+    "https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run",
+    "https://docs.cloud.google.com/memorystore/docs/redis/memorystore-for-redis-overview",
+    "https://docs.cloud.google.com/billing/docs/resources/vat-overview",
+    "https://docs.cloud.google.com/free/docs/free-cloud-features"
+  ],
+  "activation_authorized": false,
+  "solver": "OFF",
+  "paid_ai": "OFF",
+  "live_firebase": "OFF"
+}

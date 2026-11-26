@@ -2,15 +2,19 @@
 
 Separate operational store: never migrates or writes engineering databases.
 SQLite transactions serialize reservations across local workers; restart retains
-unknown-cost reservations. A killed request's lease expires after five minutes.
+unknown-cost reservations. Protected mode dispatches to the SQL backend only
+after independent startup/recovery qualification; no old records are imported.
+A killed request's lease expires after five minutes.
 """
 import json
 import sqlite3
 import time
+from functools import wraps
 from contextlib import contextmanager
 from decimal import Decimal,ROUND_CEILING
 from fastapi import HTTPException
 from app.core.config import settings
+from app.core.startup_security import enforce_qualified_dependencies
 
 
 def _money(*values):
@@ -20,6 +24,7 @@ def _money(*values):
 
 @contextmanager
 def connection():
+    enforce_qualified_dependencies(settings)
     db = sqlite3.connect(settings.ASSISTANT_HISTORY_DB, timeout=5)
     db.row_factory = sqlite3.Row
     try:
@@ -146,3 +151,16 @@ def settle(owner,task_id,index,usage,task,*,not_sent=False):
         task['accounted_tokens']=total_tokens
         db.execute('UPDATE tasks SET reserved=?,tokens=?,payload=? WHERE id=? AND owner=?',
                    (total_cost,total_tokens,json.dumps(task),task_id,owner))
+
+def _protected_backend(name,local):
+    @wraps(local)
+    def dispatch(*args,**kwargs):
+        from app.core.startup_security import is_secure_environment
+        if is_secure_environment(settings.ENVIRONMENT):
+            from app.services.sql_recovery import runtime_store
+            return getattr(runtime_store(),name)(*args,**kwargs)
+        return local(*args,**kwargs)
+    return dispatch
+
+for _name in ('history','snapshot','reserve','reserve_next','settle','finish'):
+    globals()[_name]=_protected_backend(_name,globals()[_name])

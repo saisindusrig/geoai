@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import EstimatePage from './page';
+const m=vi.hoisted(()=>({project:31,scenario:1,get:vi.fn(),put:vi.fn(),select:vi.fn(),toast:vi.fn()}));
+vi.mock('next/navigation',()=>({useParams:()=>({id:String(m.project)})}));
+vi.mock('@/hooks/useProjectData',()=>({useProjectData:()=>({project:{id:m.project},scenario:{id:m.scenario},scenarios:[{id:1,name:'SYNTHETIC A',status:'completed'},{id:2,name:'SYNTHETIC B',status:'completed'}],scenarioSummaries:[{scenario_id:1},{scenario_id:2}],selectScenario:m.select,summaryStats:{},loading:false,load:vi.fn()})}));
+vi.mock('@/lib/api',()=>({api:{getOptional:m.get,put:m.put}}));
+vi.mock('@/lib/toast',()=>({toast:m.toast}));
+vi.mock('@/components/project-results/ProjectResultShell',()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
+vi.mock('@/components/ui/download-button',()=>({DownloadButton:({path,children,disabled}:{path:string;children:React.ReactNode;disabled:boolean})=><button disabled={disabled} data-path={path}>{children}</button>}));
+const row={item_code:'SYNTHETIC',item_name:'SYNTHETIC planning row',category:'structure',unit:'m3',quantity:2,rate:25,amount:50};
+const estimate=(id=1,scenario=1)=>({id,design_scenario_id:scenario,line_items:[{...row}],total_cost_estimate:58,concrete_m3:0,cement_bags:0,steel_kg:0,excavation_m3:0});
+beforeEach(()=>{vi.clearAllMocks();m.project=31;m.scenario=1;m.get.mockResolvedValue(estimate());m.select.mockResolvedValue(true)});afterEach(()=>{cleanup();vi.restoreAllMocks()});
+const quantity=()=>screen.getByLabelText('Quantity · SYNTHETIC planning row (m3)');
+it('does not silently turn a cleared numeric draft into zero or permit Save',async()=>{
+ render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:''}});fireEvent.blur(quantity());
+ expect(quantity()).toHaveAttribute('aria-invalid','true');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeDisabled();expect(m.put).not.toHaveBeenCalled();
+ fireEvent.keyDown(quantity(),{key:'Escape'});expect(quantity()).toHaveValue('2');expect(screen.queryByRole('button',{name:'Save BOQ'})).toBeNull();
+});
+it('saves only confirmed rows and exports only the saved selected scenario',async()=>{
+ m.put.mockImplementation((_p:string,body:{line_items:typeof row[]})=>Promise.resolve({...estimate(),line_items:body.line_items}));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');
+ fireEvent.change(quantity(),{target:{value:'3.5'}});expect(screen.getByRole('button',{name:'Export saved CSV'})).toBeDisabled();fireEvent.blur(quantity());fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));
+ await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('BOQ saved',{variant:'success'}));expect(m.put).toHaveBeenCalledWith('/api/projects/31/estimates/1/line-items',{line_items:[{...row,quantity:3.5,amount:0}]});
+ expect(screen.getByRole('button',{name:'Export saved CSV'})).toBeEnabled();expect(screen.getByRole('button',{name:'Export saved CSV'})).toHaveAttribute('data-path','/api/projects/31/exports/csv?scenario_id=1');
+});
+it('retains an editable draft after a rejected Save and blocks mismatched acknowledgments',async()=>{
+ m.put.mockResolvedValue({...estimate(999),line_items:[{...row,quantity:9}]});render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'4'}});fireEvent.blur(quantity());fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));
+ await waitFor(()=>expect(m.toast).toHaveBeenCalledWith(expect.stringContaining('identity did not match'),{variant:'error'}));expect(quantity()).toHaveValue('4');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeEnabled();
+ m.put.mockRejectedValueOnce(new Error('SYNTHETIC failed Save'));fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('SYNTHETIC failed Save',{variant:'error'}));expect(quantity()).toHaveValue('4');
+});
+it('hides old rows during scenario switching and rejects a mismatched response',async()=>{
+ const view=render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');let resolve!:(v:unknown)=>void;m.get.mockReturnValueOnce(new Promise(r=>{resolve=r}));m.scenario=2;view.rerender(<EstimatePage/>);expect(screen.queryByText('SYNTHETIC planning row')).toBeNull();
+ await act(async()=>resolve(estimate(1,1)));expect(await screen.findByText('BOQ scenario identity does not match the selected design.')).toBeVisible();expect(screen.getByRole('button',{name:'Export saved CSV'})).toBeDisabled();
+});
+it('does not let a delayed Save overwrite a newly opened project',async()=>{
+ let resolve!:(v:unknown)=>void;m.put.mockReturnValue(new Promise(r=>{resolve=r}));const view=render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'6'}});fireEvent.blur(quantity());fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));await waitFor(()=>expect(m.put).toHaveBeenCalled());
+ m.project=32;m.get.mockResolvedValue({...estimate(22),line_items:[{...row,item_name:'Current project row'}]});view.rerender(<EstimatePage/>);await screen.findByText('Current project row');await act(async()=>resolve(estimate()));expect(screen.queryByText('SYNTHETIC planning row')).toBeNull();expect(m.toast).not.toHaveBeenCalled();
+});
+it('keeps unsaved edits when a scenario cannot be opened',async()=>{
+ vi.spyOn(window,'confirm').mockReturnValue(true);m.select.mockRejectedValue(new Error('SYNTHETIC unavailable scenario'));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'7'}});fireEvent.blur(quantity());fireEvent.change(screen.getByTitle('Select a design scenario'),{target:{value:'2'}});await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('SYNTHETIC unavailable scenario',{variant:'error'}));expect(quantity()).toHaveValue('7');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeEnabled();
+});

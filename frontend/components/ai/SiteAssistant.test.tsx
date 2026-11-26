@@ -9,10 +9,38 @@ vi.mock("next/navigation", () => ({usePathname:()=>"/projects/1/workspace",useRo
 vi.mock("@/lib/api",()=>({api:{get:vi.fn(),post:vi.fn()}}));
 vi.mock("@/lib/site-assistant",async original=>({...await original<typeof import("@/lib/site-assistant")>(),sendAssistant:vi.fn()}));
 const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,message:"Explain saved results",model:"zai-org/GLM-5.3-Flash",page:"/projects/1/workspace"};
+it("announces pending history before showing an empty conversation and restores keyboard focus", async () => {
+ let finish!: (value: {tasks: AssistantTask[]}) => void;
+ const history = new Promise<{tasks: AssistantTask[]}>(resolve => { finish = resolve; });
+ vi.mocked(api.get).mockImplementation(async path => path === "/api/assistant/history" ? history : path.includes("status") ? {enabled:true,state:"AVAILABLE",message:"Ready"} : {outcomes:[]});
+ render(<SiteAssistant/>);
+ const launcher = screen.getByRole("button", {name:"StruvoCivil Assistant"});
+ launcher.focus(); fireEvent.click(launcher);
+ expect(await screen.findByText("Loading conversation…")).toBeVisible();
+ expect(screen.queryByRole("heading", {name:"How can I help?"})).toBeNull();
+ expect(screen.getByRole("textbox")).toHaveFocus();
+ await act(async () => { finish({tasks:[]}); });
+ expect(await screen.findByRole("heading", {name:"How can I help?"})).toBeVisible();
+ fireEvent.keyDown(screen.getByRole("textbox"), {key:"Escape"});
+ expect(screen.getByRole("button", {name:"StruvoCivil Assistant"})).toHaveFocus();
+ expect(sendAssistant).not.toHaveBeenCalled();
+});
+it('does not obscure proposal review with the floating launcher; shared open event remains available',async()=>{
+ render(<SiteAssistant/>);
+ expect(screen.getByRole('button',{name:/^StruvoCivil Assistant$/})).toBeVisible();
+ act(()=>window.dispatchEvent(new CustomEvent('geoai:inspector-view',{detail:'copilot'})));
+ expect(screen.queryByRole('button',{name:/^StruvoCivil Assistant$/})).toBeNull();
+ act(()=>window.dispatchEvent(new Event('geoai:open-site-assistant')));
+ expect(await screen.findByRole('textbox')).toBeVisible();
+});
 const task:AssistantTask={id:"old",request,status:"SUCCEEDED",reply:"Open **Analyze / Results**.\n\n- Read saved evidence.\n- Check [diagnostics](/diagnostics).",events:[],model:request.model};
 beforeEach(()=>{vi.mocked(api.get).mockImplementation(async p=>p.includes("status")?{enabled:true,state:"AVAILABLE",message:"Ready",requestAllowance:3}:p.includes("/api/projects/")?{name:"Test project"}:{tasks:[]});});
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 async function open(){render(<SiteAssistant/>);fireEvent.click(screen.getByRole("button",{name:"StruvoCivil Assistant"}));await waitFor(()=>expect(api.get).toHaveBeenCalled());}
+it('never describes historical position cancellation as undoing applied or saved work',async()=>{
+ const event:AssistantEvent={type:'tool_result',ok:true,name:'prepare_position_preview',result:{kind:'position_preview',projectId:1,revisionId:8,componentId:'beam',before:[0,0,0],after:[1,0,0]}};
+ vi.mocked(api.get).mockImplementation(async p=>p.includes('status')?{enabled:false,state:'DISABLED',message:'Disabled'}:p.includes('/workspace/history')?{outcomes:[]}:{tasks:[{...task,events:[event]}]});await open();fireEvent.click(await screen.findByRole('button',{name:'Cancel preview'}));expect(screen.getByText('Preview cancel requested. Applied or saved geometry is not removed.')).toBeVisible();expect(sendAssistant).not.toHaveBeenCalled();expect(api.post).not.toHaveBeenCalled();
+});
 function submit(message="Explain this beam"){fireEvent.change(screen.getByRole("textbox"),{target:{value:message}});fireEvent.click(screen.getByRole("button",{name:"Send"}));}
 function details(){fireEvent.click(screen.getByText("Details",{exact:true}));}
 it("keeps configuration collapsed and never fabricates a response or sends on open",async()=>{await open();expect(sendAssistant).not.toHaveBeenCalled();expect(screen.getByText("Details").closest("details")).not.toHaveAttribute("open");expect(screen.getByLabelText("Assistant task history").querySelectorAll("article")).toHaveLength(0);expect(screen.getByLabelText("Assistant model")).toHaveValue(request.model);});

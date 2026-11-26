@@ -230,7 +230,8 @@ def project_summaries(db: Session = Depends(get_db), user_id: int = Depends(get_
 @router.get("/demo", response_model=ProjectOut)
 def get_demo_project(db: Session = Depends(get_db)):
     """Return the read-only seeded demo without exposing any private project."""
-    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+    from app.core.startup_security import is_secure_environment
+    if is_secure_environment(settings.ENVIRONMENT):
         raise HTTPException(404, "Development demo is unavailable in production")
     from app.db.demo_seed import ensure_demo_project_for_user
 

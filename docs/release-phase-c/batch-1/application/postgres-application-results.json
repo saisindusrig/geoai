@@ -1,0 +1,373 @@
+{
+  "database": "struvocivil_c27500f8e8ab4126",
+  "fixture_root": "D:\\layout project\\.local-development\\synthetic_c27500f8e8ab4126",
+  "checks": [
+    {
+      "name": "Exact new disposable database/runtime login verified",
+      "pass_": true
+    },
+    {
+      "name": "Genuine PostgreSQL 17.11",
+      "pass_": true
+    },
+    {
+      "name": "Local PostGIS extension answers version query; target 3.6.4 qualification remains separate",
+      "pass_": true
+    },
+    {
+      "name": "Protected GLB Save succeeds through original revision route",
+      "pass_": true
+    },
+    {
+      "name": "Saved GLB binds owner, scenario, exact revision, metre frame and document digest",
+      "pass_": true
+    },
+    {
+      "name": "Real generated GLB bytes match saved receipt",
+      "pass_": true
+    },
+    {
+      "name": "Foreign generated GLB denied",
+      "pass_": true
+    },
+    {
+      "name": "Stale Save cannot reserve another GLB",
+      "pass_": true
+    },
+    {
+      "name": "Fresh HTTP/database session reopens exact saved model",
+      "pass_": true
+    },
+    {
+      "name": "GLB export reuses verified immutable saved bytes",
+      "pass_": true
+    },
+    {
+      "name": "GLB export reuses verified immutable saved bytes",
+      "pass_": true
+    },
+    {
+      "name": "Unbound planning PDF excluded from protected snapshot publication",
+      "pass_": true
+    },
+    {
+      "name": "Real exact-revision PDF generated and published",
+      "pass_": true
+    },
+    {
+      "name": "PDF identity and byte digest agree",
+      "pass_": true
+    },
+    {
+      "name": "Repeat PDF exports reuse identical saved bytes",
+      "pass_": true
+    },
+    {
+      "name": "PDF database receipt binds the saved document",
+      "pass_": true
+    },
+    {
+      "name": "Receipt URL serves the same PDF bytes under normal quota",
+      "pass_": true
+    },
+    {
+      "name": "Foreign PDF receipt access denied",
+      "pass_": true
+    },
+    {
+      "name": "Mismatched PDF scenario denied without latest substitution",
+      "pass_": true
+    },
+    {
+      "name": "Foreign exact PDF denied",
+      "pass_": true
+    },
+    {
+      "name": "Interrupted generated GLB cannot acknowledge successful Save/publication",
+      "pass_": true
+    },
+    {
+      "name": "Revision and pending GLB reservation committed together before file write",
+      "pass_": true
+    },
+    {
+      "name": "Pending generated GLB not downloadable",
+      "pass_": true
+    },
+    {
+      "name": "Pending GLB excluded from available-file listing",
+      "pass_": true
+    },
+    {
+      "name": "Pending export cannot create a duplicate publication",
+      "pass_": true
+    },
+    {
+      "name": "Verified full GLB recovers through existing reconciliation route",
+      "pass_": true
+    },
+    {
+      "name": "New revision never changes an old exact-revision PDF",
+      "pass_": true
+    },
+    {
+      "name": "Interrupted PDF publication never returns successful report bytes",
+      "pass_": true
+    },
+    {
+      "name": "Interrupted PDF cannot silently regenerate a duplicate",
+      "pass_": true
+    },
+    {
+      "name": "Exact PDF readback reconciles a complete interrupted write",
+      "pass_": true
+    },
+    {
+      "name": "Conflicting document digest rejected",
+      "pass_": true
+    },
+    {
+      "name": "Duplicate reservation rejected",
+      "pass_": true
+    },
+    {
+      "name": "Uncommitted SQL reservation cannot write file bytes",
+      "pass_": true
+    },
+    {
+      "name": "Rolled-back reservation absent in fresh database session",
+      "pass_": true
+    },
+    {
+      "name": "Allowed PDF remains valid before ordinary quota exhaustion",
+      "pass_": true
+    },
+    {
+      "name": "Allowed PDF remains valid before ordinary quota exhaustion",
+      "pass_": true
+    },
+    {
+      "name": "Allowed PDF remains valid before ordinary quota exhaustion",
+      "pass_": true
+    },
+    {
+      "name": "Allowed PDF remains valid before ordinary quota exhaustion",
+      "pass_": true
+    },
+    {
+      "name": "Normal daily PDF quota remains enforced",
+      "pass_": true
+    },
+    {
+      "name": "Receipt URL cannot bypass exhausted PDF quota",
+      "pass_": true
+    },
+    {
+      "name": "Corrupt generated GLB fails SHA readback",
+      "pass_": true
+    },
+    {
+      "name": "Missing generated GLB fails closed",
+      "pass_": true
+    },
+    {
+      "name": "Generated publication SQL commit failure returns no successful Save acknowledgement",
+      "pass_": true
+    },
+    {
+      "name": "Failed final commit leaves real SQL pending receipt with retained saved revision",
+      "pass_": true
+    },
+    {
+      "name": "Generated receipt recovers after final publication SQL failure",
+      "pass_": true
+    },
+    {
+      "name": "Uncoordinated outer transaction rejected without implicit commit",
+      "pass_": true
+    },
+    {
+      "name": "Concurrent saves serialize to one accepted revision and one stale conflict",
+      "pass_": true
+    },
+    {
+      "name": "Concurrent Save leaves one verified GLB receipt for the accepted revision",
+      "pass_": true
+    },
+    {
+      "name": "Outer revision never advertises an uncommitted model URL",
+      "pass_": true
+    },
+    {
+      "name": "Missing coordinator preparation cannot publish",
+      "pass_": true
+    },
+    {
+      "name": "Uncommitted reservation invisible through real HTTP",
+      "pass_": true
+    },
+    {
+      "name": "Coordinator rejects pre-commit file write",
+      "pass_": true
+    },
+    {
+      "name": "Rolled-back coordinator cannot publish",
+      "pass_": true
+    },
+    {
+      "name": "Rollback removes revision and reservation together",
+      "pass_": true
+    },
+    {
+      "name": "Coordinator binds bytes to final post-lineage document",
+      "pass_": true
+    },
+    {
+      "name": "Committed PENDING file still not downloadable",
+      "pass_": true
+    },
+    {
+      "name": "BUILT retry cannot acknowledge pending generated publication",
+      "pass_": true
+    },
+    {
+      "name": "Concurrent publication serializes and reuses one immutable verified object",
+      "pass_": true
+    },
+    {
+      "name": "Explicit post-commit finish supplies the verified URL",
+      "pass_": true
+    },
+    {
+      "name": "HTTP serves only completed coordinator output",
+      "pass_": true
+    },
+    {
+      "name": "BUILT retry succeeds only after verified published-file readback",
+      "pass_": true
+    },
+    {
+      "name": "Repeat finish cannot substitute different bytes",
+      "pass_": true
+    },
+    {
+      "name": "Document mutation after prepare fails digest binding before file write",
+      "pass_": true
+    },
+    {
+      "name": "Simulated post-write process interruption leaves file unavailable",
+      "pass_": true
+    },
+    {
+      "name": "Same-process new session sees retained PENDING file as unavailable",
+      "pass_": true
+    },
+    {
+      "name": "Same-process new-session HTTP reconciliation recovers complete exact bytes",
+      "pass_": true
+    },
+    {
+      "name": "Same-process new-session recovered download matches original receipt",
+      "pass_": true
+    },
+    {
+      "name": "Same-process recovery preserves exact SQL revision identity",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL idempotent reservation USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real project ownership denies foreign reservation USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL duplicate settlement retains accounting USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL stale finish cannot overwrite USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL history user isolation USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL conservative hold blocks spending USAGE_UNKNOWN",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL idempotent reservation REPORTED_ESTIMATE",
+      "pass_": true
+    },
+    {
+      "name": "Real project ownership denies foreign reservation REPORTED_ESTIMATE",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL duplicate settlement retains accounting REPORTED_ESTIMATE",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL stale finish cannot overwrite REPORTED_ESTIMATE",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL history user isolation REPORTED_ESTIMATE",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL idempotent reservation BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real project ownership denies foreign reservation BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL duplicate settlement retains accounting BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL stale finish cannot overwrite BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL history user isolation BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL conservative hold blocks spending BOUND_EXCEEDED",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL bounded interrupted reconciliation retains hold",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL advisory lock prevents concurrent global budget overspend",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL serializes same-user concurrent reservations",
+      "pass_": true
+    },
+    {
+      "name": "Real PostgreSQL failed reservation commit rolls back without acknowledgement",
+      "pass_": true
+    }
+  ],
+  "passed": 89,
+  "failed": 0,
+  "cleanup": {
+    "database_absent": true,
+    "roles_absent": true
+  },
+  "versions": {
+    "postgresql": "17.11",
+    "postgis": "3.6.2"
+  },
+  "scope": "Real PostgreSQL and original ASGI HTTP routes; Windows file fixture; no genuine Redis or Linux filesystem qualification"
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import { Box, ChevronDown, Eye, EyeOff, Folder, FolderOpen, Layers3, Lock, ScanEye, Search, Unlock, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,11 @@ import { cn } from "@/lib/utils";
 export default function SceneLayersPanel({ editor }: { editor: EditableModelEditor }) {
   const [query, setQuery] = useState("");
   const [filter,setFilter]=useState("all");
-  const [visibilityBeforeIsolation, setVisibilityBeforeIsolation] = useState<Record<string, boolean> | null>(null);
+  const scope=`${editor.document?.project_id}:${editor.document?.scenario_id}`;
+  const [isolation, setIsolation] = useState<{scope:string;values:Record<string,boolean>}|null>(null);
+  const visibilityBeforeIsolation=isolation?.scope===scope?isolation.values:null;
+  const setVisibilityBeforeIsolation=useCallback((values:Record<string,boolean>|null)=>setIsolation(values?{scope,values}:null),[scope]);
+  const editsBlocked=!!(editor.inspectorPending||editor.loading||editor.saving||editor.platformPreview||editor.aiPreview||editor.comparison);
   const [rangeAnchor, setRangeAnchor] = useState<string | null>(null);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -58,25 +62,28 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
     }
     return [...result.entries()];
   }, [groups]);
-  useEffect(()=>{const listener=(event:Event)=>{const action=(event as CustomEvent<string>).detail;const doc=editor.document;if(!doc)return;
+  useEffect(()=>{const listener=(event:Event)=>{const action=(event as CustomEvent<string>).detail;const doc=editor.document;if(!doc||editsBlocked)return;
     if(action==='restore'&&visibilityBeforeIsolation){editor.commit({...doc,components:doc.components.map(c=>({...c,visible:visibilityBeforeIsolation[c.id]??c.visible}))});setVisibilityBeforeIsolation(null);}
     if(action==='hide'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));editor.commit({...doc,components:doc.components.map(c=>editor.selectedIds.includes(c.id)?{...c,visible:false}:c)});}
     if(action==='isolate'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));editor.commit({...doc,components:doc.components.map(c=>({...c,visible:editor.selectedIds.includes(c.id)}))});}
-  };window.addEventListener('geoai:layer-action',listener);return()=>window.removeEventListener('geoai:layer-action',listener);},[editor,visibilityBeforeIsolation]);
+  };window.addEventListener('geoai:layer-action',listener);return()=>window.removeEventListener('geoai:layer-action',listener);},[editor,visibilityBeforeIsolation,editsBlocked,setVisibilityBeforeIsolation]);
   if (!editor.document) return null;
   const doc = editor.document;
   const visibleCount = doc.components.filter(component => component.visible).length;
   const changeGroup = (ids: Set<string>, changes: Partial<EditableModelComponent>) => {
+    if(editsBlocked)return;
     if (!doc.components.some(component => ids.has(component.id) && Object.entries(changes).some(([key, value]) => component[key as keyof EditableModelComponent] !== value))) return;
     if(changes.visible!==undefined&&!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));
     editor.commit({ ...doc, components: doc.components.map(component => ids.has(component.id) ? { ...component, ...changes } : component) });
   };
   const showAll = () => changeGroup(new Set(doc.components.map(component => component.id)), { visible: true });
   const isolate = (ids: Set<string>) => {
+    if(editsBlocked)return;
     if (!visibilityBeforeIsolation) setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(component => [component.id, component.visible])));
     editor.commit({ ...doc, components: doc.components.map(component => ({ ...component, visible: ids.has(component.id) })) });
   };
   const restoreVisibility = () => {
+    if(editsBlocked)return;
     if (!visibilityBeforeIsolation) return;
     editor.commit({ ...doc, components: doc.components.map(component => ({ ...component, visible: visibilityBeforeIsolation[component.id] ?? component.visible })) });
     setVisibilityBeforeIsolation(null);
@@ -90,12 +97,13 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
   };
 
   return <div className="flex min-h-full flex-col" aria-label="Scene layer explorer">
-    <div className="sticky top-0 z-10 space-y-1.5 border-b border-white/10 bg-[#111a18]/95 px-3 py-2 backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-2"><div><h3 className="text-xs font-semibold">Scene layers</h3><p className="mt-0.5 text-[9px] text-muted-foreground">{doc.components.length} objects · {visibleCount} visible · {doc.components.length - visibleCount} hidden</p></div><span className={cn("rounded-full px-1.5 py-0.5 text-[9px]", editor.dirty ? "bg-amber-400/10 text-amber-200" : "bg-primary/10 text-primary")}>{editor.dirty ? "Unsaved" : "Saved"}</span></div>
+    {editsBlocked&&<p role="status" className="p-3 text-xs text-amber-200">Resolve pending edits or previews and finish loading/saving before changing layer visibility or locks.</p>}
+    <div className="sticky top-0 z-10 space-y-1.5 border-b border-border bg-card px-3 py-2 backdrop-blur-xl">
+      <div className="flex items-center justify-between gap-2"><div><h3 className="text-xs font-semibold">Scene layers</h3><p className="mt-0.5 text-[9px] text-muted-foreground">{doc.components.length} objects · {visibleCount} visible · {doc.components.length - visibleCount} hidden</p></div><span className={cn("rounded-full px-1.5 py-0.5 text-[9px]", editor.dirty ? "bg-amber-400/10 text-amber-200" : "bg-primary/10 text-primary")}>{editor.dirty ? "Unsaved" : editor.baseRevision ? "Saved revision" : "Working model"}</span></div>
       <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Find an object or layer…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-white/10 bg-black/20 pl-9 pr-8 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground"><X className="size-3" /></button>}</div>
       <label className="flex items-center gap-2 text-[10px]">Filter<select aria-label="Component filter" className="min-w-0 flex-1 rounded border border-border bg-background p-1" value={filter} onChange={e=>setFilter(e.target.value)}>{['all','selected','visible','hidden','locked'].map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}</select></label>
       {!!overlaps.length&&<details className="text-[10px] text-amber-200"><summary>{overlaps.length} envelope overlaps · review</summary><p className="py-1">Bounding envelopes may overlap intentionally. This is not a solid-clash test or a structural connection. No geometry was changed.</p><div className="max-h-40 overflow-auto">{overlaps.map((pair,i)=><button key={i} className="block py-1 text-left" onClick={()=>editor.selectMany([pair.a,pair.b])}>{pair.kind}: {componentDisplayName(doc.components.find(c=>c.id===pair.a)!)} / {componentDisplayName(doc.components.find(c=>c.id===pair.b)!)}</button>)}</div></details>}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse all</button><details className="relative ml-auto"><summary className="cursor-pointer text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-2 w-44 border border-white/15 bg-[#111a18] p-1 shadow-xl">{([
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse all</button><details className="relative ml-auto"><summary className="cursor-pointer text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-2 w-44 border border-border bg-card p-1 shadow-xl">{([
         ["Select matching", () => editor.selectMany(groups.flatMap(([, items]) => items.map(item => item.id)))],
         ["Clear selection", () => editor.selectMany([])],
         ["Show selected", () => changeGroup(new Set(editor.selectedIds), { visible: true })],

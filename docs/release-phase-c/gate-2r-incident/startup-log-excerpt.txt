@@ -1,0 +1,6 @@
+PostgreSQL unavailable (OperationalError); falling back to SQLite
+INFO:     Started server process [17120]
+INFO:     Waiting for application startup.
+2026-10-24 18:40:54,293 INFO app.db.init_db: Database initialized (postgis=False)
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)

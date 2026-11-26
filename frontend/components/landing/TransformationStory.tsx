@@ -1,4 +1,5 @@
 "use client";
+import { motion } from "framer-motion";
 import { terrainHeight, bridgeGrade, roadGrade, roadZ, alignmentZ, SITE } from "./engineeringSite";
 
 const STAGES = [
@@ -15,7 +16,7 @@ export function SiteProfile({kind="bridge",detailed=false}:{kind?:"bridge"|"pipe
   return <div className={`geo-profile ${detailed?"geo-profile-detailed":""}`}><div className="geo-profile-title"><span>{kind==="pipeline"?"PIPELINE":kind==="road"?"ROAD":"BRIDGE"} / LONGITUDINAL PROFILE</span><span>DATUM +{SITE.datum} M</span></div><svg viewBox="0 0 640 130" role="img" aria-label={`${kind} profile generated from the demonstration geometry`}><path d="M0 25H640M0 65H640M0 105H640" fill="none" stroke="currentColor" strokeOpacity=".15"/><path d={`${path("ground")} L640 130H0Z`} fill="currentColor" fillOpacity=".08"/><path d={path("ground")} fill="none" stroke="currentColor"/><path d={path("design")} fill="none" stroke="#60a5fa" strokeWidth="1.4"/>{kind==="bridge"&&SITE.pierStations.map(x=><path key={x} d={`M${(x+17)*640/34} ${114-bridgeGrade(x)*22}V${114-terrainHeight(x,alignmentZ(x))*22}`} stroke="#bacaa0"/>)}</svg><div className="geo-profile-title"><span>0+000</span><span>0+170</span><span>0+340</span></div></div>;
 }
 
-export default function TransformationStory({stage,onStageChange}:{stage:number;onStageChange:(stage:number)=>void}) {
+export default function TransformationStory({stage,onStageChange,reduced=false}:{stage:number;onStageChange:(stage:number)=>void;reduced?:boolean}) {
   const step=STAGES[stage];
   return <section id="how-it-works" data-chapter="story" className="geo-transformation">
     <div className="geo-transformation-sticky">
@@ -25,7 +26,7 @@ export default function TransformationStory({stage,onStageChange}:{stage:number;
         <span className="geo-workflow-number">0{stage+1} / {step[0].toUpperCase()}</span><h3>{step[1]}</h3><p>{step[2]}</p><span className="geo-transform-note">{step[3]}</span>
       </div>
       {stage>=4&&<div className="geo-transform-profile"><SiteProfile/><span className="geo-transform-note">ILLUSTRATIVE / NOT FOR CONSTRUCTION</span></div>}
-      <div className="geo-workflow-tabs" role="tablist" aria-label="Site to concept workflow">{STAGES.map(([name],i)=><button key={name} id={"workflow-"+i} role="tab" aria-controls="workflow-panel" aria-selected={stage===i} tabIndex={stage===i?0:-1} onClick={()=>onStageChange(i)} onKeyDown={e=>{if(["ArrowRight","ArrowLeft","Home","End"].includes(e.key)){e.preventDefault();const next=e.key==="Home"?0:e.key==="End"?5:(i+(e.key==="ArrowRight"?1:5))%6;onStageChange(next);document.getElementById("workflow-"+next)?.focus();}}}><span>0{i+1}</span>{name}</button>)}</div>
+      <div className="geo-workflow-tabs" role="tablist" aria-label="Site to concept workflow">{STAGES.map(([name],i)=><motion.button key={name} whileHover={reduced?undefined:{y:-2}} whileTap={reduced?undefined:{scale:.97,y:0}} transition={{type:"spring",stiffness:440,damping:30,mass:.7}} id={"workflow-"+i} role="tab" aria-controls="workflow-panel" aria-selected={stage===i} tabIndex={stage===i?0:-1} onClick={()=>onStageChange(i)} onKeyDown={e=>{if(["ArrowRight","ArrowLeft","Home","End"].includes(e.key)){e.preventDefault();const next=e.key==="Home"?0:e.key==="End"?5:(i+(e.key==="ArrowRight"?1:5))%6;onStageChange(next);document.getElementById("workflow-"+next)?.focus();}}}><span>0{i+1}</span>{name}</motion.button>)}</div>
     </div>
   </section>;
 }

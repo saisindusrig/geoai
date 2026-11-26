@@ -1,0 +1,25 @@
+{
+  "timestamp_utc": "2026-10-28T12:32:10.431844+00:00",
+  "platform": "Windows",
+  "probes": [
+    {
+      "host": "127.0.0.1",
+      "port": 5547,
+      "result": "PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions"
+    },
+    {
+      "host": "127.0.0.1",
+      "port": 6379,
+      "result": "PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions"
+    },
+    {
+      "host": "127.0.0.1",
+      "port": 6380,
+      "result": "PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions"
+    }
+  ],
+  "wsl": "wsl --list --quiet: Wsl/E_ACCESSDENIED",
+  "postgres_cli": "pg_isready 127.0.0.1:5547: no response",
+  "services_started": false,
+  "credentials_read": false
+}

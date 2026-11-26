@@ -1,0 +1,15 @@
+				8 text ₹34.08 / month
+				211 combo box (collapsed) Location, Value: Mumbai (asia-south1), Secondary Actions: Expand
+				22 combo box (collapsed) Storage class, Value: Standard Storage, Secondary Actions: Expand
+					27 text Total amount of storage *
+				30 stepper (settable, integer) Total amount of storage* tooltip, Value: 10, ID: c994
+					215 text "Class A" operations per month (million)
+				218 stepper (settable, float) "Class A" operations per month (million) tooltip, Value: 0.029999999329447746, Details: 0.03, ID: c975
+					222 text "Class B" operations per month (million)
+				225 stepper (settable, float) "Class B" operations per month (million) tooltip, Value: 0.029999999329447746, Details: 0.03, ID: c976
+				55 text DATABASES ₹13,874.50
+					61 text ₹6,166.61
+					67 text ₹7,707.90
+				69 text STORAGE ₹34.08
+					74 text ₹34.08
+				77 text ₹13,908.58

@@ -182,7 +182,7 @@ export default function BottomSummaryBar({
       role="region"
       aria-label="Engineering dock"
       className={cn(
-        "shrink-0 border-t border-white/10 bg-[#101410]/95 px-3 py-2 backdrop-blur-xl",
+        "shrink-0 border-t border-border bg-card px-3 py-2",
         loading && "opacity-60",
       )}
     >

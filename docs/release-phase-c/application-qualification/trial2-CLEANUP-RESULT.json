@@ -1,0 +1,14 @@
+{
+  "cleanup": "PASS",
+  "deleted_instance_id": "1175855009494753567",
+  "VM_absent": true,
+  "boot_disk_absent": true,
+  "trial_firewall_rules_absent": true,
+  "original_firewall_rules_unchanged": true,
+  "cleanup_time_IST": "2026-10-28T17:40:57.787316+05:30",
+  "before_target_deadline": true,
+  "remaining_project_instances": 0,
+  "remaining_project_disks": 0,
+  "remaining_billable_trial_resources": "NONE",
+  "original_archives_and_evidence_preserved": true
+}

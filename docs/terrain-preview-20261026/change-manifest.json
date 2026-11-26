@@ -1,0 +1,26 @@
+[
+  {
+    "file": "frontend/components/landing/EngineeringTerrain.tsx",
+    "sha256": "b1c5ea3020595fb8a1c172d09ea1180f8cad339e6617de210a91500fe2e1d051"
+  },
+  {
+    "file": "frontend/components/landing/EngineeringTerrain.test.tsx",
+    "sha256": "435c65c1dee0416db75a1f650e01b3eb9590ba7f505e7645323874c54e26a0c6"
+  },
+  {
+    "file": "frontend/components/landing/sceneContext.ts",
+    "sha256": "7de1f1aea12cb752d645f49269bc578c5febc74e95d0504805ebe68f54bee0eb"
+  },
+  {
+    "file": "frontend/scripts/terrain-preview-vitest.config.mjs",
+    "sha256": "07f97f7d4cea75aea22074de15168e048484cff5752f58e568548f579184a045"
+  },
+  {
+    "file": "docs/terrain-preview-20261026/TEST-EVIDENCE.json",
+    "sha256": "d65dfdf92062d8801ed58c8a7ae1a788a044d5f7bbcbda354870a451a5790a4b"
+  },
+  {
+    "file": "docs/terrain-preview-20261026/RESULTS.md",
+    "sha256": "f3251a50265d96249bf2653876ef8ac6e77b787d3b486504b0a186a4b04a5524"
+  }
+]

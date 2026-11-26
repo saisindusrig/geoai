@@ -1,0 +1,37 @@
+StruvoCivil 04B R3 independent static verification receipt
+Generated: 2026-10-30T21:59:59.477357+05:30
+Independent test environment: Linux-6.18.57-x86_64-with-glibc2.41
+Linux Bash: GNU bash, version 5.2.37(1)-release (x86_64-pc-linux-gnu)
+
+Input R3 candidate ZIP SHA-256: ce81c777fba033b4a601abb86f9aa7a8bc4f62c82589229d626d4ca21dfc0812
+Input R3 readiness report SHA-256: a7ee484fe3e63e7d771736f69f93964408962de88d8dac9bfa08e7c6bd5e853b
+R3 candidate-manifest-r3.json SHA-256: b04f7ee380fc8f65983dd643753b2f54adf07c047bfd05fe6c255750068cf02a
+R3 schedule.json SHA-256: 0fcc9569eedcb04b64e9b911b03092ba74da6ab7fb36b15e8355ca197d10607c
+ZIP CRC: PASS
+SHA256SUMS: 60/60 PASS
+
+Independent genuine Linux Bash syntax checks:
+  native_probe_v04b.sh SHA-256: d2ab8f30c86db63655f176e4f4afe1814780f0c48683e75ef6fd75d454e51f62
+  linux-bash-syntax-gate.sh SHA-256: 6ae1a255420508adde4b87b68bde74e7d301dfe72253fbb8569d064e4c0f303d
+  Exact command: /bin/bash linux-bash-syntax-gate.sh
+  Result: LINUX_BASH_SYNTAX_PASS (exit=0)
+  Note: Performed on Debian Linux GNU Bash, NOT on Ubuntu 24.04 VM.
+
+Independent Python unit tests:
+  python3 -m unittest discover -p test_*.py -q: 85/85 PASS
+  python3 -O -m unittest discover -p test_*.py -q: 85/85 PASS
+  No skips, no errors.
+  Python: 3.13.5
+  Historical fixture needed outside candidate ZIP:
+   batch-2-apt-security-repair/repair_layout.py
+   SHA-256: e3c7d23744d65f595f8f84c561466a04253e90e569b254c2ee7f3798664f27c2
+   Read from existing previously supplied batch-2-trial-04b-offline-repair-v1.zip
+   Historical archive SHA-256: 8c38390d9a5691829a08ed0e1f98894f521100897a384009a827319d4ad97ec4
+  Without the historical fixture, one test fails due to missing input in each mode.
+  No R3 candidate file was modified in testing.
+
+Not tested / not authorized:
+  No Ubuntu 24.04 target VM execution, no native 169-cache-DEB hashing / dpkg-deb evidence.
+  No live cloud/IAP/firewall/quota checks, no fresh pricing, no owner approval.
+  No cloud resource creation, installation, billing changes, production access or spending.
+  Execution verdict remains NO-GO.

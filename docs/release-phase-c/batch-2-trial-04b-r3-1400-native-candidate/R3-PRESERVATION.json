@@ -1,0 +1,86 @@
+{
+  "cache_closure_v2_report": {
+    "actual_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4",
+    "expected_sha256": "032d3b0f708f96fb76a34e6a1be583a92ae7f1de6c89cab80390e38e560da1e4",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-cache-closure-v2\\CACHE-CLOSURE-FIX-RESULTS.md"
+  },
+  "cache_closure_v2_zip": {
+    "actual_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+    "expected_sha256": "75821589803db2cc0f4b8f07e43f8f3ad830382beeaba11039b55c5335a641c5",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-trial04b-r2-1400-cache-closure-v2.zip"
+  },
+  "captured_r2_evidence": {
+    "actual_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "expected_sha256": "4352d4549595c3867393b77786b948819b183dd4dc8e554fc3ee708b328b5c02",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\CAPTURED-R2-EVIDENCE.tgz"
+  },
+  "historical_11_zip": {
+    "actual_sha256": "cfc0520f537a909611c6bd7c9e42d0072fab43645a9d6ca06434558d97504a81",
+    "expected_sha256": "cfc0520f537a909611c6bd7c9e42d0072fab43645a9d6ca06434558d97504a81",
+    "matches": true,
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-trial04b-rescheduled-1100-20261030 (1).zip"
+  },
+  "historical_acl_deb": {
+    "actual_sha256": "0beec20d005bb4b3138ac9c99ab7c10a06acaf1ea1ad4e10ad760e56561edd58",
+    "expected_sha256": "0beec20d005bb4b3138ac9c99ab7c10a06acaf1ea1ad4e10ad760e56561edd58",
+    "matches": true,
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\acl_2.3.2-1build1.1_amd64.deb"
+  },
+  "historical_libacl1_deb": {
+    "actual_sha256": "f2bfd3f8f00413d5f1f04fc723063803c56ac0f1e0efae3bc41f2d7276972ec3",
+    "expected_sha256": "f2bfd3f8f00413d5f1f04fc723063803c56ac0f1e0efae3bc41f2d7276972ec3",
+    "matches": true,
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\libacl1_2.3.2-1build1.1_amd64.deb"
+  },
+  "historical_outer_payload": {
+    "actual_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "expected_sha256": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar"
+  },
+  "historical_preparation_zip": {
+    "actual_sha256": "a4ddbfd71c20df5e871181e0ee77b4f9f1767eb8333b78d821573490ca5f3d25",
+    "expected_sha256": "a4ddbfd71c20df5e871181e0ee77b4f9f1767eb8333b78d821573490ca5f3d25",
+    "matches": true,
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-codex-14to16-preparation-only.zip"
+  },
+  "historical_repair_root_SHA256SUMS": {
+    "actual_sha256": "12336699f720ab5cad4049b44be67762c857e451f587c262d5b5577fcb32e903",
+    "expected_sha256": "12336699f720ab5cad4049b44be67762c857e451f587c262d5b5577fcb32e903",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-offline-repair-v1\\SHA256SUMS"
+  },
+  "historical_trial03_recovery": {
+    "actual_sha256": "38cff68fd88795a8efc1b8bcec160ad1e92f55be169928787a8c4ce01e29fcc8",
+    "expected_sha256": "38cff68fd88795a8efc1b8bcec160ad1e92f55be169928787a8c4ce01e29fcc8",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-trial03-bootstrap-recovery.tar.gz"
+  },
+  "native_deb_review_report": {
+    "actual_sha256": "c791f239d02381204e80a077a8473461554419cb995b202150c4994c0e6eb52a",
+    "expected_sha256": "c791f239d02381204e80a077a8473461554419cb995b202150c4994c0e6eb52a",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r2-1400-deb-integrity-review-v1\\NATIVE-DEB-INTEGRITY-QUALIFICATION.md"
+  },
+  "native_deb_review_zip": {
+    "actual_sha256": "c04a9a9d6f60a571fa4c8ce26617bcbe24c81004e6701880dcee20551013ca48",
+    "expected_sha256": "c04a9a9d6f60a571fa4c8ce26617bcbe24c81004e6701880dcee20551013ca48",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\struvocivil-trial04b-r2-native-deb-integrity-review-v1.zip"
+  },
+  "pinned_apt_inputs": {
+    "actual_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "expected_sha256": "6a7daade208534d5193735be1b020d041b3d5b3bcef2aa26bd1ab89daeb37db7",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\apt-inputs.json"
+  },
+  "repaired_cache_closure": {
+    "actual_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+    "expected_sha256": "134a7b580f69d3ef05a81195939fd89840e325d151bd572fb2c253e3e76d613b",
+    "matches": true,
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-r3-1400-native-candidate\\cache_closure_v04b.py"
+  }
+}

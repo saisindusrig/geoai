@@ -1,0 +1,354 @@
+{
+  "schema": "connected-acceptance-preparation/1",
+  "observedUtc": "2026-10-26T15:45:08.0873701Z",
+  "status": "PREPARED_RUNTIME_BLOCKED",
+  "artifacts": [
+    {
+      "path": "HANDOFF.md",
+      "bytes": 22073,
+      "sha256": "f71e7eb79e80148ed612e937647021b26f1ea6042296d3679de888b2ef0d0556"
+    },
+    {
+      "path": "SCENARIOS.json",
+      "bytes": 9087,
+      "sha256": "d4cc2744e458850d07d17c6d90ec2279aa5acb371dcf80b54511463bb88160b1"
+    }
+  ],
+  "filesCreated": [
+    "docs/release-phase-c/connected-acceptance/HANDOFF.md",
+    "docs/release-phase-c/connected-acceptance/SCENARIOS.json",
+    "docs/release-phase-c/connected-acceptance/verification.json"
+  ],
+  "existingFilesChanged": [],
+  "newApplicationOrRunnerSource": [],
+  "staticChecks": [
+    "JSON syntax and inactive status PASS",
+    "13 unique complete C00-C12 cases PASS",
+    "Unique runtime aliases PASS",
+    "Reviewed mm input contract and synthetic mm-to-m relationships PASS",
+    "UNVALIDATED and quantity-excluded concept labels PASS",
+    "37 selected prior source/preparation fingerprints unchanged"
+  ],
+  "currentTestsExecuted": 0,
+  "databaseConnections": 0,
+  "httpRequests": 0,
+  "browserRuns": 0,
+  "servicesStarted": 0,
+  "vmOperations": 0,
+  "historicalEvidence": "Prior 278 unique guarded workflow tests and scoped TypeScript/lint remain historical; not rerun or added to current counts. Homepage preparation remains UNEXECUTED/UNAPPROVED.",
+  "findings": [
+    "Existing pytest TestClient is in-process and uses one shared in-memory SQLite session; app/main engine imports precede override",
+    "Existing ownership tests import global sessions and legacy test auth; not qualified for isolated real authentication",
+    "Protected startup deliberately refuses unqualified dependencies; no boolean or permission-only waiver",
+    "Development startup may seed; failing PostgreSQL may fall back to original default; no current execution allowed",
+    "Scenario generation queues a job; no reviewed plain scenario-create API or admitted clean scenario/profile provisioner",
+    "Old browser acceptance uses legacy build and cannot certify preview-Apply-explicit-Save contract",
+    "No admitted full-chain real HTTP driver exists; reuse installed Playwright APIRequestContext only after test composition is approved",
+    "Apply and renderer review require real existing frontend; API-only acceptance remains a subset",
+    "PDF digest uses backend declared Python JSON numeric/Unicode format; visible/embedded PDF identity still requires separately admitted inspection"
+  ],
+  "preservedSources": [
+    {
+      "path": "frontend/lib/revision-comparison.ts",
+      "sha256": "4357a890a2a01933a69a9f2b01e6a6d548fbb74a3d028c9bb33f74eee743a45e",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/revision-comparison.test.ts",
+      "sha256": "e1a298775e8da819c7cbe2eb469fef304211608c9bc6a3861701c923502be072",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.test.tsx",
+      "sha256": "aa5b5b4ebed0eaa6bde908cade781423ddcafb9ed3d3e05194cceaf231bfe9e8",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/hooks/useEditableModelEditor.ts",
+      "sha256": "5a3deffc35b1cbae14bde40bb5adf203b025eb5a149dd1ac7e561da5a49930b2",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/workspace/ProposalReview.tsx",
+      "sha256": "deea83a36396c55d4724b77b2630311558ceb954f4fffcca9e4721c906108822",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistProposalAuthor.tsx",
+      "sha256": "7a3423c5c1fc521358a1b6be2ec229d8cb93d713348d61053828434de4ce422c",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/model-editor/RevisionsPanel.tsx",
+      "sha256": "cab5bf88f747833b91e0d5913fc3cc5c6d8eadeb33c3e3476779e28bf1871f79",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/specialist-preview.ts",
+      "sha256": "4285de22584c259f8ece64be08aabb3c542d0982b5309f6222f242cc7b8fdb06",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/specialist-authoring.ts",
+      "sha256": "bacba9f986777c753b0e6b3b42e2e9416280d6136a0eebfd3bf6fbcaa1dfc214",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/project-results/RevisionReportExport.tsx",
+      "sha256": "662832bb1ce460765706190681c806a67ebe68cf224fe59603a7c3389a30e33b",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/report-export.ts",
+      "sha256": "27820e090dfe8d145dbba3b379160b323396c6d19a7507774ad1b21a88cd4a00",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "backend/app/api/routes/model_revisions.py",
+      "sha256": "604be5130b5a7cfcb9ecce2ecd7b3957f7496a8e9aa5902f511dc5f6b12e111d",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "backend/app/api/routes/exports.py",
+      "sha256": "c59032461078b86b1ed3f77d62e9b450620bb856ec8f11df8336a34a17a94cc1",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "backend/app/services/exports/pdf_report.py",
+      "sha256": "de34c912197938c8c13e7727213df5be06d7ebb380f13c8265412b792a3ecb05",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.tsx",
+      "sha256": "7c12fdf304bff9fdcea0f1f327672db81bb282b60cc260b62c46ef885dc019c4",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/EngineeringTerrain.test.tsx",
+      "sha256": "24cc1a45244c70f79acbdde39da0d87cad16461f168580c69702f29167782cf7",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/components/landing/sceneContext.ts",
+      "sha256": "001e7dfa2b32af4f5070fc243729dfb30dddac5139e4b74f4c70450ae4ea3ba7",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/vitest.homepage.config.mjs",
+      "sha256": "b09cc377a0e37f5c6b0f5a671be7a8202a94b71150f9b5fed501d768e57ac468",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/tsconfig.homepage.json",
+      "sha256": "719e2438c1f1bba66c30ffb247d02849317fd05745fafdc46d86cf9f95fa9a7c",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/eslint.workflow.config.mjs",
+      "sha256": "bdf9e847cb1af7e6e134f319bcfd4eddab07b3546470d5256f73d883e2670aa3",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/frontend-guard.cjs",
+      "sha256": "3ef6c184e5aaf517d3a3c50f76cb20778e3db462833d87cb257af68ec50db491",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "run-website.bat",
+      "sha256": "b85f42397d9855a411e8dd1e7988ea974f1ef113f29c48700f6d992178b89cf9",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "start-copilot-review.ps1",
+      "sha256": "4acd7258ff072929f9cf6f4b1eb94fdcf40d281fc90a233a8c3d44d4da1cf255",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "start-fresh-preview.ps1",
+      "sha256": "c9f2725c62d0128051e442928145ed0f81972e286d7a7c26a846acbb422d11db",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/firebase-auth.ts",
+      "sha256": "a7c408c0440619510a6f526222fc45008e6e5009d94f4c9f3d2c185d7793f6c3",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/lib/api.ts",
+      "sha256": "73227dc244b74f5e8b77935b2cfb36f508396f324da7a8e6727d31fc872f1529",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/next.config.ts",
+      "sha256": "4c1565dd97fd2f3045b7458dc19e995faae26b075c499924497a27fa344e389d",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "8e0eee78520e349a5e865be2ab68982cdcfdce66d2b84f5ea50d5502d50b2ba6",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/admission.ts",
+      "sha256": "777d06e0fb1167a8542187e70611b527980ea3c54caf5ddd80af078d54811c73",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/playwright.config.ts",
+      "sha256": "78afbaa0de9ad134c3989294df9525608924bcb3454a9b2b411d2337347146f3",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/approval.template.json",
+      "sha256": "36703ff0bf8245c05185735011d6b5773da236f1411631c7bf6829965f77e2cb",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/synthetic-auth.json",
+      "sha256": "6e99e4dcbca9a762a0e4322d5437f5ac5472f97d092e2e5dcd60a668915849d4",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/observe-webgl.ts",
+      "sha256": "2099f0d71ea1b501f45238925e435baa69dfa4d7ba5bb25095bfe407f49ae108",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/homepage.acceptance.ts",
+      "sha256": "cf3bc369a9b5cd5e8ff7d9cfde7fd620dcfd2879c658bb294847c5760887f8ec",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/tsconfig.json",
+      "sha256": "409efd1744be069004a85f0bc680dc734362403935960cbd3cc3077b9dc77763",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/PROTOCOL.md",
+      "sha256": "4aa913c00e68151955e71b45da6efa5b178795d58ddd42f9a61fd9183eae08b5",
+      "matchesPriorRevisionReadiness": true
+    },
+    {
+      "path": "frontend/browser-acceptance-prep/source-manifest.json",
+      "sha256": "93736b42c420d85cf64aca0c60b4005f0f75ea568aae47f655823199a469af0f",
+      "matchesPriorRevisionReadiness": true
+    }
+  ],
+  "reviewedInfrastructureSourceIdentities": [
+    {
+      "path": "backend/tests/conftest.py",
+      "sha256": "9b226f1fba90887f2fc1904fba74111b79e4376746bcaa5ef7474583bc20bf54",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/tests/test_model_revisions.py",
+      "sha256": "ec50d88f559f4e73ece93a86cb75fb49832ecaa985d5c9014445f72a0df45bae",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/tests/test_site_workspace.py",
+      "sha256": "4261997527e29882ea92a46c83573f220d6233307a73dd5b01081b577bf8f047",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/tests/test_auth_ownership.py",
+      "sha256": "11f5fd66b03696df40ce78b3b6e73c6007016f83b2e0baa43c5c6f47a5b90a1c",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/main.py",
+      "sha256": "382b6e0cc99b6968db3b8e99bc8d4f8b64d78f90d5c89234910f06937e6ebd55",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/db/session.py",
+      "sha256": "acf5896d970fc6872de8c53aedbd6e86cb7d0b3ea4e5f88499eb43718dfce592",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/db/init_db.py",
+      "sha256": "55c1cf03c724adefa2ba4d460cfb8fe46f01cedc9ae03fff559b0c5aca02d5a0",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/core/startup_security.py",
+      "sha256": "896ed68a642fbdc6345173fb1ad79eadbedd15d1351555caf2042af57570fad1",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/core/config.py",
+      "sha256": "2f0b142701716c7d2e21b41d92136daa20e5b170a100c4a06bdb88e6df6663a7",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/alembic/env.py",
+      "sha256": "1214c39bf4f90ab7666f9faa8bc492675fdbf2e23570c006cf94b1d1d8b1aef9",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/api/routes/projects.py",
+      "sha256": "f8932232680c6cd294f7e70264927000a33a34a69f2c7eb993cf8d60d0d14fbd",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/api/routes/design_generate.py",
+      "sha256": "7e4f7b92dd4e2b161eebb8d92c73ca6f41bf6c014ee18b31fef31bed0bc219be",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/api/routes/site_workspace.py",
+      "sha256": "f679cc7b3568edca32c7860f1e84f0fb7c7c909875e7bc3e85ac89910b348a10",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/services/assistant/draft_preview.py",
+      "sha256": "8ad8a87414cf5d88f6fd61fda3c55c1b619b0866e4dc2aaf4f6f7522be0e359c",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "backend/app/services/assistant/specialist_authoring.py",
+      "sha256": "b067a64a207aeb5a1c7baa30be7c0bfd5640941cdd7a3ac90108bcfc5fea1570",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "frontend/lib/specialist-authoring.test-fixture.ts",
+      "sha256": "42565edefbfb32fc2897d610372e4936a6daef5f41701160b638fc5d99632952",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "frontend/lib/specialist-preview.test-fixture.ts",
+      "sha256": "819f76511667b6aec6a2511fd2cd08f7b111e86a7a672758ddb37523602f4e29",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistDraftWorkflow.test.tsx",
+      "sha256": "c475fb985a212bc4a251e612ae4742e710af16aa040f25c15adf7156a587857a",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "frontend/components/workspace/SpecialistProposalAuthor.test.tsx",
+      "sha256": "b02bf561d87b998a14f4e0255241103828cbada24384d5bc99e3318300428a13",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_specialist_draft_preview.py",
+      "sha256": "359d106e44676a9b53b0984edf7ab1379a26a230ce86fd81882a407bd08128f8",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_specialist_authoring.py",
+      "sha256": "b50e7da9c321a4553cd5ad8b55811c74ad4b01817a0e35c310d64885a2bd7515",
+      "scope": "Source identity only; not runtime admission"
+    },
+    {
+      "path": "docs/release-phase-c/master-completion/test_revision_report.py",
+      "sha256": "d8a0134afdb7c111407e675bb7e780af9a202608959ccedc48810b385522898b",
+      "scope": "Source identity only; not runtime admission"
+    }
+  ],
+  "sourceOnly": "No protected data or original databases read/stat/hashed; selected non-data source fingerprints only. No original isolation artifacts or existing manifests changed.",
+  "decision": "Owner/independent reviewer must choose and approve isolated trial composition: unchanged protected-runtime qualification, or separately reviewed test-only real routes/storage with explicitly synthetic identity verification and no claim of genuine auth. Neither execution path is authorized here.",
+  "nextSourceTask": "After that design decision, implement the minimal admitted fresh-store/scenario/profile fixture composition and one existing-Playwright APIRequestContext spec; preserve actual ownership/approval/current-revision checks. No second API/persistence/browser system.",
+  "launch": "All existing protected staging, engineering, authentication, public-demo and public-launch gates unchanged/BLOCKED",
+  "selfHashOmitted": "Verification receipt does not hash itself and does not replace or amend any prior source manifest."
+}

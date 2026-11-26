@@ -1,0 +1,1254 @@
+[
+  {
+    "path": "backend\\app\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\api\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\admin_usage.py",
+    "sha256": "e8404cf5cd456a0e07af13dc5b35f66ac7475522902732e57b4471b655c0e6fb"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\ai.py",
+    "sha256": "ee2884dd34095f46735ee941eef014d153867488fa9cec022ece9e0151806fb7"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\analysis_capabilities.py",
+    "sha256": "5e452a9bac8200cb6d5d71aadb04379d2e5714a35ef9b13b8075d162b09075e7"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\anchor_contacts.py",
+    "sha256": "8632cc651b77b88d8e990a00b748985d27fd319c1b66ca69942efa6bc1908074"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\anchor_contacts_3d.py",
+    "sha256": "3316e3be63167e8f11ddf9963b8b760a163c72b7c604af61b7f0fc4147d77349"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\audit.py",
+    "sha256": "8900a39abec77776725bb5de7ad26502ac880d931b260b7b0b6202ed5f748210"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\auth.py",
+    "sha256": "7cfe62b17c8f9b75860003efb4e8ca46bf79987eefbcc44cca0c24f422f740e7"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\bearing_capacity.py",
+    "sha256": "1c6ee3a3c427f620d9f93908c46007a87fd7cc7158c83d28644209e45f793ae9"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\building_plans.py",
+    "sha256": "253e65dc7c0af0bd61bc9f98116ee711f0ceccfc246ee32e6e28d5ac86b97349"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\cad_experimental.py",
+    "sha256": "cacb75486b71ef489c762db31365161aa0ac1f9868bc559537463a3ac6b3685d"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\cad_frames.py",
+    "sha256": "8095bdc1e39ed45ec6d4ff25015b8f205799257b76da47162e1aad4be41e01a2"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\cad_soil.py",
+    "sha256": "5409ef62c936c9f9ec8292a02fca0cdbdad35790820dd266bcc0f6d8271ab1c8"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\civicspan.py",
+    "sha256": "5de24d04e5ebe65a966eb73741e2f24d0e3d2fd8317fdb522c806a770599b32a"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\column_agent.py",
+    "sha256": "b8e4c2dffd7a7cc941a825b29500fb93144d22048c88576cfe292f58ef4f6576"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\connection_inputs.py",
+    "sha256": "14ebbce6db114e14a44f76850e31b3082e2c18ac3f99afd5561cb40c60e83ffd"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\coupled_floors.py",
+    "sha256": "96ea4be925c2e136e0c24919ebf1c79e90fce8ddf9fe389d03014dbe483b6cd0"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\design_generate.py",
+    "sha256": "571dd4486b18be21b85bdc8c10aa32e35b522354c917b171866e68cf13c395b5"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\drawing_cad.py",
+    "sha256": "e4c34aa96c4a10846d562c2b5bb8ceda1af2ef09a6bbf4354808c4e8ddf5192e"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\elastic_frames.py",
+    "sha256": "1c1fdec4ee8824c86eb2dac1a98061d1bc849b7272330774d7831407d4a70a49"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\engineering.py",
+    "sha256": "54f3fa641e00219875f9a5631d3282c6c7b8211a8645ad6b91914dbfed77511e"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\engineering_study.py",
+    "sha256": "4c3b74ad50a7bb6c817743009c7f9e0fb80ededb91bd124728c271d9ea79cb62"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\estimates.py",
+    "sha256": "01e41183c4d284988733324ba40c21cd4923fa90585d6a1b7b85c357dbfa9098"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\exports.py",
+    "sha256": "5ead1bfd7c98546294b4cd93340a02897f7a333aa20c787a73884c9537ae4c1f"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\files.py",
+    "sha256": "742adbf07dbe27b8956b998717be4443b000b54828f5a50a10034edfc6e4066c"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\footing_flexure.py",
+    "sha256": "de70495abdfa4006c5dea220a288a4d72f4b62c4224eae9b0f2463019f765a2c"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\footing_transport.py",
+    "sha256": "c5c264058d70e1e28d0402cfd02f2406b3d6d660976cf587b7b29964a80bd283"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\foundation_interfaces.py",
+    "sha256": "e4058a90d1b27310123cc04eae79fbb6968879c2bb9fa733c2305715275ebd97"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\foundation_system.py",
+    "sha256": "f4b936b289a8b1806a4a56d1de424ef0178c16f7ff478fad9cd33b7ba6d63327"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\geocode.py",
+    "sha256": "065587477f524f0cb1191c133eb344b3e8daeb3d8f825175c700c55e51f41e3d"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\jobs.py",
+    "sha256": "e08ffddba526f8f23f91636fba13e4f02bdfa5df36506a4b2140c86a8223405e"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\model_revisions.py",
+    "sha256": "3ac1ae02f1c087965705dc6b5ef13dcec5ab4c2310b234630a1e253f8586fa17"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\opensees.py",
+    "sha256": "bf423cd47cf60b5c41f8243371036ee1c509d59e7ab880daca45f63374e3ed27"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\physical_columns.py",
+    "sha256": "4f1a0975d491132b9a8ba548d080d59f04325fa5be145b6b09a64a7f789e013d"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\physical_frames.py",
+    "sha256": "b7a33631fc1db30e74d5eb820a2eb100786312af68de4c8dafb118deaf75d78d"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\project_folders.py",
+    "sha256": "07ef577527f01651dacae2fd169d8ec314caeb4dc86942acb142b4257487c499"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\projects.py",
+    "sha256": "f8932232680c6cd294f7e70264927000a33a34a69f2c7eb993cf8d60d0d14fbd"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\rates.py",
+    "sha256": "91ec034ab88a6e295ab67ae0810bc18eb0c4132facd316fcc3d853d1af189a9e"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\rc_flexure.py",
+    "sha256": "6f647af8fc3c62b784ffc164281b93b92bcc35eccf1aea9c21e4e3be8d2c2458"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\runtime_diagnostics.py",
+    "sha256": "e7387e26efde18fc631b8105355b0e62b4cb632c43df1d4a52c991250fab4d33"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\site_analysis.py",
+    "sha256": "3d02c28ac56a65e47c9ff3a9fd702402e02cd37453b77257ae56693de18c0022"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\site_assistant.py",
+    "sha256": "75a9d4c83108356d19010003e19858a15e55a4c844bc42f431260ddc4344d9e9"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\site_suggestions.py",
+    "sha256": "3053ec20aaa1efd96c4d16299a90bd456bf939e9d5758d41443ca23836c70d8f"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\site_workspace.py",
+    "sha256": "b580ed3a0efddf8d96dc3210ef3e190835404fec66cf47db0cc8fa3f999ff4e8"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\slab_transfers.py",
+    "sha256": "41625c11ef7b878534a15148a367b749702ac65f5442a3769ba447bf72dfef66"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\soil_contact.py",
+    "sha256": "db41e8b80e5b0f7e9dfd9f1c8184d32069d882395f10a1bc714ec8bed5c14f8a"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\soil_profile.py",
+    "sha256": "5ed07025c11eec25e1799487180f22a28043740fef4f67a34fcff7487e8150df"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\spatial_frames.py",
+    "sha256": "e0cea810ed6e7fea74539ef266850528811d391c09b4d778f42840fe09342315"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\structural_layout.py",
+    "sha256": "54b8540ca1df791ac1959b9caa8ea0ae4fc1e5983515bc67d0fcc16197249a71"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\survey.py",
+    "sha256": "469ae25b8ee9aba64d4edd092362389f00fbbac33cd592ae7426f99068cf4f67"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\system.py",
+    "sha256": "cfb7b41ed337252393ec7e78e66afc652b507c71e3b0270587a0769083292a52"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\templates.py",
+    "sha256": "ad2eac75115f37148aca8df625692eb900679756c39af9451e9cb29b7e62c017"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\tiles.py",
+    "sha256": "f8bb06ff0feabdd7d31e414dd25bd7eca77103a9b457f6296d70e0f5feb6f8ca"
+  },
+  {
+    "path": "backend\\app\\api\\routes\\usage.py",
+    "sha256": "2ba850d1d7443653b0ffe202593e90bfbe35bd350414e277c4c35f29555739a8"
+  },
+  {
+    "path": "backend\\app\\core\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\core\\asset_families.py",
+    "sha256": "caddd918bba722fe7e03929e1cf19d493de10efa85e8f53a1ab600f2444f3c49"
+  },
+  {
+    "path": "backend\\app\\core\\compute_identity_contract.py",
+    "sha256": "d77b74ee1d7ff84126293f9d80a26ccd134f8d4fe39daacd4b1080a2c070e3c8"
+  },
+  {
+    "path": "backend\\app\\core\\config.py",
+    "sha256": "2b4e5459d232af41bb78eb872d55a8092086e2408063001cbbec1850f3faecc2"
+  },
+  {
+    "path": "backend\\app\\core\\cors.py",
+    "sha256": "3bdc7ed9275204656e24c7c350b8b6317164524a62591e1684d22ee2a7b8ebb8"
+  },
+  {
+    "path": "backend\\app\\core\\disclaimer.py",
+    "sha256": "3e78f14d426de3913d65032001df279b2a35ac66d775cee6a34d26d2e049a2bd"
+  },
+  {
+    "path": "backend\\app\\core\\exception_handlers.py",
+    "sha256": "eb7f3d1780e97370724bf967fd5a83143ad531a87c9dc2ecfa49660973f0f91c"
+  },
+  {
+    "path": "backend\\app\\core\\firebase_auth.py",
+    "sha256": "c87f7f6b87e6c5f6cbac4336992bc94631cff8a1029505e247551da1330dd896"
+  },
+  {
+    "path": "backend\\app\\core\\infrastructure.py",
+    "sha256": "ef889ce9d6358930b1b03634371ebb46982f10696733174e85573dba9f9b3406"
+  },
+  {
+    "path": "backend\\app\\core\\logging.py",
+    "sha256": "e3b89830e4835c2f4322f2b5cf37f6db2d2fcda481c0a450740ada4fecc84df6"
+  },
+  {
+    "path": "backend\\app\\core\\managed_firebase.py",
+    "sha256": "7d2a472a17bb777affffe4944519e3b051e501825569bff70377c99bad5a5f84"
+  },
+  {
+    "path": "backend\\app\\core\\passwords.py",
+    "sha256": "37ebdddb25610661cd7d8de26c18c61c5d548e725e7ed27c967af00b660aa3a1"
+  },
+  {
+    "path": "backend\\app\\core\\plans.py",
+    "sha256": "f6f4ee4fbdd504d5c7eaa856d8dbea802bfbc3f4bd971ba299e2c996a7aee9a1"
+  },
+  {
+    "path": "backend\\app\\core\\production.py",
+    "sha256": "478cea06b2de771554e09a973bc234677ca234e020e02a7784f5d040ebe3918b"
+  },
+  {
+    "path": "backend\\app\\core\\project_catalog.py",
+    "sha256": "dfaf4362d1547f3bca915d1320d5631c61aedfc25987ffca8fd1fe57a530140d"
+  },
+  {
+    "path": "backend\\app\\core\\request_context.py",
+    "sha256": "53ccf1785aaa6dd4ba8426f5f9e8ef0b295ede306c3bb250d1d3d139b3fe8f36"
+  },
+  {
+    "path": "backend\\app\\core\\security.py",
+    "sha256": "3bb885519d559fa56c960598584a60ed5bae19b9685bff969b3769a5131ef066"
+  },
+  {
+    "path": "backend\\app\\core\\sentry.py",
+    "sha256": "f73dbf542853e30a87b58fcdc495daafef0739ac39bd856e1f3d2464d41cb74c"
+  },
+  {
+    "path": "backend\\app\\core\\startup_security.py",
+    "sha256": "153d556bde18d5ac0f30ff2e199dd9305d71e8ebeb8f0a5dfca09cb94e5938c7"
+  },
+  {
+    "path": "backend\\app\\db\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\db\\demo_seed.py",
+    "sha256": "86985b9d4077ab4dc135642115a4a98a91b515bb6e2163e2c6a9972dfa094453"
+  },
+  {
+    "path": "backend\\app\\db\\init_db.py",
+    "sha256": "0f5a8a9eb68c3e4f782c00609f1f258997ab20096c12846af81cc68920050a1a"
+  },
+  {
+    "path": "backend\\app\\db\\models.py",
+    "sha256": "74acbd2bb6c13538db82a73c83aafaa53c878818cea235a869cb0eeee84cafb5"
+  },
+  {
+    "path": "backend\\app\\db\\readiness.py",
+    "sha256": "e60da3abf6e398fae26e5a100c3f7ca2f5169d1dcecd7459df111dc30b986596"
+  },
+  {
+    "path": "backend\\app\\db\\recovery_schema.py",
+    "sha256": "24de5e8d21a3f0da28aa4ae7f46aea84897936b9bb6af605605427e1eaa3e554"
+  },
+  {
+    "path": "backend\\app\\db\\session.py",
+    "sha256": "6065ba2548fc0f2206d0fa607f2aef934dbf0b4e36d7af53055c4462c758191f"
+  },
+  {
+    "path": "backend\\app\\db\\stage1_composition_schema.py",
+    "sha256": "d258fb714db16fed960fedfec5619dce8f71fa8d4e59f3b03879dcabec85db64"
+  },
+  {
+    "path": "backend\\app\\db\\stage1_elevation_v1.py",
+    "sha256": "8eb227b4f095d09f493298aff3dbb3a2b4fb2a9235f649cf9df307402041aecb"
+  },
+  {
+    "path": "backend\\app\\db\\stage1_schema_v1.py",
+    "sha256": "2d5e9468f47094b45b3331b26bb16a21244fa48c59dafc90344e452981cd242e"
+  },
+  {
+    "path": "backend\\app\\db\\stage1_workspace_schema.py",
+    "sha256": "91123c71539351dd4b34e7dfaf38e301baf238b083016ae312e98e281c3f3831"
+  },
+  {
+    "path": "backend\\app\\domain\\__init__.py",
+    "sha256": "b583c5be73859ab6881673f8f78939ab900a7dae4a557c25a13917c34ad39530"
+  },
+  {
+    "path": "backend\\app\\domain\\ai3d.py",
+    "sha256": "d1072077bb22db07b63d2d9dbb08cb68d8b5359e0980bfe578f01c7a05fa51a3"
+  },
+  {
+    "path": "backend\\app\\domain\\assistant_design_input.py",
+    "sha256": "8c5d822ce4037cd4d2345c655cc415753d7cae5de50a18fdd5ae8122a45bea7d"
+  },
+  {
+    "path": "backend\\app\\domain\\assistant_runtime.py",
+    "sha256": "6fdbf08e4b389ea121089a0dd37841661cc17c46a0d4585d71ef6c70796a6921"
+  },
+  {
+    "path": "backend\\app\\domain\\bim.py",
+    "sha256": "9768b36476ed81190ec09188816d9461bbb830944de3bcabb18ee9a44956b9c6"
+  },
+  {
+    "path": "backend\\app\\domain\\bim_authoring.py",
+    "sha256": "b74bc1a0596ef65c8aa625a89c2c627d53528af06a4310a568f4b8362bf098ed"
+  },
+  {
+    "path": "backend\\app\\domain\\building_patch.py",
+    "sha256": "2973c585657e047eb860a029e5e385b124d7f2ea7f8eda4616c5132c4698554d"
+  },
+  {
+    "path": "backend\\app\\domain\\building_primitives.py",
+    "sha256": "5f16b57c014cd362f306aca6a6fba4691711d1e4bd3282287a0aeaf2e5e4795f"
+  },
+  {
+    "path": "backend\\app\\domain\\building_specialist.py",
+    "sha256": "18c80be13407a11338b41b324d0f7a3d4937b02de241ca6df3fe0a1115687b0c"
+  },
+  {
+    "path": "backend\\app\\domain\\composition.py",
+    "sha256": "9a494f153f8df036f47239659ae5f203346c4f3c780bc74843572a9a62aa9bcd"
+  },
+  {
+    "path": "backend\\app\\domain\\model_frame.py",
+    "sha256": "25d777cd7d5688ec5df399d65b1288dcd1afa8273b27f7425bceaba3beb5a6ad"
+  },
+  {
+    "path": "backend\\app\\domain\\scenario_assumptions.py",
+    "sha256": "9a82cc14680767cfbf9926956c4f47f97274b76ff961ead7da40445877fe0938"
+  },
+  {
+    "path": "backend\\app\\domain\\site_workspace.py",
+    "sha256": "da84474213411e87ee9fcff532f6e0e2e919f1a94217e55515ce0e9aa99de8f1"
+  },
+  {
+    "path": "backend\\app\\domain\\specialist_metadata.py",
+    "sha256": "ad610c924f83ed253192481ad4a1f29456f2c0a67051cd032e70b46e4acc1ea1"
+  },
+  {
+    "path": "backend\\app\\domain\\specialist_preview.py",
+    "sha256": "173ab94692a42551fab3b44fbb2aaa0acfce92f80ed4990ee861cb40facf5d00"
+  },
+  {
+    "path": "backend\\app\\domain\\stage1.py",
+    "sha256": "e02d6899cb6c01b721c8da729680e7fcf6c952650e6fbba621a4ba5628ba3331"
+  },
+  {
+    "path": "backend\\app\\experimental\\__init__.py",
+    "sha256": "62ae658f6abef882e25c38d5602caf68bb1c80412b2d621622280e37eacc7b73"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_authoring.py",
+    "sha256": "ce8a305f3b919c01ca9c77833179361b50f27bb22c377835920dd04b4b0e4700"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_authoring_fixtures.py",
+    "sha256": "68a01536a129364d164ade400c74bf37a67a443d0426c6f1892d34ed37048413"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_cad.py",
+    "sha256": "98a94c293eaea730053ef25e959c60a363cb1dd36363e88e91914ae5ab522e84"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_inference_profiles.py",
+    "sha256": "26e3b2f3ccc55abac6fcd10dd5c78e258f4efc38bfcaf623ff3249d22e144404"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_live_comparison.py",
+    "sha256": "966cd58832b9383a6c8940cb4746029ee16fe8228c71d8e756adb636ba864654"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_model_evaluation.py",
+    "sha256": "bdc6c48a2da51e006e9d91d38ae763c03a4a9ea1190ca2bc21ee5c54c0271686"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_orchestration.py",
+    "sha256": "4c1408f3ecf96f243c23e7444a50a6d3110bb185bfe342d8732df6b7f2696ab5"
+  },
+  {
+    "path": "backend\\app\\experimental\\bim_testing_budget.py",
+    "sha256": "51e576e19e7f188268631d73bb3c54a94907709fb07de2dc281c623abef389ec"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_adapter.py",
+    "sha256": "40bc68affe142f0aad476b0e74194d7e420754581e4ad7d8e7c9c0bde749d94a"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_artifacts.py",
+    "sha256": "fe346ef98485d80a32191fe0de1bb06f8a5f32084bf136f7ce96f3d4d2a74372"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_capability.py",
+    "sha256": "f7fdaadc4edd3e5797540cf21fa39de9e5c29842beca3f2d7692e454fff310f4"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_contract.py",
+    "sha256": "28b0e2aae095326839d23e287cc14f7ac5ac984d34b6a60f0ac751fec7d784ec"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_fixtures.py",
+    "sha256": "e8a749b57efa60767d398c8bbc9915c7fa693160b8fd1a9c50d9246439aba2c3"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_geometry.py",
+    "sha256": "33ad0804471c395641a9cf959dace09b91a9738e9ffe1811ff685fa01e76a4c4"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_revision.py",
+    "sha256": "131f63208b3a1ab16a7c695071ab86be1e0633864db3a3dbcbbe0a55f6aa4869"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_worker.py",
+    "sha256": "0acffa8c4f2e6ab73659fc1399838ac878f7f415fcdb225262a17e6230574ecc"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_worker_bootstrap.py",
+    "sha256": "28a00024258f4636b306b3a717eb2f6efb4dad53d32d05104ae55e54934f03c2"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_worker_entry.py",
+    "sha256": "7fb6079ca812dca370a6325a50ebf6566e1345f5bd856d2db1ad18f062e05fb0"
+  },
+  {
+    "path": "backend\\app\\experimental\\cad_workspace.py",
+    "sha256": "ccd9570a07604f6704bb3ecb7c1342d0d242c251e72bea14679e4f77c84ed24c"
+  },
+  {
+    "path": "backend\\app\\experimental\\canary_execution.py",
+    "sha256": "c91d57442910dbb335091856fbbc76b5a914bf7736a1996b913a684add4d5244"
+  },
+  {
+    "path": "backend\\app\\experimental\\platform_demo_provider.py",
+    "sha256": "3861d6bf89ecd94fb64fbf9a6350857482b26560e0498e533e57e834f11c5e87"
+  },
+  {
+    "path": "backend\\app\\main.py",
+    "sha256": "382b6e0cc99b6968db3b8e99bc8d4f8b64d78f90d5c89234910f06937e6ebd55"
+  },
+  {
+    "path": "backend\\app\\middleware\\request_logging.py",
+    "sha256": "499201d95010f754f501412f32d353a753239ddab6836c682653bf11cdd4a3f6"
+  },
+  {
+    "path": "backend\\app\\services\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\building_plan.py",
+    "sha256": "94be9d3c40d12e83205667c3873cd0e1f93087d58d05341c21909eef79d8a7e4"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\civicspan.py",
+    "sha256": "e9fc8babf25a7e9345f5f64ccba180698a457717a70d6194415684a0591cd499"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\column_agent.py",
+    "sha256": "b266fa715ea0cef8d7a85793b9a6a7dbbfee365265e2916f265aa18bc37022de"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\copilot.py",
+    "sha256": "07e7b6b2741e976eed0d355e0873b00d0d64e69004d8fbe70b33d8fc085b4c44"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\design_plan_schemas.py",
+    "sha256": "3299f8388980f4546b67635c563682585e6b38c8e341d17fec35ea88ca4c16c9"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\design_planner.py",
+    "sha256": "bb7580351fe30dc827f42036f0cecf5db1eaf47faa9112cdabb619e30408636e"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\nebius.py",
+    "sha256": "5e6039393ffc7e784d098241358b0ac9e090ce28a31d96e7399a9147a7300e39"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\nebius_config.py",
+    "sha256": "30f4cfc2fec771ee5a57853fce0e239a998fe3795a37f9514ff99b16a98bf7ea"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\ollama_client.py",
+    "sha256": "58d3d3e412e7f6a8fbeed9b42e8e03454d1ab660220e57b7525e06e105c6b9fe"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\orchestrator.py",
+    "sha256": "961fbddda0782f8978ad8e5f664c1f0652bd6e6cec81a48f7791a3d333b4c961"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\prompts.py",
+    "sha256": "fa32714aee8036fafaaccde0bd55778ea0fc9bf317d36e85397a8caab11292ac"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\provider.py",
+    "sha256": "240bdc0b96f6f10474b7e7c8817526bb9be85b8b7aeb43fc6306c44972e86387"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\providers.py",
+    "sha256": "050320c0a16c5b75ab45c8d4e563c5f770cd97dc9beaf2caeff4523167012fc3"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\response_metadata.py",
+    "sha256": "19c9cd57c6257bc3dc05874da36f7c7302649c869f7a7610080f4cb57dd7235d"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\safety_guardrails.py",
+    "sha256": "f0921a1de0ee5cdf35d147c661a4898a179e0d99ae5e5c222568eb4f28dca9e4"
+  },
+  {
+    "path": "backend\\app\\services\\ai\\schemas.py",
+    "sha256": "a77ad0c7052c93f2d25f50197ee17b2a2b2bdfe2a76b17299d62dccf5205e4e1"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\__init__.py",
+    "sha256": "ead42766718f4f2ced03bb4638a79243120cb887302b60f373fd5c604c2bccc2"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\accounting.py",
+    "sha256": "926c6e8b3a47789b38fabdac9ea8700a88c7c99351604898066c2c57f4c660b3"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\ai3d_building_translation.py",
+    "sha256": "34177b628f0498199935b3793a203fdb5187dc21d9344204c70dfba42e9356f9"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\ai3d_executor.py",
+    "sha256": "9cce15a49f8afcd53656a60ef89e657e68e5fac37a35a0dae1ee502ce93b0280"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\ai3d_geometry.py",
+    "sha256": "7ae7ea96011da6d7fea0933e4b78a6d6045ba4ac7a60231d00228a4ce11f0490"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\ai3d_validation.py",
+    "sha256": "5e29045b0f42648620b999c6a90480b0bf3e5dfae72bf51b3b42e2d83760f345"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\beam_proposal.py",
+    "sha256": "c7c0e9954bf34baa8865b080a6f3b1037f91dc7480c05edaa2c10c6cfb16a9e7"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\bim_foundation.py",
+    "sha256": "784721a6dad98ce4b54090ef1ace09b01e681dd5f44230f67a5e98dcbc634d52"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\building_execution.py",
+    "sha256": "91b1954921dcddddbed22bbac86631ac27d69a2d259599375d084835aefda454"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\building_patch.py",
+    "sha256": "4fe328e0c0db3cfdf79eb967af107f8c378ff51f5196f8f915bd5b1fecababb4"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\building_patch_execution.py",
+    "sha256": "5a10f7804cb0e5237662599ad11a2c865b73c8b88ce643115c5300a00223dda9"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\building_specialist.py",
+    "sha256": "d53f60cdfcd83266db3f54a3cf14648160d4fa801a7dda1bc77443f6a8d0a14b"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\clarification.py",
+    "sha256": "4198a731cfa4ceced421c2dcb4439bc1ef49662b8314605513b89009b7aa8734"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\composition.py",
+    "sha256": "1262942fcfbe195ed4fc11ce04fbe4f27e9e2a6668719f29bdcd6d38cf388e76"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\context.py",
+    "sha256": "b27b737640bb5b132a657eda44d3c5494d74177a1b968acbffde87e3169bf402"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\context_preflight.py",
+    "sha256": "e4ba2f9658fd105bbdf6fbdf44eec14d869ae5b95c99aa7d50c8c9ed5a0f67a1"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\conversations.py",
+    "sha256": "823e8feb04e8dd9d52039ddeee805e7c363a637ca3b78530ba1432cebfbc8909"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\decomposition.py",
+    "sha256": "f27aae81a432925e2aceb214fa792e61166606fafc3a29912fbe1de9122b583b"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\decomposition_compatibility.py",
+    "sha256": "a4513cea70d63af49b5b64c7d6c6d7185d22af4f3a8dfbcf76e247fe27418cbb"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\design_flow.py",
+    "sha256": "d67894eb34fbc23d4388a80b11ded68cfddabe0d4b27853c033dbfa1e0ad39d8"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\draft_preview.py",
+    "sha256": "1716998e4a2156841b1d61c7bf971b4bfd4fac213b2fc36255dc34fb6333ffcc"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\engineering_guidance.py",
+    "sha256": "8b796b4aa71de61da7749f949824f215dd142c20f956b16cd05b0e49af00c66c"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\foundation.py",
+    "sha256": "0c9db28aed93900d364fdc0c823939230c356f76fd0297282a5d1d43ae304800"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\memory.py",
+    "sha256": "0adcb618c705b572328abe0796e092e6619aea723756010630c5e902912c5c9a"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\offline_platform.py",
+    "sha256": "1ed9ff1e6e83ffaccc7a30147aafe05f3d0a0e5a364a87b82d1f78e50984b38a"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\ownership.py",
+    "sha256": "c30d2dd0023f8baae068792b8c85bfa01f317e7a78441d7af391c277b22f6292"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\platform_template.py",
+    "sha256": "91c9cc1299dedc0340ab985356873122de207ca7efa60a6b87da5f3e7178b12a"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\policy.py",
+    "sha256": "2918de5555320b9a3c2b617309698f21dd6cfc6453a01326048c9f21bceb1e95"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\preview_parameters.py",
+    "sha256": "7c2222b4b4b1395522b825ca93ea8fc9903ffa60cc963928936b8fdc20fbea28"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\prompts.py",
+    "sha256": "65eddeb6e7ffaf03c55824200ef79ca305a98788de4119e31cb87e53224243bd"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\proposals.py",
+    "sha256": "7566329d0ec3af794d4198c3f00d4931bbc052f0629760a7405c00430e0ac957"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\reference_context.py",
+    "sha256": "94164965d338191d5bc147dce1559d3d4b8e90edcbf7abaed11e397728abf548"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\runtime.py",
+    "sha256": "c2011da407a35118ac66b1c7762b3a4a83f6a04a1e1c159a0efde41bab46be7c"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\selection_context.py",
+    "sha256": "fe8852f6250e96ffbddc75638cb9de4bdbc5cd568085048c38abe1b736be7413"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\site_provider.py",
+    "sha256": "dc80ce02fba800fecc69331644a1dfd66b6f5b5752889eb83a3a67e2e9605223"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\site_store.py",
+    "sha256": "8a1774dba16316e61a8a1bc5ae00c2d9263a8f3c8a6ba86d4b1d125f43658e1c"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\site_tools.py",
+    "sha256": "8ec80b95efed7bcfa950e5cfb5b28cfe6703eeedd0fdd1829494a5cff33f424b"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\specialist_authoring.py",
+    "sha256": "6cfff243325fc25d9c5f6ab8d077354fc7a6cf551157a464ec17f13eeeff9c88"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\specialist_suggestions.py",
+    "sha256": "b39ccf6583b210ca2bf5ad308ed9ffdf5988fb23bcc645030ca4da19a13a52b4"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\specialists.py",
+    "sha256": "5722673678345b7cb127f5cc22d67bbbcaecf53b9fb19d67a5b2f7bbece66790"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\storage.py",
+    "sha256": "f181f5f1d1c0658d5085805dbaed0fd6e171539bf17db654f8789ca6672e7365"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\tool_boundary.py",
+    "sha256": "a2397625fe45d800fde7d69f2ea44b0aa8ecee16ccfceaa1eaf9b8dfb7648860"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\tool_contracts.py",
+    "sha256": "a21d1b45c9a5ba13d187da521322a99a0c538c86e9a29d7fbc8c780909e80fd3"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\tools.py",
+    "sha256": "2e167f20139a7b1e302945c7574fc792bfe77b7d070710f739fc6c366fefac85"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\understanding.py",
+    "sha256": "51b0ee868a2b4dc76a3bfc280b462a7219932b71499080a16d402b51aa9f3cca"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\workspace_history.py",
+    "sha256": "a0945da0b1f5fff66a8a9f9db2dd8d090c5b3f12e5ad8894a62f13db0198533b"
+  },
+  {
+    "path": "backend\\app\\services\\assistant\\workspace_tools.py",
+    "sha256": "b9fd055b2d4d2e4383d53a8a9c82e9979696068b6e347a41acf6621186d7fe83"
+  },
+  {
+    "path": "backend\\app\\services\\audit.py",
+    "sha256": "551acaea65d00faa25374b7eeafe4f44f4272ca450d27ac191938049c22c2e00"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\boq.py",
+    "sha256": "011cdc968e843a8b51517fd1784be90688c6b523f66ac36de43151d57000fdfa"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\concrete.py",
+    "sha256": "23305833170107a33773ece0c63c6c65b8ad7e9ac95362f70e1f5bb2f59b24d1"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\cost.py",
+    "sha256": "42d56469b38295b0253bb3d9b4cad9837b6c607448ccdaf536a27bcee4a4aa65"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\earthwork.py",
+    "sha256": "a23808b30f594dc39c3ad078e171b341ff74b336dda7c1f4bbb565b850ec21cf"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\steel.py",
+    "sha256": "6aa8ea52271423e55d7a16f18f584dfef168548b16d2c222d3ed994c6529a155"
+  },
+  {
+    "path": "backend\\app\\services\\calculations\\timeline.py",
+    "sha256": "ed4c9cdcd0cea858e03b2037093a74b1d50ceda8c9375d192f0c9e7e2631a8ba"
+  },
+  {
+    "path": "backend\\app\\services\\design\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\design\\alignment_geometry.py",
+    "sha256": "c2bfac3824eae6edeb2e2471249bc33775ee943b5bf4a0314ae0a117c91ec5fa"
+  },
+  {
+    "path": "backend\\app\\services\\design\\anchor_contact.py",
+    "sha256": "93b00c77ca0ee1f7ddb9aceabe365ab9246ce314bf49f7ffedd73732e12e6053"
+  },
+  {
+    "path": "backend\\app\\services\\design\\anchor_contact_3d.py",
+    "sha256": "a8cfbac33db0c57f704700342dd9e13bd1f5f4295202229cf137bda78fd3e4f7"
+  },
+  {
+    "path": "backend\\app\\services\\design\\beam_demand.py",
+    "sha256": "d5504aff42c7fcf98fa07429d535624e06f6d53d1ad2a6a5be515e4c99b8877e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\beam_flexure.py",
+    "sha256": "fd55348d45ee87a60a8dbd7ab7767d9d8f6c91954388b17f5ceaf9112cc390ff"
+  },
+  {
+    "path": "backend\\app\\services\\design\\bearing_capacity.py",
+    "sha256": "a64f057a288711e10c873b13d2e0170c35a60721f68a56cc2e230c7ecf57be44"
+  },
+  {
+    "path": "backend\\app\\services\\design\\building_generator.py",
+    "sha256": "43906dfbd1f71fc2651c5a7cca754f81c92140352ffa88951a7a0bd3ac5c898d"
+  },
+  {
+    "path": "backend\\app\\services\\design\\cad_frame.py",
+    "sha256": "27a7b9ed1c4f6b94a7e51e94b6978862ba97508b6ba4af628897ddc2e2fb53d9"
+  },
+  {
+    "path": "backend\\app\\services\\design\\connection_inputs.py",
+    "sha256": "0740f23763084af8140ec8850afa6a2111656702c54f5c0d6fdb2a56769edbce"
+  },
+  {
+    "path": "backend\\app\\services\\design\\coupled_floor.py",
+    "sha256": "5b77d33a62cfedb0568f0102baeafe9ca9808d07cf1056f63b3dcb1fbd0db0b0"
+  },
+  {
+    "path": "backend\\app\\services\\design\\coupled_ritz.py",
+    "sha256": "4f76efb701c186cdfeec2465e3d5d784990b39f7405dda6a9db5160419e28172"
+  },
+  {
+    "path": "backend\\app\\services\\design\\demand_transport.py",
+    "sha256": "b5eb52c7c3fab45c1738b054ea96ebe7ac70dbce256cda272b3774fe1e4950c6"
+  },
+  {
+    "path": "backend\\app\\services\\design\\design_review.py",
+    "sha256": "10044b436894e5623c1c762ae6f0c212e485f670b3238182129ba8238d170476"
+  },
+  {
+    "path": "backend\\app\\services\\design\\design_validator.py",
+    "sha256": "da9ad80c74f383db4ba4893e419424583a55a6c764056ca0d6550339da5bba8f"
+  },
+  {
+    "path": "backend\\app\\services\\design\\drawing_cad.py",
+    "sha256": "b2a1263bfeb54e09e8651f71be77fe18a9ee4a19b533e8ab36cd7a84e79a0a3e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\drawing_review.py",
+    "sha256": "5bf3ff4aab387f96252dc0e8958cabffb6ee60e739cc89ea9e927359e2576247"
+  },
+  {
+    "path": "backend\\app\\services\\design\\eccentric_frame.py",
+    "sha256": "01df64fb95364c4c49af8a3b7812983784450aca0c23ce8b108f4b7a9db93c8e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\editable_model.py",
+    "sha256": "c1389e31dd7f2e4aff58148755f806b36b6dce03b01b5be709c8e958e715625f"
+  },
+  {
+    "path": "backend\\app\\services\\design\\elastic_frame.py",
+    "sha256": "49e0ab3a507beb6f6c972022c7ac45e1764ab941d8e1d611d9ca9f5a013e8b49"
+  },
+  {
+    "path": "backend\\app\\services\\design\\elastic_settlement.py",
+    "sha256": "2da87ef8fa234d51ea7ef1f07bd3f3e12b7f6d8d2da2555878988d0582d8ae0b"
+  },
+  {
+    "path": "backend\\app\\services\\design\\elevation_profile.py",
+    "sha256": "086633db7fca6bde9db6fde58478cf6531fc6c46a428dadeffd4125bac85d15e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\engineering_codes.py",
+    "sha256": "69d480e1eefa334bd335a177d31feb387c9a8683b4a1e0496eb3c4e4544d60b6"
+  },
+  {
+    "path": "backend\\app\\services\\design\\floor_transfer.py",
+    "sha256": "932ea26c89907902b0b9e9492955ccd98bf158b3c634d5195e9d3aaa47c5eea4"
+  },
+  {
+    "path": "backend\\app\\services\\design\\flyover_generator.py",
+    "sha256": "2186106c6425f2be5f33088733f2830d3404e5c1fa8e7c13578fd3f4f795c766"
+  },
+  {
+    "path": "backend\\app\\services\\design\\footing_bearing.py",
+    "sha256": "cd451f8a18e267d646697452827c443706bae3c67e65d39521bfec5bc8b1ec48"
+  },
+  {
+    "path": "backend\\app\\services\\design\\footing_flexure.py",
+    "sha256": "aab704d6649eaff2064914a99d58073daf8f4180c2023863924b159287306bff"
+  },
+  {
+    "path": "backend\\app\\services\\design\\foundation_interface.py",
+    "sha256": "51883af7bc4eeaea9aac0ad3ca1f08a720dee5be9dd41c83750f1fdc93a806cc"
+  },
+  {
+    "path": "backend\\app\\services\\design\\foundation_system.py",
+    "sha256": "5c6f31c7e058bbc3d5e326daa5075f6ce16e68c183c75fc523f9d6b561fff008"
+  },
+  {
+    "path": "backend\\app\\services\\design\\frame_loads.py",
+    "sha256": "43b625bba344f79b55075c89186883826448d828d8351e1b63573d296b24ec7b"
+  },
+  {
+    "path": "backend\\app\\services\\design\\generation_cache.py",
+    "sha256": "4acbe4c13f49a861cefbfed9c3757265bf2bf625bd39260f3e9e8fe93128011b"
+  },
+  {
+    "path": "backend\\app\\services\\design\\geometry_metadata.py",
+    "sha256": "d5b7eabe9663564ecf92c187552da7d3853d3271bf11bb1edb5b7e010fca5964"
+  },
+  {
+    "path": "backend\\app\\services\\design\\geometry_simplify.py",
+    "sha256": "b2c2cde2551bb3baeaeb0bf5e441801ea6f0a7e4ab57e00422a4a62ca821836e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\geometry_utils.py",
+    "sha256": "ed1bf3d25785b04e6fc4a0561d39c3b7b85c5905dadd9339ac053103134a5cef"
+  },
+  {
+    "path": "backend\\app\\services\\design\\gravity_frame.py",
+    "sha256": "5e1f0449b1f8a78d6e6d14a3658c762eb26b794aa986ca9b4d9f02fcd4c242c9"
+  },
+  {
+    "path": "backend\\app\\services\\design\\opensees_benchmark.py",
+    "sha256": "a02057e24c5495a1cc9226d936d9963d84eb7ee4d9847f0120addabfb2c1de8f"
+  },
+  {
+    "path": "backend\\app\\services\\design\\physical_column.py",
+    "sha256": "56dfe555735c8b5bda559e4587ec672665b7b8277f08dbedb66d8d0845cca5a2"
+  },
+  {
+    "path": "backend\\app\\services\\design\\physical_frame.py",
+    "sha256": "8df52a27154fabd0e214c1a4b25161f565b7a94594199ac33c77982ef7a32672"
+  },
+  {
+    "path": "backend\\app\\services\\design\\pipeline_generator.py",
+    "sha256": "69b895f6a81bd6e9f76fcbac4473f88bb5173efd44484edb7a9b9f7d3af8e26d"
+  },
+  {
+    "path": "backend\\app\\services\\design\\planned_building.py",
+    "sha256": "8f9555cca0b56037c31676630d34c678dda74cbdb7a1ad2828805bd40b2426ec"
+  },
+  {
+    "path": "backend\\app\\services\\design\\plate_contact.py",
+    "sha256": "529e0b2a6fce461ab931657de9a1aeacd5f3b96c519f7fff9a206e8484004ea1"
+  },
+  {
+    "path": "backend\\app\\services\\design\\platform_attachments.py",
+    "sha256": "96c66a840db294ac4f6176cf2d825cbedbd84e984f442c7e30670956beb5b93e"
+  },
+  {
+    "path": "backend\\app\\services\\design\\rc_flexure.py",
+    "sha256": "4b75f349b135e205dd2024c8de8c94decc740dd14bde69ab8619b0dede224fdd"
+  },
+  {
+    "path": "backend\\app\\services\\design\\rectangular_bearing.py",
+    "sha256": "7752afca846d94cdc34654333267f3ed16b092759f1e0df84e4536739c2a7567"
+  },
+  {
+    "path": "backend\\app\\services\\design\\road_generator.py",
+    "sha256": "3bcae67b77248338988794f33e47617cf83bd3e07100bb030e9bdd21cbb974b1"
+  },
+  {
+    "path": "backend\\app\\services\\design\\saved_result_view.py",
+    "sha256": "a18427c600c4313169ad46d0e9f2fdd11268570473a1102bea5d962cf12954f9"
+  },
+  {
+    "path": "backend\\app\\services\\design\\scenario_summary.py",
+    "sha256": "f0f205cf755d2019f474b4b2fad525d792fe3f83358c1debe05b55c1bfe7f0c2"
+  },
+  {
+    "path": "backend\\app\\services\\design\\slab_transfer.py",
+    "sha256": "f3fc1f999cea372639468c71d0e6f3d18fde81c58fcbfdaaba93bb68a0cf1192"
+  },
+  {
+    "path": "backend\\app\\services\\design\\soil_contact.py",
+    "sha256": "ff4d27d21c26692db4e4c007c5fcb80413908fe5be65d56b3b38208da0c1a599"
+  },
+  {
+    "path": "backend\\app\\services\\design\\spatial_frame.py",
+    "sha256": "0c601a02359044789d1ed9a80fc54905946b69bd04d0121e24869e42b0ae9e42"
+  },
+  {
+    "path": "backend\\app\\services\\design\\spatial_review.py",
+    "sha256": "f264aaa830aebedc0b2c71d47af9e63aa384dbae3c0d53efa162e52737238a22"
+  },
+  {
+    "path": "backend\\app\\services\\design\\structural_layout.py",
+    "sha256": "79d25ecef86a6a17365c046dd970ee8c19a6ab93de06114b931d23b74e91a63a"
+  },
+  {
+    "path": "backend\\app\\services\\design\\unequal_frame.py",
+    "sha256": "fe05ee4acd8218b49ad490c8683518649103b314e0589fd577e3ede3bfb150bb"
+  },
+  {
+    "path": "backend\\app\\services\\design\\validation_schemas.py",
+    "sha256": "93f2e99bcdc0136469d20f5e8bbc8118ff37dd4ef2008244dc36169d6b2242c4"
+  },
+  {
+    "path": "backend\\app\\services\\exports\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\exports\\csv_export.py",
+    "sha256": "27a8f5120037f4a8f86f3d2942beec3fa39bf69a30196e6a9e4c89d55e9ac051"
+  },
+  {
+    "path": "backend\\app\\services\\exports\\geojson_export.py",
+    "sha256": "c3c5a4c72acc04a58c9dc9c310dac896399ae69b68f9216f837787df603a84b8"
+  },
+  {
+    "path": "backend\\app\\services\\exports\\gltf_export.py",
+    "sha256": "e6f27169139de25a0b14cf96f7a64c0ace23ab4a5a77ac5002c8ff8ca5af79c8"
+  },
+  {
+    "path": "backend\\app\\services\\exports\\pdf_report.py",
+    "sha256": "40e81661bb2875be08af520a54d3453ad136247b44a5ddc52318e36eb439838e"
+  },
+  {
+    "path": "backend\\app\\services\\generation_telemetry.py",
+    "sha256": "790ebb892d1639fdfc2c2ea5d6d8cdb8e8741bbd34c8d3c990b3345f8dc871cf"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\crs.py",
+    "sha256": "94d769b302b2ee4700cc3dfaa446c19f889980a6937b33e4ba436c33d25942e3"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\geocoding.py",
+    "sha256": "e37ebf0af622e5a0a167a0fd4ed19cc444847ac41f99b7295175992ebe1c33a9"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\osm_overpass.py",
+    "sha256": "cf823513e3bda39cffe4b0256f3d35302ef08d73b739227b0855a94737aab5a5"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\spatial_analysis.py",
+    "sha256": "ef1fc1db4b87a6fa0fe9956c15c8cdb090343daecfb26b96d0a01cb294675dab"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\terrain.py",
+    "sha256": "68ae405f077a780c08623cdd9da19dcf6db9164d91e2a77d76ce109995d4c6f8"
+  },
+  {
+    "path": "backend\\app\\services\\geospatial\\tiles.py",
+    "sha256": "d606b08c915cfc261a8b1e531148e1a02d433ea0986ee94c3aef6eed0bf85fae"
+  },
+  {
+    "path": "backend\\app\\services\\identity_links.py",
+    "sha256": "5a751181ab5c20e6c3405fe32be34bb4ff6ef9e921c11ee659c7cd824c70df75"
+  },
+  {
+    "path": "backend\\app\\services\\job_errors.py",
+    "sha256": "789563c257788a8b3f8e462599110a78cac0f3d210689be9db4134ff0e582804"
+  },
+  {
+    "path": "backend\\app\\services\\jobs.py",
+    "sha256": "0e9f98c126054117583b716d45ed98198b27bf6bbb68f29c84e93b2d2e6b91ad"
+  },
+  {
+    "path": "backend\\app\\services\\private_gcs.py",
+    "sha256": "c65926c5c594d34b26832ee3c3cdb315232d6a1a086167315e6e6aea39f120fc"
+  },
+  {
+    "path": "backend\\app\\services\\private_local.py",
+    "sha256": "4ad78fe9cf746280405b8dc8658c96e20f997c4696295300cd9d9e89a936d183"
+  },
+  {
+    "path": "backend\\app\\services\\private_publication.py",
+    "sha256": "d130fb66c6e87ec0b71206fe1b557a2aca7be30a902b403e4efe2d6ce5003c33"
+  },
+  {
+    "path": "backend\\app\\services\\project_validation.py",
+    "sha256": "1e25ce88f38c2522539f33400014b05f02dcd181d0c510d0dcd3bab36506fa3e"
+  },
+  {
+    "path": "backend\\app\\services\\rate_limit.py",
+    "sha256": "652e945383c94288247d6fbf38cccf1eddc5ad61bc8a2b2133d4683d985b165b"
+  },
+  {
+    "path": "backend\\app\\services\\recovery_policy.py",
+    "sha256": "026af76daebe0f19e292661a297ae44a5d2bff71e0817cd824d5b03557e62ad3"
+  },
+  {
+    "path": "backend\\app\\services\\redis_recovery_gate.py",
+    "sha256": "d27045c18e6de31e4ddb6f528206946da4f19c9e5050e1344e70c2301140b75e"
+  },
+  {
+    "path": "backend\\app\\services\\shared_limiter.py",
+    "sha256": "58b838b6e577bb50626c0c89056719b338504b77663b2a7464b12e8d5ba7c033"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\__init__.py",
+    "sha256": "ab3afc8a8e34cc5444877e8272c1951448601be184e58bad826d139f39d91180"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\derivation.py",
+    "sha256": "af19a0037d8db8ff739324cda6f7ec2005abdfe87a564ff5acf17ce20b8d18cd"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\evidence.py",
+    "sha256": "82f29383783b2b58a70b6df74833f7859a5c3cdcd87af622b1c03d4bece0999a"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\retrieval.py",
+    "sha256": "7bf84fe992de67a4a6c48863de2b42af113f8a3662728bfaa2920f12f43271b7"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\selection.py",
+    "sha256": "c4a978973cf8ada9414fb91c7f148b57a33a576acac28dd96074ab1a36a66c18"
+  },
+  {
+    "path": "backend\\app\\services\\site_profiles\\service.py",
+    "sha256": "b96b66f06d278149c4a8ec90cf1d8081cc5284587dd2284087f9473ebb77da6b"
+  },
+  {
+    "path": "backend\\app\\services\\sql_recovery.py",
+    "sha256": "a25a8475ea6ca29faa03341e662242fbdfac6d59cf7944050dba578e58861d09"
+  },
+  {
+    "path": "backend\\app\\services\\storage.py",
+    "sha256": "135d78eda10226135210dacd83a0865074d0541c4b57d68cbbcb28db1bc0fa1b"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\__init__.py",
+    "sha256": "c348732c46739819e8acdfb2a1ada6396ad8c77ed8b62e842f3ccf6e355257ae"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\alpha_raster.py",
+    "sha256": "7329c9731646e4d7d79d609f4ab6b0c2510c4fff9ec2cf386eac0619c2906550"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\constants.py",
+    "sha256": "9f4a2605bafde9ecc07929eef3c827929e3b2d7de6fb8f490401ccbaf25e9578"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\cut_fill.py",
+    "sha256": "fea3988fd8bc30e40d36a564146d16b2515d69a12520a35b0a3c095ce8360b46"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\engineering_analysis.py",
+    "sha256": "90d6043c7a6c40ac871812feb9ce2413c2acd8f4e97bb3edb9d6e5b7ff8c4313"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\engineering_evidence.py",
+    "sha256": "a54e31d2410d3bc87e43d5a218dcfe7d02d91b1fc0bf08ff297c7cd76d03bf4a"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\gcp_adjustment.py",
+    "sha256": "09b0e64cf5d554bfd776f188d37a41dd5a5101a60023fe9ca4297eb38b4eb4bf"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\ground_resolver.py",
+    "sha256": "adc67009e427f28cd2092444952a5a21fd66c358fd4fbb829c006d194fced3e7"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\import_pipeline.py",
+    "sha256": "b379597687fc1a2ecefcc09e833e670c0f13f5cb841cbfcb46486ce1d0a1d39e"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\legacy_sync.py",
+    "sha256": "f76f72730e1df1f2f0349fdda64a9fccff8b96706fe009c1defc5a248ac9f89b"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\mesh_export.py",
+    "sha256": "cd53899efae98a21363f1c552f1ea81453d6e0b8fb3a48b8856f0e8e7bb55e5c"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\project_helpers.py",
+    "sha256": "34da471576676151de7ca10261f4d48c02951ceaa62cebc793f37e91c88ac0dc"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\terrain_activation.py",
+    "sha256": "afad8441b18b1a74fb7ff059adbd66917294231134c99c90021b776666ae24e2"
+  },
+  {
+    "path": "backend\\app\\services\\survey\\terrain_capabilities.py",
+    "sha256": "2608cf530698679b68b581f9bd6e2b7727bf2a5217a63dd1b293a508498bf730"
+  },
+  {
+    "path": "backend\\app\\services\\upload_limits.py",
+    "sha256": "17951af5ef6b660cf33c40aff108c2338bb9c2016b11923b4afd9b864570217f"
+  },
+  {
+    "path": "backend\\app\\services\\usage.py",
+    "sha256": "0c4a331f02384e983100a723c5526941814732d39f1f6b6ad8c806b67afad24a"
+  },
+  {
+    "path": "backend\\app\\workers\\__init__.py",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "backend\\app\\workers\\tasks.py",
+    "sha256": "4a6dea0b3fa04b3a1dee62593483a1f4088d9a86ec094c790170a78d3553ea3b"
+  },
+  {
+    "path": "backend\\alembic\\versions\\013_durable_recovery.py",
+    "sha256": "b35a9763d2d48fcceb08fc738be8f059cd01222d3fe53bf74083c847ff5a5c66"
+  },
+  {
+    "path": "frontend\\app\\projects\\result-recovery.test.tsx",
+    "sha256": "0f1ac8517cba179cea8d1955af90d1df0b81114f85eb12c131789e1d881206e7"
+  },
+  {
+    "path": "frontend\\vitest.application-qualification.config.mjs",
+    "sha256": "76433e4a19741bea8f389d22653a20f6ab74e66d21b3239d2498e60800814fcf"
+  },
+  {
+    "path": "scripts\\application_qualification_checks.py",
+    "sha256": "aab1ebb446dfa0374fe53d9f0de2f1b3351c57c133d4cc5a7f12c52cd5769d2e"
+  },
+  {
+    "path": "scripts\\run_application_qualification.py",
+    "sha256": "4f99bd9e9fcdfee9702688d987961a7a500f8987452cd9d9363d12eb3f97e095"
+  },
+  {
+    "path": "scripts\\run_application_sql_roles.py",
+    "sha256": "1f73851329be07133aaf6bb7923dcfa3b98cfbd66957940bd3de75193ef54237"
+  },
+  {
+    "path": "scripts\\run_application_postgres_qualification.py",
+    "sha256": "067aa6ea2aa04870034bc4768d2bbf9c643b074f1c971d3333e5932734ee4b1d"
+  },
+  {
+    "path": "scripts\\private_generated_checks.py",
+    "sha256": "f0eb6ed4137b863e8e5c3af647b6df45e189a33ea1a87858af4e90ad663afa3b"
+  },
+  {
+    "path": "scripts\\postcommit_checks.py",
+    "sha256": "0acba8a5a67d813688b6ae09109cced940e430cdd9847e25d5497f83453b2d73"
+  },
+  {
+    "path": "scripts\\check_recovery_sql_roles.py",
+    "sha256": "de060fffdb70ed594957fff1d975459668f37fc4dbb26b06f6aff30c1ea19ab0"
+  }
+]

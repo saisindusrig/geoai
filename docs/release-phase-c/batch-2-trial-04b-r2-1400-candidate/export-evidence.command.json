@@ -1,0 +1,10 @@
+[
+  "gcloud",
+  "compute",
+  "scp",
+  "--project=struvocivil-918c9",
+  "--zone=asia-south1-a",
+  "--tunnel-through-iap",
+  "struvocivil-b2i-20261030-04b-r2-1400:/tmp/struvocivil-04b-r2-1400-evidence.tgz",
+  "./struvocivil-04b-r2-1400-evidence.tgz"
+]

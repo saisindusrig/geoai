@@ -1,0 +1,93 @@
+[
+  {
+    "width": 1280,
+    "route": "/",
+    "freshBanner": true
+  },
+  {
+    "width": 1280,
+    "route": "/login",
+    "freshBanner": true
+  },
+  {
+    "width": 1280,
+    "route": "/dashboard",
+    "freshBanner": true
+  },
+  {
+    "width": 1280,
+    "errors": [],
+    "external": [],
+    "downloads": []
+  },
+  {
+    "width": 390,
+    "route": "/",
+    "freshBanner": true
+  },
+  {
+    "width": 390,
+    "route": "/login",
+    "freshBanner": true
+  },
+  {
+    "width": 390,
+    "route": "/dashboard",
+    "freshBanner": true
+  },
+  {
+    "width": 390,
+    "errors": [],
+    "external": [],
+    "downloads": []
+  },
+  {
+    "essentialBoundaryCases": [
+      {
+        "url": "/api/projects",
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "/api/project-folders",
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "/api/auth/config",
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "url": "/api/projects/804",
+        "method": "GET",
+        "status": 403
+      },
+      {
+        "url": "/files/projects/804/model.ifc",
+        "method": "GET",
+        "status": 403
+      },
+      {
+        "url": "/api/auth/me",
+        "method": "GET",
+        "status": 403
+      },
+      {
+        "url": "/api/projects",
+        "method": "GET",
+        "status": 403
+      },
+      {
+        "url": "/api/auth/login",
+        "method": "POST",
+        "status": 403
+      },
+      {
+        "url": "/api/projects",
+        "method": "POST",
+        "status": 403
+      }
+    ]
+  }
+]

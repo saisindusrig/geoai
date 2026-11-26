@@ -1,0 +1,10 @@
+{
+  "status": "PASS_SOURCE_PACKAGING_ONLY",
+  "source_files": 349,
+  "archive_files": 361,
+  "archive_bytes": 721781,
+  "sha256": "8ab4c92f4d6a943312818bb3745d719846eb6a25ba274556739c53251985290b",
+  "all_archive_payload_hashes_verified": true,
+  "linux_runtime_results": "PENDING",
+  "offline_execution_readiness": "BLOCKED"
+}

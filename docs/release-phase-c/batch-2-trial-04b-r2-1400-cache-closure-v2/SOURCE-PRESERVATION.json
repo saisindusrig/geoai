@@ -1,0 +1,44 @@
+{
+  "preparation_zip": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-codex-14to16-preparation-only.zip",
+    "expected": "a4ddbfd71c20df5e871181e0ee77b4f9f1767eb8333b78d821573490ca5f3d25",
+    "actual": "a4ddbfd71c20df5e871181e0ee77b4f9f1767eb8333b78d821573490ca5f3d25",
+    "matches": true
+  },
+  "repair_root_SHA256SUMS": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-trial-04b-offline-repair-v1\\SHA256SUMS",
+    "expected": "12336699f720ab5cad4049b44be67762c857e451f587c262d5b5577fcb32e903",
+    "actual": "12336699f720ab5cad4049b44be67762c857e451f587c262d5b5577fcb32e903",
+    "matches": true
+  },
+  "11_zip": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-trial04b-rescheduled-1100-20261030 (1).zip",
+    "expected": "cfc0520f537a909611c6bd7c9e42d0072fab43645a9d6ca06434558d97504a81",
+    "actual": "cfc0520f537a909611c6bd7c9e42d0072fab43645a9d6ca06434558d97504a81",
+    "matches": true
+  },
+  "outer_payload": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-cleanup\\transfer-payload.tar",
+    "expected": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "actual": "9d7f3aacf205b4e77b2a42160cac57415ac5afb1639b2fe167a9c9212ebef25c",
+    "matches": true
+  },
+  "trial03_recovery": {
+    "path": "D:\\layout project\\docs\\release-phase-c\\batch-2-apt-security-repair\\struvocivil-trial03-bootstrap-recovery.tar.gz",
+    "expected": "38cff68fd88795a8efc1b8bcec160ad1e92f55be169928787a8c4ce01e29fcc8",
+    "actual": "38cff68fd88795a8efc1b8bcec160ad1e92f55be169928787a8c4ce01e29fcc8",
+    "matches": true
+  },
+  "acl_deb": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\acl_2.3.2-1build1.1_amd64.deb",
+    "expected": "0beec20d005bb4b3138ac9c99ab7c10a06acaf1ea1ad4e10ad760e56561edd58",
+    "actual": "0beec20d005bb4b3138ac9c99ab7c10a06acaf1ea1ad4e10ad760e56561edd58",
+    "matches": true
+  },
+  "libacl1_deb": {
+    "path": "C:\\Users\\ADMIN\\Downloads\\struvocivil-acl-offline\\libacl1_2.3.2-1build1.1_amd64.deb",
+    "expected": "f2bfd3f8f00413d5f1f04fc723063803c56ac0f1e0efae3bc41f2d7276972ec3",
+    "actual": "f2bfd3f8f00413d5f1f04fc723063803c56ac0f1e0efae3bc41f2d7276972ec3",
+    "matches": true
+  }
+}

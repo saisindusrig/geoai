@@ -495,7 +495,7 @@ export default function MapViewerArea({
       {view === "3d" && <Scene3DOverlay />}
       <DrawHud onConfirmSave={() => window.dispatchEvent(new CustomEvent("geoai:save-project"))} />
 
-      <div className="pointer-events-none absolute bottom-9 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-background/85 px-3 py-1.5 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">
+      <div className="workspace-coordinate-readout pointer-events-none absolute bottom-9 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-background/85 px-3 py-1.5 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">
         <LocateFixed className="size-3 text-primary" />
         <span className="font-data">{(mapCursor?.lngLat?.[1] ?? mapCenter[1]).toFixed(5)}° N · {(mapCursor?.lngLat?.[0] ?? mapCenter[0]).toFixed(5)}° E</span>
       </div>

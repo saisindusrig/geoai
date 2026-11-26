@@ -1,0 +1,13 @@
+{
+  "resolved_test_or_environment_issues": [
+    {"issue":"Restricted shell denied loopback sockets; initial asyncio socketpair setup stalled", "resolution":"Guarded tests rerun with local socket access; backend 83/83 pass. No service was started or changed."},
+    {"issue":"Early harness environment omitted case-normalized SYSTEMROOT; WinError 10106", "resolution":"Preserved Windows system environment using case-insensitive key comparison."},
+    {"issue":"Frontend recovery tests: missing useRouter mock and no selected scenario for BOQ retry", "resolution":"Two test fixture edits; final 87/87 boundary tests pass. Initial failure details are summarized here; its raw log was overwritten."},
+    {"issue":"SQLite thread mismatch in synthetic test fixture", "resolution":"Distinct qualification fixture with StaticPool/check_same_thread=False; final 83/83 backend tests pass."},
+    {"issue":"New PostgreSQL harness created recovery tables through metadata and migration 013", "resolution":"Excluded those four tables from metadata setup, then ran exact migration 013. Failed run database and roles dropped."},
+    {"issue":"Local PostGIS version assertion expected Linux target 3.6.4", "resolution":"Recorded actual local 3.6.2; ran non-GIS application checks. Linux application qualification on 3.6.4 remains BLOCKED. Failed run database and roles dropped."},
+    {"issue":"Existing recovery helper labels imply a fresh process", "resolution":"Runner labels its checks as same-process new-session recovery. Actual process restart remains unverified."}
+  ],
+  "unresolved_observed_application_failures": [],
+  "remaining_environment_blockers": ["No admitted genuine Redis 7.2+ endpoint", "No qualified Linux application runtime", "Local PostGIS 3.6.2 differs from Linux target 3.6.4"]
+}

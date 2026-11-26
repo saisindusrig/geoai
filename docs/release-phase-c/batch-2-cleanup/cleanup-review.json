@@ -1,0 +1,33 @@
+{
+  "local": "PASS_WINDOWS_PROCESS_TESTS",
+  "linux": "PENDING",
+  "tests_passed": 7,
+  "preparation_passed": 10,
+  "backend_passed": 81,
+  "backend_skipped": 2,
+  "changed_harness_sources": [
+    "scripts/linux_qualification/database.py",
+    "scripts/linux_qualification/fixtures.py",
+    "scripts/linux_qualification/runner.py",
+    "scripts/linux_qualification/suites.py",
+    "scripts/linux_qualification/test_preparation.py"
+  ],
+  "production_backend_and_migration_preserved": true,
+  "previous_admission_packet_preserved": true,
+  "changes": [
+    "One owner for command/services",
+    "Windows gated kill-on-close jobs",
+    "Linux dedicated process groups (native acceptance pending)",
+    "Children stopped before nonblocking pool disposal",
+    "Errors collected independently",
+    "Fallible setup enclosed in cleanup boundary",
+    "Only newly owned workspace receives cleanup writes"
+  ],
+  "residual": [
+    "Uninterruptible kernel I/O and native signal timing require Ubuntu checks",
+    "Parent SIGKILL requires independent Linux systemd/cgroup containment",
+    "A resource disposal failure records failure; no unconditional cleanup guarantee",
+    "PID/group races and descendants must be tested inside independent cgroup",
+    "Cloud VM/disk deletion remains a separate owner procedure"
+  ]
+}

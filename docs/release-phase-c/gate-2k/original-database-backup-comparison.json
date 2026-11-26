@@ -1,0 +1,646 @@
+[
+  {
+    "path": "docs/ui-audit/final-isolated-tests.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/first_party_sets.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/first_party_sets.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/GPUPersistentCache/DawnGraphiteCache/MEWXC45O3P3R4TOUNO3XIW6SYETDRVMU/cache.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/GPUPersistentCache/DawnGraphiteCache/MEWXC45O3P3R4TOUNO3XIW6SYETDRVMU/cache.db-wal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/Default/declarative_performance_observer.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/ui-audit/zoom-test-profile/Default/declarative_performance_observer.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/isolated-1792686222.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/isolated-1792686722.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/isolated-1792687162.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/regressions.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/first_party_sets.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/first_party_sets.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/GPUPersistentCache/DawnGraphiteCache/MEWXC45O3P3R4TOUNO3XIW6SYETDRVMU/cache.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/GPUPersistentCache/DawnGraphiteCache/MEWXC45O3P3R4TOUNO3XIW6SYETDRVMU/cache.db-wal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/Default/declarative_performance_observer.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/release/a11y-test-profile/Default/declarative_performance_observer.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/milestone-9/isolated/assistant-history.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/milestone-9/isolated/beam-review.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/milestone-8/isolated/primitive-review.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "docs/foundation-system/isolated/foundation.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.test-stage1-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/assistant-history.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/dev.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/planning.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/stage1-pre-migration-20261008-015346.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/stage45-pre-migration-20261008-151702.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.venv-civicspan/Lib/site-packages/pyproj/proj_dir/share/proj/proj.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.venv/Lib/site-packages/rasterio/proj_data/proj.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.venv/Lib/site-packages/pyproj/proj_dir/share/proj/proj.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.venv/Lib/site-packages/pyogrio/proj_data/proj.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.venv/Lib/site-packages/fiona/proj_data/proj.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/3b2b-final-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/3b2b-full-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/3b2b-seeded-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4a-full-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4b-focused-seeded.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4b-full-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4cr-full-regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-cumulative-budget.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/boundary-selection.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/issue-3-journey.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/platform-demo.sqlite",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/browser-final-1.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/browser-final-2.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/browser-final-3.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/browser-final-4.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/browser-final-5.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/workspace-acceptance/workspace.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-full/test_existing_010_relationship1/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-full/test_existing_010_relationship0/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-full/test_alembic_upgrade_head_sqli0/migration_test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_existing_010_relationship1/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_existing_010_relationship0/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_existing_007_upgrade_pres0/legacy.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_downgrade_refuses_history0/downgrade.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_concurrent_messages_are_o0/concurrent.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_alembic_upgrade_head_sqli0/migration_test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-final/test_009_upgrade_preserves_fou0/existing009.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_existing_010_relationship1/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_existing_010_relationship0/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_existing_007_upgrade_pres0/legacy.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_downgrade_refuses_history0/downgrade.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_concurrent_messages_are_o0/concurrent.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_alembic_upgrade_head_sqli0/migration_test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b2a-accepted/test_009_upgrade_preserves_fou0/existing009.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_existing_010_relationship1/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_existing_010_relationship0/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_existing_007_upgrade_pres0/legacy.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_downgrade_refuses_history0/downgrade.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_concurrent_messages_are_o0/concurrent.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_alembic_upgrade_head_sqli0/migration_test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full-final/test_009_upgrade_preserves_fou0/existing009.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_existing_010_relationship1/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_existing_010_relationship0/existing010.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_existing_007_upgrade_pres0/legacy.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_downgrade_refuses_history0/downgrade.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_concurrent_messages_are_o0/concurrent.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_alembic_upgrade_head_sqli0/migration_test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/pytest-3b1-full/test_009_upgrade_preserves_fou0/existing009.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-platform-bc0f597787fb4d828e3c040914d132cd/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-platform-b0a6b1d53cf24b28bf914fa19b21db74/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-platform-4005c5d4343f4c81a2e21497f1a2f2c7/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-mixed-d07b1a07216449f2be00983374e27ebe/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-mixed-cd1c0ac81a464aa188be8feb993d192f/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-bridge-d83a10ceb5484174a06edba4c6e84783/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4d-bridge-39f073205971470a9829fd0a9789c693/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4ch2-mock-a1315005348340efaafc748ef42fff45/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4ch-regression-651c5dabec8a4d8997f44db9836509e0/regression.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4ch-diagnosis/read-copy.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4c-understand-canary-e6fe966847524ba189e05ee7745fc680/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4c-understand-canary-981cd96192534cfebc42a739366700b5/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4c-controlled-live/acceptance-first-prepare.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": "backend/.cad-proof-output/4c-controlled-live/acceptance.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db-wal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/Default/declarative_performance_observer.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/Default/declarative_performance_observer.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/Default/heavy_ad_intervention_opt_out.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-zoRpK5/Default/heavy_ad_intervention_opt_out.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db-wal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/Default/declarative_performance_observer.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/Default/declarative_performance_observer.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/Default/heavy_ad_intervention_opt_out.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-bi6Mxo/Default/heavy_ad_intervention_opt_out.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/GPUPersistentCache/DawnGraphiteCache/NR2GNA44OGQUBFRRNDBXIX2VC7JXKYAS/cache.db-wal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/Default/declarative_performance_observer.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/Default/declarative_performance_observer.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/Default/heavy_ad_intervention_opt_out.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".local-tooling/node-24.22.1-validation/work/temp/playwright_chromiumdev_profile-3H2jcg/Default/heavy_ad_intervention_opt_out.db-journal",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/workspace-quality/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/unequal-gravity/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/unequal-frame/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/soil-profile/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/soil-contact/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/slab-transfer/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/rectangular-bearing/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/rc-flexure/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/website/validation.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/verified-regression/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/validation-final/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/release-final/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/regression-selector/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/full-regression/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/final-targeted/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/final-regression/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/beta-focused/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/production-beta/backend-tests/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/plate-contact/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/physical-column/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/phase2/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/phase1/dev.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/phase1/planning.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/phase1/test.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/opensees-milestone/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/nebius-agent/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/model-visualization/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/milestone2/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/milestone2/tests.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/live-nebius/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/gravity/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/foundation-interface/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/footing-transport/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/footing-flexure/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/engineering-inputs/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/eccentric/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/drawing-strength/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/copilot-m2-verification/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/component-inspection/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/cad-soil-path/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/cad-slab-path/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/cad-frame/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/cad-drawing-3d/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/bearing-capacity/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/beam-frame/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/assembly/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/anchor-contact-3d/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/anchor-contact/dev-before.db",
+    "matches_owner_backup": true
+  },
+  {
+    "path": ".cache/analysis-workspace/dev-before.db",
+    "matches_owner_backup": true
+  }
+]

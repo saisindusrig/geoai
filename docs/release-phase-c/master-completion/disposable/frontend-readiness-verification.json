@@ -1,0 +1,116 @@
+{
+  "schema": "frontend-readiness-verification/1",
+  "observedUtc": "2026-10-26T07:15:11.1881433Z",
+  "modifiedFiles": [
+    {
+      "path": "frontend/tsconfig.workflow.json",
+      "sha256": "5d8316b95a1464127d6bbfa78287ae93fe11a85d3fe6cc630f597c500eb9ea77"
+    },
+    {
+      "path": "frontend/hooks/useProjectData.ts",
+      "sha256": "247523543105f76f80c1e9cec6729c9d1de90013e277811fade2382a414ec4e4"
+    },
+    {
+      "path": "frontend/hooks/useProjectData.workflow.test.tsx",
+      "sha256": "e0af13131812b38d449825085d82637bf4805f232294934a44047865ae12ea32"
+    }
+  ],
+  "catalogue": {
+    "rootCause": "tsconfig.workflow.json inherited resolveJsonModule=false from homepage scope, while production tsconfig.json already enabled JSON modules",
+    "correction": "Explicit resolveJsonModule=true in scoped workflow config. Strict/noEmit and production settings unchanged.",
+    "canonicalSource": "backend/app/core/asset-types.json",
+    "generatedCopy": "frontend/lib/asset-types.generated.json",
+    "bothSha256": "76b59357ea1257732bbf21ac5615c95c1b83cd3c54600a10b477c4940dcc4cd9",
+    "bytesEach": 166081,
+    "assetTypes": 197,
+    "categories": 12,
+    "duplicateIds": 0,
+    "unchangedBeforeAfter": true,
+    "generatedOrFabricated": false,
+    "note": "Exact static application inputs reviewed, not engineering/customer JSON. No generator executed."
+  },
+  "fixes": [
+    "Reject invalid project IDs with a recoverable error before API requests, avoiding endless loading and malformed paths",
+    "Treat localStorage scenario preference reads/writes/removal as optional; browser SecurityError or quota failures cannot reject confirmed API scenario data",
+    "Correct legitimate catalogue JSON import configuration for scoped TypeScript"
+  ],
+  "tests": {
+    "frontend": {
+      "passed": 273,
+      "failed": 0,
+      "skipped": 0,
+      "files": 31,
+      "command": "Guarded portable Node 24.22.1 node_modules/vitest/vitest.mjs run --config vitest.specialist-authoring.config.mjs --configLoader=native",
+      "log": "readiness-frontend.log",
+      "countScope": "Unique suite count includes prior 265 regressions and 8 new cases; no overlapping runs added"
+    },
+    "typeScript": {
+      "passed": 4,
+      "failed": 0,
+      "configs": [
+        "tsconfig.workflow.json",
+        "tsconfig.workspace-core.json",
+        "tsconfig.report-export.json",
+        "tsconfig.specialist-authoring.json"
+      ],
+      "command": "Guarded portable Node node_modules/typescript/bin/tsc --project CONFIG --noEmit --incremental false",
+      "logs": "readiness-tsconfig.*.json.log",
+      "scope": "Explicit existing source roots only. No unrestricted application build/typegen."
+    },
+    "eslint": {
+      "exit": 0,
+      "warnings": 0,
+      "command": "Guarded portable Node node_modules/eslint/bin/eslint.js --config eslint.workflow.config.mjs hooks/useProjectData.ts hooks/useProjectData.workflow.test.tsx",
+      "log": "readiness-lint.log"
+    },
+    "beforeFixEvidence": [
+      "readiness-route-before.log: 6 reproduced failures; 8 filtered/skipped cases",
+      "readiness-storage-before.log: 2 reproduced failures; 14 filtered/skipped cases"
+    ],
+    "correctedTestIssue": "Invalid-to-valid recovery assertion initially checked old loading=false before asynchronous valid load began. Waited for actual valid project identity, then completion. Final full suite passes."
+  },
+  "dependencyMetadata": {
+    "method": "Read-only exact package-lock entries and installed package.json comparison; no execution/install/download/native loader check",
+    "matches": {
+      "react": "19.2.4",
+      "cesium": "1.142.0",
+      "react-dom": "19.2.4",
+      "next": "16.4.2",
+      "typescript": "5.9.3",
+      "@next/swc-win32-x64-msvc": "16.4.2",
+      "firebase": "13.1.0",
+      "three": "0.184.0",
+      "@react-three/fiber": "9.6.1"
+    },
+    "scope": "Nine selected identities match, including Windows x64 SWC metadata. Not full dependency/native runtime admission."
+  },
+  "buildContract": {
+    "prebuild": "Existing catalogue sync and Cesium copy before unchanged next build",
+    "productionJsonImports": true,
+    "productionConfigChanged": false,
+    "buildExecuted": false,
+    "status": "Known scoped TS2732 blocker resolved. Full unchanged production build, generated Next declarations, all fixture inputs and native/assets runtime acceptance remain unqualified until approved isolated execution."
+  },
+  "preservation": {
+    "selectedNonDataFilesUnchanged": 7,
+    "comparison": "readiness-preservation.json",
+    "protectedDataAccessed": false,
+    "applicationServicesStarted": false,
+    "vmOrSecurityChanged": false,
+    "engineeringOrAuthChanged": false,
+    "scope": "Selected source/launcher preservation, not a protected-data fingerprint audit"
+  },
+  "remainingAcceptance": [
+    "Qualified isolated process-tree/filesystem/network boundary without protected host data or real-service access",
+    "Admitted application/dependency/browser inputs, legitimate generated inputs and fresh disposable schema/private storage",
+    "Approved synthetic identities and unchanged ownership/approval/startup gates; no development-auth bypass",
+    "Run genuine HTTP Project→Scenario→Proposal→Preview→Approve→Apply→Save→Reopen→PDF, verify persisted revisions/digests and failures/concurrency",
+    "Actual rendering receipt and browser navigation/accessibility/responsive acceptance; hardware GPU remains a separate qualification"
+  ],
+  "launch": {
+    "internal3DPreview": "Guarded synthetic frontend acceptance; real connected runtime/build acceptance BLOCKED",
+    "publicDemo": "BLOCKED",
+    "engineeringBeta": "BLOCKED",
+    "paidPlatform": "BLOCKED"
+  }
+}
