@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "positioning": "Preliminary Planning, 3D Visualization & BOQ Estimation",
+  "certified": false,
+  "region": "bengaluru_mvp",
+  "rates": [
+    {
+      "item_code": "CONC_M25",
+      "item_name": "RCC M25 Concrete (Preliminary)",
+      "unit": "m3",
+      "rate": 6800.0,
+      "currency": "INR"
+    },
+    {
+      "item_code": "STEEL_FE500",
+      "item_name": "Reinforcement Steel Fe500 (Preliminary)",
+      "unit": "kg",
+      "rate": 72.0,
+      "currency": "INR"
+    },
+    {
+      "item_code": "FORMWORK_STD",
+      "item_name": "Standard Shuttering & Formwork (Preliminary)",
+      "unit": "sqm",
+      "rate": 420.0,
+      "currency": "INR"
+    },
+    {
+      "item_code": "EXCAV_SOIL",
+      "item_name": "Foundation Earthwork Excavation (Preliminary)",
+      "unit": "m3",
+      "rate": 240.0,
+      "currency": "INR"
+    }
+  ],
+  "building_case": {
+    "project_type": "building",
+    "concrete_grade": "M25",
+    "inputs": {
+      "builtup_area_sqm": 320.0,
+      "floors": 4,
+      "slab_thickness_m": 0.15,
+      "column_count": 16,
+      "column_area_m2": 0.16,
+      "floor_height_m": 3.2,
+      "beam_length_m": 110.0,
+      "beam_width_m": 0.3,
+      "beam_depth_m": 0.45,
+      "footprint_area_sqm": 320.0,
+      "foundation_factor": 0.25
+    },
+    "excavation": {
+      "length_m": 20.0,
+      "width_m": 16.0,
+      "depth_m": 1.8,
+      "bulking_factor": 1.25
+    }
+  },
+  "flyover_case": {
+    "project_type": "flyover",
+    "concrete_grade": "M35",
+    "inputs": {
+      "length_m": 200.0,
+      "deck_width_m": 10.5,
+      "deck_thickness_m": 0.6,
+      "pier_count": 5,
+      "pier_cross_section_area_m2": 2.4,
+      "pier_height_m": 7.5,
+      "pier_cap_volume_each_m3": 14.0,
+      "foundation_volume_each_m3": 36.0
+    }
+  }
+}

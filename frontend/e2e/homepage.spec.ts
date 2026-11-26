@@ -5,7 +5,7 @@ test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-s
 test("homepage workflow, system switching and FAQ support keyboard review", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Real terrain.");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Model.");
   await expect(page.getByRole("link", { name: "Launch StruvoCivil" }).first()).toHaveAttribute("href", /projects|login/);
   await expect(page.locator("canvas")).toBeVisible();
   const workflow = page.getByRole("tablist", { name: "Site to concept workflow" });

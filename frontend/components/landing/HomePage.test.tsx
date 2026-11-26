@@ -153,4 +153,10 @@ describe("homepage controls with a mocked scene (not WebGL acceptance)", () => {
       expect(link).toHaveAttribute("href", "/login?next=%2Fprojects%2Fnew");
     }
   });
+  it("displays the preliminary planning and non-certified engineering disclaimer", () => {
+    render(<HomePage/>);
+    expect(screen.getByText("NON-CERTIFIED ENGINEERING DISCLAIMER")).toBeInTheDocument();
+    expect(screen.getAllByText(/Preliminary Planning & BOQ Estimation Only/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/not certified engineering designs/i)).toBeInTheDocument();
+  });
 });

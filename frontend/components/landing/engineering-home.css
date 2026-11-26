@@ -425,3 +425,44 @@
  .geo-home { scroll-behavior: auto; }
  .geo-home *, .geo-home *::before, .geo-home *::after { animation: none!important; transition: none!important; }
 }
+
+/* Dark-mode architectural theme for the MVP homepage. */
+.geo-home {
+  --palette-bg: #0c1317;
+  --palette-text: #f2f3ed;
+  --palette-muted: #a6b4aa;
+  --background: #0c1317;
+  --card: #121d24;
+  --surface-hover: #182730;
+  --surface-active: #1e313d;
+  --foreground: #f2f3ed;
+  --foreground-secondary: #b7c3ba;
+  --muted-foreground: #8f9e93;
+  --border: rgba(183, 195, 170, 0.22);
+  --primary: #2d7d92;
+  --primary-hover: #3898b0;
+  --primary-foreground: #ffffff;
+  background: var(--background);
+  color: var(--foreground);
+}
+.geo-home .geo-nav,
+.geo-home .geo-nav-solid {
+  background: color-mix(in srgb, #0c1317 92%, transparent);
+  border-color: var(--border);
+}
+.geo-home .geo-structural-view {
+  background: color-mix(in srgb, #121d24 94%, transparent);
+  border-color: var(--border);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+}
+.geo-home .geo-technical-faq,
+.geo-home[data-active-scene="9"] .geo-technical-faq {
+  background: color-mix(in srgb, #121d24 96%, transparent);
+  border-color: var(--border);
+}
+.geo-home .geo-hero-spec strong {
+  color: var(--foreground);
+}
+.geo-home .geo-hero-spec p {
+  color: var(--foreground-secondary);
+}

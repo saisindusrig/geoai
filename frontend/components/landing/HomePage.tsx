@@ -35,7 +35,7 @@ const faqs = [
   ["Can StruvoCivil work without premium map data?", "Available map and terrain sources depend on your deployment configuration. Premium imagery is not the same as validated survey data. Review source availability and use survey inputs where engineering accuracy is required."],
 ];
 
-function Brand() { return <BrandWordmark size="nav"/>; }
+function Brand() { return <BrandWordmark size="nav" tone="dark"/>; }
 function Eyebrow({ n, children }: { n: string; children: React.ReactNode }) { return <p className="geo-eyebrow"><span>{n}</span><i/>{children}</p>; }
 function Launch({ small = false, label = "Launch StruvoCivil" }: { small?: boolean; label?: string }) { return <Link href={appEntryPath("/projects/new")} className={`geo-launch ${small ? "geo-launch-small" : ""}`}>{label} <ArrowUpRight size={small?16:20}/></Link>; }
 export default function HomePage() {
@@ -54,7 +54,7 @@ export default function HomePage() {
   const [contours,setContours] = useState(true);
   const [finish,setFinish] = useState<StructureFinish>("concrete");
 
-  const paused = false;
+  const [paused, setPaused] = useState(false);
   const [reduced,setReduced] = useState(false);
   useEffect(()=> {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -101,12 +101,12 @@ export default function HomePage() {
       <div className="geo-persistent-scene" aria-hidden="true"><Terrain state={sceneState} pointer={pointer}/><div className={`geo-scene-shade ${chapter.stage===5 || chapter.stage===7 ? "geo-shade-light" : ""}`}/><div className="geo-scene-grain"/></div>
 
       <section id="earth" data-chapter="0" className="geo-chapter geo-hero">
-        <div className="geo-hero-topline"><span><i/> {BRAND_TAGLINE}</span><span>CONCEPT PLANNING PLATFORM / V.01</span></div>
-        <div className="geo-hero-copy"><p className="geo-product-label">STRUVOCIVIL / STRUCTURAL ENGINEERING SOFTWARE</p><h1>Model.<br/>Analyze.<br/><em>Design.</em></h1><div className="geo-hero-description"><p>Plan infrastructure against real terrain, site constraints and spatial data — then refine it inside a precision 3D engineering workspace.</p></div><div className="geo-hero-actions"><Launch/><a className="geo-text-link" href="#how-it-works">See how it works <ArrowDown size={15}/></a></div></div>
+        <div className="geo-hero-topline"><span><i/> {BRAND_TAGLINE}</span><span>PRELIMINARY PLANNING MVP / V.01</span></div>
+        <div className="geo-hero-copy"><p className="geo-product-label">STRUVOCIVIL / PRELIMINARY PLANNING · 3D VISUALIZATION · BOQ ESTIMATION</p><h1>Model.<br/>Analyze.<br/><em>Design.</em></h1><div className="geo-hero-description"><p>Explore civil and structural concepts on real terrain, visualize 3D models, and generate early-stage BOQ cost estimates in one workspace.</p></div><div className="geo-hero-actions"><Launch/><a className="geo-text-link" href="#how-it-works">See how it works <ArrowDown size={15}/></a></div><div className="geo-hero-spec"><span>NON-CERTIFIED ENGINEERING DISCLAIMER</span><strong>Preliminary Planning &amp; BOQ Estimation Only</strong><p>Outputs are conceptual estimates for early-stage planning and require licensed engineer verification before construction.</p></div></div>
         <div className="geo-atlas-frame" aria-hidden="true"><span className="geo-atlas-frame-title"><i/> THE SITE IS THE STARTING POINT</span><span className="geo-atlas-frame-index">01 / SPATIAL STUDY</span><span className="geo-atlas-frame-caption">Terrain. Context. Possibility.</span></div>
         <div className="geo-survey-label geo-hero-label"><span>PROJECT CORRIDOR / A—01</span><strong>ALIGNMENT A—01 / CONCEPT</strong><span>17°26′18″N &nbsp; 78°22′04″E</span></div>
         <div className="geo-hero-scale"><span>N ↑</span><div/><span>NATURAL TERRAIN / CONCEPT VIEW</span></div>
-        <div className="geo-hero-bottom"><a href="#how-it-works"><span className="geo-scroll-icon"><ArrowDown size={14}/></span>SCROLL TO EXPLORE</a><span className="geo-demo-note">ILLUSTRATIVE SITE / PRELIMINARY CONCEPT</span></div>
+        <div className="geo-hero-bottom"><a href="#how-it-works"><span className="geo-scroll-icon"><ArrowDown size={14}/></span>SCROLL TO EXPLORE</a><span className="geo-demo-note">ILLUSTRATIVE SITE · PRELIMINARY PLANNING &amp; BOQ ONLY</span></div>
       </section>
 
       <TransformationStory stage={workflow} onStageChange={setWorkflow} reduced={reduced}/>
@@ -130,14 +130,24 @@ export default function HomePage() {
       <section data-chapter="12" className="geo-chapter geo-final"><Eyebrow n="05">YOUR NEXT PROJECT STARTS HERE</Eyebrow><h2>START WITH<br/><em>THE SITE.</em></h2><p>Create an infrastructure concept against real terrain.</p><Launch/><span className="geo-final-caption">MAPS · TERRAIN · AI · 3D · ENGINEERING QUANTITIES</span>{chapter.stage===12&&<div className="geo-survey-label geo-final-label"><span>CONCEPT A—01 / COMPLETE</span><strong>READY FOR EXPLORATION ↗</strong></div>}</section>
       <footer className="geo-footer geo-opaque">
         <div className="geo-footer-main">
-          <div className="geo-footer-brand"><a href="#earth" aria-label="Back to StruvoCivil home"><BrandLogo variant="main" className="w-52 h-auto"/></a><p>{BRAND_TAGLINE}</p><span className="geo-footer-systems">Roads · Bridges · Pipelines · Dams</span></div>
+          <div className="geo-footer-brand"><a href="#earth" aria-label="Back to StruvoCivil home"><BrandLogo variant="main" tone="dark" className="w-52 h-auto"/></a><p>{BRAND_TAGLINE}</p><span className="geo-footer-systems">Preliminary Planning · 3D Visualization · BOQ Estimation</span></div>
           <nav className="geo-footer-links" aria-label="Footer"><span className="geo-footer-label">Explore StruvoCivil</span><a href="#how-it-works">Workflow <ArrowUpRight size={14}/></a><a href="#projects">Infrastructure <ArrowUpRight size={14}/></a><a href="#design-basis">Design basis <ArrowUpRight size={14}/></a></nav>
-          <div className="geo-footer-workspace"><span className="geo-footer-label">Your next project</span><p>Plan, inspect and refine in one 3D workspace.</p><Launch small label="Start a project"/></div>
+          <div className="geo-footer-workspace"><span className="geo-footer-label">Your next project</span><p>Plan, visualize in 3D, and estimate BOQ in one workspace.</p><Launch small label="Start a project"/></div>
         </div>
-        <div className="geo-footer-bottom"><span>© {new Date().getFullYear()} StruvoCivil</span><span className="geo-footer-note">Concept outputs require professional verification before construction.</span><a href="#earth" className="geo-footer-top">Back to top <ArrowUpRight size={15}/></a></div>
+        <div className="geo-footer-bottom"><span>© {new Date().getFullYear()} StruvoCivil</span><span className="geo-footer-note">Preliminary planning &amp; BOQ estimation only — not certified engineering designs. Requires licensed engineer sign-off before construction.</span><a href="#earth" className="geo-footer-top">Back to top <ArrowUpRight size={15}/></a></div>
       </footer>
     </div>
     <div className="geo-chapter-indicator"><span>{String(chapterIndex+1).padStart(2,"0")}</span><i/><span>{chapterNames[chapterIndex]}</span></div>
+    <button
+      type="button"
+      className="geo-motion-toggle"
+      disabled={reduced}
+      aria-pressed={paused}
+      aria-label={reduced ? "Reduced motion enabled by system preference" : paused ? "Resume ambient motion" : "Pause ambient motion"}
+      onClick={() => setPaused((p) => !p)}
+    >
+      {reduced ? "REDUCED MOTION" : paused ? "RESUME MOTION" : "PAUSE MOTION"}
+    </button>
   </div>;
 }
 
