@@ -9,7 +9,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.startup_security import is_secure_environment
+from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.core.plans import PLAN_ADMIN
 from app.db.models import User
 from app.db.session import get_db
@@ -49,7 +49,7 @@ def get_current_user_id(
     x_mock_user_id: int | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> int:
-    if is_secure_environment(settings.ENVIRONMENT) and not settings.FIREBASE_AUTH_ENABLED:
+    if is_secure_environment(settings.ENVIRONMENT) and not settings.FIREBASE_AUTH_ENABLED and not staging_cloud_run_admitted(settings):
         raise HTTPException(503, 'Qualified Firebase authentication is required; no fallback identity accepted')
     if settings.FIREBASE_AUTH_ENABLED:
         from app.core.firebase_auth import verify_identity

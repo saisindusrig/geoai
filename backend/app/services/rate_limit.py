@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request
 
 from app.core.config import settings
-from app.core.startup_security import is_secure_environment
+from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.db.session import SessionLocal
 from app.services import jobs
 from app.services.audit import log_audit_event
@@ -40,7 +40,7 @@ RATE_RULES = {
 
 
 def _redis_incr(key: str, window_seconds: int) -> int:
-    if is_secure_environment(settings.ENVIRONMENT):
+    if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
         from app.services.shared_limiter import runtime_limiter
         return runtime_limiter().increment(key, window_seconds)
     r = jobs._get_redis()
