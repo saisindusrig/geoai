@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.projects import get_owned_project
 from app.core.config import settings
-from app.core.startup_security import is_secure_environment
+from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.core.security import get_current_user, get_current_user_id
 from app.db.models import User
 from app.db.session import SessionLocal, get_db
@@ -120,7 +120,7 @@ def serve_local_file(
             'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
             'Content-Security-Policy':"sandbox; default-src 'none'",'Content-Disposition':'attachment',
             'X-Struvo-File-Sha256':row.metadata_json['sha256']})
-    if is_secure_environment(settings.ENVIRONMENT):
+    if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
         raise HTTPException(503, 'Qualified private downloads with exact saved object identity are required')
     if settings.AUTH_REQUIRE_JWT or settings.USAGE_LIMITS_ENABLED:
         enforce_rate_limit("file.download", user_id=user.id, request=request)
@@ -151,4 +151,11 @@ def serve_local_file(
             project_id=project_id,
             metadata={"file_name": target.name},
         )
+    if staging_cloud_run_admitted(settings):
+        from app.services.storage import read_staging_gcs_file
+        found = read_staging_gcs_file(file_path.replace("\\", "/"))
+        if found is None:
+            raise HTTPException(404, "File not found")
+        data, media_type = found
+        return Response(data, media_type=media_type, headers={"Cache-Control": "private, no-store"})
     return FileResponse(target)

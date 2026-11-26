@@ -130,6 +130,15 @@ def _get_s3():
 
 def save_file(key: str, data: bytes, content_type: str) -> str:
     """Returns a URL the frontend can download from."""
+    if staging_cloud_run_admitted(settings):
+        if not key or "\\" in key or ".." in Path(key).parts or key.startswith("/"):
+            raise ValueError("Storage key must stay inside the configured storage root")
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket = client.bucket(settings.SECURE_STORAGE_BUCKET)
+        blob = bucket.blob(key)
+        blob.upload_from_string(data, content_type=content_type)
+        return local_file_url(key)
     if is_secure_environment(settings.ENVIRONMENT):
         # Legacy helper has no authenticated DB/user context and cannot safely
         # publish into the new private object boundary. No implicit GCS bridge.
@@ -162,5 +171,23 @@ def save_file(key: str, data: bytes, content_type: str) -> str:
     return local_file_url(key)
 
 
+def read_staging_gcs_file(key: str) -> tuple[bytes, str] | None:
+    """Download an object from the staging GCS bucket when admitted."""
+    if not staging_cloud_run_admitted(settings):
+        return None
+    if not key or "\\" in key or ".." in Path(key).parts or key.startswith("/"):
+        raise ValueError("Storage key must stay inside the configured storage root")
+    from google.cloud import storage as gcs
+    client = gcs.Client()
+    bucket = client.bucket(settings.SECURE_STORAGE_BUCKET)
+    blob = bucket.blob(key)
+    if not blob.exists():
+        return None
+    data = blob.download_as_bytes()
+    return data, (blob.content_type or "application/octet-stream")
+
+
 def storage_mode() -> str:
+    if staging_cloud_run_admitted(settings):
+        return "gcs"
     return "s3" if _get_s3() is not None else "local"
