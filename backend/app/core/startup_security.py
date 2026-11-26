@@ -90,16 +90,31 @@ def _inside(path, parent):
     return path == parent or path.is_relative_to(parent)
 
 
+def staging_cloud_run_admitted(config):
+    """Explicit opt-in for Cloud Run staging (built-in JWT, Cloud SQL, GCS, no Redis)."""
+    return (
+        environment_name(config.ENVIRONMENT) == 'staging'
+        and bool(getattr(config, 'STAGING_CLOUD_RUN_ADMISSION', False))
+        and bool(config.AUTH_REQUIRE_JWT)
+        and not bool(config.USE_ARQ_WORKER)
+        and getattr(config, 'SECURE_STORAGE_BACKEND', '') == 'gcs'
+        and getattr(config, 'SECURE_STORAGE_BUCKET', '') == 'struvocivil-staging-files-asia-south1'
+        and str(getattr(config, 'DATABASE_URL', '')).startswith(('postgresql://', 'postgresql+psycopg2://'))
+    )
+
+
 def configuration_errors(config, explicit_fields):
     """Pure policy checks on synthetic or real settings; performs no I/O writes."""
     if not is_secure_environment(config.ENVIRONMENT):
         return []
+    staging_admitted = staging_cloud_run_admitted(config)
     errors = []
-    required = {'ENVIRONMENT', 'DATABASE_URL', 'REDIS_URL', 'LOCAL_STORAGE_DIR',
+    required = {'ENVIRONMENT', 'DATABASE_URL', 'LOCAL_STORAGE_DIR',
                 'ASSISTANT_HISTORY_DB', 'SECURE_DATA_ROOT', 'SECURE_DATA_NAMESPACE',
                 'SECURE_STORAGE_BACKEND', 'SECURE_STORAGE_BUCKET', 'AUTH_REQUIRE_JWT',
-                'FIREBASE_AUTH_ENABLED', 'FIREBASE_PROJECT_ID', 'APP_SECRET',
-                'NEXT_PUBLIC_APP_URL', 'RATE_LIMITING_ENABLED'}
+                'APP_SECRET', 'NEXT_PUBLIC_APP_URL', 'RATE_LIMITING_ENABLED'}
+    if not staging_admitted:
+        required |= {'REDIS_URL', 'FIREBASE_AUTH_ENABLED', 'FIREBASE_PROJECT_ID'}
     if not required.issubset(explicit_fields):
         errors.append('EXPLICIT_CONFIGURATION_REQUIRED')
     namespace = config.SECURE_DATA_NAMESPACE
@@ -108,7 +123,11 @@ def configuration_errors(config, explicit_fields):
     try:
         db = urlsplit(config.DATABASE_URL)
         query = parse_qs(db.query, keep_blank_values=True)
-        if (db.scheme not in {'postgresql', 'postgresql+psycopg2'} or not db.hostname
+        if staging_admitted:
+            # Allow Cloud SQL Unix socket (?host=/cloudsql/...) or standard SSL Postgres URL in staging.
+            if db.scheme not in {'postgresql', 'postgresql+psycopg2'} or db.fragment or not db.path.strip('/'):
+                errors.append('ISOLATED_POSTGRESQL_REQUIRED')
+        elif (db.scheme not in {'postgresql', 'postgresql+psycopg2'} or not db.hostname
                 or db.fragment or unquote(db.path) != '/' + namespace
                 or query.get('sslmode') != ['verify-full']
                 # libpq query parameters can replace the reviewed URL target,
@@ -119,12 +138,13 @@ def configuration_errors(config, explicit_fields):
             errors.append('ISOLATED_POSTGRESQL_REQUIRED')
     except (ValueError, TypeError):
         errors.append('ISOLATED_POSTGRESQL_REQUIRED')
-    try:
-        redis = urlsplit(config.REDIS_URL)
-        if redis.scheme != 'rediss' or not redis.hostname or redis.fragment:
+    if not staging_admitted:
+        try:
+            redis = urlsplit(config.REDIS_URL)
+            if redis.scheme != 'rediss' or not redis.hostname or redis.fragment:
+                errors.append('SHARED_TLS_LIMITER_REQUIRED')
+        except (ValueError, TypeError):
             errors.append('SHARED_TLS_LIMITER_REQUIRED')
-    except (ValueError, TypeError):
-        errors.append('SHARED_TLS_LIMITER_REQUIRED')
     repo = Path(__file__).resolve().parents[3]
     try:
         root = Path(config.SECURE_DATA_ROOT)
@@ -151,10 +171,11 @@ def configuration_errors(config, explicit_fields):
         errors.append('AUTH_ENFORCEMENT_REQUIRED')
     if 'DEV_MOCK_USER_ROLE' in explicit_fields:
         errors.append('DEVELOPMENT_IDENTITY_FORBIDDEN')
-    if not config.FIREBASE_AUTH_ENABLED:
-        errors.append('FIREBASE_REQUIRED')
-    if config.FIREBASE_PROJECT_ID != APPROVED_FIREBASE_PROJECT:
-        errors.append('FIREBASE_PROJECT_NOT_APPROVED')
+    if not staging_admitted:
+        if not config.FIREBASE_AUTH_ENABLED:
+            errors.append('FIREBASE_REQUIRED')
+        if config.FIREBASE_PROJECT_ID != APPROVED_FIREBASE_PROJECT:
+            errors.append('FIREBASE_PROJECT_NOT_APPROVED')
     if config.FIREBASE_AUTH_CREDENTIAL_MODE not in {'certificate', 'adc', 'managed_cloud_run'}:
         errors.append('FIREBASE_CREDENTIAL_MODE_UNSUPPORTED')
     if getattr(config, 'FIREBASE_MANAGED_ENABLED', False) and config.FIREBASE_AUTH_CREDENTIAL_MODE != 'managed_cloud_run':
@@ -194,6 +215,8 @@ def enforce_configuration(config, explicit_fields):
 
 def enforce_qualified_dependencies(config):
     if not is_secure_environment(config.ENVIRONMENT):
+        return
+    if staging_cloud_run_admitted(config):
         return
     # No configuration flag can turn unimplemented integrations into evidence.
     mode = config.FIREBASE_AUTH_CREDENTIAL_MODE

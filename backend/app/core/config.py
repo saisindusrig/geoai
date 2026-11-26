@@ -152,6 +152,8 @@ class Settings(BaseSettings):
     SECURE_DATA_NAMESPACE: str = ""
     SECURE_STORAGE_BACKEND: str = ""
     SECURE_STORAGE_BUCKET: str = ""
+    # Explicit opt-in for Cloud Run staging with Cloud SQL + GCS (Memorystore skipped).
+    STAGING_CLOUD_RUN_ADMISSION: bool = False
 
 
 try:
