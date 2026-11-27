@@ -2,50 +2,39 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
-test("homepage workflow, system switching and FAQ support keyboard review", async ({ page }) => {
+test("white SaaS homepage studio controls and FAQ work cleanly", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Model.");
-  await expect(page.getByRole("link", { name: "Launch StruvoCivil" }).first()).toHaveAttribute("href", /projects|login/);
-  await expect(page.locator("canvas")).toBeVisible();
-  const workflow = page.getByRole("tablist", { name: "Site to concept workflow" });
-  await workflow.getByRole("tab", { name: "01 Site" }).click();
-  await page.keyboard.press("ArrowRight");
-  await expect(workflow.getByRole("tab", { name: "02 Data" })).toBeFocused();
-  await expect(page.locator("#workflow-panel")).toContainText("Read the terrain.");
-  await page.keyboard.press("End");
-  await expect(workflow.getByRole("tab", { name: "06 Export" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#workflow-panel")).toContainText("Carry the evidence forward.");
-  const systems = page.getByRole("tablist", { name: "Infrastructure system" });
-  await systems.getByRole("tab", { name: /Road/ }).click();
-  await page.keyboard.press("End");
-  await expect(systems.getByRole("tab", { name: /Dam/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#system-panel")).toContainText("Work with the watershed.");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Design civil infrastructure");
+  await expect(page.getByRole("link", { name: /Launch StruvoCivil/ }).first()).toHaveAttribute("href", /projects|login/);
   await expect(page.locator("canvas")).toHaveCount(1);
-  await page.getByRole("button", { name: /Can I use my own survey data/ }).click();
-  await expect(page.locator("#faq-answer-1")).toBeVisible();
-  await page.getByRole("button", { name: /Are StruvoCivil measurements engineering-grade/ }).click();
-  await expect(page.locator("#faq-answer-1")).toBeHidden();
-  await expect(page.locator("#faq-answer-2")).toBeVisible();
-  await page.getByRole("link", { name: "StruvoCivil home", exact: true }).click();
-  await page.screenshot({ path: "test-results/homepage-desktop.png" });
+  await expect(page.locator("canvas")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Road" }).click();
+  await expect(page.locator("#studio-telemetry")).toContainText("340 m");
+  await page.getByRole("tab", { name: "Dam" }).click();
+  await expect(page.locator("#studio-telemetry")).toContainText("RL 619.5 m");
+
+  await page.getByRole("button", { name: "Plan" }).click();
+  await expect(page.getByRole("button", { name: "Plan" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: /Are StruvoCivil outputs engineering-grade/ }).click();
+  await expect(page.locator("#faq-a-1")).toBeVisible();
 });
 
 for (const width of [390, 768]) {
-  test(`homepage fits ${width}px viewport`, async ({ page }) => {
+  test(`homepage fits ${width}px viewport without horizontal overflow`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    for (const id of ["earth", "how-it-works", "projects", "design-basis", "faq"]) {
+    for (const id of ["top", "platform", "faq"]) {
       const section = page.locator(`#${id}`);
       await section.scrollIntoViewIfNeeded();
       const bounds = await section.boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
-      const overflow = await section.evaluate(el => el.scrollWidth > el.clientWidth + 1);
+      const overflow = await section.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
       expect(overflow, `${id} should not overflow`).toBe(false);
     }
-    await page.getByRole("link", { name: "StruvoCivil home", exact: true }).click();
-    await page.screenshot({ path: `test-results/homepage-${width}.png` });
   });
 }

@@ -1,30 +1,31 @@
 /** Presentation palette for the illustrative homepage model, not engineering data. */
 export const SCENE = {
-  paper: "#F5F3EE",
-  limestone: "#D8D4C7",
-  chalk: "#EEEAE0",
-  contour: "#8C9C98",
-  concrete: "#DBDDD4",
-  concreteEdge: "#F0EEE7",
-  footing: "#A8B5AF",
-  steel: "#425C65",
-  asphalt: "#586C75",
-  ink: "#182D35",
-  teal: "#26687A",
-  water: "#709CA3",
-  waterEdge: "#A8C4C5",
+  paper: "#ffffff",
+  limestone: "#d9dfe3",
+  chalk: "#f4f6f8",
+  contour: "#648894",
+  concrete: "#e2e6e8",
+  concreteEdge: "#ffffff",
+  footing: "#94a3b8",
+  steel: "#334e5c",
+  asphalt: "#334155",
+  ink: "#0f172a",
+  teal: "#0f766e",
+  tealBright: "#0d9488",
+  water: "#2c7a8c",
+  waterEdge: "#bae6fd",
 } as const;
 
 export const TERRAIN_PALETTES = {
-  limestone: { label: "Limestone", stone: "#D8D4C7", chalk: "#EEEAE0", contour: "#8C9C98" },
-  verdant: { label: "Verdant", stone: "#839A7A", chalk: "#C5D4B5", contour: "#4B685C" },
-  terracotta: { label: "Terracotta", stone: "#B87865", chalk: "#E6B9A0", contour: "#805A56" },
+  limestone: { label: "Limestone", stone: "#d9dfe3", chalk: "#f4f6f8", contour: "#648894" },
+  verdant: { label: "Verdant", stone: "#b8cbbd", chalk: "#e2ece4", contour: "#4d7c68" },
+  terracotta: { label: "Terracotta", stone: "#d6b5a9", chalk: "#f0dfd8", contour: "#9a6354" },
 } as const;
 export type TerrainPalette = keyof typeof TERRAIN_PALETTES;
 
 export const STRUCTURE_FINISHES = {
-  concrete: { label: "Concrete", concrete: "#DBDDD4", footing: "#A8B5AF", steel: "#425C65", asphalt: "#586C75" },
-  copper: { label: "Copper", concrete: "#D7A18A", footing: "#A97567", steel: "#795753", asphalt: "#66595A" },
-  graphite: { label: "Graphite", concrete: "#A7B0B1", footing: "#75868A", steel: "#33464F", asphalt: "#424F58" },
+  concrete: { label: "Concrete", concrete: "#e2e6e8", footing: "#94a3b8", steel: "#334e5c", asphalt: "#334155" },
+  copper: { label: "Copper", concrete: "#e0c2b6", footing: "#b08475", steel: "#6e4b45", asphalt: "#473b3c" },
+  graphite: { label: "Graphite", concrete: "#cbd5e1", footing: "#64748b", steel: "#1e293b", asphalt: "#1e293b" },
 } as const;
 export type StructureFinish = keyof typeof STRUCTURE_FINISHES;

@@ -13,15 +13,15 @@ const STAGES = [
 export function SiteProfile({kind="bridge",detailed=false}:{kind?:"bridge"|"pipeline"|"road";detailed?:boolean}) {
   const samples=Array.from({length:91},(_,i)=>{const x=-17+i*34/90;const z=kind==="road"?roadZ(x):alignmentZ(x);return {x:i*640/90,ground:terrainHeight(x,z),design:kind==="pipeline"?terrainHeight(x,z)+.16:kind==="road"?roadGrade(x):bridgeGrade(x)};});
   const path=(key:"ground"|"design")=>samples.map((p,i)=>`${i?"L":"M"}${p.x.toFixed(1)} ${(114-p[key]*22).toFixed(1)}`).join(" ");
-  return <div className={`geo-profile ${detailed?"geo-profile-detailed":""}`}><div className="geo-profile-title"><span>{kind==="pipeline"?"PIPELINE":kind==="road"?"ROAD":"BRIDGE"} / LONGITUDINAL PROFILE</span><span>DATUM +{SITE.datum} M</span></div><svg viewBox="0 0 640 130" role="img" aria-label={`${kind} profile generated from the demonstration geometry`}><path d="M0 25H640M0 65H640M0 105H640" fill="none" stroke="currentColor" strokeOpacity=".15"/><path d={`${path("ground")} L640 130H0Z`} fill="currentColor" fillOpacity=".08"/><path d={path("ground")} fill="none" stroke="currentColor"/><path d={path("design")} fill="none" stroke="#60a5fa" strokeWidth="1.4"/>{kind==="bridge"&&SITE.pierStations.map(x=><path key={x} d={`M${(x+17)*640/34} ${114-bridgeGrade(x)*22}V${114-terrainHeight(x,alignmentZ(x))*22}`} stroke="#bacaa0"/>)}</svg><div className="geo-profile-title"><span>0+000</span><span>0+170</span><span>0+340</span></div></div>;
+  return <div className={`geo-profile ${detailed?"geo-profile-detailed":""}`}><div className="geo-profile-title"><span>{kind==="pipeline"?"PIPELINE":kind==="road"?"ROAD":"BRIDGE"} · LONGITUDINAL PROFILE</span><span>DATUM +{SITE.datum} M</span></div><svg viewBox="0 0 640 130" preserveAspectRatio="none" role="img" aria-label={`${kind} profile generated from the demonstration geometry`}><path d="M0 25H640M0 65H640M0 105H640" fill="none" stroke="currentColor" strokeOpacity=".15"/><path d={`${path("ground")} L640 130H0Z`} fill="currentColor" fillOpacity=".07"/><path d={path("ground")} fill="none" stroke="currentColor" strokeWidth="1.5"/><path d={path("design")} fill="none" stroke="#0f766e" strokeWidth="2.2"/>{kind==="bridge"&&SITE.pierStations.map(x=><path key={x} d={`M${(x+17)*640/34} ${114-bridgeGrade(x)*22}V${114-terrainHeight(x,alignmentZ(x))*22}`} stroke="#64748b" strokeWidth="1.5"/>)}</svg><div className="geo-profile-title"><span>0+000</span><span>0+170</span><span>0+340</span></div></div>;
 }
 
 export default function TransformationStory({stage,onStageChange,reduced=false}:{stage:number;onStageChange:(stage:number)=>void;reduced?:boolean}) {
   const step=STAGES[stage];
   return <section id="how-it-works" data-chapter="story" className="geo-transformation">
     <div className="geo-transformation-sticky">
-      <div className="geo-transform-top"><span>01 / ONE CONNECTED WORKFLOW</span><span>SITE 042 / VALLEY CROSSING</span></div>
-      <h2 className="geo-workflow-heading">FROM SITE<br/><em>TO CONCEPT.</em></h2>
+      <div className="geo-transform-top"><span>02 / One connected workflow</span><span>Site 042 · Valley crossing</span></div>
+      <h2 className="geo-workflow-heading">From site <em>to concept.</em></h2>
       <div className="geo-workflow-stage">
         <div id="workflow-panel" role="tabpanel" aria-labelledby={"workflow-"+stage} className="geo-workflow-copy" key={stage}>
           <span className="geo-workflow-number">0{stage+1} / {step[0].toUpperCase()}</span><h3>{step[1]}</h3><p>{step[2]}</p><span className="geo-transform-note">{step[3]}</span>

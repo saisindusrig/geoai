@@ -17,7 +17,7 @@ function beam(a: Point, b: Point, width: number, depth = width): Member {
 function Members({items,color,metalness=0}:{items:Member[];color:string;metalness?:number}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{const transform=new THREE.Object3D();items.forEach((item,i)=>{transform.position.set(...item.center);transform.scale.set(...item.size);transform.rotation.set(...(item.rotation??[0,0,0]));transform.updateMatrix();ref.current?.setMatrixAt(i,transform.matrix);});if(ref.current){ref.current.instanceMatrix.needsUpdate=true;ref.current.computeBoundingSphere();}},[items]);
-  return <instancedMesh ref={ref} args={[undefined,undefined,items.length]}><boxGeometry/><meshStandardMaterial color={color} metalness={metalness} roughness={metalness?.55:.9}/></instancedMesh>;
+  return <instancedMesh ref={ref} args={[undefined,undefined,items.length]} castShadow receiveShadow><boxGeometry/><meshStandardMaterial color={color} metalness={metalness} roughness={metalness?.42:.85}/></instancedMesh>;
 }
 
 export function BridgeStructure() {
@@ -102,7 +102,7 @@ export function PipelineStructure() {
     const z=alignmentZ(x),y=terrainHeight(x,z)+.16;
     const tangent=new THREE.Vector3(.02,terrainHeight(x+.01,alignmentZ(x+.01))-terrainHeight(x-.01,alignmentZ(x-.01)),alignmentZ(x+.01)-alignmentZ(x-.01)).normalize();
     const quaternion=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),tangent);
-    return <group key={x} position={[x,y,z]} quaternion={quaternion}><mesh><torusGeometry args={[.052,.012,6,12]}/><meshStandardMaterial color={SCENE.steel} metalness={.65} roughness={.5}/></mesh></group>;
+    return <group key={x} position={[x,y,z]} quaternion={quaternion}><mesh castShadow><torusGeometry args={[.052,.012,6,12]}/><meshStandardMaterial color={SCENE.steel} metalness={.7} roughness={.38}/></mesh></group>;
   })}</group>;
 }
 
