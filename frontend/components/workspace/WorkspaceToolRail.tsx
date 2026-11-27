@@ -51,7 +51,7 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
     <span title={description} className="block shrink-0">
       <button type="button" aria-label={item.label} aria-describedby={hintId} aria-pressed={active}
         disabled={disabled} onClick={onClick}
-        className={cn("grid size-8 place-items-center rounded-sm border border-white/10 bg-[#0b1511]/70 text-[#d6e0da] backdrop-blur-sm transition-colors hover:bg-background/90 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-35", active && "border-primary/35 bg-primary/15 text-primary shadow-[inset_2px_0_0_var(--primary)]")}>
+        className={cn("grid size-8 place-items-center rounded-lg border border-transparent bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] disabled:cursor-not-allowed disabled:opacity-35", active && "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] shadow-[inset_2px_0_0_#0f766e]")}>
         <Icon className="size-4" />
       </button>
       <span id={hintId} className="sr-only">{description}</span>
@@ -144,7 +144,7 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
 
   return (
     <>
-      <aside className="workspace-toolrail grid w-[76px] grid-cols-2 content-start justify-items-center gap-1 rounded-lg bg-[#08100c]/70 p-1.5 backdrop-blur-sm" aria-label="Workspace tools">
+      <aside className="workspace-toolrail grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 rounded-xl border border-[#e2e8f0] bg-white/95 p-1.5 backdrop-blur-md" aria-label="Workspace tools">
         <div role="group" aria-label="Object editing" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">Edit</span>
           {editTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)}
             active={measureMode === "none" && activeTool === "select" && item.editorTool === editor.tool}

@@ -340,8 +340,8 @@ export default function DashboardShell({
 
             <div className={cn("ml-auto flex shrink-0 items-center gap-2", pathname?.endsWith("/workspace") && "w-[604px] justify-end")}>
               {projectId && pathname?.endsWith("/workspace") && !isLocalSandbox && <Link href={LOCAL_SANDBOX_PATH} className="flex h-8 items-center gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 text-[11px] font-semibold text-primary transition hover:bg-primary/15"><Box className="size-3.5" />3D Sandbox editor</Link>}
-              <Link href="/dashboard" className="mr-2 border-r border-border pr-4 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-primary">
-                Projects
+              <Link href="/dashboard" className="mr-2 inline-flex items-center border-r border-border pr-4 text-xs font-medium text-muted-foreground hover:text-primary">
+                ← Projects
               </Link>
               {isGuestDemo ? (
                 <>
