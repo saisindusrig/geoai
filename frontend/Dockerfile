@@ -3,7 +3,7 @@ FROM node:22-slim
 ENV PORT=8080 \
     NEXT_PUBLIC_API_URL=https://struvocivil-api-agskpyxofa-el.a.run.app \
     NEXT_PUBLIC_AUTH_REQUIRE_JWT=true \
-    NEXT_PUBLIC_SITE_URL=https://struvocivil-918c9.web.app
+    NEXT_PUBLIC_SITE_URL=https://struvocivil.com
 
 WORKDIR /app
 
