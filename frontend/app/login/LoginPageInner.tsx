@@ -5,8 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import "./login.css";
-import "./login-composition.css";
-import { ArrowRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import BrandWordmark from "@/components/landing/BrandWordmark";
@@ -114,41 +113,40 @@ export default function LoginPageInner() {
   return (
     <div className="auth-page">
       <header className="auth-header">
-        <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="lg" /></Link>
-        <Link href="/">Back to platform <ArrowUpRight size={15} /></Link>
+        <div className="auth-header-inner">
+          <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="nav" tone="light" /></Link>
+          <Link href="/" className="auth-back-link">Back to homepage <ArrowUpRight size={15} /></Link>
+        </div>
       </header>
       <div className="auth-layout">
         <section className="auth-intro">
-          <p className="auth-eyebrow"><span>01</span> / YOUR ENGINEERING WORKSPACE</p>
-          <h2>Real terrain.<br />Considered<br /><em>infrastructure.</em></h2>
-          <p className="auth-description">From the first site decision to your next design iteration. Bring your project into perspective.</p>
+          <span className="auth-pill">Engineering workspace</span>
+          <h2>Real terrain, <em>considered</em> infrastructure.</h2>
+          <p className="auth-description">From the first site decision to your next design iteration. Model corridors, inspect clearances, and estimate preliminary BOQs in one place.</p>
           <div className="auth-terrain" aria-hidden="true">
-            <svg viewBox="0 0 600 220" fill="none">
-              {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M-20 ${80+i*19} C100 ${-80+i*24} 220 ${230+i*5} 350 ${90+i*12} S520 ${-10+i*22} 640 ${55+i*17}`} stroke="currentColor" />)}
-              <path d="M0 168C150 60 270 190 380 107S530 90 600 34" stroke="var(--primary)" strokeWidth="2" />
-              <circle cx="380" cy="107" r="5" fill="var(--primary)" />
+            <svg viewBox="0 0 600 180" fill="none">
+              {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M-20 ${64+i*17} C100 ${-50+i*20} 220 ${190+i*4} 350 ${80+i*10} S520 ${0+i*18} 640 ${48+i*14}`} stroke="currentColor" />)}
+              <path d="M0 142C150 52 270 160 380 92S530 78 600 32" stroke="#0f766e" strokeWidth="2" />
+              <circle cx="380" cy="92" r="4.5" fill="#0f766e" />
             </svg>
-            <span>CONTEXT → CONCEPT → ENGINEERING REVIEW</span>
           </div>
-          <div className="auth-signature" aria-hidden="true"><span>Model. Analyze. Design.</span><ArrowUpRight size={21}/></div>
+          <div className="auth-disclaimer" role="note">
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>Preliminary Planning &amp; BOQ Estimation Only — licensed engineer verification required before construction.</span>
+          </div>
         </section>
 
         <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 29, mass: 1 }}
+          transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 280, damping: 28, mass: 0.9 }}
           className="auth-form-panel"
         >
           <div className="auth-form-heading">
-            <p className="auth-eyebrow"><span>02</span> / {effectiveMode === "login" ? "WELCOME BACK" : "GET STARTED"}</p>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h1 className="auth-title">
+            <h1 className="auth-title">
               {effectiveMode === "login" ? "Sign in" : "Create account"}
-                </h1>
-              </div>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-[#475569]">
               {effectiveMode === "register"
                 ? "Create your workspace and start exploring site-aware infrastructure concepts."
                 : authRequired()
@@ -255,7 +253,7 @@ export default function LoginPageInner() {
           </details>}
         </motion.div>
       </div>
-      <footer className="auth-footer"><span>SPATIAL INTELLIGENCE, ENGINEERED.</span><Link href="/privacy">Privacy & data use <ArrowUpRight size={12} /></Link></footer>
+      <footer className="auth-footer"><span>Preliminary Planning &amp; BOQ Estimation Only · StruvoCivil</span><Link href="/privacy">Privacy &amp; data use <ArrowUpRight size={12} /></Link></footer>
     </div>
   );
 }

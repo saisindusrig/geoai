@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ContentSkeleton, InlineSpinner } from "@/components/ui/loading-feedback";
 import { Button } from "@/components/ui/button";
@@ -71,12 +73,31 @@ export default function ProviderStatusPage() {
   const terrainLabel = `Esri World Topo (tiles to z${providers?.terrain_config.max_zoom ?? 17}, overzoom to z20)`;
 
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-3xl mx-auto w-full px-6 py-8 space-y-5">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">StruvoCivil / system</p>
-          <h1 className="mt-3 border-b border-border pb-5 text-[36px] font-medium tracking-[-0.045em]">Provider Status</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+    <div
+      className="flex-1 overflow-y-auto bg-white text-[#0f172a]"
+      style={{
+        ["--background" as string]: "#ffffff",
+        ["--card" as string]: "#ffffff",
+        ["--foreground" as string]: "#0f172a",
+        ["--foreground-secondary" as string]: "#475569",
+        ["--muted-foreground" as string]: "#64748b",
+        ["--muted" as string]: "#f1f5f9",
+        ["--border" as string]: "#e2e8f0",
+        ["--primary" as string]: "#0f766e",
+        ["--primary-hover" as string]: "#115e59",
+        ["--surface-hover" as string]: "#f8fafc",
+      }}
+    >
+      <div className="mx-auto max-w-3xl w-full px-6 py-8 space-y-5">
+        <div className="border-b border-[#e2e8f0] pb-5">
+          <Link
+            href="/settings"
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f766e] hover:underline"
+          >
+            <ArrowLeft className="size-3.5" /> Back to settings
+          </Link>
+          <h1 className="text-3xl font-semibold tracking-tight text-[#0f172a]">Provider Status</h1>
+          <p className="mt-1.5 text-sm text-[#475569]">
             Live status from <code className="font-data text-xs">/api/system/status</code> and tile providers.
             Keys are configured in backend <code className="font-data text-xs">.env</code> — not entered in this UI.
           </p>
