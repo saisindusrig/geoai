@@ -4,17 +4,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   Box,
-  Clock3,
+  Building2,
+  Droplets,
   Folder,
+  GitBranch,
+  LayoutGrid,
+  List,
   MapPinned,
   MoreHorizontal,
+  Route,
   SearchX,
   Search,
   Plus,
   Settings,
-  Shapes,
   Trash2,
+  Waypoints,
   X,
 } from "lucide-react";
 import { ContentSkeleton, InlineSpinner } from "@/components/ui/loading-feedback";
@@ -23,11 +29,9 @@ import ProjectReturnLink from "./ProjectReturnLink";
 import DashboardSidebar from "./DashboardSidebar";
 import NewProjectDialog from "./NewProjectDialog";
 import "./dashboard-hub.css";
-import ConstructionPreview from "@/components/dashboard/ConstructionPreview";
 import { api } from "@/lib/api";
 import {
   CONSTRUCTION_LABELS,
-  CONSTRUCTION_TYPES,
   type ConstructionType,
 } from "@/lib/construction";
 import { assetDefinition } from "@/lib/asset-types";
@@ -36,10 +40,6 @@ import { LOCAL_SANDBOX_PATH } from "@/lib/local-sandbox";
 
 type FolderFilter = "all" | "unfiled" | number;
 type SortOption = "recent" | "name";
-
-function isConstructionType(value: string): value is ConstructionType {
-  return CONSTRUCTION_TYPES.includes(value as ConstructionType);
-}
 
 function projectLocation(project: Project) {
   if (project.location_name) return project.location_name;
@@ -61,6 +61,21 @@ function typeLabel(type: ConstructionType) {
   return assetDefinition(type)?.name ?? CONSTRUCTION_LABELS[type] ?? type;
 }
 
+function TypeIcon({ type }: { type: string }) {
+  if (type === "road") return <Route size={17} />;
+  if (type === "pipeline") return <GitBranch size={17} />;
+  if (type === "dam") return <Droplets size={17} />;
+  if (type === "building") return <Building2 size={17} />;
+  return <Waypoints size={17} />;
+}
+
+const STARTER_STRIP = [
+  { label: "Bridge", sub: "Spans & piers", template: "bridge" },
+  { label: "Road", sub: "Corridor & grade", template: "road" },
+  { label: "Pipeline", sub: "Utility route", template: "pipeline" },
+  { label: "Dam", sub: "Impoundment", template: "dam" },
+] as const;
+
 export default function CreativeDashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
@@ -69,6 +84,7 @@ export default function CreativeDashboard() {
   const [collapsed,setCollapsed] = useState(false);
   const [section,setSection] = useState<"overview"|"concepts">("overview");
   const [recentOnly,setRecentOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
@@ -303,19 +319,32 @@ export default function CreativeDashboard() {
     url.searchParams.delete("newProject");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
-  const latestProject = useMemo(() => [...(projects ?? [])].sort((a,b) => new Date(b.updated_at).getTime()-new Date(a.updated_at).getTime())[0], [projects]);
-
   return (
     <div className={`geo-dashboard-hub ${collapsed?"hub-collapsed":""}`}>
       <DashboardSidebar folders={folders} selected={folderFilter} collapsed={collapsed} onCollapse={()=>setCollapsed(!collapsed)} onFolder={id=>{setFolderFilter(id);setRecentOnly(false);navigate("concepts");}} onManage={openFolderDialog} onNavigate={navigate} section={section}/>
       <div className="hub-main">
-        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) navigate("concepts");}}/><kbd>Ctrl K</kbd></label><div className="hub-toolbar-actions"><Link href={LOCAL_SANDBOX_PATH}><Box size={15}/>Open sandbox</Link><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New Project</button><Link href="/settings" title="Settings" aria-label="Open settings"><Settings size={17}/></Link></div></header>
+        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) navigate("concepts");}}/><kbd>Ctrl K</kbd></label><div className="hub-toolbar-actions"><Link href={LOCAL_SANDBOX_PATH} className="hub-secondary"><Box size={15}/>Open sandbox</Link><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New project</button><Link href="/settings" title="Settings" aria-label="Open settings" className="hub-icon-btn"><Settings size={17}/></Link></div></header>
         <div className={`hub-content ${section === "overview" ? "hub-command-center" : "hub-library-view"}`}>
           <ProjectReturnLink projects={projects} />
-          <section className="hub-overview"><span className="hub-micro">WORKSPACE / {section.toUpperCase()}</span><h1>{section === "overview" ? "Your projects" : "Projects"}</h1><p>{"Your saved infrastructure work, together in one place."}</p></section>
-          {section === "overview" && <section className="hub-continue" aria-label="Continue working"><h2>Continue working</h2>{latestProject ? <div><strong>{latestProject.name}</strong><span>{projectLocation(latestProject)}</span><Link href={`/projects/${latestProject.id}/workspace`}>Open workspace <ArrowRight size={14}/></Link></div> : <p>Name a project, open the workspace, and start anywhere.</p>}</section>}
-          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Projects"}</h2>{section === "overview" && visibleProjects.length > 6 && <button onClick={() => navigate("concepts")}>View all {visibleProjects.length} projects <ArrowRight size={14}/></button>}</div>
-          <div className="hub-filters"><span className="hub-collection-count">{projects===null?"—":visibleProjects.length} projects</span><div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<label className="hub-sort">Sort <select aria-label="Sort concepts" value={sort} onChange={e=>setSort(e.target.value as SortOption)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label></div>
+          <section className="hub-studio-header">
+            <div className="hub-studio-title">
+              <h1>{section === "overview" ? "Your projects" : "Projects"}</h1>
+              <span>Preliminary planning &amp; BOQ estimation</span>
+            </div>
+            <div className="hub-starter-strip" aria-label="Start from template">
+              {STARTER_STRIP.map((item) => (
+                <Link key={item.template} href={`/projects/new?template=${item.template}`} className="hub-starter-tile">
+                  <div>
+                    <strong>{item.label}</strong>
+                    <span>{item.sub}</span>
+                  </div>
+                  <ArrowRight size={14} />
+                </Link>
+              ))}
+            </div>
+          </section>
+          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Saved projects"}</h2>{section === "overview" && visibleProjects.length > 6 && <button onClick={() => navigate("concepts")}>View all {visibleProjects.length} projects <ArrowRight size={14}/></button>}</div>
+          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":visibleProjects.length} projects</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div className="hub-view-toggle" role="group" aria-label="Project layout"><button type="button" aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")} title="Grid view" aria-label="Grid view"><LayoutGrid size={15}/></button><button type="button" aria-pressed={viewMode==="list"} onClick={()=>setViewMode("list")} title="List view" aria-label="List view"><List size={15}/></button></div><label className="hub-sort">Sort <select aria-label="Sort projects" value={sort} onChange={e=>setSort(e.target.value as SortOption)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label></div></div>
           {error && (
             <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning-text">
               <span>{error}</span>
@@ -368,7 +397,7 @@ export default function CreativeDashboard() {
           )}
 
           {visibleProjects.length > 0 && (
-            <div className="hub-concept-grid">
+            <div className={viewMode === "list" ? "hub-concept-list" : "hub-concept-grid"}>
               {(recentOnly || section === "overview" ? visibleProjects.slice(0,6) : visibleProjects).map((project) => {
                 const type = project.project_type as ConstructionType;
                 const folder = folders.find(
@@ -380,44 +409,13 @@ export default function CreativeDashboard() {
                     aria-busy={pendingProjects.has(project.id)}
                     className="hub-concept-card group"
                   >
-                    <Link
-                      href={`/projects/${project.id}/workspace`}
-                      className="hub-concept-link"
-                    >
-                      <div className="hub-concept-preview">
-                        {isConstructionType(type) ? <ConstructionPreview type={type} className="h-full w-full" /> : <div className="hub-reference-preview"><Shapes size={32}/></div>}
-                        <span className="absolute top-3 left-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-foreground-secondary">
-                          {typeLabel(type)}
+                    <div className="hub-card-top">
+                      <span className="hub-card-badge">
+                        <span className="hub-card-icon" aria-hidden="true">
+                          <TypeIcon type={type} />
                         </span>
-                      </div>
-                      <div className="p-4">
-                        <div className="flex items-center gap-2">
-                          <h3 className="min-w-0 flex-1 truncate font-semibold text-foreground">
-                            {project.name}
-                          </h3>
-                          {project.status && <span className="hub-card-status">{project.status.replaceAll("_", " ")}</span>}
-                          <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
-                        </div>
-                        <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                          <MapPinned className="size-3.5 shrink-0" />
-                          {projectLocation(project)}
-                        </p>
-                        
-                        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <Clock3 className="size-3.5" />
-                          Updated {relativeUpdate(project.updated_at)}
-                          <span className="mx-1 text-border">•</span>
-                          {folder?.name ?? "Unfiled"}
-                        </p>
-                      </div>
-                    </Link>
-                    <div className="flex items-center border-t border-border px-4 py-3">
-                      <Link
-                        href={`/projects/${project.id}/workspace`}
-                        className="text-xs font-semibold text-primary hover:text-primary-hover"
-                      >
-                        Open workspace
-                      </Link>
+                        {typeLabel(type)}
+                      </span>
                       <button
                         type="button"
                         onClick={() =>
@@ -429,13 +427,40 @@ export default function CreativeDashboard() {
                         aria-label={`Project options for ${project.name}`}
                         title={`Project options for ${project.name}`}
                         aria-expanded={activeMenu === project.id}
-                        className="ml-auto rounded-lg p-1 text-muted-foreground transition hover:bg-surface-hover hover:text-foreground"
+                        className="hub-card-menu-btn"
                       >
                         {pendingProjects.has(project.id) ? <InlineSpinner /> : <MoreHorizontal className="size-4" />}
                       </button>
                     </div>
+                    <Link
+                      href={`/projects/${project.id}/workspace`}
+                      className="hub-concept-link"
+                    >
+                      <h3 className="line-clamp-2 font-semibold leading-snug text-foreground">
+                        {project.name}
+                      </h3>
+                      <p className="mt-1.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                        <MapPinned className="size-3.5 shrink-0 text-[#0f766e]" />
+                        {projectLocation(project)}
+                      </p>
+                      <div className="hub-card-foot">
+                        <span className="hub-card-meta">
+                          {project.status && (
+                            <span className="hub-card-status">
+                              <i aria-hidden="true" />
+                              {project.status.replaceAll("_", " ")}
+                            </span>
+                          )}
+                          <span>{relativeUpdate(project.updated_at)}</span>
+                          {folder?.name && <span>· {folder.name}</span>}
+                        </span>
+                        <span className="hub-card-open">
+                          Open <ArrowUpRight className="size-3.5" />
+                        </span>
+                      </div>
+                    </Link>
                     {activeMenu === project.id && (
-                      <div className="absolute bottom-10 right-3 z-20 w-52 rounded-xl border border-border bg-card p-2 shadow-[var(--shadow-lg)]">
+                      <div className="absolute top-12 right-4 z-20 w-52 rounded-xl border border-border bg-card p-2 shadow-[var(--shadow-lg)]">
                         <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Move to folder
                         </p>

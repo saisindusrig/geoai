@@ -45,7 +45,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 108
       for (const name of ["Your projects", "Recent projects"]) {
         await expectInsideViewport(page.getByRole("heading", { name, exact: true }));
       }
-      await expectInsideViewport(page.locator(".hub-toolbar").getByRole("button", { name: "New Project", exact: true }));
+      await expectInsideViewport(page.locator(".hub-toolbar").getByRole("button", { name: "New project", exact: true }));
       await expectInsideViewport(page.getByRole("link", { name: "Open sandbox", exact: true }));
       if (populated) {
         await expect(page.locator(".hub-featured")).toHaveCount(0);

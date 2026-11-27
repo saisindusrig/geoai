@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { X } from "lucide-react";
 import { InlineSpinner } from "@/components/ui/loading-feedback";
 import { api } from "@/lib/api";
 import type { Project } from "@/lib/types";
@@ -47,16 +48,21 @@ export default function NewProjectDialog({ onClose, returnFocus }: { onClose: ()
     } catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : "Project could not be created. Please retry."); }
     finally { submitting.current = false; if (mounted.current) setBusy(false); }
   };
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <form ref={dialog} role="dialog" aria-modal="true" aria-labelledby="new-project-title" aria-busy={busy} onSubmit={create} onMouseDown={event => event.stopPropagation()} className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-lg)]">
-      <h2 id="new-project-title" className="font-semibold text-foreground">New project</h2>
-      <label className="mt-5 block text-sm text-foreground-secondary">Project name
-        <input ref={nameInput} required maxLength={255} disabled={busy} value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 text-foreground outline-none focus:border-foreground/40 focus-visible:ring-0" />
+  return <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <form ref={dialog} role="dialog" aria-modal="true" aria-labelledby="new-project-title" aria-busy={busy} onSubmit={create} onMouseDown={event => event.stopPropagation()} className="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-6 shadow-xl">
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="new-project-title" className="text-base font-semibold text-[#0f172a]">New project</h2>
+        <button type="button" disabled={busy} onClick={onClose} aria-label="Close new project dialog" className="rounded-lg p-1.5 text-[#64748b] transition hover:bg-[#f8fafc] hover:text-[#0f172a]">
+          <X className="size-4" />
+        </button>
+      </div>
+      <label className="mt-4 block text-sm font-medium text-[#475569]">Project name
+        <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15 focus-visible:outline-none" />
       </label>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       <div className="mt-6 flex justify-end gap-3">
-        <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-border px-4 py-2 text-sm">Cancel</button>
-        <button type="submit" disabled={busy || !name.trim()} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy && <InlineSpinner />} {busy ? "Creating…" : "Create Project"}</button>
+        <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#475569] transition hover:bg-[#f8fafc]">Cancel</button>
+        <button type="submit" disabled={busy || !name.trim()} className="inline-flex items-center gap-2 rounded-xl bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#115e59] disabled:opacity-45">{busy && <InlineSpinner />} {busy ? "Creating…" : "Create project"}</button>
       </div>
     </form>
   </div>;

@@ -45,14 +45,14 @@ export default function ConstructionPreview({
   return (
     <div
       ref={ref}
-      className={`relative overflow-hidden bg-[radial-gradient(ellipse_at_50%_0%,rgba(178,187,171,0.2),transparent_52%),#0e100f] ${className}`}
+      className={`relative overflow-hidden bg-[#f1f5f9] ${className}`}
       aria-label={`${type} procedural 3D preview`}
     >
       {visible && (
         <ConstructionScene spec={defaultSpec(type)} stage="finish" preview />
       )}
       {!visible && (
-        <div className="h-full w-full bg-[linear-gradient(125deg,rgba(178,187,171,0.12),transparent_55%)]" />
+        <div className="h-full w-full bg-[linear-gradient(125deg,rgba(15,118,110,0.06),transparent_60%)]" />
       )}
     </div>
   );
