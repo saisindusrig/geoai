@@ -1,0 +1,8 @@
+node_modules/
+.next*
+.env.local
+test-results/
+e2e/
+*.log
+**/*.test.ts
+**/*.test.tsx

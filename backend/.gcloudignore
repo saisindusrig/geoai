@@ -1,0 +1,16 @@
+.venv/
+.venv-civicspan/
+.cad-proof-deps/
+.cad-proof-output/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.db
+*.log
+.env
+storage/
+tests/
+startup_tests/
+evals/
+live-results/
+cad-notices/

@@ -51,6 +51,7 @@ frontend/playwright-report/
 frontend/playwright/.cache/
 
 # deploy / IDE
+.firebase/
 .netlify/
 .DS_Store
 *.log
