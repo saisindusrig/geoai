@@ -58,9 +58,10 @@ describe("appEntryPath", () => {
 });
 
 describe("PUBLIC_APP_PATHS", () => {
-  it("includes landing and login", () => {
+  it("includes landing, login, and privacy", () => {
     expect(PUBLIC_APP_PATHS.has("/")).toBe(true);
     expect(PUBLIC_APP_PATHS.has("/login")).toBe(true);
+    expect(PUBLIC_APP_PATHS.has("/privacy")).toBe(true);
     expect(PUBLIC_APP_PATHS.has("/dashboard")).toBe(false);
   });
 });
