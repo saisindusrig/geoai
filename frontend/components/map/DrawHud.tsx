@@ -50,7 +50,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
   return (
     <>
       {instruction && activeTool !== "select" && (!pendingSave || editing) && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 panel-glass rounded-full px-4 py-2 text-xs text-foreground border border-sky-400/25 pointer-events-none max-w-[90vw] text-center shadow-lg">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-10 rounded-full border border-border bg-background/95 px-4 py-1.5 text-xs text-foreground pointer-events-none max-w-[90vw] text-center shadow-lg backdrop-blur-md">
           {instruction}
           {activeTool === "draw-corridor" && (
             <span className="ml-2 text-muted-foreground">· Width {corridorWidthM} m</span>
@@ -59,7 +59,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
       )}
 
       {(segmentLabel || areaLabel) && !pendingSave && activeTool.startsWith("draw") && (
-        <div className="absolute bottom-2 left-2 z-10 panel px-3 py-2 text-xs font-medium space-y-0.5 pointer-events-none">
+        <div className="absolute bottom-16 left-28 z-10 rounded-xl border border-border bg-background/95 px-3 py-2 text-xs font-medium space-y-0.5 shadow-md backdrop-blur-md pointer-events-none">
           {segmentLabel && <div>{segmentLabel}</div>}
           {totalLabel && vertices.length > 2 && <div>{totalLabel}</div>}
           {areaLabel && <div>{areaLabel}</div>}
@@ -67,13 +67,13 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
       )}
 
       {activeTool.startsWith("measure") && (segmentLabel || areaLabel) && (
-        <div className="absolute bottom-2 left-2 z-10 panel px-3 py-1.5 text-xs font-medium pointer-events-none">
+        <div className="absolute bottom-16 left-28 z-10 rounded-xl border border-border bg-background/95 px-3 py-1.5 text-xs font-medium shadow-md backdrop-blur-md pointer-events-none">
           {areaLabel || `${segmentLabel}${totalLabel ? ` · ${totalLabel}` : ""}`}
         </div>
       )}
 
       {pendingSave && !editing && (
-        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 panel-glass rounded-lg px-4 py-3 text-xs shadow-lg border border-primary/30 flex flex-col sm:flex-row items-center gap-3">
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 rounded-xl border border-primary/30 bg-background/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur-md flex flex-col sm:flex-row items-center gap-3">
           <span>
             {pendingSave.kind === "boundary" ? "Boundary" : "Alignment"}: {pendingSummary} · Unsaved
           </span>
@@ -94,7 +94,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
           </div>
         </div>
       )}
-      {error && <div role="alert" className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-sm rounded border border-destructive bg-background p-3 text-xs">{error}</div>}
+      {error && <div role="alert" className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-sm rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{error}</div>}
     </>
   );
 }
