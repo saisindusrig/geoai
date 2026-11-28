@@ -7,7 +7,7 @@ import { firebaseMode, freshPreviewMode, isAuthConfiguration, prepareFirebase, s
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 
-const PUBLIC_UNBLOCKED_ROUTES = new Set(["/", "/privacy"]);
+const PUBLIC_UNBLOCKED_ROUTES = new Set(["/", "/privacy", "/login"]);
 
 /** Remount account-scoped views and reset the existing store on identity changes. */
 export default function SessionBoundary({ children }: { children: React.ReactNode }) {

@@ -57,18 +57,18 @@ it("keeps login progress visible through an identity change while still clearing
     expect(useProjectStore.getState().project).toBeNull();
   } finally { window.history.replaceState(null, "", "/"); }
 });
-it.each(["/", "/privacy"])("renders public route %s without blocking when /api/auth/config fails", async route => {
+it.each(["/", "/privacy", "/login"])("renders unblocked route %s without blocking when /api/auth/config fails", async route => {
   window.history.replaceState(null, "", route);
   vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend unavailable"));
   try {
-    render(<SessionBoundary><div>Public 3D homepage</div></SessionBoundary>);
-    expect(screen.getByText("Public 3D homepage")).toBeInTheDocument();
+    render(<SessionBoundary><div>Unblocked route content</div></SessionBoundary>);
+    expect(screen.getByText("Unblocked route content")).toBeInTheDocument();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/auth/config"));
     expect(screen.queryByText(/Authentication configuration unavailable/)).toBeNull();
-    expect(screen.getByText("Public 3D homepage")).toBeInTheDocument();
+    expect(screen.getByText("Unblocked route content")).toBeInTheDocument();
   } finally { window.history.replaceState(null, "", "/"); }
 });
-it.each(["/login", "/dashboard"])("shows auth configuration unavailable on %s when /api/auth/config fails", async route => {
+it.each(["/dashboard", "/settings"])("shows auth configuration unavailable on protected route %s when /api/auth/config fails", async route => {
   window.history.replaceState(null, "", route);
   vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend unavailable"));
   try {
