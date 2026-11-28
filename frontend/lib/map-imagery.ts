@@ -119,19 +119,25 @@ export async function createCesiumBasemapProvider(
   return cesiumUrlTemplateProvider(Cesium, providers.satellite_config);
 }
 
-/** Cesium imagery only: Ion satellite or Cesium's bundled world reference. */
+/** Cesium imagery: Ion satellite when configured, otherwise backend tile-providers (Esri/OSM), with bundled NaturalEarthII fallback. */
 export async function loadCesiumBasemapProvider(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   Cesium: any,
   basemap: MapBasemap,
   ionToken: string | null,
 ) {
-  if (ionToken) {
+  if (ionToken && basemap !== "street") {
     try {
       return await Cesium.IonImageryProvider.fromAssetId(2);
     } catch {
       // An expired or restricted Ion token must not leave the map blank.
     }
+  }
+  try {
+    const providers = await fetchTileProviders();
+    return await createCesiumBasemapProvider(Cesium, basemap, providers);
+  } catch {
+    // Offline or unreachable tile-providers endpoint falls back to bundled world reference.
   }
   return Cesium.TileMapServiceImageryProvider.fromUrl(Cesium.buildModuleUrl("Assets/Textures/NaturalEarthII"));
 }

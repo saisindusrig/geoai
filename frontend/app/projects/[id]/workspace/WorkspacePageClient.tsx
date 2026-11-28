@@ -372,8 +372,15 @@ export default function WorkspacePage() {
                       project.center_lng !== null
                     )}
                   >
-                    {!scenario&&<><Button disabled={creatingManual} onClick={()=>void createManualScenario()}>{creatingManual?'Creating manual scenario…':'Create manual 3D scenario'}</Button>
-                    {manualError&&<p role="alert">{manualError}</p>}</>}
+                    {!scenario && (
+                      <div className="pointer-events-auto mx-auto flex w-fit flex-wrap items-center justify-center gap-3 rounded-xl border border-border bg-background/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur-md">
+                        <span className="text-muted-foreground">No 3D scenario yet</span>
+                        <Button size="sm" disabled={creatingManual} onClick={() => void createManualScenario()}>
+                          {creatingManual ? "Creating manual scenario…" : "Create manual 3D scenario"}
+                        </Button>
+                        {manualError && <p role="alert" className="w-full text-center text-destructive">{manualError}</p>}
+                      </div>
+                    )}
                   </EmptyProjectStarter>
                 </div>
               )}

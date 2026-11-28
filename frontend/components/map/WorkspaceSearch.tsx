@@ -43,14 +43,27 @@ export default function WorkspaceSearch({ onClose, onNavigate }: { onClose: () =
     onClose();
   };
   const count = places.length;
-  return <section data-workspace-popup="search" aria-label="Workspace search" className="absolute left-1/2 top-16 z-50 w-[480px] max-w-[calc(100%-5rem)] -translate-x-1/2 ">
-    <div className="flex items-center gap-3 rounded-lg bg-[#101914]/95 px-4 shadow-lg backdrop-blur-md"><Search className="size-4 shrink-0 text-muted-foreground" /><input autoFocus aria-label="Search workspace query" className="h-12 min-w-0 flex-1 !border-0 !bg-transparent !shadow-none text-sm outline-none !ring-0 !outline-none" placeholder="City, address or latitude, longitude…" value={query} onChange={event => { request.current++; setBusy(false); setQuery(event.target.value); setActive(0); setPlaces([]); setError(""); }} onKeyDown={event => {
-      if (event.key === "Escape") { event.stopPropagation(); onClose(); }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActive(previous => Math.max(0, Math.min(count - 1, previous + (event.key === "ArrowDown" ? 1 : -1)))); }
-      if (event.key === "Enter") { event.preventDefault(); if (!places.length) void searchPlaces(); else choose(active); }
-    }} /><button className="text-xs text-primary disabled:opacity-40" disabled={busy} onClick={() => void searchPlaces()}>{busy ? "Searching…" : "Find"}</button><button type="button" aria-label="Close workspace search" className="shrink-0 p-1 text-muted-foreground hover:text-foreground" onClick={onClose}><X className="size-4" /></button></div>
-    {error && <p role="alert" className="px-4 py-3 text-xs text-amber-200">{error}</p>}
-    {places.length > 0 && <div ref={resultList} className="mt-2 max-h-64 overflow-y-auto rounded-lg bg-[#101914]/95 px-2 py-2 shadow-lg backdrop-blur-md" aria-label="Search results">{places.map((place, index) => <button key={`${place.name}-${index}`} aria-current={active === index ? "true" : undefined} className={`flex w-full items-center gap-2 px-2 py-2 text-left text-xs ${active === index ? "bg-primary/10" : "hover:bg-white/5"}`} onClick={() => choose(index)}><MapPin className="size-4 shrink-0" /><span>{place.name}<span className="block text-[10px] text-muted-foreground">{place.lat.toFixed(5)}, {place.lng.toFixed(5)} · {place.provider}</span></span></button>)}</div>}
+  return <section data-workspace-popup="search" aria-label="Workspace search" className="absolute left-1/2 top-16 z-50 w-[480px] max-w-[calc(100%-5rem)] -translate-x-1/2">
+    <div className="flex items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3.5 text-foreground shadow-xl backdrop-blur-md">
+      <Search className="size-4 shrink-0 text-muted-foreground" />
+      <input
+        autoFocus
+        aria-label="Search workspace query"
+        className="h-11 min-w-0 flex-1 !border-0 !bg-transparent !shadow-none text-sm text-foreground placeholder:text-muted-foreground outline-none !ring-0 !outline-none"
+        placeholder="City, address or latitude, longitude…"
+        value={query}
+        onChange={event => { request.current++; setBusy(false); setQuery(event.target.value); setActive(0); setPlaces([]); setError(""); }}
+        onKeyDown={event => {
+          if (event.key === "Escape") { event.stopPropagation(); onClose(); }
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActive(previous => Math.max(0, Math.min(count - 1, previous + (event.key === "ArrowDown" ? 1 : -1)))); }
+          if (event.key === "Enter") { event.preventDefault(); if (!places.length) void searchPlaces(); else choose(active); }
+        }}
+      />
+      <button type="button" className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40" disabled={busy} onClick={() => void searchPlaces()}>{busy ? "Searching…" : "Find"}</button>
+      <button type="button" aria-label="Close workspace search" className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={onClose}><X className="size-4" /></button>
+    </div>
+    {error && <p role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-background/95 px-3.5 py-2.5 text-xs text-destructive shadow-md backdrop-blur-md">{error}</p>}
+    {places.length > 0 && <div ref={resultList} className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-border bg-background/95 p-1.5 text-foreground shadow-xl backdrop-blur-md" aria-label="Search results">{places.map((place, index) => <button type="button" key={`${place.name}-${index}`} aria-current={active === index ? "true" : undefined} className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${active === index ? "bg-primary/10 text-foreground" : "hover:bg-muted/60"}`} onClick={() => choose(index)}><MapPin className="size-4 shrink-0 text-primary" /><span>{place.name}<span className="block text-[10px] text-muted-foreground">{place.lat.toFixed(5)}, {place.lng.toFixed(5)} · {place.provider}</span></span></button>)}</div>}
   </section>;
 }
 
