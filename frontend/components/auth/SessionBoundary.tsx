@@ -7,9 +7,12 @@ import { firebaseMode, freshPreviewMode, isAuthConfiguration, prepareFirebase, s
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 
+const PUBLIC_UNBLOCKED_ROUTES = new Set(["/", "/privacy"]);
+
 /** Remount account-scoped views and reset the existing store on identity changes. */
 export default function SessionBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isPublicRoute = pathname !== null && PUBLIC_UNBLOCKED_ROUTES.has(pathname);
   const [epoch, setEpoch] = useState(sessionRevision);
   const [state, setState] = useState<"checking" | "ready" | "unavailable">("checking");
   useEffect(() => {
@@ -34,7 +37,9 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     }).catch(() => { if (active) setState("unavailable"); });
     return () => { active = false; stop(); };
   }, []);
-  if (state !== "ready") return <div className="p-6 text-sm text-muted-foreground" role="status">{state === "checking" ? "Checking authentication configuration…" : "Authentication configuration unavailable. Reload to try again."}</div>;
+  if (state !== "ready" && !isPublicRoute) {
+    return <div className="p-6 text-sm text-muted-foreground" role="status">{state === "checking" ? "Checking authentication configuration…" : "Authentication configuration unavailable. Reload to try again."}</div>;
+  }
   if (firebaseMode() && typeof window !== "undefined" && /(?:[?&](?:local|demo)=1)|\/projects\/999999\/workspace/.test(window.location.pathname + window.location.search)) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">Local development workspaces are unavailable in Firebase mode. Open an authorized project from the dashboard.</div>;
   }

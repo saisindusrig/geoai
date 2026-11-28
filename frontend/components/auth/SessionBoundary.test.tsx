@@ -3,6 +3,7 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import SessionBoundary from "./SessionBoundary";
+import { api } from "@/lib/api";
 import { invalidateSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
@@ -54,5 +55,25 @@ it("keeps login progress visible through an identity change while still clearing
     act(() => invalidateSession());
     expect(screen.getByText("Checking backend approval")).toBeVisible();
     expect(useProjectStore.getState().project).toBeNull();
+  } finally { window.history.replaceState(null, "", "/"); }
+});
+it.each(["/", "/privacy"])("renders public route %s without blocking when /api/auth/config fails", async route => {
+  window.history.replaceState(null, "", route);
+  vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend unavailable"));
+  try {
+    render(<SessionBoundary><div>Public 3D homepage</div></SessionBoundary>);
+    expect(screen.getByText("Public 3D homepage")).toBeInTheDocument();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/auth/config"));
+    expect(screen.queryByText(/Authentication configuration unavailable/)).toBeNull();
+    expect(screen.getByText("Public 3D homepage")).toBeInTheDocument();
+  } finally { window.history.replaceState(null, "", "/"); }
+});
+it.each(["/login", "/dashboard"])("shows auth configuration unavailable on %s when /api/auth/config fails", async route => {
+  window.history.replaceState(null, "", route);
+  vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend unavailable"));
+  try {
+    render(<SessionBoundary><div>Protected content</div></SessionBoundary>);
+    await screen.findByText("Authentication configuration unavailable. Reload to try again.");
+    expect(screen.queryByText("Protected content")).toBeNull();
   } finally { window.history.replaceState(null, "", "/"); }
 });
