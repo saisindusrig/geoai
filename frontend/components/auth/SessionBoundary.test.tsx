@@ -11,7 +11,7 @@ vi.mock('next/navigation',()=>({usePathname:()=>window.location.pathname}));
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn().mockResolvedValue({ mode: "local_development", password_login_allowed: true,
   firebase_project_id: null, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } }) } }));
-afterEach(() => { cleanup(); vi.unstubAllEnvs(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllEnvs(); localStorage.clear(); });
 it("remounts private assistant/project state and resets existing global caches on an identity boundary", async () => {
   function PrivateView() {
     const [privateText, setPrivateText] = useState("Empty account cache");
@@ -70,10 +70,26 @@ it.each(["/", "/privacy", "/login"])("renders unblocked route %s without blockin
 });
 it.each(["/dashboard", "/settings"])("shows auth configuration unavailable on protected route %s when /api/auth/config fails", async route => {
   window.history.replaceState(null, "", route);
-  vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend unavailable"));
+  vi.mocked(api.get).mockRejectedValue(new Error("Backend unavailable"));
   try {
     render(<SessionBoundary><div>Protected content</div></SessionBoundary>);
     await screen.findByText("Authentication configuration unavailable. Reload to try again.");
     expect(screen.queryByText("Protected content")).toBeNull();
+  } finally {
+    vi.mocked(api.get).mockResolvedValue({ mode: "local_development", password_login_allowed: true,
+      firebase_project_id: null, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } });
+    window.history.replaceState(null, "", "/");
+  }
+});
+it("retries /api/auth/config when navigating from / to a protected route after backend recovers", async () => {
+  window.history.replaceState(null, "", "/");
+  vi.mocked(api.get).mockRejectedValueOnce(new Error("Backend cold-starting"));
+  try {
+    const { rerender } = render(<SessionBoundary><div>App view</div></SessionBoundary>);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    window.history.replaceState(null, "", "/projects/new");
+    rerender(<SessionBoundary><div>App view</div></SessionBoundary>);
+    await screen.findByText("App view");
+    expect(api.get).toHaveBeenCalledTimes(2);
   } finally { window.history.replaceState(null, "", "/"); }
 });

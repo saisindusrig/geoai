@@ -6,8 +6,8 @@ set "GIT_PAGER=cat"
 set "PAGER=cat"
 if /i "%~1"=="--help" goto help
 if not "%~2"=="" goto help
-set "GEOAI_COMMIT_MESSAGE=Update GeoAI website"
-if not "%~1"=="" set "GEOAI_COMMIT_MESSAGE=%~1"
+set "STRUVOCIVIL_COMMIT_MESSAGE=Update StruvoCivil website"
+if not "%~1"=="" set "STRUVOCIVIL_COMMIT_MESSAGE=%~1"
 where git >nul 2>&1
 if errorlevel 1 goto failed
 git --no-pager rev-parse --show-toplevel >nul 2>&1
@@ -20,11 +20,11 @@ if errorlevel 1 (
 git --no-pager remote get-url origin
 if errorlevel 1 goto failed
 if /i "%~1"=="--preview" goto previewOnly
-set "GEOAI_INDEX_LOCK="
-for /f "delims=" %%L in ('git --no-pager rev-parse --git-path index.lock') do set "GEOAI_INDEX_LOCK=%%L"
-if defined GEOAI_INDEX_LOCK if exist "%GEOAI_INDEX_LOCK%" (
+set "STRUVOCIVIL_INDEX_LOCK="
+for /f "delims=" %%L in ('git --no-pager rev-parse --git-path index.lock') do set "STRUVOCIVIL_INDEX_LOCK=%%L"
+if defined STRUVOCIVIL_INDEX_LOCK if exist "%STRUVOCIVIL_INDEX_LOCK%" (
   echo Git's index is locked by another operation or an interrupted Git command.
-  echo Close other Git operations before retrying. Lock: %GEOAI_INDEX_LOCK%
+  echo Close other Git operations before retrying. Lock: %STRUVOCIVIL_INDEX_LOCK%
   goto failed
 )
 rem Allow removal of previously tracked caches; block cache content being published.
@@ -44,20 +44,20 @@ if errorlevel 1 (
   echo Git author email is missing. Configure git config user.email before publishing.
   goto failed
 )
-set "GEOAI_CONFLICTS="
-for /f "delims=" %%F in ('git --no-pager diff --name-only --diff-filter^=U') do set "GEOAI_CONFLICTS=1"
-if defined GEOAI_CONFLICTS (
+set "STRUVOCIVIL_CONFLICTS="
+for /f "delims=" %%F in ('git --no-pager diff --name-only --diff-filter^=U') do set "STRUVOCIVIL_CONFLICTS=1"
+if defined STRUVOCIVIL_CONFLICTS (
   echo Resolve the existing merge conflicts before publishing.
   goto failed
 )
 echo Checking the current remote state...
 git --no-pager fetch origin
 if errorlevel 1 goto failed
-set "GEOAI_BRANCH="
-for /f "delims=" %%B in ('git --no-pager symbolic-ref --quiet --short HEAD') do set "GEOAI_BRANCH=%%B"
-git --no-pager show-ref --verify --quiet "refs/remotes/origin/%GEOAI_BRANCH%"
+set "STRUVOCIVIL_BRANCH="
+for /f "delims=" %%B in ('git --no-pager symbolic-ref --quiet --short HEAD') do set "STRUVOCIVIL_BRANCH=%%B"
+git --no-pager show-ref --verify --quiet "refs/remotes/origin/%STRUVOCIVIL_BRANCH%"
 if errorlevel 1 goto preview
-git --no-pager merge-base --is-ancestor "origin/%GEOAI_BRANCH%" HEAD
+git --no-pager merge-base --is-ancestor "origin/%STRUVOCIVIL_BRANCH%" HEAD
 if errorlevel 1 (
   echo The remote branch contains commits missing locally.
   echo Merge or rebase those changes before running this updater again.
@@ -84,7 +84,7 @@ git --no-pager diff --cached --quiet
 if errorlevel 2 goto failed
 if not errorlevel 1 goto push
 echo Committing website changes...
-git --no-pager commit --quiet -m "%GEOAI_COMMIT_MESSAGE%"
+git --no-pager commit --quiet -m "%STRUVOCIVIL_COMMIT_MESSAGE%"
 if errorlevel 1 goto failed
 
 :push
@@ -93,7 +93,7 @@ git --no-pager push --progress -u origin HEAD
 if errorlevel 1 goto failed
 echo.
 echo GitHub update complete.
-echo Branch: %GEOAI_BRANCH%
+echo Branch: %STRUVOCIVIL_BRANCH%
 pause
 exit /b 0
 

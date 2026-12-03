@@ -98,6 +98,9 @@ export default function BottomSummaryBar({
   loading,
   variant = "bar",
   onCreditsContainerChange,
+  onDockLeftContainerChange,
+  onDockRightContainerChange,
+  hideMetrics = false,
   editor,
   project,
 }: {
@@ -105,6 +108,9 @@ export default function BottomSummaryBar({
   loading?: boolean;
   variant?: "bar" | "sidebar";
   onCreditsContainerChange?: RefCallback<HTMLDivElement>;
+  onDockLeftContainerChange?: RefCallback<HTMLDivElement>;
+  onDockRightContainerChange?: RefCallback<HTMLDivElement>;
+  hideMetrics?: boolean;
   editor?: EditableModelEditor;
   project?: Project;
 }) {
@@ -192,7 +198,7 @@ export default function BottomSummaryBar({
           <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Engineering dock</span>
           <ChevronUp className={cn("size-3.5 text-primary transition-transform", !expanded && "rotate-180")} />
         </button>
-        {ITEMS.map((item) => {
+        {!hideMetrics && ITEMS.map((item) => {
           const { key, label, icon: Icon, accent, format } = item;
           const raw = stats[key as keyof SummaryStats];
           const value = loading ? "…" : formatValue(key, raw, stats, format);
@@ -216,7 +222,9 @@ export default function BottomSummaryBar({
             </div>
           );
         })}
+        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="flex flex-wrap items-center gap-2" />}
       </div>
+      {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="ml-auto flex shrink-0 items-center gap-2" />}
       {onCreditsContainerChange && <div hidden ref={onCreditsContainerChange} aria-label="Map source attribution" className="workspace-map-attribution min-w-0 basis-full text-[9px]" />}
       </div>
       {expanded && editor && project ? <EngineeringDockPanel key={dockTab} initialTab={dockTab} editor={editor} project={project}/> : expanded && (

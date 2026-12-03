@@ -8,6 +8,8 @@ from app.core.startup_security import is_secure_environment
 _LOCAL_ORIGINS = (
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
 )
 
 # Netlify production + preview deploys (e.g. flourishing-mochi-432285.netlify.app).

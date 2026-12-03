@@ -46,6 +46,8 @@ interface WorkspaceLayoutProps {
   mapToolbar?: ReactNode;
   mapBottomControls?: ReactNode;
   mapCreditsContainer?: HTMLDivElement | null;
+  dockLeftContainer?: HTMLDivElement | null;
+  dockRightContainer?: HTMLDivElement | null;
   rightPanel?: ReactNode;
   compactInspector?: boolean;
   inspectorOpen?: boolean;
@@ -61,6 +63,8 @@ export default function WorkspaceLayout({
   mapToolbar,
   mapBottomControls,
   mapCreditsContainer,
+  dockLeftContainer,
+  dockRightContainer,
   rightPanel,
   compactInspector = false,
   inspectorOpen = false,
@@ -168,6 +172,8 @@ export default function WorkspaceLayout({
             leftControlsContainer,
             rightControlsContainer,
             creditsContainer: mapCreditsContainer,
+            dockLeftContainer,
+            dockRightContainer,
             focusMode,
             toolsOpen: hasLeftPanel && leftOpen,
             copilotOpen: false,
@@ -213,7 +219,7 @@ export default function WorkspaceLayout({
             {mapToolbar && (
               <div className="workspace-map-commandrow absolute left-16 right-3 top-3 z-40 min-w-0 pointer-events-none">
                 <div ref={setLeftControlsContainer} className="absolute left-0 top-0 flex items-center gap-2 pointer-events-auto" />
-                <div className="workspace-main-tools pointer-events-none absolute top-0 w-max">{!focusMode && mapToolbar}</div>
+                <div className="workspace-main-tools pointer-events-none absolute top-0 flex w-max items-center gap-2.5">{!focusMode && mapToolbar}{!focusMode && <div id="workspace-mouse-nav-slot" className="pointer-events-auto flex items-center" />}</div>
                 <div ref={setRightControlsContainer} className="absolute right-0 top-0 flex items-center gap-2 pointer-events-auto" />
               </div>
             )}
@@ -236,6 +242,7 @@ export default function WorkspaceLayout({
             </aside>
           </div>
         )}
+        <div id="workspace-assistant-slot" className="hidden md:flex relative shrink-0 min-h-0" />
       </div>
 
       <AnimatePresence>

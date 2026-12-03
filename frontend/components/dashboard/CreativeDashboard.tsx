@@ -80,6 +80,7 @@ export default function CreativeDashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectTemplate, setNewProjectTemplate] = useState<string>("unclassified");
 
   const [collapsed,setCollapsed] = useState(false);
   const [section,setSection] = useState<"overview"|"concepts">("overview");
@@ -312,11 +313,17 @@ export default function CreativeDashboard() {
   };
 
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("newProject");
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("newProject");
     if (requested !== "1") return;
-    queueMicrotask(() => setNewProjectOpen(true));
+    const tpl = params.get("template");
+    queueMicrotask(() => {
+      if (tpl) setNewProjectTemplate(tpl);
+      setNewProjectOpen(true);
+    });
     const url = new URL(window.location.href);
     url.searchParams.delete("newProject");
+    url.searchParams.delete("template");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
   return (
@@ -333,18 +340,26 @@ export default function CreativeDashboard() {
             </div>
             <div className="hub-starter-strip" aria-label="Start from template">
               {STARTER_STRIP.map((item) => (
-                <Link key={item.template} href={`/projects/new?template=${item.template}`} className="hub-starter-tile">
+                <button
+                  type="button"
+                  key={item.template}
+                  onClick={() => {
+                    setNewProjectTemplate(item.template);
+                    setNewProjectOpen(true);
+                  }}
+                  className="hub-starter-tile text-left"
+                >
                   <div>
                     <strong>{item.label}</strong>
                     <span>{item.sub}</span>
                   </div>
                   <ArrowRight size={14} />
-                </Link>
+                </button>
               ))}
             </div>
           </section>
           <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Saved projects"}</h2>{section === "overview" && visibleProjects.length > 6 && <button onClick={() => navigate("concepts")}>View all {visibleProjects.length} projects <ArrowRight size={14}/></button>}</div>
-          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":visibleProjects.length} projects</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div className="hub-view-toggle" role="group" aria-label="Project layout"><button type="button" aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")} title="Grid view" aria-label="Grid view"><LayoutGrid size={15}/></button><button type="button" aria-pressed={viewMode==="list"} onClick={()=>setViewMode("list")} title="List view" aria-label="List view"><List size={15}/></button></div><label className="hub-sort">Sort <select aria-label="Sort projects" value={sort} onChange={e=>setSort(e.target.value as SortOption)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label></div></div>
+          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":`${visibleProjects.length} ${visibleProjects.length===1?"project":"projects"}`}</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div className="hub-view-toggle" role="group" aria-label="Project layout"><button type="button" aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")} title="Grid view" aria-label="Grid view"><LayoutGrid size={15}/></button><button type="button" aria-pressed={viewMode==="list"} onClick={()=>setViewMode("list")} title="List view" aria-label="List view"><List size={15}/></button></div><label className="hub-sort">Sort <select aria-label="Sort projects" value={sort} onChange={e=>setSort(e.target.value as SortOption)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label></div></div>
           {error && (
             <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning-text">
               <span>{error}</span>
@@ -501,7 +516,7 @@ export default function CreativeDashboard() {
           </section>
         </div>
       </div>
-      {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} returnFocus={() => newProjectButton.current?.focus()} />}
+      {newProjectOpen && <NewProjectDialog initialTemplate={newProjectTemplate} onClose={() => { setNewProjectOpen(false); setNewProjectTemplate("unclassified"); }} returnFocus={() => newProjectButton.current?.focus()} />}
       {folderDialog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-8"

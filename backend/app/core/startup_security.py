@@ -201,7 +201,11 @@ def configuration_errors(config, explicit_fields):
             errors.append('EXPLICIT_HTTPS_ORIGINS_REQUIRED')
     if config.GEOAI_OFFLINE_PLATFORM_DEMO:
         errors.append('DEMO_MODE_FORBIDDEN')
-    if config.ASSISTANT_INFERENCE_APPROVED or config.ENGINEERING_AI_BUDGET_APPROVED:
+    if (config.ASSISTANT_INFERENCE_APPROVED or config.ENGINEERING_AI_BUDGET_APPROVED) and not (
+        staging_admitted
+        and bool(getattr(config, 'NEBIUS_API_KEY', '').strip())
+        and float(getattr(config, 'ASSISTANT_BUDGET_USD', 0) or 0) > 0
+    ):
         errors.append('PAID_INFERENCE_NOT_QUALIFIED')
     return list(dict.fromkeys(errors))
 

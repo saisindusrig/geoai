@@ -176,8 +176,6 @@ body.bg-ambient:has(.engineering-workspace) {
 }
 
 .engineering-workspace [aria-label="Mouse navigation"] {
-  left: 108px;
-  bottom: 120px;
   padding: 4px;
   gap: 4px;
   border: 1px solid #e2e8f0;
@@ -188,12 +186,14 @@ body.bg-ambient:has(.engineering-workspace) {
 }
 
 .engineering-workspace [aria-label="Mouse navigation"] :is(button, summary) {
-  min-height: 30px;
+  height: 34px;
+  min-height: 34px;
   display: inline-flex;
   align-items: center;
-  padding: 5px 9px;
+  padding: 0 12px;
   border-radius: 8px;
   font-size: 12px;
+  font-weight: 500;
   color: #475569;
 }
 
@@ -204,12 +204,12 @@ body.bg-ambient:has(.engineering-workspace) {
 }
 
 .engineering-workspace [aria-label="Viewport presentation"] {
-  padding: 6px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 .engineering-workspace [aria-label="Viewport presentation"] :is(button, summary) {
@@ -226,9 +226,9 @@ body.bg-ambient:has(.engineering-workspace) {
 /* Coordinate Readout & Inspector */
 .engineering-workspace .workspace-coordinate-readout {
   --tw-translate-x: 0px;
-  left: 108px;
-  top: 12px;
-  bottom: auto;
+  left: 12px;
+  top: auto;
+  bottom: 12px;
   transform: none;
   translate: 0;
   min-height: 34px;

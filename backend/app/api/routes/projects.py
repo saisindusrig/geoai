@@ -128,13 +128,16 @@ def create_project(
 def workspace_state(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
     """Read-only starter eligibility; no asset classification or setup is required."""
     from app.db.models import Base
-    from sqlalchemy import select
+    from sqlalchemy import inspect, select
     project=get_owned_project(project_id,db,user_id)
     populated = bool(project.boundary_geojson or project.alignment_geojson or project.location_name or
         project.center_lat is not None or project.center_lng is not None)
+    inspector = inspect(db.get_bind())
     for name in ("asset_instances","design_proposals","model_revisions","design_scenarios","survey_datasets",
         "terrain_datasets","engineering_layers","site_selections","site_profiles","site_analyses","generated_files","conversation_messages"):
         if populated: break
+        if not inspector.has_table(name) or name not in Base.metadata.tables:
+            continue
         table=Base.metadata.tables[name]
         populated = db.execute(select(table.c.id).where(table.c.project_id==project_id).limit(1)).first() is not None
     return {"isEmpty":not populated}

@@ -2,6 +2,8 @@
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
 import {frameEntities} from "@/lib/visual-framing";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { HelpCircle, X } from "lucide-react";
 import type * as Cesium from "cesium";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectStore } from "@/stores/projectStore";
@@ -9,7 +11,7 @@ import { componentDisplayName } from "@/lib/component-presentation";
 import { cameraLease } from "@/lib/editor-transform";
 import { dragStarted, intersectsRectangle, selectionOperation } from "@/lib/viewport-interaction";
 
-type Props = { viewer: Cesium.Viewer; C: typeof Cesium; editor: EditableModelEditor; modelView: boolean; underground?: boolean; entities: () => Cesium.Entity[]; bounds: () => Cesium.BoundingSphere | null; fit: () => void; onSitePick?: (point: Point) => void };
+type Props = { viewer: Cesium.Viewer; C: typeof Cesium; editor: EditableModelEditor; modelView: boolean; underground?: boolean; entities: () => Cesium.Entity[]; bounds: () => Cesium.BoundingSphere | null; fit: () => void; onSitePick?: (point: Point) => void; helpContainer?: HTMLDivElement | null };
 type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
 export default function WorkspaceMouseControls(props: Props) {
@@ -97,7 +99,7 @@ export default function WorkspaceMouseControls(props: Props) {
       if (e.pointerType === "touch" || active || canvas.dataset.mouseOwner) return;
       const p = point(e); canvas.focus({ preventScroll: true }); setMenu(null);
       const hit = viewer.scene.pick(new C.Cartesian2(p.x, p.y)); if (String(hit?.id?.id ?? "").startsWith("transform:")) return;
-      const kind = e.button === 1 ? e.shiftKey ? "pan" : "orbit" : e.button === 0 && available() ? prefs.current.mode : null;
+      const kind = e.button === 1 ? (e.shiftKey ? "orbit" : "pan") : e.button === 0 && available() ? prefs.current.mode : null;
       if (!kind || kind === "select" && (!available() || latest.current.editor.tool !== "select")) return;
       e.preventDefault(); e.stopImmediatePropagation(); viewer.camera.cancelFlight();
       pivot = pivotAt(p); if (kind !== "select" && !pivot) return;
@@ -166,12 +168,75 @@ export default function WorkspaceMouseControls(props: Props) {
   const target = props.editor.document?.components.find(c => c.id === (menu?.ids[0] ?? props.editor.selectedIds[0]));
   const overlapName=(id:string)=>{const c=props.editor.document?.components.find(c=>c.id===id);return c?componentDisplayName(c):"Unavailable component";};
   const editable = !!target && !target.locked && target.geometry.kind !== "asset_instance" && !props.editor.comparison && !props.editor.platformPreview;
+  const helpButton = (
+    <button
+      type="button"
+      onClick={() => setHelp(v => !v)}
+      aria-expanded={help}
+      aria-label="Workspace help"
+      title="Workspace tools & controls guide"
+      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/60 hover:text-primary"
+    >
+      <HelpCircle className="size-3.5" aria-hidden="true" />
+      <span>Help</span>
+    </button>
+  );
+  const helpModal = help ? (
+    <div role="dialog" aria-label="Workspace tools and controls guide" className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs" onClick={() => setHelp(false)}>
+      <div className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-background p-5 text-xs leading-relaxed text-foreground shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between border-b border-border pb-3">
+          <div>
+            <h2 className="text-sm font-semibold">StruvoCivil 3D Workspace — Complete Tool Guide</h2>
+            <p className="text-[11px] text-muted-foreground">How to navigate, draw site geometry, generate 3D models, inspect, analyze, and export.</p>
+          </div>
+          <button type="button" aria-label="Close workspace help" onClick={() => setHelp(false)} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section className="space-y-1.5 rounded-xl border border-border bg-card/50 p-3">
+            <h3 className="font-semibold text-primary">1. Mouse &amp; 3D Navigation</h3>
+            <p><strong>Select / Orbit (top bar):</strong> Switch left-click between selecting components and orbiting the camera.</p>
+            <p><strong>Middle drag:</strong> Pan the camera across the site or model.</p>
+            <p><strong>Shift + middle drag:</strong> Orbit around the focused point or model center.</p>
+            <p><strong>Scroll wheel:</strong> Zoom toward the cursor.</p>
+            <p><strong>Click / Box drag:</strong> Select one component or drag a box (Shift adds, Ctrl removes).</p>
+            <p><strong>Double-click / F:</strong> Focus on selected component · <strong>Home:</strong> Fit entire model.</p>
+          </section>
+          <section className="space-y-1.5 rounded-xl border border-border bg-card/50 p-3">
+            <h3 className="font-semibold text-primary">2. Left Tool Rail (Edit &amp; Site)</h3>
+            <p><strong>EDIT:</strong> Select, Move (<code>G</code>), Rotate (<code>R</code>), Scale (<code>S</code>) with <code>X/Y/Z</code> axis constraints and exact numeric input (Enter to confirm, Esc to cancel).</p>
+            <p><strong>SITE:</strong> Draw rectangular boundary, polygon boundary, alignment centerline, or corridor on the map, then click <strong>Save site geometry</strong> in the header.</p>
+            <p><strong>VIEW &amp; ACTIONS:</strong> Measure distance/elevation/slope/area/clearance, section/clip, duplicate, delete, Undo/Redo.</p>
+          </section>
+          <section className="space-y-1.5 rounded-xl border border-border bg-card/50 p-3">
+            <h3 className="font-semibold text-primary">3. StruvoCivil Assistant (Right Panel)</h3>
+            <p><strong>Generate 3D Model:</strong> Ask for a bridge, building, flyover, road, or pipeline on your site — the Assistant reasons through span, piers, girders, and clearance before generating.</p>
+            <p><strong>Attach (Import):</strong> Upload CAD (<code>.dxf</code>), GeoJSON/JSON, or photos/sketches (or paste an image) to generate a matching 3D model.</p>
+            <p><strong>Eye toggle:</strong> Shares a snapshot of the 3D viewport so the Assistant can see your model and inspect/fix issues.</p>
+          </section>
+          <section className="space-y-1.5 rounded-xl border border-border bg-card/50 p-3">
+            <h3 className="font-semibold text-primary">4. Workflow, Dock &amp; Inspector</h3>
+            <p><strong>Workflow bar (top):</strong> Switch between <em>1 Site</em>, <em>2 3D Model</em>, <em>3 Analyze</em>, and <em>4 Review</em>, and save revisions with <strong>Save model</strong>.</p>
+            <p><strong>Bottom Dock:</strong> Toggle <em>Model view / Site view</em>, <em>Standard views</em> (Isometric/Top/Front/Side), <em>Focus Structure</em>, <em>Fit All</em>, and <em>Graphics quality</em>.</p>
+            <p><strong>Right Inspector:</strong> Open <em>Layers</em>, <em>Inspect</em>, <em>History</em>, <em>Analysis</em>, <em>Review</em>, and <em>Proposals</em>, or use <strong>Export</strong> in the header for reports &amp; CAD.</p>
+          </section>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-3">
+          <label className="flex items-center gap-2"><span>Mouse sensitivity</span><input aria-label="Mouse sensitivity" type="range" min="0.25" max="2" step="0.25" value={sensitivity} onChange={e => savePreference(Number(e.target.value), invert)} /><span className="font-mono text-[11px] text-muted-foreground">{sensitivity}×</span></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={invert} onChange={e => savePreference(sensitivity, e.target.checked)} />Invert wheel zoom</label>
+          <button type="button" className="rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground" onClick={() => setHelp(false)}>Got it</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
   return <>
     {box && <div className="pointer-events-none absolute z-40 border border-sky-300 bg-sky-400/15" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} />}
-    <div className="absolute bottom-[5.25rem] left-3 z-30 flex items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md" aria-label="Mouse navigation">
-      {(["select", "orbit", "pan"] as const).map(value => <button key={value} aria-pressed={mode === value} className={mode === value ? "font-semibold text-primary" : "text-muted-foreground hover:text-foreground"} onClick={() => setMode(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}<span className="h-3 w-px bg-border" aria-hidden="true" /><button className="text-muted-foreground hover:text-foreground" onClick={() => setHelp(!help)} aria-expanded={help}>Mouse controls</button>
+    <div className="pointer-events-auto relative">
+      <div className="flex items-center gap-1 rounded-xl border border-border bg-background/95 px-2 py-1.5 text-xs shadow-lg backdrop-blur-md" aria-label="Mouse navigation">
+        {(["select", "orbit"] as const).map(value => <button key={value} aria-pressed={mode === value} className={mode === value ? "rounded-md bg-primary/10 px-2 py-0.5 font-semibold text-primary" : "rounded-md px-2 py-0.5 text-muted-foreground hover:text-foreground"} onClick={() => setMode(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}
+      </div>
     </div>
-    {help && <div className="absolute bottom-36 left-3 z-40 w-72 rounded-xl border border-border bg-background p-4 text-xs shadow-xl"><p className="mb-2 font-semibold">3D modeling controls</p><p>Middle drag · orbit<br />Shift + middle drag · pan<br />Wheel · zoom toward pointer<br />Click · select · Shift/Ctrl · toggle<br />Drag · box select · Shift add / Ctrl remove<br />Double-click / F · focus · Home · fit model<br />Drag a handle · X/Y/Z constrain · type a value<br />Or G/R/S → axis → value → Enter<br />Enter · confirm · Escape · cancel · Alt · snap target</p><label className="mt-3 block">Sensitivity <input aria-label="Mouse sensitivity" type="range" min="0.25" max="2" step="0.25" value={sensitivity} onChange={e => savePreference(Number(e.target.value), invert)} /></label><label className="flex gap-2"><input type="checkbox" checked={invert} onChange={e => savePreference(sensitivity, e.target.checked)} />Invert wheel zoom</label><button className="mt-2 text-primary" onClick={() => setHelp(false)}>Close mouse controls</button></div>}
+    {props.helpContainer ? createPortal(helpButton, props.helpContainer) : <div className="pointer-events-auto fixed bottom-3 right-3 z-40">{helpButton}</div>}
+    {helpModal && typeof document !== "undefined" ? createPortal(helpModal, document.body) : null}
     {menu && <div role="menu" aria-label="Object actions" className="absolute z-50 w-60 overflow-auto rounded border border-white/20 bg-background p-2 text-xs shadow-xl" style={{ left: Math.max(70, menu.x), top: Math.max(0, menu.y), maxHeight: Math.max(120, props.viewer.canvas.clientHeight-8) }}>
       <p className="truncate px-2 py-1 font-semibold">{target ? componentDisplayName(target) : "No object here"}</p>{(["inspect", "fit", "translate", "rotate", "scale"] as const).map(action => <button role="menuitem" key={action} disabled={!target || !["inspect", "fit"].includes(action) && (!editable || action === "scale" && target.geometry.kind === "cad_mesh")} className="block w-full rounded px-2 py-1.5 text-left hover:bg-white/10 disabled:opacity-40" onClick={() => act(action)}>{{ inspect: "Inspect", fit: "Fit selection", translate: "Move", rotate: "Rotate", scale: "Scale" }[action]}</button>)}{menu.ids.length > 1 && <><p className="mt-2 px-2 text-muted-foreground">Choose overlapping object</p><div className="max-h-32 overflow-auto">{menu.ids.map(id => <button key={id} role="menuitem" className="block w-full truncate px-2 py-1.5 text-left hover:bg-white/10" onClick={() => { props.editor.selectMany([id]); setMenu({ ...menu, ids: [id, ...menu.ids.filter(value => value !== id)] }); }}>{overlapName(id)}</button>)}</div></>}<button className="px-2 py-1 text-muted-foreground" onClick={() => setMenu(null)}>Close</button>
     </div>}

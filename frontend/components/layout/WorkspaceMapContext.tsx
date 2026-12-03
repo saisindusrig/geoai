@@ -6,6 +6,8 @@ interface WorkspaceMapContextValue {
   leftControlsContainer?: HTMLDivElement | null;
   rightControlsContainer?: HTMLDivElement | null;
   creditsContainer?: HTMLDivElement | null;
+  dockLeftContainer?: HTMLDivElement | null;
+  dockRightContainer?: HTMLDivElement | null;
   focusMode: boolean;
   toolsOpen: boolean;
   copilotOpen: boolean;

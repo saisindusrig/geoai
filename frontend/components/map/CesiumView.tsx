@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
 import { bindWorkspaceGraphics, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
@@ -141,7 +142,23 @@ export default function CesiumView({
 }: CesiumViewProps) {
   const modelUrl = useProtectedFile(editableModel || editor ? null : modelSourceUrl);
   const excavationUrl = useProtectedFile(excavationSourceUrl);
-  const { creditsContainer } = useWorkspaceMap();
+  const { creditsContainer, dockRightContainer } = useWorkspaceMap();
+  const [snipState, setSnipState] = useState<{ start: { x: number; y: number } | null; current: { x: number; y: number } | null; onCapture: (url: string) => void } | null>(null);
+  useEffect(() => {
+    const onSnip = (event: Event) => {
+      const cb = (event as CustomEvent<{ onCapture?: (url: string) => void }>).detail?.onCapture;
+      if (!cb) return;
+      setSnipState({ start: null, current: null, onCapture: cb });
+    };
+    window.addEventListener("geoai:snip-viewport", onSnip);
+    return () => window.removeEventListener("geoai:snip-viewport", onSnip);
+  }, []);
+  useEffect(() => {
+    if (!snipState) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSnipState(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [snipState]);
   const drawingTool = useProjectStore(state => state.activeTool);
   const onSelectComponentRef = useRef(onSelectComponent);
   useEffect(() => { onSelectComponentRef.current = onSelectComponent; }, [onSelectComponent]);
@@ -163,7 +180,7 @@ export default function CesiumView({
   const modelViewRef = useRef(modelView);
   modelViewRef.current = modelView;
   const connectionInspectionRef=useRef(false);
-  const [dimensionsVisible,setDimensionsVisible]=useState(false);
+  const dimensionsVisible = false;
   const dimensionsVisibleRef=useRef(false);
   const [componentPreview,setComponentPreview]=useState<EditableModelComponent|null>(null);
   useEffect(()=>{
@@ -264,8 +281,9 @@ export default function CesiumView({
   const [sandboxHasImagery, setSandboxHasImagery] = useState(false);
   const [imageryError, setImageryError] = useState<string | null>(null);
   const placementProjectId = editableModel?.project_id ?? projectId;
-  const previewLng = editableModel?.origin.lng ?? centerLng;
-  const previewLat = editableModel?.origin.lat ?? centerLat;
+  const hasModelOrigin = Boolean(editableModel && (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0));
+  const previewLng = hasModelOrigin ? editableModel!.origin.lng : centerLng;
+  const previewLat = hasModelOrigin ? editableModel!.origin.lat : centerLat;
   const [contextGround, setContextGround] = useState<{ lng: number; lat: number; epoch: number; height: number | null } | null>(null);
   const terrainReady = layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"));
   const previewHeight = !localSandbox && terrainReady && contextGround?.lng === previewLng && contextGround?.lat === previewLat && contextGround?.epoch === terrainEpoch ? contextGround.height : null;
@@ -463,8 +481,10 @@ export default function CesiumView({
       .filter((entity: { id?: string; position?: { getValue?: (date: unknown) => unknown } }) => String(entity.id ?? "").startsWith("editable:"))
       .map((entity: { position?: { getValue?: (date: unknown) => unknown } }) => entity.position?.getValue?.(now))
       .filter(Boolean);
-    const mainSphere = modelsRef.current.main?.boundingSphere;
-    const excavSphere = modelsRef.current.excav?.boundingSphere;
+    const mainModel = modelsRef.current.main;
+    const excavModel = modelsRef.current.excav;
+    const mainSphere = mainModel?.ready ? mainModel.boundingSphere : undefined;
+    const excavSphere = excavModel?.ready ? excavModel.boundingSphere : undefined;
     const alignmentPoints = alignment?.type === "LineString"
       ? Cesium.Cartesian3.fromDegreesArray((alignment.coordinates as [number, number][]).flat())
       : [];
@@ -477,8 +497,24 @@ export default function CesiumView({
       const location = Cesium.Cartographic.fromCartesian(sphere.center);
       if (location) {
         const ground = viewer.scene.globe.getHeight(location);
-        if (Number.isFinite(ground) && location.height < ground) {
+        if (Number.isFinite(ground) && ground > 0.01 && location.height < ground) {
           sphere = new Cesium.BoundingSphere(Cesium.Cartesian3.fromRadians(location.longitude, location.latitude, ground), sphere.radius);
+        }
+        if (viewer.terrainProvider) {
+          const targetLoc = Cesium.Cartographic.clone(location);
+          const baseRadius = sphere.radius;
+          void Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, [targetLoc]).then((sampled: Array<{ height?: number }>) => {
+            const h = sampled?.[0]?.height;
+            if (!viewer.isDestroyed() && Number.isFinite(h) && location.height < (h as number) - 1) {
+              setContextGround((prev) => prev?.height != null && prev.height >= (h as number) - 1 ? prev : { lng: previewLng, lat: previewLat, epoch: terrainEpoch, height: h as number });
+              const lifted = new Cesium.BoundingSphere(Cesium.Cartesian3.fromRadians(location.longitude, location.latitude, h), baseRadius);
+              viewer.camera.flyToBoundingSphere(lifted, {
+                offset: new Cesium.HeadingPitchRange(alignmentBearing(alignment ?? null) + 0.45, Cesium.Math.toRadians(-28), Math.max(baseRadius * 3.4, isBuildingModel ? 12 : 280)),
+                duration: 0.6,
+              });
+              viewer.scene.requestRender();
+            }
+          }).catch(() => undefined);
         }
       } else sphere = null;
     }
@@ -509,7 +545,7 @@ export default function CesiumView({
       orientation: { heading: alignmentBearing(alignment ?? null), pitch: Cesium.Math.toRadians(-58) },
       duration: 0.9,
     });
-  }, [alignment, centerLat, centerLng, loaded, localSandbox, isBuildingModel, undergroundView, modelView]);
+  }, [alignment, centerLat, centerLng, loaded, localSandbox, isBuildingModel, undergroundView, modelView, previewLat, previewLng, terrainEpoch]);
 
   useEffect(() => {
     const viewer = viewerRef.current, C = cesiumRef.current;
@@ -603,8 +639,8 @@ export default function CesiumView({
     let ghostCollection: import("cesium").PrimitiveCollection | undefined;
     let ghostDataSource: import("cesium").CustomDataSource | undefined;
     void (async () => {
-      const lng = acceptedPlacement?.longitude ?? editableModel.origin.lng;
-      const lat = acceptedPlacement?.latitude ?? editableModel.origin.lat;
+      const lng = acceptedPlacement?.longitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lng : centerLng);
+      const lat = acceptedPlacement?.latitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lat : centerLat);
       const elevation = displayElevation;
       const documentHeading = acceptedPlacement?.heading ?? editableModel.origin.heading_deg;
       // Only an unplaced zero-origin model uses a temporary context-ground preview.
@@ -835,17 +871,38 @@ export default function CesiumView({
           infoBox: false,
           selectionIndicator: false,
           terrain: createFlatTerrain(Cesium),
+          contextOptions: { webgl: { preserveDrawingBuffer: true } },
         });
         viewer.scene.requestRenderMode = graphicsEditor;
         viewer.scene.maximumRenderTimeChange = Infinity;
         viewer.scene.globe.depthTestAgainstTerrain = true;
         viewer.scene.globe.enableLighting = false;
         viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#28332c");
+        viewer.scene.globe.tileLoadProgressEvent.addEventListener(() => {
+          if (!viewer.isDestroyed()) viewer.scene.requestRender();
+        });
         // Selection is owned by the workspace; Cesium's default click selection
         // otherwise competes with drawing and noneditable-context filtering.
         viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_CLICK);
         viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
         viewerRef.current = viewer;
+        const onCaptureViewport = (event: Event) => {
+          const cb = (event as CustomEvent<{ onCapture?: (dataUrl: string) => void }>).detail?.onCapture;
+          if (!cb || viewer.isDestroyed()) return;
+          try {
+            viewer.render();
+            const src = viewer.canvas;
+            const out = document.createElement("canvas");
+            out.width = 640;
+            out.height = Math.max(240, Math.round((src.height / Math.max(1, src.width)) * 640));
+            const ctx = out.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(src, 0, 0, out.width, out.height);
+              cb(out.toDataURL("image/jpeg", 0.72));
+            }
+          } catch { /* Ignore WebGL capture failures */ }
+        };
+        window.addEventListener("geoai:capture-viewport", onCaptureViewport);
         if (graphicsEditor) graphicsRef.current = bindWorkspaceGraphics(viewer, () => qualityRef.current, setGraphicsContext, () => { setLoaded(false); setRuntimeRetry(value => value + 1); });
         setLoaded(true);
       } catch (e) {
@@ -1272,7 +1329,7 @@ export default function CesiumView({
 
       const placement = acceptedPlacement
         ? { lng: acceptedPlacement.longitude, lat: acceptedPlacement.latitude, bearingRad: Cesium.Math.toRadians(acceptedPlacement.heading) }
-        : editableModel ? { lng: editableModel.origin.lng, lat: editableModel.origin.lat, bearingRad: Cesium.Math.toRadians(editableModel.origin.heading_deg) }
+        : editableModel && (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0) ? { lng: editableModel.origin.lng, lat: editableModel.origin.lat, bearingRad: Cesium.Math.toRadians(editableModel.origin.heading_deg) }
         : designModelAnchor(alignment ?? null, centerLng, centerLat);
       const groundHeight = displayElevation;
       const modelOpts = {
@@ -1282,64 +1339,78 @@ export default function CesiumView({
         silhouetteSize: 2,
       };
 
+      const resolveFileUrl = (rawUrl: string) => {
+        const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001").replace(/\/+$/, "");
+        if (rawUrl.startsWith("/files/")) return `${apiBase}${rawUrl}`;
+        return rawUrl.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1):8001(?=\/files\/)/, apiBase);
+      };
+
       if (!editableModel && modelUrl && scene3dLayers.flyover && (useModelLayers ? visibility.showProjectModel : layers.projectModel)) {
-        const modelMatrix = buildDesignModelMatrix(
-          Cesium,
-          placement.lng,
-          placement.lat,
-          placement.bearingRad,
-          groundHeight,
-        );
-        const model = await Cesium.Model.fromGltfAsync({
-          url: modelUrl,
-          modelMatrix,
-          ...modelOpts,
-        });
-        if (cancelled) {
-          model.destroy();
-          return;
+        try {
+          const modelMatrix = buildDesignModelMatrix(
+            Cesium,
+            placement.lng,
+            placement.lat,
+            placement.bearingRad,
+            groundHeight,
+          );
+          const model = await Cesium.Model.fromGltfAsync({
+            url: resolveFileUrl(modelUrl),
+            modelMatrix,
+            ...modelOpts,
+          });
+          if (cancelled) {
+            model.destroy();
+            return;
+          }
+          viewer.scene.primitives.add(model);
+          modelsRef.current.main = model;
+          model.color = Cesium.Color.WHITE.withAlpha(modelOpacity);
+          model.colorBlendMode = Cesium.ColorBlendMode.MIX;
+          applyDesignMeshVisibilityWhenReady(
+            model,
+            useProjectStore.getState().designMeshCatalog,
+            useProjectStore.getState().designMeshVisibility,
+          );
+        } catch (err) {
+          console.warn("design model load skipped", err);
         }
-        viewer.scene.primitives.add(model);
-        modelsRef.current.main = model;
-        model.color = Cesium.Color.WHITE.withAlpha(modelOpacity);
-        model.colorBlendMode = Cesium.ColorBlendMode.MIX;
-        applyDesignMeshVisibilityWhenReady(
-          model,
-          useProjectStore.getState().designMeshCatalog,
-          useProjectStore.getState().designMeshVisibility,
-        );
       }
 
       const showExcav = useModelLayers ? visibility.showExcavation : layers.excavation;
       if (excavationUrl && scene3dLayers.excavation && showExcav) {
-        const excavHeight = groundHeight + (cesiumTool === "exploded" ? -25 : 0);
-        const excavMatrix = buildDesignModelMatrix(
-          Cesium,
-          placement.lng,
-          placement.lat,
-          placement.bearingRad,
-          excavHeight,
-        );
-        const excav = await Cesium.Model.fromGltfAsync({
-          url: excavationUrl,
-          modelMatrix: excavMatrix,
-          ...modelOpts,
-        });
-        if (cancelled) {
-          excav.destroy();
-          return;
-        }
-        viewer.scene.primitives.add(excav);
-        modelsRef.current.excav = excav;
-        excav.color = Cesium.Color.WHITE.withAlpha(modelOpacity);
-        excav.colorBlendMode = Cesium.ColorBlendMode.MIX;
-        applyDesignMeshVisibilityWhenReady(
-          excav,
-          useProjectStore.getState().designMeshCatalog,
-          useProjectStore.getState().designMeshVisibility,
-        );
-        if (!useProjectStore.getState().designMeshCatalog.length) {
-          excav.show = useProjectStore.getState().designMeshVisibility.excavation !== false;
+        try {
+          const excavHeight = groundHeight + (cesiumTool === "exploded" ? -25 : 0);
+          const excavMatrix = buildDesignModelMatrix(
+            Cesium,
+            placement.lng,
+            placement.lat,
+            placement.bearingRad,
+            excavHeight,
+          );
+          const excav = await Cesium.Model.fromGltfAsync({
+            url: resolveFileUrl(excavationUrl),
+            modelMatrix: excavMatrix,
+            ...modelOpts,
+          });
+          if (cancelled) {
+            excav.destroy();
+            return;
+          }
+          viewer.scene.primitives.add(excav);
+          modelsRef.current.excav = excav;
+          excav.color = Cesium.Color.WHITE.withAlpha(modelOpacity);
+          excav.colorBlendMode = Cesium.ColorBlendMode.MIX;
+          applyDesignMeshVisibilityWhenReady(
+            excav,
+            useProjectStore.getState().designMeshCatalog,
+            useProjectStore.getState().designMeshVisibility,
+          );
+          if (!useProjectStore.getState().designMeshCatalog.length) {
+            excav.show = useProjectStore.getState().designMeshVisibility.excavation !== false;
+          }
+        } catch (err) {
+          console.warn("excavation model load skipped", err);
         }
       }
     })();
@@ -1393,7 +1464,7 @@ export default function CesiumView({
     void (async () => {
       const placement = acceptedPlacement
         ? { lng: acceptedPlacement.longitude, lat: acceptedPlacement.latitude, bearingRad: Cesium.Math.toRadians(acceptedPlacement.heading) }
-        : editableModel ? { lng: editableModel.origin.lng, lat: editableModel.origin.lat, bearingRad: Cesium.Math.toRadians(editableModel.origin.heading_deg) }
+        : editableModel && (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0) ? { lng: editableModel.origin.lng, lat: editableModel.origin.lat, bearingRad: Cesium.Math.toRadians(editableModel.origin.heading_deg) }
         : designModelAnchor(alignment ?? null, centerLng, centerLat);
       const groundHeight = displayElevation;
       if (cancelled) return;
@@ -1832,19 +1903,103 @@ export default function CesiumView({
       </div>
     );
   }
-  return <>{editor&&<SupervisedPrimitiveControls editor={editor}/ >}{graphicsEditor&&loaded&&<div className="absolute right-3 top-[8.75rem] z-30 rounded-xl border border-border bg-background/95 px-2.5 py-1.5 text-xs shadow-md backdrop-blur-md"><label className="flex items-center gap-2 text-muted-foreground">Graphics<select aria-label="Graphics quality" value={graphicsQuality} onChange={event=>setGraphicsQuality(event.target.value as GraphicsQuality)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground"><option value="auto">Auto</option><option value="high">High quality</option><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label></div>}{graphicsEditor&&graphicsContext!=="ready"&&<div role="status" className="absolute left-28 top-16 z-50 max-w-sm rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{graphicsContext==="lost"?"Graphics context lost. Waiting for browser recovery.":"Restoring the 3D view…"}<button className="ml-2 text-primary underline" onClick={()=>{setLoaded(false);setRuntimeRetry(value=>value+1);}}>Retry graphics</button></div>}{loaded&&cameraOutside&&!elasticResults&&<div role="status" className="absolute left-28 top-16 z-40 max-w-sm rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Model geometry is outside the camera view.<button className="ml-2 text-primary underline" onClick={()=>fitProject('all')}>Fit saved model</button></div>}{editor?.loadError&&<div role="alert" className="absolute left-28 top-16 z-50 max-w-sm rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Saved model could not load: {editor.loadError}<button className="ml-2 text-primary underline" onClick={editor.retryModelLoad}>Retry saved model</button></div>}{(!loaded||editor?.loading)&&<p role="status" className="absolute left-28 top-16 z-40 rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Loading the 3D workspace…</p>}{loaded&&!editor?.loading&&editableModel&&editableModel.components.length===0&&<p role="status" className="absolute left-28 top-16 z-40 max-w-xs rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">This saved model contains no components. Open Create / Import to review inputs.</p>}{loaded&&editableModel&&editableModel.components.length>0&&!editableModel.components.some(c=>c.visible)&&<p role="status" className="absolute left-28 top-16 z-40 max-w-xs rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">All model components are hidden. Review visibility in Layers; the saved model is not empty.</p>}{loaded&&elasticResults&&(elasticResults.hideModel||analysisFocusKey)&&<div role="status" className="absolute left-28 top-16 z-40 max-w-xs rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Saved-result isolation is active. Other geometry is preserved.<button className="ml-2 text-primary underline" onClick={()=>{setElasticResults(null);window.dispatchEvent(new Event('geoai:guided-restore-model'));fitProject();}}>Restore full model</button></div>}{hoveredName && <p className="pointer-events-none absolute bottom-32 right-4 z-20 rounded border border-white/15 bg-background/95 px-3 py-2 text-xs">{hoveredName} · click to select</p>}{editor && <div className="pointer-events-none absolute bottom-3 left-3 z-30 flex max-w-[calc(100%-220px)] flex-wrap items-end gap-2">
-      <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3 py-2 text-xs shadow-lg backdrop-blur-md" aria-label="Viewport presentation">
-        <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5"><button type="button" aria-pressed={modelView} className={modelView ? "rounded-md bg-background px-2 py-0.5 font-semibold text-primary shadow-xs" : "px-2 py-0.5 text-muted-foreground hover:text-foreground"} onClick={()=>setModelView(true)}>Model view</button><button type="button" aria-pressed={!modelView} className={!modelView ? "rounded-md bg-background px-2 py-0.5 font-semibold text-primary shadow-xs" : "px-2 py-0.5 text-muted-foreground hover:text-foreground"} onClick={()=>setModelView(false)}>Site view</button></div>
-        <span className="h-3.5 w-px bg-border" aria-hidden="true" />
-        <details className="relative"><summary className="cursor-pointer text-primary hover:underline">Standard views</summary><div className="absolute bottom-full left-0 mb-2 w-36 rounded-xl border border-border bg-background p-1 shadow-lg">{[["Isometric",25,-30],["Top",0,-90],["Front",180,-5],["Side",270,-5]].map(([name,heading,pitch])=><button key={name} className="block w-full rounded-lg p-2 text-left hover:bg-muted/60" onClick={event=>{window.dispatchEvent(new CustomEvent("geoai:orient-view",{detail:{heading,pitch}}));event.currentTarget.closest("details")?.removeAttribute("open");}}>{name}</button>)}</div></details>
-        <button className="text-primary hover:underline" title="Camera only: focus structural members; other geometry stays visible" onClick={()=>fitProject("structure")}>Focus Structure</button>
-        <button className="text-primary hover:underline" title="Camera only: fit all currently visible saved geometry" onClick={()=>fitProject("all")}>Fit All</button>
-        <button className="text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" disabled={!selectedComponentIds.length} onClick={()=>window.dispatchEvent(new Event("geoai:fit-selection"))}>Fit selection</button>
-        <button aria-pressed={dimensionsVisible} className={dimensionsVisible ? "font-medium text-primary" : "text-muted-foreground hover:text-foreground"} onClick={()=>setDimensionsVisible(v=>!v)}>Dimensions {dimensionsVisible ? "on":"off"}</button>
-        <details className="relative"><summary className="cursor-pointer text-muted-foreground hover:text-foreground">Display legend</summary><div className="absolute bottom-full right-0 mb-2 w-64 rounded-xl border border-border bg-background p-3 leading-relaxed shadow-xl"><p className="font-semibold">Illustrative geometry finishes</p><p>Blue steel-style members · silver stairs/connections · warm concrete-style slabs/footings.</p><p className="mt-2">Finishes are not material evidence or stress results. Geometry may be conceptual. Review sourced properties in Inspect; computed diagrams retain their analysis evidence and status.</p><p className="mt-2">Focus Structure and Fit All change only the camera. No objects are hidden.</p></div></details>
+  const finishSnip = (rectBox: { left: number; top: number; width: number; height: number } | null, cb: (url: string) => void) => {
+    const viewer = viewerRef.current;
+    setSnipState(null);
+    if (!viewer || viewer.isDestroyed()) return;
+    try {
+      viewer.render();
+      const src = viewer.canvas;
+      const clientRect = src.getBoundingClientRect();
+      const scaleX = src.width / Math.max(1, clientRect.width);
+      const scaleY = src.height / Math.max(1, clientRect.height);
+      const sx = rectBox && rectBox.width > 8 && rectBox.height > 8 ? Math.max(0, Math.round(rectBox.left * scaleX)) : 0;
+      const sy = rectBox && rectBox.width > 8 && rectBox.height > 8 ? Math.max(0, Math.round(rectBox.top * scaleY)) : 0;
+      const sw = rectBox && rectBox.width > 8 && rectBox.height > 8 ? Math.min(src.width - sx, Math.round(rectBox.width * scaleX)) : src.width;
+      const sh = rectBox && rectBox.width > 8 && rectBox.height > 8 ? Math.min(src.height - sy, Math.round(rectBox.height * scaleY)) : src.height;
+      const maxDim = 768;
+      const ratio = Math.min(1, maxDim / Math.max(sw, sh, 1));
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(sw * ratio));
+      out.height = Math.max(1, Math.round(sh * ratio));
+      const ctx = out.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(src, sx, sy, sw, sh, 0, 0, out.width, out.height);
+        cb(out.toDataURL("image/jpeg", 0.82));
+      }
+    } catch { /* Ignore WebGL snip failures */ }
+  };
+  const graphicsLabel: Record<GraphicsQuality, string> = { auto: "Auto", high: "High quality", balanced: "Balanced", performance: "Performance" };
+  const graphicsControl = graphicsEditor && loaded ? (
+    <div className={dockRightContainer ? "flex items-center gap-2 text-xs" : "absolute right-3 bottom-3 z-30 flex items-center gap-2 bg-transparent text-xs"}>
+      <span className={dockRightContainer ? "text-muted-foreground" : "font-medium text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]"}>Graphics</span>
+      <details className="relative">
+        <summary aria-label="Graphics quality" className={dockRightContainer ? "flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 font-medium text-foreground hover:bg-muted/60" : "flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-white/25 bg-black/35 px-2.5 py-1 font-medium text-white backdrop-blur-sm hover:bg-black/50"}>
+          <span>{graphicsLabel[graphicsQuality]}</span>
+          <span className="text-[10px] opacity-70">▾</span>
+        </summary>
+        <div className="absolute bottom-full right-0 z-[100] mb-2 w-40 rounded-xl border border-border bg-background p-1 shadow-xl">
+          {(["auto", "high", "balanced", "performance"] as const).map((q) => (
+            <button
+              key={q}
+              type="button"
+              aria-pressed={graphicsQuality === q}
+              onClick={(event) => { setGraphicsQuality(q); event.currentTarget.closest("details")?.removeAttribute("open"); }}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${graphicsQuality === q ? "bg-primary/10 font-medium text-primary" : "text-foreground hover:bg-muted/60"}`}
+            >
+              <span>{graphicsLabel[q]}</span>
+              {graphicsQuality === q && <span className="text-[10px]">✓</span>}
+            </button>
+          ))}
+        </div>
+      </details>
+    </div>
+  ) : null;
+  return <>{editor&&<SupervisedPrimitiveControls editor={editor}/ >}{graphicsControl && (dockRightContainer ? createPortal(graphicsControl, dockRightContainer) : graphicsControl)}{graphicsEditor&&graphicsContext!=="ready"&&<div role="status" className="absolute left-28 top-4 z-50 max-w-sm bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">{graphicsContext==="lost"?"Graphics context lost. Waiting for browser recovery.":"Restoring the 3D view…"}<button className="ml-2 text-primary underline" onClick={()=>{setLoaded(false);setRuntimeRetry(value=>value+1);}}>Retry graphics</button></div>}{loaded&&cameraOutside&&!elasticResults&&<div role="status" className="absolute left-28 top-4 z-40 max-w-sm bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">Model geometry is outside the camera view.<button className="ml-2 text-primary underline" onClick={()=>fitProject('all')}>Fit saved model</button></div>}{editor?.loadError&&<div role="alert" className="absolute left-28 top-4 z-50 max-w-sm bg-transparent text-xs font-medium text-red-200 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">Saved model could not load: {editor.loadError}<button className="ml-2 text-primary underline" onClick={editor.retryModelLoad}>Retry saved model</button></div>}{(!loaded||editor?.loading)&&<p role="status" className="absolute left-28 top-4 z-40 bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">Loading the 3D workspace…</p>}{loaded&&!editor?.loading&&editableModel&&editableModel.components.length===0&&<p role="status" className="pointer-events-none absolute left-28 top-4 z-40 max-w-xs bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">This saved model contains no components. Open Create / Import to review inputs.</p>}{loaded&&editableModel&&editableModel.components.length>0&&!editableModel.components.some(c=>c.visible)&&<p role="status" className="pointer-events-none absolute left-28 top-4 z-40 max-w-xs bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">All model components are hidden. Review visibility in Layers; the saved model is not empty.</p>}{loaded&&elasticResults&&(elasticResults.hideModel||analysisFocusKey)&&<div role="status" className="absolute left-28 top-4 z-40 max-w-xs bg-transparent text-xs font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">Saved-result isolation is active. Other geometry is preserved.<button className="ml-2 text-primary underline" onClick={()=>{setElasticResults(null);window.dispatchEvent(new Event('geoai:guided-restore-model'));fitProject();}}>Restore full model</button></div>}{hoveredName && <p className="pointer-events-none absolute bottom-32 right-4 z-20 rounded border border-white/15 bg-background/95 px-3 py-2 text-xs">{hoveredName} · click to select</p>}{snipState && (
+      <div
+        role="application"
+        aria-label="Viewport snipping overlay"
+        className="absolute inset-0 z-[110] cursor-crosshair bg-black/20 select-none"
+        onPointerDown={e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const pt = { x: e.clientX - r.left, y: e.clientY - r.top };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setSnipState(s => s ? { ...s, start: pt, current: pt } : null);
+        }}
+        onPointerMove={e => {
+          if (!snipState.start) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          setSnipState(s => s ? { ...s, current: { x: Math.max(0, Math.min(r.width, e.clientX - r.left)), y: Math.max(0, Math.min(r.height, e.clientY - r.top)) } } : null);
+        }}
+        onPointerUp={() => {
+          if (!snipState.start || !snipState.current) { finishSnip(null, snipState.onCapture); return; }
+          const left = Math.min(snipState.start.x, snipState.current.x);
+          const top = Math.min(snipState.start.y, snipState.current.y);
+          const width = Math.abs(snipState.current.x - snipState.start.x);
+          const height = Math.abs(snipState.current.y - snipState.start.y);
+          finishSnip({ left, top, width, height }, snipState.onCapture);
+        }}
+      >
+        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-full border border-border bg-background/95 px-3.5 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur-md">
+          Drag on the 3D viewport to snip · Click for full view · Esc to cancel
+        </div>
+        {snipState.start && snipState.current && (
+          <div
+            className="pointer-events-none absolute border-2 border-primary bg-primary/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+            style={{
+              left: Math.min(snipState.start.x, snipState.current.x),
+              top: Math.min(snipState.start.y, snipState.current.y),
+              width: Math.abs(snipState.current.x - snipState.start.x),
+              height: Math.abs(snipState.current.y - snipState.start.y),
+            }}
+          />
+        )}
       </div>
-      {loaded && <WorkspaceMouseControls viewer={viewerRef.current} C={cesiumRef.current} editor={editor} modelView={modelView} underground={undergroundView} entities={() => dataSourcesRef.current.get("editable-model")?.entities.values ?? []} bounds={() => sandboxBounds.current} fit={fitProject} onSitePick={point=>sitePickRef.current?.({position:point})} />}
-    </div>}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} onClear={() => useProjectStore.getState().setScene3dMeasureReadout(null)} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="pointer-events-none absolute z-40 rounded-sm border border-white/10 bg-background/95 px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && !layers.terrain && layers.tiles3d && <div role="status" className="absolute left-16 top-14 z-20 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs"><span>Global buildings paused on flat ground.</span><button className="ml-3 text-primary underline" onClick={() => useProjectStore.getState().setLayers({ terrain: true })}>Restore terrain & buildings</button></div>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"))} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}</>;
+    )}{editor && loaded && (() => {
+      const navSlot = typeof document !== "undefined" ? document.getElementById("workspace-mouse-nav-slot") : null;
+      const controls = <WorkspaceMouseControls viewer={viewerRef.current} C={cesiumRef.current} editor={editor} modelView={modelView} underground={undergroundView} entities={() => dataSourcesRef.current.get("editable-model")?.entities.values ?? []} bounds={() => sandboxBounds.current} fit={fitProject} onSitePick={point=>sitePickRef.current?.({position:point})} helpContainer={dockRightContainer} />;
+      return navSlot ? createPortal(controls, navSlot) : <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center">{controls}</div>;
+    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} onClear={() => useProjectStore.getState().setScene3dMeasureReadout(null)} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="pointer-events-none absolute z-40 rounded-sm border border-white/10 bg-background/95 px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && !layers.terrain && layers.tiles3d && <div role="status" className="absolute left-16 top-14 z-20 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs"><span>Global buildings paused on flat ground.</span><button className="ml-3 text-primary underline" onClick={() => useProjectStore.getState().setLayers({ terrain: true })}>Restore terrain & buildings</button></div>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"))} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}</>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

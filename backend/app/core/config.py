@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     SPECIALIST_AI_ENABLED: bool = False
     ASSISTANT_BUDGET_USD: float = 0
     ASSISTANT_DAILY_REQUESTS: int = 100
-    ASSISTANT_DAILY_TOKENS: int = 200000
+    ASSISTANT_DAILY_TOKENS: int = 1000000
     ASSISTANT_HISTORY_DB: str = str(BACKEND_DIR / "assistant-history.db")
 
     OLLAMA_BASE_URL: str = "http://localhost:11434"

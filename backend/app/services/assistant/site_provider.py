@@ -7,7 +7,7 @@ import httpx
 from app.services.ai.nebius_config import resolve
 from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
-MAX_INPUT_BYTES = 90000
+MAX_INPUT_BYTES = 450000
 MAX_OUTPUT = 4096
 
 
@@ -21,7 +21,7 @@ def request_body(messages, model, tools):
     if model not in MODELS:
         raise ValueError('Unsupported Nebius model')
     body = {'model':model,'messages':messages,'max_tokens':MAX_OUTPUT,'stream':True,
-            'stream_options':{'include_usage':True},'temperature':.1,'reasoning_effort':'low'}
+            'stream_options':{'include_usage':True},'temperature':.1,'reasoning_effort':'high'}
     if tools:
         body.update(tools=tools,tool_choice='auto')
     encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
@@ -61,56 +61,113 @@ async def sse_lines(response):
     if buffer:yield buffer.rstrip('\r')
 
 
+def _strip_images(messages):
+    cleaned = []
+    for m in messages:
+        c = m.get('content')
+        if isinstance(c, list):
+            text_parts = [p.get('text', '') for p in c if isinstance(p, dict) and p.get('type') == 'text']
+            cleaned.append({**m, 'content': '\n'.join(text_parts)})
+        else:
+            cleaned.append(m)
+    return cleaned
+
+
 async def stream(messages, model, tools):
-    config = resolve(model=model, timeout=40)
+    config = resolve(model=model, timeout=75)
     if config.base_url != 'https://api.tokenfactory.nebius.com/v1' or not config.api_key:
         raise ValueError('Nebius backend credentials or official endpoint unavailable')
+    has_images = any(isinstance(m.get('content'), list) for m in messages)
     body,encoded = request_body(messages,model,tools)
-    calls = {}; text = ''; finish = None; usage = None; done = False; returned_model=None
-    async with asyncio.timeout(45):
-        async with httpx.AsyncClient(timeout=40, follow_redirects=False) as client:
+    calls = {}; text = ''; finish = None; usage = None; done = False; returned_model=None; thinking_sent=False
+    async with asyncio.timeout(90):
+        async with httpx.AsyncClient(timeout=75, follow_redirects=False) as client:
+            retry_text_only = False
             async with client.stream('POST',config.url('chat/completions'),headers={**config.headers(),'Content-Type':'application/json'},content=encoded) as response:
-                if response.status_code != 200:
+                if response.status_code in (400, 422) and has_images:
+                    retry_text_only = True
+                elif response.status_code != 200:
                     raise ProviderFailure('PROVIDER_RATE_LIMITED' if response.status_code==429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if response.status_code==429 else 'Nebius inference unavailable. Retry manually.')
-                async for line in sse_lines(response):
-                    if not line.startswith('data:'):
-                        continue
-                    data = line[5:].strip()
-                    if data == '[DONE]':
-                        done = True
-                        break
-                    event = json.loads(data)
-                    if event.get('model') is not None:
-                        if event['model'] != model:
-                            raise ProviderFailure('MODEL_MISMATCH','Nebius returned a different model. Inference blocked pending provider/accounting review.')
-                        returned_model=event['model']
-                    if event.get('usage'):
-                        usage = event['usage']
-                        yield {'type':'usage','usage':usage,'actual_charge':'UNKNOWN'}
-                    for choice in event.get('choices',[]):
-                        if choice.get('index',0) != 0:
-                            raise ValueError('Unexpected completion choice')
-                        delta = choice.get('delta') or {}
-                        content = delta.get('content')
-                        if content:
-                            if not isinstance(content,str):
-                                raise ValueError('Invalid provider text')
-                            text += content
-                            if len(text)>24000:
-                                raise ValueError('Response text limit reached')
-                            yield {'type':'delta','text':content}
-                        for part in delta.get('tool_calls') or []:
-                            index = part['index']
-                            if not isinstance(index,int) or index<0 or index>3:
-                                raise ValueError('Tool count limit exceeded')
-                            call = calls.setdefault(index,{'id':'','type':'function','function':{'name':'','arguments':''}})
-                            if part.get('type','function') != 'function':
-                                raise ValueError('Unsupported tool type')
-                            call['id'] += part.get('id','')
-                            call['function']['name'] += part.get('function',{}).get('name','')
-                            call['function']['arguments'] += part.get('function',{}).get('arguments','')
-                        if choice.get('finish_reason'):
-                            finish = choice['finish_reason']
+                else:
+                    async for line in sse_lines(response):
+                        if not line.startswith('data:'):
+                            continue
+                        data = line[5:].strip()
+                        if data == '[DONE]':
+                            done = True
+                            break
+                        event = json.loads(data)
+                        if event.get('model') is not None:
+                            if event['model'] != model:
+                                raise ProviderFailure('MODEL_MISMATCH','Nebius returned a different model. Inference blocked pending provider/accounting review.')
+                            returned_model=event['model']
+                        if event.get('usage'):
+                            usage = event['usage']
+                            yield {'type':'usage','usage':usage,'actual_charge':'UNKNOWN'}
+                        for choice in event.get('choices',[]):
+                            if choice.get('index',0) != 0:
+                                raise ValueError('Unexpected completion choice')
+                            delta = choice.get('delta') or {}
+                            if delta.get('reasoning_content') and not thinking_sent:
+                                thinking_sent = True
+                                yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                            content = delta.get('content')
+                            if content:
+                                if not isinstance(content,str):
+                                    raise ValueError('Invalid provider text')
+                                text += content
+                                if len(text)>24000:
+                                    raise ValueError('Response text limit reached')
+                                yield {'type':'delta','text':content}
+                            for part in delta.get('tool_calls') or []:
+                                index = part['index']
+                                if not isinstance(index,int) or index<0 or index>3:
+                                    raise ValueError('Tool count limit exceeded')
+                                call = calls.setdefault(index,{'id':'','type':'function','function':{'name':'','arguments':''}})
+                                if part.get('type','function') != 'function':
+                                    raise ValueError('Unsupported tool type')
+                                call['id'] += part.get('id','')
+                                call['function']['name'] += part.get('function',{}).get('name','')
+                                call['function']['arguments'] += part.get('function',{}).get('arguments','')
+                            if choice.get('finish_reason'):
+                                finish = choice['finish_reason']
+            if retry_text_only:
+                _, text_encoded = request_body(_strip_images(messages), model, tools)
+                async with client.stream('POST',config.url('chat/completions'),headers={**config.headers(),'Content-Type':'application/json'},content=text_encoded) as resp2:
+                    if resp2.status_code != 200:
+                        raise ProviderFailure('PROVIDER_RATE_LIMITED' if resp2.status_code==429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if resp2.status_code==429 else 'Nebius inference unavailable. Retry manually.')
+                    async for line in sse_lines(resp2):
+                        if not line.startswith('data:'):
+                            continue
+                        data = line[5:].strip()
+                        if data == '[DONE]':
+                            done = True
+                            break
+                        event = json.loads(data)
+                        if event.get('model') is not None:
+                            if event['model'] != model:
+                                raise ProviderFailure('MODEL_MISMATCH','Nebius returned a different model. Inference blocked pending provider/accounting review.')
+                            returned_model=event['model']
+                        if event.get('usage'):
+                            usage = event['usage']
+                            yield {'type':'usage','usage':usage,'actual_charge':'UNKNOWN'}
+                        for choice in event.get('choices',[]):
+                            delta = choice.get('delta') or {}
+                            if delta.get('reasoning_content') and not thinking_sent:
+                                thinking_sent = True
+                                yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                            content = delta.get('content')
+                            if content:
+                                text += content
+                                yield {'type':'delta','text':content}
+                            for part in delta.get('tool_calls') or []:
+                                index = part['index']
+                                call = calls.setdefault(index,{'id':'','type':'function','function':{'name':'','arguments':''}})
+                                call['id'] += part.get('id','')
+                                call['function']['name'] += part.get('function',{}).get('name','')
+                                call['function']['arguments'] += part.get('function',{}).get('arguments','')
+                            if choice.get('finish_reason'):
+                                finish = choice['finish_reason']
     if done and returned_model is None:
         raise ProviderFailure('MODEL_UNCONFIRMED','Nebius did not identify the returned model. Inference blocked pending provider/accounting review.')
     if not done or finish not in ('stop','tool_calls') or (not text.strip() and not calls):

@@ -8,11 +8,19 @@ set "STRUVOCIVIL_PWSH="
 if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" set "STRUVOCIVIL_PWSH=%ProgramFiles%\PowerShell\7\pwsh.exe"
 if not defined STRUVOCIVIL_PWSH if exist "%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe" set "STRUVOCIVIL_PWSH=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe"
 if not defined STRUVOCIVIL_PWSH (
+  for /f "delims=" %%P in ('where pwsh.exe 2^>nul') do if not defined STRUVOCIVIL_PWSH set "STRUVOCIVIL_PWSH=%%P"
+)
+if not defined STRUVOCIVIL_PWSH (
   echo PowerShell 7 is missing. No fallback or installation was attempted.
+  if "%~1"=="" pause
   exit /b 1
 )
 if /i "%~1"=="--check-runtime" goto check
 if /i "%~1"=="--check-config" goto check
+if not exist "%~dp0backend\.venv\Scripts\python.exe" (
+  echo Backend virtual environment Python is missing: backend\.venv\Scripts\python.exe
+  goto failed
+)
 echo StruvoCivil: http://127.0.0.1:3047/
 echo Disposable local PostgreSQL data only. Firebase and paid AI remain disabled.
 "%~dp0backend\.venv\Scripts\python.exe" -I -S -B "%~dp0scripts\local_postgres_trial.py" ensure

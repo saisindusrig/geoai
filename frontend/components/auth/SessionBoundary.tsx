@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
 import { firebaseMode, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
@@ -15,8 +15,20 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
   const isPublicRoute = pathname !== null && PUBLIC_UNBLOCKED_ROUTES.has(pathname);
   const [epoch, setEpoch] = useState(sessionRevision);
   const [state, setState] = useState<"checking" | "ready" | "unavailable">("checking");
+  const retriedPath = useRef<string | null>(null);
+  const mounted = useRef(true);
+
+  const loadConfig = useCallback(() => {
+    void api.get<unknown>("/api/auth/config").then(async config => {
+      if (!mounted.current) return;
+      if (!isAuthConfiguration(config)) throw new Error("Invalid authentication configuration");
+      await prepareFirebase(config);
+      if (mounted.current) setState("ready");
+    }).catch(() => { if (mounted.current) setState("unavailable"); });
+  }, []);
+
   useEffect(() => {
-    let active = true;
+    mounted.current = true;
     const stop = subscribeSession(() => {
       useProjectStore.setState(useProjectStore.getInitialState(), true);
       useToastStore.setState({ toasts: [] });
@@ -27,16 +39,18 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
             .forEach(key => localStorage.removeItem(key));
         } catch { /* In-memory stores and stale-response guards still clear. */ }
       }
-      if (active) setEpoch(sessionRevision());
+      if (mounted.current) setEpoch(sessionRevision());
     });
-    void api.get<unknown>("/api/auth/config").then(async config => {
-      if (!active) return;
-      if (!isAuthConfiguration(config)) throw new Error("Invalid authentication configuration");
-      await prepareFirebase(config);
-      if (active) setState("ready");
-    }).catch(() => { if (active) setState("unavailable"); });
-    return () => { active = false; stop(); };
-  }, []);
+    loadConfig();
+    return () => { mounted.current = false; stop(); };
+  }, [loadConfig]);
+
+  useEffect(() => {
+    if (!isPublicRoute && state === "unavailable" && pathname && retriedPath.current !== pathname) {
+      retriedPath.current = pathname;
+      loadConfig();
+    }
+  }, [isPublicRoute, state, pathname, loadConfig]);
   if (state !== "ready" && !isPublicRoute) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">{state === "checking" ? "Checking authentication configuration…" : "Authentication configuration unavailable. Reload to try again."}</div>;
   }

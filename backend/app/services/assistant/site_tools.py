@@ -27,6 +27,37 @@ class Transform(Strict):
     position: list[float] = Field(min_length=3, max_length=3)
 
 
+class GenerateDesign(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    structure_type: Literal["bridge", "flyover", "road", "pipeline", "building", "dam"] | None = None
+    scenario_name: str = Field(default="AI 3D Concept", min_length=1, max_length=120)
+    deck_width_m: float | None = Field(default=None, ge=4, le=40)
+    clearance_m: float | None = Field(default=None, ge=2, le=40)
+    pier_spacing_m: float | None = Field(default=None, ge=10, le=120)
+    girder_count: int | None = Field(default=None, ge=2, le=8)
+    floors: int | None = Field(default=None, ge=1, le=60)
+    include_lighting: bool = True
+    prompt_notes: str = Field(default="", max_length=500)
+
+
+class InspectModel(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+
+
+class EditModel(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    action: Literal["fix_issues", "update_parameters", "edit_component"] = "fix_issues"
+    deck_width_m: float | None = Field(default=None, ge=4, le=40)
+    clearance_m: float | None = Field(default=None, ge=2, le=40)
+    pier_spacing_m: float | None = Field(default=None, ge=10, le=120)
+    girder_count: int | None = Field(default=None, ge=2, le=8)
+    include_lighting: bool | None = None
+    component_id: str | None = Field(default=None, min_length=1, max_length=255)
+    position: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    size: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    fix_summary: str = Field(default="", max_length=500)
+
+
 REGISTRY = {
     'read_context': (Empty, 'Read saved project, selected objects, CAD sources and engineering evidence. Never executes analyses.'),
     'list_projects': (Empty, 'List up to 50 projects owned by the authenticated user.'),
@@ -35,6 +66,9 @@ REGISTRY = {
     'read_diagnostics': (Empty, 'Read existing runtime diagnostics with a bounded solver version-only probe; no numerical analysis or inference.'),
     'navigate': (Destination, 'Prepare a link to an existing website tool. Analysis, imports, exports and saving require manual review in that tool.'),
     'prepare_position_preview': (Transform, 'Prepare a visual position preview for one selected editable component, in East/North/Up metres. Does not apply or save. User must review Preview, Apply, then Save model in the existing editor.'),
+    'generate_3d_model': (GenerateDesign, 'Generate a 3D infrastructure model (bridge, flyover, road, pipeline, building, or dam) for the owned project using its saved site boundary/alignment and start the background generation job. Tell the user generation has started and the 3D workspace will load the model when complete.'),
+    'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, structural completeness (girders, piers, caps, abutments, bearings, railings), and detect geometric/alignment issues.'),
+    'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters (deck_width_m, clearance_m, pier_spacing_m, girder_count, include_lighting), or edit a specific component position/size directly.'),
 }
 
 
@@ -46,6 +80,33 @@ def definitions():
     return [{'type':'function','function':{'name':name,'description':desc,'parameters':schema.model_json_schema()}} for name,(schema,desc) in REGISTRY.items()]
 
 
+def _site_metrics(project):
+    from pyproj import Geod
+    geod = Geod(ellps='WGS84')
+    metrics = {}
+    align = project.alignment_geojson
+    if isinstance(align, dict) and align.get('type') == 'LineString':
+        coords = align.get('coordinates') or []
+        if len(coords) >= 2:
+            lons = [float(c[0]) for c in coords]
+            lats = [float(c[1]) for c in coords]
+            length_m = round(geod.line_length(lons, lats), 1)
+            metrics['alignmentLengthM'] = length_m
+            metrics['alignmentVertexCount'] = len(coords)
+            target_spans = max(2, min(20, round(length_m / 32.0)))
+            metrics['recommendedPierSpacingM'] = round(length_m / target_spans, 1)
+            metrics['recommendedSpanCount'] = target_spans
+    bound = project.boundary_geojson
+    if isinstance(bound, dict) and bound.get('type') == 'Polygon':
+        ring = (bound.get('coordinates') or [[]])[0]
+        if len(ring) >= 3:
+            lons = [float(c[0]) for c in ring]
+            lats = [float(c[1]) for c in ring]
+            area_sqm, _ = geod.polygon_area_perimeter(lons, lats)
+            metrics['boundaryAreaSqm'] = round(abs(area_sqm), 1)
+    return metrics
+
+
 def context(db, owner, request):
     result = {'page':request.page, 'clientContextUntrusted':True, 'project':None,
               'contextBounds':'Existing evidence adapter: latest 100 engineering records, up to 30 returned analyses, 100 selected objects and 100 CAD references. This is not a complete project inventory or a method validation.',
@@ -55,8 +116,9 @@ def context(db, owner, request):
         return result
     project = get_owned_project(request.project_id, db, owner)
     result['projectFacts']={'id':project.id,'name':project.name,'type':project.project_type,'units':project.units,
-                            'status':project.status,'location':project.location_name,'hasBoundary':project.boundary_geojson is not None,
-                            'hasAlignment':project.alignment_geojson is not None}
+                            'status':project.status,'location':project.location_name,'centerLat':project.center_lat,
+                            'centerLng':project.center_lng,'hasBoundary':project.boundary_geojson is not None,
+                            'hasAlignment':project.alignment_geojson is not None,**_site_metrics(project)}
     revision = request.revision_id
     if revision is None:
         latest = db.query(ModelRevision).filter_by(project_id=project.id).order_by(ModelRevision.id.desc()).first()
@@ -109,6 +171,190 @@ def execute(name, arguments, db, owner, request):
             project={'revisionId':target_revision.id if target_revision else None,'selected':[]}
         suffix = {'editor':'workspace','inspect':'workspace','cad':'workspace','analysis':'workspace','results':'workspace','quantities':'estimate','exports':'report'}[dest]
         return {'kind':'navigation','href':f'/projects/{target_id}/{suffix}', 'destination':dest,'projectId':target_id,'revisionId':project['revisionId'],'componentIds':[c['id'] for c in project['selected']], 'executed':False}
+    if name == 'generate_3d_model':
+        from app.core.project_catalog import asset_supports_generation
+        from app.db.models import DesignScenario
+        from app.services import jobs
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        if args.structure_type:
+            p.project_type = args.structure_type
+        elif p.project_type in ('unclassified', '', None):
+            p.project_type = 'bridge' if p.alignment_geojson else 'building'
+        if not asset_supports_generation(p.project_type):
+            raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
+        params = {'generation_mode': 'high_detail', 'assistant_prompt': args.prompt_notes, 'include_lighting': args.include_lighting}
+        if args.deck_width_m is not None:
+            params['deck_width_m'] = args.deck_width_m
+        if args.clearance_m is not None:
+            params['clearance_m'] = args.clearance_m
+        if args.pier_spacing_m is not None:
+            params['pier_spacing_m'] = args.pier_spacing_m
+        if args.girder_count is not None:
+            params['girder_count'] = args.girder_count
+        if args.floors is not None:
+            params['floors'] = args.floors
+        scenario = DesignScenario(
+            project_id=p.id,
+            name=args.scenario_name,
+            input_parameters_json=params,
+            status='running',
+        )
+        db.add(scenario)
+        db.commit()
+        db.refresh(scenario)
+        job_id = jobs.submit_design_generation(
+            project_id=p.id,
+            scenario_id=scenario.id,
+            mode='high_detail',
+            user_id=owner,
+        )
+        return {
+            'kind': 'design_generation',
+            'projectId': p.id,
+            'scenarioId': scenario.id,
+            'jobId': job_id,
+            'structureType': p.project_type,
+            'status': 'queued',
+            'hasBoundary': p.boundary_geojson is not None,
+            'hasAlignment': p.alignment_geojson is not None,
+        }
+    if name == 'inspect_3d_model':
+        from app.db.models import DesignScenario
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        if not rev or not isinstance(rev.document_json, dict):
+            return {'projectId': p.id, 'hasModel': False, 'issues': ['No saved 3D model revision exists yet. Call generate_3d_model first.']}
+        comps = rev.document_json.get('components') or []
+        layers: dict[str, int] = {}
+        min_pt = [float('inf'), float('inf'), float('inf')]
+        max_pt = [float('-inf'), float('-inf'), float('-inf')]
+        for c in comps:
+            cat = str(c.get('category') or 'misc')
+            layers[cat] = layers.get(cat, 0) + 1
+            pos = (c.get('transform') or {}).get('position') or [0, 0, 0]
+            for idx in range(3):
+                val = float(pos[idx])
+                min_pt[idx] = min(min_pt[idx], val)
+                max_pt[idx] = max(max_pt[idx], val)
+        issues: list[str] = []
+        if not comps:
+            issues.append('Saved model revision contains 0 components.')
+        if p.project_type in ('bridge', 'flyover'):
+            if layers.get('steel', 0) == 0:
+                issues.append('Missing longitudinal steel girders, bearings, diaphragms, or railings.')
+            if layers.get('concrete', 0) == 0:
+                issues.append('Missing end abutments and wingwalls.')
+            if layers.get('piers', 0) == 0:
+                issues.append('Missing pier columns.')
+            if layers.get('pier_caps', 0) == 0 and layers.get('piers', 0) > 0:
+                issues.append('Missing pier caps.')
+        scen = db.get(DesignScenario, rev.design_scenario_id) if rev.design_scenario_id else None
+        return {
+            'projectId': p.id,
+            'projectType': p.project_type,
+            'revisionId': rev.id,
+            'revisionNumber': rev.revision_number,
+            'scenarioId': rev.design_scenario_id,
+            'hasModel': True,
+            'componentCount': len(comps),
+            'layers': layers,
+            'boundingBox': {'min': [round(v, 2) for v in min_pt], 'max': [round(v, 2) for v in max_pt]} if comps else None,
+            'currentParameters': (scen.input_parameters_json if scen else {}) or {},
+            'siteMetrics': _site_metrics(p),
+            'issues': issues,
+        }
+    if name == 'edit_3d_model':
+        from app.core.project_catalog import asset_supports_generation
+        from app.db.models import DesignScenario
+        from app.services import jobs
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        if args.action == 'edit_component':
+            if not rev or not isinstance(rev.document_json, dict):
+                raise ValueError('No saved 3D model revision to edit.')
+            if not args.component_id:
+                raise ValueError('component_id is required for edit_component.')
+            doc = copy.deepcopy(rev.document_json)
+            comps = doc.get('components') or []
+            target = next((c for c in comps if c.get('id') == args.component_id), None)
+            if target is None:
+                raise ValueError(f'Component {args.component_id} not found in revision {rev.id}.')
+            if args.position is not None:
+                target.setdefault('transform', {})['position'] = [float(v) for v in args.position]
+            if args.size is not None and (target.get('geometry') or {}).get('kind') == 'box':
+                target['geometry']['size'] = [float(v) for v in args.size]
+            new_rev = ModelRevision(
+                project_id=p.id,
+                design_scenario_id=rev.design_scenario_id,
+                revision_number=(rev.revision_number or 1) + 1,
+                document_json=doc,
+                status='saved',
+            )
+            db.add(new_rev)
+            db.commit()
+            db.refresh(new_rev)
+            return {
+                'kind': 'model_updated',
+                'projectId': p.id,
+                'scenarioId': rev.design_scenario_id,
+                'revisionId': new_rev.id,
+                'revisionNumber': new_rev.revision_number,
+                'editedComponent': args.component_id,
+            }
+        prev_scen = db.get(DesignScenario, rev.design_scenario_id) if (rev and rev.design_scenario_id) else None
+        params = dict((prev_scen.input_parameters_json if prev_scen else {}) or {})
+        params['generation_mode'] = 'high_detail'
+        if args.fix_summary:
+            params['assistant_prompt'] = args.fix_summary
+        if args.deck_width_m is not None:
+            params['deck_width_m'] = args.deck_width_m
+        if args.clearance_m is not None:
+            params['clearance_m'] = args.clearance_m
+        if args.pier_spacing_m is not None:
+            params['pier_spacing_m'] = args.pier_spacing_m
+        if args.girder_count is not None:
+            params['girder_count'] = args.girder_count
+        if args.floors is not None:
+            params['floors'] = args.floors
+        if args.include_lighting is not None:
+            params['include_lighting'] = args.include_lighting
+        if p.project_type in ('unclassified', '', None):
+            p.project_type = 'bridge' if p.alignment_geojson else 'building'
+        if not asset_supports_generation(p.project_type):
+            raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
+        scenario = DesignScenario(
+            project_id=p.id,
+            name='AI 3D Fix & Refinement',
+            input_parameters_json=params,
+            status='running',
+        )
+        db.add(scenario)
+        db.commit()
+        db.refresh(scenario)
+        job_id = jobs.submit_design_generation(
+            project_id=p.id,
+            scenario_id=scenario.id,
+            mode='high_detail',
+            user_id=owner,
+        )
+        return {
+            'kind': 'design_generation',
+            'projectId': p.id,
+            'scenarioId': scenario.id,
+            'jobId': job_id,
+            'structureType': p.project_type,
+            'status': 'queued',
+            'appliedParameters': {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'include_lighting') if k in params},
+        }
     if project is None or project['stale'] or request.dirty or request.revision_id != project['revisionId']:
         raise ValueError('A current saved editor revision is required for previews')
     from math import isfinite

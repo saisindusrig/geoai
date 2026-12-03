@@ -7,13 +7,24 @@ import { InlineSpinner } from "@/components/ui/loading-feedback";
 import { api } from "@/lib/api";
 import type { Project } from "@/lib/types";
 
-export default function NewProjectDialog({ onClose, returnFocus }: { onClose: () => void; returnFocus: () => void }) {
+const ALLOWED_TEMPLATES = new Set(["bridge", "road", "pipeline", "dam", "building"]);
+
+export default function NewProjectDialog({
+  onClose,
+  returnFocus,
+  initialTemplate = "unclassified",
+}: {
+  onClose: () => void;
+  returnFocus: () => void;
+  initialTemplate?: string;
+}) {
   const router = useRouter();
   const dialog = useRef<HTMLFormElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const mounted = useRef(false);
   const [name, setName] = useState("");
+  const activeTemplate = ALLOWED_TEMPLATES.has(initialTemplate) ? initialTemplate : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closeRef = useRef(onClose);
@@ -40,7 +51,8 @@ export default function NewProjectDialog({ onClose, returnFocus }: { onClose: ()
     if (!trimmed || trimmed.length > 255 || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null);
     try {
-      const project = await api.post<Project>("/api/projects", { name: trimmed });
+      const payload = activeTemplate ? { name: trimmed, project_type: activeTemplate } : { name: trimmed };
+      const project = await api.post<Project>("/api/projects", payload);
       if (!mounted.current) return;
       if (!Number.isSafeInteger(project.id) || project.id <= 0) throw new Error("Project creation was not confirmed. Check your projects before retrying.");
       router.push(`/projects/${project.id}/workspace`);
@@ -59,6 +71,7 @@ export default function NewProjectDialog({ onClose, returnFocus }: { onClose: ()
       <label className="mt-4 block text-sm font-medium text-[#475569]">Project name
         <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15 focus-visible:outline-none" />
       </label>
+      {activeTemplate && <p className="mt-2 text-xs text-[#0f766e]">Template: <span className="font-medium capitalize">{activeTemplate}</span></p>}
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       <div className="mt-6 flex justify-end gap-3">
         <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#475569] transition hover:bg-[#f8fafc]">Cancel</button>

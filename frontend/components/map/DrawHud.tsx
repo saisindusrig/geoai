@@ -94,7 +94,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
           </div>
         </div>
       )}
-      {error && <div role="alert" className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-sm rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{error}</div>}
+      {error && <div role="alert" className="absolute bottom-32 left-1/2 -translate-x-1/2 z-40 max-w-sm rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{error}</div>}
     </>
   );
 }

@@ -11,14 +11,13 @@ import {
 } from "@/components/layout/ProjectHeader";
 import WorkspaceLayout from "@/components/layout/WorkspaceLayout";
 import WorkspaceMapEngine from "@/components/map/WorkspaceMapEngine";
-import GeoJsonImport from "@/components/map/GeoJsonImport";
 import { ProfessionalModelPanel } from "@/components/model-editor/ProfessionalModelEditor";
 import WorkspaceToolRail from "@/components/workspace/WorkspaceToolRail";
 import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
 import SandboxWorkspace from "@/components/sandbox/SandboxWorkspace";
 import { assetSupportsGeneration } from "@/lib/asset-types";
 import { Button } from "@/components/ui/button";
-import { Sun, Search, Upload } from "lucide-react";
+import { Sun, Search } from "lucide-react";
 import { useEditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectData } from "@/hooks/useProjectData";
 import { useActiveJobPolling } from "@/hooks/useActiveJobPolling";
@@ -89,15 +88,18 @@ export default function WorkspacePage() {
   const generationMode: GenerationMode = "balanced";
 
   const [mapCreditsContainer, setMapCreditsContainer] = useState<HTMLDivElement | null>(null);
+  const [dockLeftContainer, setDockLeftContainer] = useState<HTMLDivElement | null>(null);
+  const [dockRightContainer, setDockRightContainer] = useState<HTMLDivElement | null>(null);
   const activeTool = useProjectStore(state => state.activeTool);
   const drawnBoundary = useProjectStore(state => state.drawnBoundary);
   const drawnAlignment = useProjectStore(state => state.drawnAlignment);
   const pendingSave = useProjectStore(state => state.pendingSave);
   const measuring = useProjectStore(state => state.scene3dMeasureTool !== "none");
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const [workflowStep, setWorkflowStep] = useState("model");
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  useEffect(() => {
+    window.dispatchEvent(new Event("geoai:open-site-assistant"));
+  }, []);
   useEffect(() => {
     let presentation = "model";
     const onPresentation = (event: Event) => {
@@ -190,7 +192,7 @@ export default function WorkspacePage() {
         success: "Boundary saved",
       },
     );
-    load();
+    void load({ silent: true });
   };
 
   const saveAlignment = async (g: GeoJSONGeometry) => {
@@ -201,7 +203,7 @@ export default function WorkspacePage() {
         success: "Alignment saved",
       },
     );
-    load();
+    void load({ silent: true });
   };
 
   const saveLocation = async (lng: number, lat: number, name: string) => {
@@ -213,7 +215,7 @@ export default function WorkspacePage() {
       }),
       { loading: "Updating location…", success: "Location updated" },
     );
-    load();
+    void load({ silent: true });
   };
 
   const runSiteAnalysis = useCallback(async () => {
@@ -222,7 +224,7 @@ export default function WorkspacePage() {
       success: "Site analysis complete",
       error: "Site analysis failed — draw a boundary or alignment first",
     });
-    load();
+    void load({ silent: true });
   }, [projectId, load]);
   const analyzeSite = () => router.push(`/projects/${projectId}/analysis`);
 
@@ -237,6 +239,38 @@ export default function WorkspacePage() {
       window.dispatchEvent(new CustomEvent("geoai:open-copilot"));
     }
   }, [loading]);
+
+  useEffect(() => {
+    const onDesignJobStarted = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: number; jobId?: string; scenarioId?: number }>).detail;
+      if (!detail?.jobId || (detail.projectId && detail.projectId !== projectId)) return;
+      if (detail.scenarioId) {
+        window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { projectId, scenarioId: detail.scenarioId } }));
+      }
+      setActiveJob({
+        job_id: detail.jobId,
+        status: "queued",
+        stage: "queued",
+        stage_label: "Queued",
+        progress: 5,
+        preview_ready: false,
+        preview_glb_url: null,
+        message: "Generating 3D model…",
+        result: null,
+        error: null,
+      } as JobStatus);
+    };
+    window.addEventListener("geoai:design-job-started", onDesignJobStarted);
+    const onModelUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: number }>).detail;
+      if (!detail?.projectId || detail.projectId === projectId) void load({ silent: true });
+    };
+    window.addEventListener("geoai:model-updated", onModelUpdated);
+    return () => {
+      window.removeEventListener("geoai:design-job-started", onDesignJobStarted);
+      window.removeEventListener("geoai:model-updated", onModelUpdated);
+    };
+  }, [projectId, setActiveJob, load]);
 
   useEffect(() => {
     if (!isLocalSandbox || !project) return;
@@ -283,16 +317,16 @@ export default function WorkspacePage() {
           toolbar={<>
             {pollingError && <div role="alert" className="flex w-full items-center gap-3 border-l-2 border-warning px-3 py-2 text-warning-text"><span>Job status disconnected. {pollingError} The job may still be running.</span><button type="button" onClick={retryPolling} className="min-h-11 shrink-0 underline underline-offset-4">Retry job status</button></div>}
           <div className="flex min-w-0 items-center gap-2 text-xs" aria-label="Design workflow">
-            <button aria-current={workflowStep === "site" && !importOpen && !createMenuOpen ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}>1 Site</button>
-            <details className="relative"><summary className="cursor-pointer list-none rounded-lg px-2.5 py-1.5 text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]">Workflow help</summary><div className="absolute left-0 top-full z-50 mt-1 w-72 space-y-2 rounded-xl border border-[#e2e8f0] bg-white p-3.5 text-xs text-[#475569] shadow-lg"><p>Open Create / Import to review a source drawing. Review 3D, then click a member to inspect its dimensions.</p><p>Edit fields → Preview → Apply → Save model. Undo and Redo reverse applied edits before saving.</p><p>Analyze / Results opens existing engineering tasks and evidence. Solver verification applies only to the stated numerical model; unsupported checks stay unverified.</p><p>Save site geometry stores boundary and alignment. Save model stores 3D component revisions.</p></div></details><details className="group relative" onToggle={event => setCreateMenuOpen(event.currentTarget.open)}><summary aria-current={importOpen || createMenuOpen ? "step" : undefined} className={`${workflowClass} cursor-pointer list-none group-open:border-[#ccfbf1] group-open:bg-[#f0fdfa] group-open:text-[#0f766e]`}>2 Create / Import</summary><div onClick={event=>event.currentTarget.closest("details")?.removeAttribute("open")} className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-[#e2e8f0] bg-white p-1.5 shadow-lg"><button className="block w-full rounded-lg px-2.5 py-2 text-left text-[#0f172a] hover:bg-[#f8fafc]" onClick={() => window.dispatchEvent(new Event("geoai:open-site-assistant"))}>Ask Assistant</button><button className="block w-full rounded-lg px-2.5 py-2 text-left text-[#0f172a] hover:bg-[#f8fafc]" onClick={() => { window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" })); setImportOpen(true); }}>Import site geometry</button><button className="block w-full rounded-lg px-2.5 py-2 text-left text-[#0f172a] hover:bg-[#f8fafc]" onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Review CAD drawing</button></div></details>
-            <button aria-current={workflowStep === "model" && !importOpen && !createMenuOpen ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" }))}>3 Review 3D</button>
-            <button aria-current={workflowStep === "edit" && !importOpen && !createMenuOpen ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:inspect-component"))}>4 Edit</button>
-            <button aria-current={workflowStep === "analysis" && !importOpen && !createMenuOpen ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>5 Analyze / Results</button>
-            <button aria-current={workflowStep === "review" && !importOpen && !createMenuOpen ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>6 Review</button>
-            <span role="status" className="ml-auto whitespace-nowrap text-[11px] text-muted-foreground">{modelEditor.dirty ? "Draft · unsaved edits" : modelEditor.baseRevision ? `Saved · v${modelEditor.baseRevision.revision_number}` : "Needs Inputs"}</span>
+            <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}>1 Site</button>
+            <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" }))}>2 3D Model</button>
+            <button aria-current={workflowStep === "analysis" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>3 Analyze</button>
+            <button aria-current={workflowStep === "review" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>4 Review</button>
+            <span role="status" className="ml-auto whitespace-nowrap text-[11px] text-muted-foreground">{modelEditor.dirty ? "Draft · unsaved" : modelEditor.baseRevision ? `Saved · v${modelEditor.baseRevision.revision_number}` : "Draft"}</span>
             <Button title="Saves 3D components as a model revision. Site geometry is saved separately using Save Site." size="sm" disabled={!modelEditor.dirty || modelEditor.saving || !modelEditor.canPersist || !!modelEditor.platformPreview} onClick={() => void toastPromise(modelEditor.save(), { loading: "Saving model revision…", success: "Model revision saved", error: "Model save failed; draft retained" }).catch(() => undefined)}>{modelEditor.saving ? "Saving…" : "Save model"}</Button>
           </div></>}
           mapCreditsContainer={mapCreditsContainer}
+          dockLeftContainer={dockLeftContainer}
+          dockRightContainer={dockRightContainer}
           toolRail={<WorkspaceToolRail editor={modelEditor} />}
           mapToolbar={
             <div className="workspace-commandbar pointer-events-auto relative flex min-w-0 flex-wrap items-center gap-2">
@@ -302,13 +336,6 @@ export default function WorkspacePage() {
               <div className="flex items-center gap-2">
                 <Button variant="ghost" size="icon" className="size-10 rounded-xl border border-transparent bg-transparent text-muted-foreground shadow-none hover:border-border hover:bg-white/10 hover:text-foreground" data-workspace-popup="search" aria-label="Search workspace" title="Search places" onClick={() => window.dispatchEvent(new CustomEvent("geoai:open-location-search"))}><Search className="size-4" /></Button>
               </div>
-              {!isPublicDemo && <details open={importOpen} onToggle={event => setImportOpen(event.currentTarget.open)} className="relative" data-workspace-popup="import">
-                <summary aria-label="Import site geometry" title="Import site geometry" className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg bg-background/90 px-3 text-xs text-muted-foreground"><Upload className="size-4" />Import</summary>
-                <div className="absolute left-0 top-full mt-2 w-56 rounded-lg border border-border bg-background p-2 shadow-lg">
-                  <GeoJsonImport onImportBoundary={saveBoundary} onImportAlignment={saveAlignment} />
-                  <p className="px-2 py-1 text-[10px] leading-relaxed text-muted-foreground">WGS84 coordinates · imports replace the current boundary or alignment.</p>
-                </div>
-              </details>}
             </div>
           }
           ai={{
@@ -358,11 +385,11 @@ export default function WorkspacePage() {
                   modelEditor.select(id, additive);
                 }}
               />
-              {!isPublicDemo && (
-                <div className="pointer-events-none absolute left-1/2 top-24 z-20 w-[min(90%,30rem)] -translate-x-1/2">
+              {!isPublicDemo && !pendingSave && !activeJob && (
+                <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 w-[min(90%,30rem)] -translate-x-1/2">
                   <EmptyProjectStarter
                     projectId={projectId}
-                    active={activeTool === "select" && !measuring && !modelEditor.loading && !modelEditor.document}
+                    active={activeTool === "select" && !measuring && !pendingSave && !modelEditor.loading && !modelEditor.document}
                     hasSite={Boolean(
                       project.boundary_geojson ||
                       drawnBoundary || drawnAlignment || pendingSave ||
@@ -393,7 +420,10 @@ export default function WorkspacePage() {
           project={project}
           stats={editorStats}
           loading={generating}
+          hideMetrics
           onCreditsContainerChange={setMapCreditsContainer}
+          onDockLeftContainerChange={setDockLeftContainer}
+          onDockRightContainerChange={setDockRightContainer}
         />
       </div>
     </div>
