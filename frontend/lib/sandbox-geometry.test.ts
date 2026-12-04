@@ -39,4 +39,41 @@ describe("sandbox geometry coordinate parity", () => {
     expect(size.z).toBeCloseTo(6);
     releaseComponentObject(cylinder);
   });
+
+  it("merges batched rebar segments into one multi-triangle BufferGeometry", () => {
+    const rebar = componentObject({
+      ...box,
+      id: "rebar-1",
+      category: "rebar_cages",
+      metadata: {
+        batched_segments: [
+          { start: [9, 19, 0], end: [9, 19, 6], radius_m: 0.025 },
+          { start: [11, 21, 0], end: [11, 21, 6], radius_m: 0.025 },
+        ],
+      },
+    });
+    const mesh = rebar.children[0] as THREE.Mesh;
+    expect(mesh.geometry.getAttribute("position").count).toBeGreaterThan(40);
+    releaseComponentObject(rebar);
+  });
+
+  it("builds extruded 3D geometry from polygon footprint_xy and height_m", () => {
+    const ext = componentObject({
+      ...box,
+      id: "wingwall-1",
+      category: "wingwalls",
+      geometry: {
+        kind: "extrusion",
+        size: [8, 4, 5],
+        footprint_xy: [[-4, -2], [4, -2], [3, 2], [-3, 2]],
+        height_m: 5,
+      },
+    });
+    const bounds = new THREE.Box3().setFromObject(ext);
+    const size = bounds.getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(8);
+    expect(size.y).toBeCloseTo(4);
+    expect(size.z).toBeCloseTo(5);
+    releaseComponentObject(ext);
+  });
 });

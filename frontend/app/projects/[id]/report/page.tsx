@@ -201,7 +201,7 @@ export default function ReportPage() {
               title="Quantity snapshot"
               body={
                 estimate
-                  ? `Concrete ${estimate.concrete_m3} m³ · Steel ${estimate.steel_kg} kg · Cement ${estimate.cement_bags} bags`
+                  ? `Concrete ${estimate.concrete_m3} m³ · Steel & Rebar ${(estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0)} kg · Cement ${estimate.cement_bags} bags`
                   : "BOQ available after estimate generation."
               }
             />

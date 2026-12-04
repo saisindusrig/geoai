@@ -143,11 +143,32 @@ function EstimateContent({projectId}:{projectId:number}) {
     [filteredItems],
   );
 
+  const totalSteelKg = (estimate?.steel_kg ?? 0) + (estimate?.rebar_kg ?? 0);
+
+  const tierBreakdown = useMemo(() => {
+    const sums = { foundation: 0, structure: 0, steelRebar: 0, finishes: 0 };
+    for (const item of items) {
+      const amount = item.quantity * item.rate;
+      const cat = item.category.toLowerCase();
+      if (cat === "earthwork" || item.item_code === "CONC-M10-PCC" || item.item_code === "CONC-PILE") {
+        sums.foundation += amount;
+      } else if (cat === "steel" || item.item_code.includes("STEEL")) {
+        sums.steelRebar += amount;
+      } else if (cat === "concrete") {
+        sums.structure += amount;
+      } else {
+        sums.finishes += amount;
+      }
+    }
+    return sums;
+  }, [items]);
+
   const materialChart = useMemo(() => {
     if (!estimate) return [];
+    const totalSteel = (estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0);
     const entries = [
       { name: "Cement (bags)", label: "Cement", raw: estimate.cement_bags, unit: "bags" },
-      { name: "Steel (kg)", label: "Steel", raw: estimate.steel_kg, unit: "kg" },
+      { name: "Steel & Rebar (kg)", label: "Steel & Rebar", raw: totalSteel, unit: "kg" },
       { name: "Concrete (m³)", label: "Concrete", raw: estimate.concrete_m3, unit: "m³" },
       { name: "Excavation (m³)", label: "Excavation", raw: estimate.excavation_m3, unit: "m³" },
     ];
@@ -264,13 +285,29 @@ function EstimateContent({projectId}:{projectId:number}) {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString("en-IN")} unit="m³" icon={Layers} />
             <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString("en-IN")} unit="bags" icon={Box} />
-            <MetricCard label="Steel" value={estimate.steel_kg.toLocaleString("en-IN")} unit="kg" icon={Layers} />
+            <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString("en-IN")} unit="kg" icon={Layers} />
             <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString("en-IN")} unit="m³" icon={Shovel} />
             <MetricCard
               label="Total Cost"
               value={formatCurrency(estimate.total_cost_estimate, cost?.currency)}
               highlight
             />
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Tier cost breakdown">
+            {[
+              ["Subsurface & Foundation", tierBreakdown.foundation],
+              ["Primary Core & Slabs", tierBreakdown.structure],
+              ["Rebar & Structural Steel", tierBreakdown.steelRebar],
+              ["Road, Pipeline & Finishes", tierBreakdown.finishes],
+            ].map(([label, amount]) => (
+              <GlassCard key={String(label)} className="px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-muted-foreground">{String(label)}</p>
+                <p className="mt-1 font-data text-sm font-semibold text-foreground">
+                  {formatCurrency(Number(amount), cost?.currency)}
+                </p>
+              </GlassCard>
+            ))}
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">

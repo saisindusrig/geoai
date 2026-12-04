@@ -6,6 +6,7 @@ import { api, formatApiErrorMessage } from "@/lib/api";
 import { sectionGeometry, analyseSupports, designProfile, sampleSection, type AnalysisPlacement, type GroundAnalysisSample } from "@/lib/editor-analysis";
 import { useProjectStore } from "@/stores/projectStore";
 import type { AnalysisClip } from "@/lib/editor-clipping";
+import { classifyComponentTier, ENGINEERING_TIER_LABELS, isFoundationComponent } from "@/lib/component-presentation";
 
 type Station = { chainage_m:number; longitude:number; latitude:number; ground_elevation_m:number|null; proposed_elevation_m:number|null; grade_percent:number|null; source:string; terrain_version_id:number|null; sample_status:string };
 type Analysis = { id:number;type:string;status:string;model_revision_id:number;terrain_version_id:number|null;algorithm_version:string;result:{stations?:Station[]} };
@@ -88,7 +89,15 @@ export default function EngineeringDockPanel({editor,project,initialTab="QUANTIT
   const quantities = useBaseline ? baselineEstimate : editor.impact?.quantities;
   const dockCost = useBaseline && baselineEstimate?.total_cost_estimate != null ? baselineEstimate.total_cost_estimate : editor.impact?.total_cost_estimate;
   const dockCurrency = useBaseline && baselineEstimate?.currency ? baselineEstimate.currency : (editor.impact?.currency ?? "");
-  const dockSteelKg = quantities ? (useBaseline && quantities.steel_kg != null ? quantities.steel_kg : (quantities.steel_kg ?? 0) + (quantities.rebar_kg ?? 0)) : null;
+  const dockSteelKg = quantities && (quantities.steel_kg != null || quantities.rebar_kg != null)
+    ? (quantities.steel_kg ?? 0) + (quantities.rebar_kg ?? 0)
+    : null;
+  const foundationCount = editor.document ? editor.document.components.filter(isFoundationComponent).length : null;
+  const tierCounts = useMemo(() => {
+    const counts = { subsurface_foundation: 0, primary_structural_core: 0, internal_structural_detail: 0, decks_slabs: 0, outer_envelope_finishes: 0 };
+    for (const c of editor.document?.components ?? []) counts[classifyComponentTier(c)]++;
+    return counts;
+  }, [editor.document?.components]);
   const sectionTerrain=async()=>{
     if(!editor.document || !editor.baseRevision)return;
     const current=++generation.current,document=editor.document,key=sectionKey;
@@ -105,10 +114,16 @@ export default function EngineeringDockPanel({editor,project,initialTab="QUANTIT
     {error && <p role="alert" className="mb-2 text-xs text-amber-200">{error}</p>}
     <div role="tabpanel" aria-label={tab} className="p-2 text-xs">
       {tab === "QUANTITIES" && <><p className="mb-2 text-[10px] text-muted-foreground">PRELIMINARY · revision {editor.baseRevision?.revision_number ?? "unsaved"}{editor.dirty && " · unsaved geometry"} · no survey-dependent estimate is validated here</p><div className="grid grid-cols-5 gap-3">{[
-        ["Concrete",quantities?.concrete_m3,"m³"],["Steel",dockSteelKg,"kg"],
-        ["Excavation",quantities?.excavation_m3 ?? null,"m³"],["Fill",quantities?.backfill_m3 ?? null,"m³"],["Pavement",quantities?.asphalt_m3,"m³"],["Deck area",null,"m²"],["Foundations",editor.document?.components.filter(item=>item.category.includes("foundation")).length,"objects"],
-        ["Cost",dockCost,dockCurrency],["Duration",null,"months"],
-      ].map(([name,value,unit])=><div key={String(name)}><p className="text-muted-foreground">{String(name)}</p><p className="mt-1 font-mono">{show(value,String(unit))}</p><p className="text-[9px] text-muted-foreground">{value==null?"SURVEY / ANALYSIS DATA REQUIRED":"PRELIMINARY"}</p></div>)}</div></>}
+        ["Concrete",quantities?.concrete_m3,"m³"],
+        ["Steel & Rebar",dockSteelKg,"kg"],
+        ["Excavation",quantities?.excavation_m3 ?? null,"m³"],
+        ["Fill",quantities?.backfill_m3 ?? null,"m³"],
+        ["Pavement",quantities?.asphalt_m3,"m³"],
+        ["Deck area",null,"m²"],
+        ["Foundations",foundationCount,"objects"],
+        ["Cost",dockCost,dockCurrency],
+        ["Duration",null,"months"],
+      ].map(([name,value,unit])=><div key={String(name)}><p className="text-muted-foreground">{String(name)}</p><p className="mt-1 font-mono">{show(value,String(unit))}</p><p className="text-[9px] text-muted-foreground">{name==="Steel & Rebar"&&quantities?.rebar_kg?`Struct ${(quantities.steel_kg??0).toFixed(0)} · Rebar ${quantities.rebar_kg.toFixed(0)} kg`:value==null?"SURVEY / ANALYSIS DATA REQUIRED":"PRELIMINARY"}</p></div>)}</div>{editor.document && <div className="mt-2.5 grid grid-cols-5 gap-2 border-t border-white/10 pt-2">{(Object.keys(tierCounts) as Array<keyof typeof tierCounts>).map(tier=><div key={tier} className="rounded border border-border/60 bg-background/40 px-2 py-1"><p className="truncate text-[9px] text-muted-foreground">{ENGINEERING_TIER_LABELS[tier]}</p><p className="font-mono text-[11px]">{tierCounts[tier]} obj</p></div>)}</div>}</>}
       {tab === "PROFILE" && <><div className="mb-2 flex items-center gap-3"><label>Stations <select aria-label="Profile interval" className="border border-border bg-background px-2" value={interval} onChange={event=>setInterval(Number(event.target.value))}>{[10,20,50].map(value=><option key={value} value={value}>{value} m</option>)}</select></label><button className="text-primary disabled:opacity-40" disabled={busy || editor.dirty || !editor.baseRevision || !project.alignment_geojson} onClick={()=>void generate()}>{busy?"Calculating…":"Create terrain profile"}</button><span className="text-muted-foreground">{profile ? `${profile.status} · terrain v${profile.terrain_version_id ?? "unknown"} · revision ${profile.model_revision_id}${editor.dirty || profile.model_revision_id!==editor.baseRevision?.id ? " · STALE FOR CURRENT DRAFT" : ""}`:"A saved model, alignment and authoritative terrain are required."}</span></div>
         {stations.length>0 && <ProfilePlot stations={stations}/>}
         <div className="max-h-36 overflow-y-auto">{stations.map(station=><button key={station.chainage_m} className="block w-full border-b border-white/5 py-1 text-left text-[10px]" onMouseEnter={()=>window.dispatchEvent(new CustomEvent("geoai:analysis-location",{detail:{longitude:station.longitude,latitude:station.latitude,elevation:station.ground_elevation_m}}))} onMouseLeave={()=>window.dispatchEvent(new CustomEvent("geoai:analysis-location",{detail:null}))}>0+{station.chainage_m.toFixed(0).padStart(3,"0")} · ground {show(station.ground_elevation_m,"m")} · design {show(station.proposed_elevation_m,"m")} · grade {show(station.grade_percent,"%")} · {station.source} v{station.terrain_version_id ?? "unknown"} · {station.sample_status}</button>)}</div>

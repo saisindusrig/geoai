@@ -35,4 +35,20 @@ describe("engineering dock",()=>{
     expect(screen.queryByRole("img",{name:"Alignment terrain profile"})).toBeNull();
     expect(post).toHaveBeenCalledWith("/api/projects/5/engineering/analyses/profile",{model_revision_id:12,station_interval_m:20});
   });
+  it("counts piles, pile_caps, raft, and footings as foundations and includes STEEL-FE500 rebar in Steel KPI",()=>{
+    const rccEditor={
+      document:{components:[
+        {id:"p1",name:"Pile 1",category:"piles",visible:true,geometry:{kind:"box",size:[1,1,5]},transform:{position:[0,0,-2],rotation_deg:[0,0,0],scale:[1,1,1]},material:{color:"#888",roughness:0.8,metalness:0}},
+        {id:"pc1",name:"Pile Cap 1",category:"pile_caps",visible:true,geometry:{kind:"box",size:[3,3,1]},transform:{position:[0,0,0],rotation_deg:[0,0,0],scale:[1,1,1]},material:{color:"#888",roughness:0.8,metalness:0}},
+        {id:"c1",name:"Col 1",category:"columns",visible:true,geometry:{kind:"box",size:[1,1,3]},transform:{position:[0,0,2],rotation_deg:[0,0,0],scale:[1,1,1]},material:{color:"#aaa",roughness:0.7,metalness:0}},
+      ]},
+      baseRevision:{id:14,revision_number:1},
+      dirty:false,
+      select:vi.fn(),
+      validateDraft:vi.fn().mockResolvedValue({}),
+    } as unknown as EditableModelEditor;
+    render(<EngineeringDockPanel project={project} editor={rccEditor} baselineEstimate={{concrete_m3:420,steel_kg:0,rebar_kg:46200,excavation_m3:90,total_cost_estimate:1200000,currency:"INR"}}/>);
+    expect(screen.getByText("46200.000 kg")).toBeVisible();
+    expect(screen.getByText("2.000 objects")).toBeVisible();
+  });
 });

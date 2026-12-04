@@ -366,7 +366,11 @@ export function useProjectData(
       activeSummary?.cost_total ??
       calc?.cost_summary.total_medium,
     cementBags: activeEstimate?.cement_bags ?? calc?.quantities.cement_bags,
-    steelKg: activeEstimate?.steel_kg ?? calc?.quantities.steel_kg,
+    steelKg: activeEstimate
+      ? (activeEstimate.steel_kg ?? 0) + (activeEstimate.rebar_kg ?? 0)
+      : calc?.quantities
+        ? (calc.quantities.steel_kg ?? 0) + (calc.quantities.rebar_kg ?? 0)
+        : undefined,
     excavationM3: activeEstimate?.excavation_m3 ?? calc?.quantities.excavation_m3,
     timelineMonths: calc?.timeline.estimated_months_medium as number | undefined,
     areaSqm: analysis?.area_sqm ?? undefined,

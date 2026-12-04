@@ -4,6 +4,7 @@ import type { AccuracyTier, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobSt
 
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { extractDesignMeshLayers } from "@/lib/design-mesh-layers";
+import type { AnalysisClip } from "@/lib/editor-clipping";
 import type { Scene3DObjectInfo, Scene3DLayerKey } from "@/lib/cesium-scene";
 import { defaultScene3DLayers } from "@/lib/cesium-scene";
 import { defaultCorridorWidth, geometryToVertices, type ToolHint } from "@/lib/map-draw";
@@ -34,6 +35,8 @@ export type Scene3DMeasureTool = "none" | "distance" | "area" | "height" | "slop
 export type Scene3DLayerVisibility = Record<Scene3DLayerKey, boolean>;
 
 export type MeasureUnit = "m" | "ft";
+
+export type XrayMode = "off" | "concrete" | "envelope";
 
 export type LayerPreset = "planning" | "analysis" | "presentation";
 
@@ -227,7 +230,14 @@ interface ProjectState {
   designMeshVisibility: Record<string, boolean>;
   syncDesignMeshFromSpec: (spec: GeometrySpec | null | undefined) => void;
   toggleDesignMeshLayer: (layerId: string) => void;
+  xrayMode: XrayMode;
+  setXrayMode: (mode: XrayMode) => void;
+  viewportClip: AnalysisClip;
+  setViewportClip: (clip: AnalysisClip) => void;
+  resetViewportInspection: () => void;
 }
+
+const DEFAULT_CLIP: AnalysisClip = { mode: "off", value: 0, size: 50 };
 
 export const useProjectStore = create<ProjectState>((set) => ({
   project: null,
@@ -238,6 +248,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
     selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
+    xrayMode: "off", viewportClip: DEFAULT_CLIP,
     siteHistoryUndo: [], siteHistoryRedo: [],
   }),
   activeTool: "select",
@@ -471,4 +482,9 @@ export const useProjectStore = create<ProjectState>((set) => ({
         [layerId]: !s.designMeshVisibility[layerId],
       },
     })),
+  xrayMode: "off",
+  setXrayMode: (xrayMode) => set({ xrayMode }),
+  viewportClip: DEFAULT_CLIP,
+  setViewportClip: (viewportClip) => set({ viewportClip }),
+  resetViewportInspection: () => set({ xrayMode: "off", viewportClip: DEFAULT_CLIP }),
 }));

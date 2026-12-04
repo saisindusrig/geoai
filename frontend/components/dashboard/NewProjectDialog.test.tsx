@@ -24,3 +24,11 @@ it("rejects an unconfirmed project identity without a guessed route",async()=>{
   mocks.post.mockResolvedValue({id:0});show();submit();await waitFor(()=>expect(screen.getByRole("alert")).toHaveTextContent("not confirmed"));expect(mocks.push).not.toHaveBeenCalled();
 });
 it("does not submit an empty name",()=>{show();fireEvent.submit(screen.getByRole("dialog"));expect(mocks.post).not.toHaveBeenCalled();});
+it("sends selected structure/project_type when user picks an explicit archetype family",async()=>{
+  mocks.post.mockResolvedValue({id:91002});show();
+  fireEvent.change(screen.getByLabelText("Project name"),{target:{value:"Tower A"}});
+  fireEvent.change(screen.getByLabelText("Structure / Project type"),{target:{value:"building"}});
+  fireEvent.submit(screen.getByRole("dialog"));
+  expect(mocks.post).toHaveBeenCalledWith("/api/projects",{name:"Tower A",project_type:"building"});
+  await waitFor(()=>expect(mocks.push).toHaveBeenCalledWith("/projects/91002/workspace"));
+});

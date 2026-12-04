@@ -54,6 +54,7 @@ import type { EditableModelComponent, EditableModelDocument, GeoJSONFeature, Geo
 import { useProjectStore } from "@/stores/projectStore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
+import SectionXrayPopover from "@/components/map/SectionXrayPopover";
 import { buildSandboxMapPrimitives } from "@/lib/sandbox-cesium";
 import { measurementValues, measurementClassification, type MeasurementPoint } from "@/lib/engineering-measurement";
 import type { AnalysisClip } from "@/lib/editor-clipping";
@@ -237,6 +238,39 @@ export default function CesiumView({
   const [foundationAppearance,setFoundationAppearance]=useState<Record<string,number>>({});
   useEffect(()=>{const update=(event:Event)=>{setFoundationAppearance((event as CustomEvent<Record<string,number>>).detail??{});};window.addEventListener('geoai:foundation-appearance',update);return()=>window.removeEventListener('geoai:foundation-appearance',update);},[]);
   const [analysisClip, setAnalysisClip] = useState<AnalysisClip>({ mode: "off", value: 0, size: 50 });
+  const [previewClip, setPreviewClip] = useState<AnalysisClip | null>(null);
+  const xrayMode = useProjectStore((s) => s.xrayMode);
+  const viewportClip = useProjectStore((s) => s.viewportClip);
+  const effectiveClip = viewportClip.mode !== "off" ? viewportClip : analysisClip;
+  const editableBounds = useMemo(() => {
+    const comps = editableModel?.components ?? [];
+    if (!comps.length) return { x: [-40, 40] as [number, number], y: [-30, 30] as [number, number], z: [-15, 35] as [number, number] };
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const c of comps) {
+      const [px, py, pz] = c.transform.position;
+      if (c.geometry.kind === "cylinder" || c.geometry.kind === "sweep") {
+        const sx = c.geometry.start[0], sy = c.geometry.start[1], sz = c.geometry.start[2];
+        const ex = c.geometry.end[0], ey = c.geometry.end[1], ez = c.geometry.end[2];
+        minX = Math.min(minX, sx, ex); maxX = Math.max(maxX, sx, ex);
+        minY = Math.min(minY, sy, ey); maxY = Math.max(maxY, sy, ey);
+        minZ = Math.min(minZ, sz, ez); maxZ = Math.max(maxZ, sz, ez);
+      } else if (c.geometry.kind === "box" || c.geometry.kind === "extrusion") {
+        const [sx, sy, sz] = c.geometry.size ?? [1, 1, 1];
+        minX = Math.min(minX, px - (sx * c.transform.scale[0]) / 2);
+        maxX = Math.max(maxX, px + (sx * c.transform.scale[0]) / 2);
+        minY = Math.min(minY, py - (sy * c.transform.scale[1]) / 2);
+        maxY = Math.max(maxY, py + (sy * c.transform.scale[1]) / 2);
+        minZ = Math.min(minZ, pz - (sz * c.transform.scale[2]) / 2);
+        maxZ = Math.max(maxZ, pz + (sz * c.transform.scale[2]) / 2);
+      }
+    }
+    if (!Number.isFinite(minX)) return { x: [-40, 40] as [number, number], y: [-30, 30] as [number, number], z: [-15, 35] as [number, number] };
+    return {
+      x: [Math.floor(minX - 1), Math.ceil(maxX + 1)] as [number, number],
+      y: [Math.floor(minY - 1), Math.ceil(maxY + 1)] as [number, number],
+      z: [Math.floor(minZ - 1), Math.ceil(maxZ + 1)] as [number, number],
+    };
+  }, [editableModel?.components]);
   const [transformPointer, setTransformPointer] = useState<{x:number;y:number}|null>(null);
   const [transformReadout, setTransformReadout] = useState<string | null>(null);
   const [cameraOutside,setCameraOutside]=useState(false);
@@ -437,13 +471,50 @@ export default function CesiumView({
   useEffect(()=>{
     const viewer=viewerRef.current,C=cesiumRef.current;
     if(!loaded || !viewer || !C || !editableModel) return;
-    if(analysisClip.mode !== "terrain") return;
+    if(effectiveClip.mode !== "terrain") return;
     const previous=viewer.scene.globe.clippingPlanes;
-    const clipping=new C.ClippingPlaneCollection({modelMatrix:C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(editableModel.origin.lng,editableModel.origin.lat,displayElevation)),planes:[new C.ClippingPlane(new C.Cartesian3(1,0,0),-analysisClip.value)],edgeWidth:1});
+    const clipping=new C.ClippingPlaneCollection({modelMatrix:C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(editableModel.origin.lng,editableModel.origin.lat,displayElevation)),planes:[new C.ClippingPlane(new C.Cartesian3(1,0,0),-effectiveClip.value)],edgeWidth:1});
     viewer.scene.globe.clippingPlanes=clipping;
     viewer.scene.requestRender();
     return ()=>{if(!viewer.isDestroyed()){viewer.scene.globe.clippingPlanes=previous;viewer.scene.requestRender();}};
-  },[loaded,analysisClip,editableModel,displayElevation]);
+  },[loaded,effectiveClip,editableModel,displayElevation]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current, C = cesiumRef.current;
+    if (!loaded || !viewer || !C || !editableModel) return;
+    const ds = getDs(viewer, C, "cutaway-ghost");
+    ds.entities.removeAll();
+    if (!previewClip || previewClip.mode === "off") {
+      viewer.scene.requestRender();
+      return;
+    }
+    const lng = acceptedPlacement?.longitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lng : centerLng);
+    const lat = acceptedPlacement?.latitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lat : centerLat);
+    const enu = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(lng, lat, displayElevation));
+    const toW = (x: number, y: number, z: number) => C.Matrix4.multiplyByPoint(enu, new C.Cartesian3(x, y, z), new C.Cartesian3());
+    const [minX, maxX] = editableBounds.x;
+    const [minY, maxY] = editableBounds.y;
+    const [minZ, maxZ] = editableBounds.z;
+    const corners = previewClip.mode === "horizontal"
+      ? [toW(minX, minY, previewClip.value), toW(maxX, minY, previewClip.value), toW(maxX, maxY, previewClip.value), toW(minX, maxY, previewClip.value)]
+      : [toW(previewClip.value, minY, minZ), toW(previewClip.value, maxY, minZ), toW(previewClip.value, maxY, maxZ), toW(previewClip.value, minY, maxZ)];
+    ds.entities.add({
+      polygon: {
+        hierarchy: new C.PolygonHierarchy(corners),
+        material: C.Color.CYAN.withAlpha(0.24),
+        outline: true,
+        outlineColor: C.Color.CYAN.withAlpha(0.9),
+        perPositionHeight: true,
+      },
+    });
+    viewer.scene.requestRender();
+    return () => {
+      if (!viewer.isDestroyed()) {
+        getDs(viewer, C, "cutaway-ghost").entities.removeAll();
+        viewer.scene.requestRender();
+      }
+    };
+  }, [loaded, previewClip, editableModel, acceptedPlacement, centerLng, centerLat, displayElevation, editableBounds]);
 
 
   useEffect(() => {
@@ -663,7 +734,7 @@ export default function CesiumView({
         const primitiveProposal=editor?.platformPreview?.proposal;
         const specialistProposal=editor?.platformPreview?.specialist;
         const visualDocument=specialistProposal?{...renderedDocument,components:renderedDocument.components.map(c=>specialistProposal.added_component_ids.includes(c.id)?{...c,material:{...c.material,color:'#d946ef'}}:c)}:primitiveProposal?renderedDocument:elasticResults?.hideModel ? {...renderedDocument,components:[]} : analysisFocusKey ? {...renderedDocument,components:renderedDocument.components.filter(c=>analysisFocusKey.split('\n').includes(c.id))} : renderedDocument;
-        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIds, ground, analysisClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))});
+        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIds, ground, effectiveClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))}, xrayMode);
         for(const entity of ds.entities.values)if(entity.id.startsWith('platform-dimension:')||entity.id.startsWith('selected-label:'))entity.show=dimensionsVisibleRef.current&&!connectionInspectionRef.current;
         for(const entity of ds.entities.values)if(entity.id.startsWith('editable:')&&entity.label)entity.label.show=new Cesium.ConstantProperty(foundationInspectionRef.current===false);
         sandboxCollection = preview.collection;
@@ -824,7 +895,7 @@ export default function CesiumView({
   // Only scene-relevant editor fields participate; the editor object changes on
   // saving/error/panel updates, which must not interrupt a scene transaction.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, analysisClip, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
+  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function getDs(viewer: any, Cesium: any, key: string) {
@@ -2005,7 +2076,13 @@ export default function CesiumView({
       const navSlot = typeof document !== "undefined" ? document.getElementById("workspace-mouse-nav-slot") : null;
       const controls = <WorkspaceMouseControls viewer={viewerRef.current} C={cesiumRef.current} editor={editor} modelView={modelView} underground={undergroundView} entities={() => dataSourcesRef.current.get("editable-model")?.entities.values ?? []} bounds={() => sandboxBounds.current} fit={fitProject} onSitePick={point=>sitePickRef.current?.({position:point})} helpContainer={dockRightContainer} />;
       return navSlot ? createPortal(controls, navSlot) : <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center">{controls}</div>;
-    })()}{loaded && (
+    })()}{loaded && editableModel && (
+      <SectionXrayPopover
+        boundsX={editableBounds.x}
+        boundsZ={editableBounds.z}
+        onPreviewClipChange={setPreviewClip}
+      />
+    )}{loaded && (
       <button
         type="button"
         aria-label={isFullscreen ? "Exit full screen" : "Full screen"}

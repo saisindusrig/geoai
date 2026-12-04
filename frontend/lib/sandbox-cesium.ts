@@ -1,11 +1,46 @@
 import * as THREE from "three";
 import { readPlatform, platformMembers } from "./parametric-platform";
 import type * as CesiumTypes from "cesium";
-import type { EditableModelDocument } from "@/lib/types";
+import type { EditableModelComponent, EditableModelDocument } from "@/lib/types";
+import type { XrayMode } from "@/stores/projectStore";
 import { componentObject, releaseComponentObject } from "@/lib/sandbox-geometry";
 import { clipGeometry, clipPlanes, type AnalysisClip } from "./editor-clipping";
 import { componentRole, componentDisplayName } from "./component-presentation";
 import { displayMaterial } from "./display-material";
+
+const INTERNAL_LAYERS = new Set(["rebar_cages", "pt_ducts", "gusset_plates"]);
+const STEEL_LAYERS = new Set(["steel", "trusses", "bracing", "cables", "bearings", "girders", "diaphragms", "railings", "lighting"]);
+const CONCRETE_LAYERS = new Set([
+  "piers", "pier_caps", "columns", "column", "beams", "beam", "shear_core", "core",
+  "deck", "slabs", "slab", "cantilevers", "stairs", "ramps", "pile_caps", "footings",
+  "raft", "plinth_beams", "abutments", "wingwalls", "concrete", "foundation", "foundations", "blinding", "manhole",
+]);
+const ENVELOPE_LAYERS = new Set(["cladding", "glazing", "facade", "roofing", "barriers", "barrier", "asphalt", "road", "markings", "shoulder", "railings"]);
+
+export function resolveComponentDisplayAlpha(
+  component: EditableModelComponent,
+  ghost: boolean,
+  xrayMode: XrayMode = "off",
+  displayOpacity: Record<string, number> = {},
+): number {
+  if (ghost) return 0.25;
+  if (typeof displayOpacity[component.id] === "number") {
+    return Math.max(0.1, Math.min(1, displayOpacity[component.id]));
+  }
+  const cat = component.category.toLowerCase();
+  if (xrayMode === "concrete") {
+    if (INTERNAL_LAYERS.has(cat) || STEEL_LAYERS.has(cat)) return 1.0;
+    if (CONCRETE_LAYERS.has(cat) || component.material_family === "concrete") return 0.22;
+    if (ENVELOPE_LAYERS.has(cat)) return 0.16;
+    if (cat === "excavation" || cat === "grading") return 0.15;
+    return 0.3;
+  }
+  if (xrayMode === "envelope") {
+    if (ENVELOPE_LAYERS.has(cat) || component.structural_tier === "outer_envelope_finishes") return 0.15;
+    return 1.0;
+  }
+  return 1.0;
+}
 
 /** Use the same primitive meshes as the grid, including tilted/scaled cylinders. */
 export function buildSandboxMapPrimitives(
@@ -16,7 +51,8 @@ export function buildSandboxMapPrimitives(
   ground: number,
   clip?: AnalysisClip,
   ghost = false,
-  displayOpacity: Record<string,number> = {},
+  displayOpacity: Record<string, number> = {},
+  xrayMode: XrayMode = "off",
 ) {
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(doc.origin.lng, doc.origin.lat, ground + doc.origin.elevation_m));
   const heading = new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(doc.origin.heading_deg));
@@ -78,7 +114,7 @@ export function buildSandboxMapPrimitives(
     const visualMetal=/Steel|Connection|Stair/.test(finish.finish);
     const base = Cesium.Color.fromCssColorString(ghost ? "#8ca79f" : component.metadata?.source==='assistant_supervised_primitive' ? '#E879F9' : finish.color);
     // Temporary display state, never copied into the saved material/document.
-    const alpha=ghost ? .25 : Math.max(.1,Math.min(1,displayOpacity[component.id]??1));
+    const alpha = resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
     const color = (selected.includes(component.id) && !ghost ? Cesium.Color.lerp(base,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : base).withAlpha(alpha);
     const solid = collection.add(new Cesium.Primitive({
       show: !fullyClipped,
@@ -106,7 +142,9 @@ export function buildSandboxMapPrimitives(
     }));
     solid.componentId = component.id;
     // Real silhouette edges from the existing mesh; identity and picking remain on the solid.
-    if (!ghost && !fullyClipped) {
+    // Skip expensive edge-loop generation on internal batched detail layers (rebar_cages/pt_ducts/gusset_plates) to maintain 60 FPS.
+    const skipEdges = component.structural_tier === "internal_structural_detail" || INTERNAL_LAYERS.has(component.category.toLowerCase()) || Array.isArray(component.metadata?.batched_segments);
+    if (!ghost && !fullyClipped && !skipEdges) {
       const edges = new THREE.EdgesGeometry(mesh.geometry, 30);
       const vertices = edges.getAttribute("position");
       const edgeColor = Cesium.Color.fromCssColorString(selected.includes(component.id) ? "#6ce8ff" : (visualMetal ? "#20303d" : "#5e605b"));

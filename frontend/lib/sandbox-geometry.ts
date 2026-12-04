@@ -2,6 +2,75 @@ import * as THREE from "three";
 import type { EditableModelComponent } from "@/lib/types";
 import { cadBufferGeometry } from "@/lib/cad-mesh";
 
+type BatchedSegment = {
+  kind?: string;
+  start: [number, number, number];
+  end: [number, number, number];
+  radius_m?: number;
+};
+
+function mergeNonIndexedGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVertices = 0;
+  for (const g of nonIndexed) {
+    totalVertices += g.getAttribute("position").count;
+  }
+  const positions = new Float32Array(totalVertices * 3);
+  const normals = new Float32Array(totalVertices * 3);
+  let offset = 0;
+  for (let i = 0; i < nonIndexed.length; i += 1) {
+    const g = nonIndexed[i];
+    if (!g.getAttribute("normal")) g.computeVertexNormals();
+    const posAttr = g.getAttribute("position");
+    const normAttr = g.getAttribute("normal");
+    for (let v = 0; v < posAttr.count; v += 1) {
+      const idx = (offset + v) * 3;
+      positions[idx] = posAttr.getX(v);
+      positions[idx + 1] = posAttr.getY(v);
+      positions[idx + 2] = posAttr.getZ(v);
+      normals[idx] = normAttr.getX(v);
+      normals[idx + 1] = normAttr.getY(v);
+      normals[idx + 2] = normAttr.getZ(v);
+    }
+    offset += posAttr.count;
+    if (g !== parts[i]) g.dispose();
+    parts[i].dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  return merged;
+}
+
+function buildBatchedSegmentsGeometry(
+  segments: BatchedSegment[],
+  centerOrigin: [number, number, number],
+  rotationDeg: [number, number, number],
+): THREE.BufferGeometry | null {
+  const parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const centerVec = new THREE.Vector3(...centerOrigin);
+  const invQuat = new THREE.Quaternion()
+    .setFromEuler(new THREE.Euler(...(rotationDeg.map(THREE.MathUtils.degToRad) as [number, number, number])))
+    .invert();
+  for (const seg of segments) {
+    if (!Array.isArray(seg.start) || !Array.isArray(seg.end)) continue;
+    const start = new THREE.Vector3(...seg.start).sub(centerVec).applyQuaternion(invQuat);
+    const end = new THREE.Vector3(...seg.end).sub(centerVec).applyQuaternion(invQuat);
+    const dir = end.clone().sub(start);
+    const len = dir.length();
+    if (!Number.isFinite(len) || len < 1e-4) continue;
+    const r = Math.max(0.012, Number(seg.radius_m ?? 0.025));
+    const cyl = new THREE.CylinderGeometry(r, r, len, 6, 1, false);
+    const q = new THREE.Quaternion().setFromUnitVectors(up, dir.normalize());
+    const m = new THREE.Matrix4().compose(start.add(end).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
+    cyl.applyMatrix4(m);
+    parts.push(cyl);
+  }
+  if (!parts.length) return null;
+  return mergeNonIndexedGeometries(parts);
+}
+
 /** Component meshes retain the document's east/north/up axes. */
 export function componentObject(component: EditableModelComponent): THREE.Group {
   const group = new THREE.Group();
@@ -11,9 +80,31 @@ export function componentObject(component: EditableModelComponent): THREE.Group 
   group.scale.fromArray(component.transform.scale);
   const geometry = component.geometry;
   const material = new THREE.MeshStandardMaterial({ color: component.material.color, roughness: component.material.roughness, metalness: component.material.metalness });
+  const batchedRaw = component.metadata?.batched_segments ?? component.metadata?.segments;
   let mesh: THREE.Mesh;
-  if (geometry.kind === "cad_mesh") {
+  if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
+    const merged = buildBatchedSegmentsGeometry(
+      batchedRaw as BatchedSegment[],
+      component.transform.position,
+      component.transform.rotation_deg,
+    );
+    mesh = new THREE.Mesh(
+      merged ?? new THREE.BoxGeometry(...(geometry.kind === "box" || geometry.kind === "extrusion" ? geometry.size : [0.5, 0.5, 0.5])),
+      material,
+    );
+  } else if (geometry.kind === "cad_mesh") {
     mesh = new THREE.Mesh(cadBufferGeometry(geometry), material);
+  } else if (geometry.kind === "extrusion" && Array.isArray(geometry.footprint_xy) && geometry.footprint_xy.length >= 3) {
+    const shape = new THREE.Shape();
+    geometry.footprint_xy.forEach(([x, y], index) => {
+      if (index === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    });
+    shape.closePath();
+    const depth = Math.max(0.02, Number(geometry.height_m ?? geometry.size?.[2] ?? 1));
+    const extruded = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    extruded.translate(0, 0, -depth / 2);
+    mesh = new THREE.Mesh(extruded, material);
   } else if (geometry.kind === "box" || geometry.kind === "extrusion") {
     mesh = new THREE.Mesh(new THREE.BoxGeometry(...geometry.size), material);
   } else if (geometry.kind === "cylinder" || geometry.kind === "sweep") {
