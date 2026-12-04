@@ -268,6 +268,18 @@ def generate(
     alignment_ctx: AlignmentContext | None = None,
     elevation_profile: ElevationProfile | None = None,
 ) -> dict:
+    if params.get("design_spec"):
+        from app.services.design.universal_compiler import compile_universal_design
+        from app.services.design.universal_spec import UniversalStructuralSpec
+
+        u_spec = UniversalStructuralSpec.model_validate(params["design_spec"])
+        if alignment_ctx is not None:
+            u_spec.dimensions.length_m = round(alignment_ctx.length_m, 2)
+        return compile_universal_design(
+            u_spec,
+            alignment_ctx=alignment_ctx,
+            elevation_profile=elevation_profile,
+        )
     geom = design.get("geometry", {})
     length = float(geom.get("length_m") or params.get("length_m", 1000))
     width = float(geom.get("road_width_m") or params.get("road_width_m", 7.5))

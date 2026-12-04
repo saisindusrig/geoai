@@ -7,6 +7,12 @@ from app.services.design.geometry_utils import box, cylinder
 
 
 def generate(params: dict, design: dict) -> dict:
+    if params.get("design_spec"):
+        from app.services.design.universal_compiler import compile_universal_design
+        from app.services.design.universal_spec import UniversalStructuralSpec
+
+        u_spec = UniversalStructuralSpec.model_validate(params["design_spec"])
+        return compile_universal_design(u_spec)
     geom = design.get("geometry", {})
     length = float(geom.get("length_m") or params.get("length_m", 300))
     dia_mm = float(geom.get("pipe_diameter_mm") or params.get("pipe_diameter_mm", 600))

@@ -430,12 +430,62 @@ async def run_design_generation(
         design.setdefault("geometry", {})["length_m"] = round(alignment_ctx.length_m, 2)
 
     timer.start("geometry_3d")
-    geom_cache_key = f"geometry:{cache_key}:{family}"
+    spec_sig = ""
+    if params.get("design_spec"):
+        spec_sig = str(params["design_spec"].get("archetype") or "") + ":" + str(params["design_spec"].get("foundation_type") or "")
+    elif params.get("archetype"):
+        spec_sig = str(params["archetype"])
+    geom_cache_key = f"geometry:{cache_key}:{family}:{spec_sig}"
     if elevation_profile is not None:
         geom_cache_key = f"{geom_cache_key}:{elevation_profile.cache_signature()}"
     gen_result = get_cached(geom_cache_key)
     if gen_result is None:
-        if family in ("flyover", "road"):
+        if not approved_plan and (
+            params.get("design_spec")
+            or params.get("archetype")
+            or project_type in ("culvert", "retaining_wall", "wastewater")
+        ):
+            from app.services.design.universal_compiler import compile_universal_design
+            from app.services.design.universal_spec import (
+                SpecDimensions,
+                UniversalStructuralSpec,
+                infer_archetype_from_text,
+            )
+
+            if params.get("design_spec"):
+                u_spec = UniversalStructuralSpec.model_validate(params["design_spec"])
+            else:
+                arch = params.get("archetype") or infer_archetype_from_text(
+                    str(params.get("prompt_notes") or ""),
+                    structure_type=project_type,
+                    has_alignment=alignment_ctx is not None,
+                )
+                geom = design.get("geometry", {})
+                length_val = float(geom.get("length_m") or params.get("length_m") or 60.0)
+                width_val = float(geom.get("deck_width_m") or geom.get("road_width_m") or params.get("width_m") or 12.0)
+                floors_val = int(geom.get("floors") or params.get("floors") or 3)
+                fd_default = "pile_group" if arch.startswith("bridge") or arch == "flyover_viaduct" else ("raft" if floors_val >= 5 else "stepped_footing")
+                u_spec = UniversalStructuralSpec(
+                    archetype=arch,
+                    project_type=project_type,
+                    foundation_type=params.get("foundation_type") or fd_default,
+                    dimensions=SpecDimensions(
+                        length_m=length_val,
+                        width_m=width_val,
+                        clearance_m=float(geom.get("clearance_m") or params.get("clearance_m") or 5.5),
+                        floors=floors_val,
+                        builtup_area_sqm=float(geom.get("builtup_area_sqm") or params.get("builtup_area_sqm") or 400.0),
+                    ),
+                )
+                params["design_spec"] = u_spec.model_dump(mode="json")
+            if alignment_ctx is not None:
+                u_spec.dimensions.length_m = round(alignment_ctx.length_m, 2)
+            gen_result = compile_universal_design(
+                u_spec,
+                alignment_ctx=alignment_ctx,
+                elevation_profile=elevation_profile,
+            )
+        elif family in ("flyover", "road"):
             gen_result = GENERATORS[family](
                 params,
                 design,
@@ -618,6 +668,8 @@ async def run_design_generation(
             model_document.setdefault("metadata", {})["design_spec"] = params["design_spec"]
             model_document["metadata"]["archetype"] = params["design_spec"].get("archetype")
             model_document["metadata"]["foundation_type"] = params["design_spec"].get("foundation_type")
+        if isinstance(spec.get("layer_breakdown"), dict):
+            model_document.setdefault("metadata", {})["layer_breakdown"] = spec["layer_breakdown"]
         if approved_plan:
             model_document["origin"] = dict(approved_plan.context_json["origin"])
             # Numeric render origin is a local visual reference, never survey evidence.

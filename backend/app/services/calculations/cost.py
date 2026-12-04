@@ -9,6 +9,32 @@ DESIGN_SURVEY_APPROVAL_PERCENT = 6.0  # placeholder for soft costs
 RANGE_LOW_FACTOR = 0.85
 RANGE_HIGH_FACTOR = 1.30
 
+DEFAULT_FALLBACK_RATES: dict[str, float] = {
+    "CONC-M10-PCC": 5200.0,
+    "CONC-M25": 7500.0,
+    "CONC-M35": 8500.0,
+    "CONC-M40": 9500.0,
+    "CONC-PILE": 9200.0,
+    "STEEL-FE500": 75.0,
+    "STEEL-STRUCT": 95.0,
+    "PT-STRAND": 185.0,
+    "CEMENT-BAG": 420.0,
+    "EXC-SOIL": 250.0,
+    "BACKFILL": 180.0,
+    "FORMWORK": 650.0,
+    "ASPHALT": 11000.0,
+    "PIPE-RCC-600": 2200.0,
+    "PIPE-HDPE-300": 1400.0,
+    "BEDDING-SAND": 900.0,
+    "ROAD-BASE": 1800.0,
+    "BARRIER": 3500.0,
+    "DRAIN-PVC": 850.0,
+    "GLAZING-CW": 4200.0,
+    "CLADDING-AL": 2800.0,
+    "ROOF-SHEET": 1450.0,
+    "LIGHT-POLE": 38000.0,
+}
+
 
 def get_rates(db: Session, region: str = "default") -> dict[str, RateItem]:
     items = db.query(RateItem).filter(RateItem.region == region).all()
@@ -20,7 +46,7 @@ def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list
     line_items = []
     for q in quantities:
         rate_item = rates.get(q["item_code"])
-        rate = rate_item.rate if rate_item else 0.0
+        rate = rate_item.rate if rate_item else DEFAULT_FALLBACK_RATES.get(q["item_code"], 0.0)
         currency = rate_item.currency if rate_item else "INR"
         line_items.append(
             {

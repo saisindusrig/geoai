@@ -8,13 +8,39 @@ import type {
 
 const COLORS: Record<string, string> = {
   deck: "#B8C0CC",
+  slabs: "#C4CBD6",
   road: "#263241",
   asphalt: "#263241",
   barriers: "#E2E8F0",
   piers: "#60A5FA",
+  pier_caps: "#9CB4CE",
+  columns: "#9BB3CC",
+  beams: "#8EACC7",
+  shear_core: "#788596",
+  girders: "#5A738C",
+  trusses: "#4B6982",
+  cables: "#64748B",
+  bracing: "#4D6C86",
+  bearings: "#334155",
+  rebar_cages: "#C2593F",
+  pt_ducts: "#EAB308",
+  gusset_plates: "#64748B",
   foundations: "#94A3B8",
+  piles: "#7C8694",
+  pile_caps: "#8D96A4",
+  footings: "#8D96A4",
+  raft: "#8892A0",
+  plinth_beams: "#98A2B0",
+  abutments: "#A5AEB9",
+  wingwalls: "#9FA9B5",
+  blinding: "#A3A8AE",
   excavation: "#F59E0B",
+  grading: "#A68966",
   pipe: "#22D3EE",
+  drainage: "#38BDF8",
+  glazing: "#78BDCF",
+  cladding: "#CBD5E1",
+  roofing: "#94A3B8",
 };
 
 const vec3 = (value: unknown, fallback: [number, number, number]): [number, number, number] =>
@@ -83,6 +109,17 @@ export function documentFromGeometrySpec(
   };
 }
 
+function polygonAreaXY(points: Array<[number, number]>): number {
+  if (!Array.isArray(points) || points.length < 3) return 0;
+  let area = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    area += Number(x1) * Number(y2) - Number(x2) * Number(y1);
+  }
+  return Math.abs(area) * 0.5;
+}
+
 export function estimateDocument(document: EditableModelDocument | null): ModelImpact | null {
   if (!document) return null;
   // Visual-only concepts exclude every member from quantities. Zero would
@@ -94,19 +131,53 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
   let steel = 0;
   for (const component of document.components) {
     if (!component.visible || component.quantity?.included === false) continue;
+    const layer = component.category.toLowerCase();
+    if (
+      layer.includes("rebar") ||
+      layer.includes("pt_duct") ||
+      layer === "expansion_joints" ||
+      layer === "markings" ||
+      layer === "glazing" ||
+      layer === "cladding" ||
+      layer === "roofing" ||
+      layer === "lighting" ||
+      layer === "drainage"
+    ) {
+      continue;
+    }
     let volume = 0;
     if (component.geometry.kind === "box" || component.geometry.kind === "extrusion") {
-      volume = component.geometry.size.reduce((total, value, i) => total * value * component.transform.scale[i], 1);
+      const ext = component.geometry as { footprint_xy?: [number, number][]; height_m?: number; size: [number, number, number] };
+      if (component.geometry.kind === "extrusion" && Array.isArray(ext.footprint_xy) && ext.footprint_xy.length >= 3) {
+        const area = polygonAreaXY(ext.footprint_xy) * component.transform.scale[0] * component.transform.scale[1];
+        const height = Number(ext.height_m ?? ext.size[2] ?? 1) * component.transform.scale[2];
+        volume = area * height;
+      } else {
+        volume = component.geometry.size.reduce((total, value, i) => total * value * component.transform.scale[i], 1);
+      }
     } else if (component.geometry.kind === "cylinder" || component.geometry.kind === "sweep") {
       const { start, end, radius_m } = component.geometry;
       const length = Math.hypot(end[0] - start[0], end[1] - start[1], end[2] - start[2]);
       volume = Math.PI * radius_m * radius_m * length * component.transform.scale[0] * component.transform.scale[1];
     }
-    const layer = component.category.toLowerCase();
     if (layer.includes("excav") || layer.includes("trench")) excavation += volume;
     else if (layer.includes("road") || layer.includes("asphalt")) asphalt += volume;
-    else if (layer.includes("steel") || layer.includes("truss") || layer.includes("arch")) steel += volume * 7850 * (component.geometry.kind === "box" || component.geometry.kind === "extrusion" ? 0.12 : 0.15);
-    else concrete += volume;
+    else if (
+      layer.includes("steel") ||
+      layer.includes("truss") ||
+      layer.includes("arch") ||
+      layer.includes("girder") ||
+      layer.includes("bracing") ||
+      layer.includes("gusset") ||
+      layer.includes("bearing") ||
+      layer.includes("cable") ||
+      layer.includes("diaphragm") ||
+      layer.includes("railing")
+    ) {
+      steel += volume * 7850 * (component.geometry.kind === "box" || component.geometry.kind === "extrusion" ? 0.12 : layer === "cables" ? 0.75 : 0.18);
+    } else if (!layer.includes("pipe") && layer !== "blinding" && layer !== "backfill" && layer !== "bedding" && layer !== "grading") {
+      concrete += layer.includes("barrier") ? volume * 0.65 : volume;
+    }
   }
   const rebar = concrete * 110;
   const total = concrete * 8500 + asphalt * 11000 + excavation * 250 + (steel + rebar) * 75;

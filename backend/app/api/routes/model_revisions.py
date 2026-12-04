@@ -240,17 +240,25 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
 
     impact = calculate_revision_impact(payload.document)
     quantities = impact["quantities"]
+    layer_q = impact.get("layer_quantities") or {}
     from app.services.calculations import boq as _boq
     boq_inputs = [
         {"item_code": "EXC-SOIL", "item_name": "Foundation excavation", "category": "earthwork", "quantity": quantities.get("excavation_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+        {"item_code": "CONC-M10-PCC", "item_name": "PCC M10 blinding pad", "category": "earthwork", "quantity": layer_q.get("blinding_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+        {"item_code": "BACKFILL", "item_name": "Compacted earth backfill", "category": "earthwork", "quantity": quantities.get("backfill_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
         {"item_code": "CONC-M35" if project.project_type in ("flyover", "bridge") else "CONC-M25", "item_name": "Structural concrete", "category": "concrete", "quantity": quantities.get("concrete_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "STEEL-FE500", "item_name": "Structural & reinforcement steel", "category": "steel", "quantity": quantities.get("steel_kg", 0.0) + quantities.get("rebar_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
+        {"item_code": "STEEL-FE500", "item_name": "Reinforcement steel Fe500", "category": "steel", "quantity": quantities.get("rebar_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
+        {"item_code": "STEEL-STRUCT", "item_name": "Structural steel (girders/trusses/bracing)", "category": "steel", "quantity": quantities.get("steel_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
         {"item_code": "FORMWORK", "item_name": "Formwork", "category": "concrete", "quantity": quantities.get("formwork_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+        {"item_code": "ASPHALT", "item_name": "Wearing coat asphalt", "category": "road", "quantity": quantities.get("asphalt_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+        {"item_code": "PIPE-RCC-600", "item_name": "Pipeline length", "category": "pipeline", "quantity": quantities.get("pipe_length_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+        {"item_code": "DRAIN-PVC", "item_name": "Stormwater drainage conduits", "category": "pipeline", "quantity": layer_q.get("drainage_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+        {"item_code": "BARRIER", "item_name": "Crash barriers", "category": "safety", "quantity": layer_q.get("barrier_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+        {"item_code": "GLAZING-CW", "item_name": "Curtain wall architectural glazing", "category": "finishing", "quantity": layer_q.get("glazing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+        {"item_code": "CLADDING-AL", "item_name": "Architectural facade cladding", "category": "finishing", "quantity": layer_q.get("cladding_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+        {"item_code": "ROOF-SHEET", "item_name": "Roof deck / metal sheeting", "category": "finishing", "quantity": layer_q.get("roofing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+        {"item_code": "LIGHT-POLE", "item_name": "Lighting poles & luminaires", "category": "finishing", "quantity": float(layer_q.get("lighting_count", 0)), "unit": "nos", "assumption": "Derived from model revision"},
     ]
-    if quantities.get("asphalt_m3", 0.0) > 0:
-        boq_inputs.append({"item_code": "ASPHALT", "item_name": "Wearing coat asphalt", "category": "road", "quantity": quantities["asphalt_m3"], "unit": "m3", "assumption": "Derived from model revision"})
-    if quantities.get("pipe_length_m", 0.0) > 0:
-        boq_inputs.append({"item_code": "PIPE-RCC-600", "item_name": "Pipeline length", "category": "pipeline", "quantity": quantities["pipe_length_m"], "unit": "m", "assumption": "Derived from model revision"})
     boq_inputs = [row for row in boq_inputs if row["quantity"] > 0]
     boq_result = _boq.build_boq(db, boq_inputs)
     total_est = boq_result["cost_summary"]["total_medium"] or impact["total_cost_estimate"]

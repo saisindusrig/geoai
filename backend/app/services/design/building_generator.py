@@ -12,6 +12,12 @@ def generate(params: dict, design: dict) -> dict:
     if params.get("building_spec"):
         from app.services.design.planned_building import generate as generate_approved
         return generate_approved(params["building_spec"])
+    if params.get("design_spec"):
+        from app.services.design.universal_compiler import compile_universal_design
+        from app.services.design.universal_spec import UniversalStructuralSpec
+
+        u_spec = UniversalStructuralSpec.model_validate(params["design_spec"])
+        return compile_universal_design(u_spec)
     geom = design.get("geometry", {})
     builtup = float(geom.get("builtup_area_sqm") or params.get("builtup_area_sqm", 400))
     floors = int(geom.get("floors") or params.get("floors", 4))
