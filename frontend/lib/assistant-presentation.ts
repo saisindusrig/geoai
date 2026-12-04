@@ -28,6 +28,7 @@ export const toolLabels: Record<string,string> = {
   read_diagnostics:"Checked diagnostics",
   analyze_site_context:"Analyzed site crossings & terrain",
   plan_earthworks_grading:"Planned earthworks grading",
+  prepare_design_brief:"Prepared preliminary engineering brief",
   generate_3d_model:"Generated 3D model",
   edit_3d_model:"Edited 3D model",
   inspect_3d_model:"Inspected 3D model",

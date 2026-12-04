@@ -1,0 +1,375 @@
+"""Universal composable structural specification schemas for StruvoCivil."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ArchetypeLiteral = Literal[
+    "bridge_i_girder",
+    "bridge_box_girder",
+    "bridge_truss",
+    "bridge_cable_stayed",
+    "bridge_arch",
+    "flyover_viaduct",
+    "building_rcc_frame",
+    "building_steel_frame",
+    "industrial_truss_shed",
+    "box_culvert",
+    "retaining_wall",
+    "water_tank",
+    "road_corridor",
+    "pipeline_corridor",
+    "custom_parametric",
+]
+
+FoundationLiteral = Literal[
+    "pile_group",
+    "stepped_footing",
+    "raft",
+    "abutment_spread",
+    "strip_footing",
+]
+
+CustomModuleRole = Literal[
+    "footbridge_deck",
+    "canopy_roof",
+    "truss_span",
+    "portal_bay",
+    "parking_deck",
+    "ramp",
+    "retaining_wall",
+    "stair_tower",
+    "pier_bent",
+    "foundation_pad",
+    "tank_shell",
+    "culvert_cell",
+    "custom_box",
+    "custom_cylinder",
+]
+
+
+class SpecDimensions(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    length_m: float = Field(default=60.0, gt=0.5, le=5000.0)
+    width_m: float = Field(default=12.0, gt=0.5, le=500.0)
+    depth_m: float = Field(default=12.0, gt=0.5, le=500.0)
+    height_m: float = Field(default=8.0, gt=0.5, le=400.0)
+    clearance_m: float = Field(default=6.0, ge=0.0, le=120.0)
+    span_count: int = Field(default=3, ge=1, le=80)
+    span_length_m: float = Field(default=30.0, gt=1.0, le=400.0)
+    girder_count: int = Field(default=4, ge=1, le=16)
+    floors: int = Field(default=4, ge=1, le=60)
+    floor_height_m: float = Field(default=3.4, ge=2.2, le=12.0)
+    bay_spacing_x_m: float = Field(default=6.0, ge=2.0, le=30.0)
+    bay_spacing_y_m: float = Field(default=6.0, ge=2.0, le=30.0)
+    foundation_depth_m: float = Field(default=6.0, ge=0.5, le=60.0)
+    wall_thickness_m: float = Field(default=0.35, ge=0.1, le=4.0)
+    pile_diameter_m: float = Field(default=1.0, ge=0.3, le=3.5)
+    piles_per_cap: int = Field(default=4, ge=1, le=24)
+
+
+class MaterialGradeSpec(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    concrete_grade: str = "M35"
+    rebar_grade: str = "Fe500"
+    structural_steel_grade: str = "E350"
+    rebar_ratio_kg_per_m3: float = Field(default=145.0, ge=20.0, le=450.0)
+
+
+class LayerFlags(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    include_subsurface: bool = True
+    include_primary_core: bool = True
+    include_rebar_detail: bool = True
+    include_decks_slabs: bool = True
+    include_outer_finishes: bool = True
+    include_lighting: bool = True
+    include_shear_core: bool = True
+    include_glazing: bool = True
+    include_stairs: bool = True
+
+
+class SiteConstraintSummary(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    has_waterway_crossing: bool = False
+    has_road_crossing: bool = False
+    has_railway_crossing: bool = False
+    has_building_conflict: bool = False
+    recommended_min_clearance_m: float = 0.0
+    relief_m: float = 0.0
+    slope_pct: float | None = None
+    grade_class: str = "flat"
+    avoid_stations: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CustomModuleSpec(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    module_id: str = Field(min_length=1, max_length=64)
+    role: CustomModuleRole = "custom_box"
+    name: str = Field(min_length=1, max_length=120)
+    length_m: float = Field(default=20.0, gt=0.1, le=1000.0)
+    width_m: float = Field(default=6.0, gt=0.1, le=200.0)
+    height_m: float = Field(default=3.5, gt=0.05, le=200.0)
+    elevation_m: float = Field(default=0.0, ge=-100.0, le=400.0)
+    station_m: float = Field(default=0.0, ge=-1000.0, le=5000.0)
+    offset_y_m: float = Field(default=0.0, ge=-500.0, le=500.0)
+    rotation_deg: float = Field(default=0.0, ge=-360.0, le=360.0)
+    levels: int = Field(default=1, ge=1, le=30)
+    material: Literal["concrete", "steel", "glazing", "asphalt", "composite"] = "concrete"
+    notes: str = ""
+
+
+class UniversalStructuralSpec(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    spec_version: str = "1.0"
+    archetype: ArchetypeLiteral = "bridge_i_girder"
+    project_type: str = "bridge"
+    title: str = "Conceptual Structural Design"
+    design_intent: str = ""
+    foundation_type: FoundationLiteral = "stepped_footing"
+    superstructure_system: str = "composite_i_girder"
+    roof_or_deck_type: str = "rcc_deck_asphalt"
+    dimensions: SpecDimensions = Field(default_factory=SpecDimensions)
+    materials: MaterialGradeSpec = Field(default_factory=MaterialGradeSpec)
+    layers: LayerFlags = Field(default_factory=LayerFlags)
+    site_constraints: SiteConstraintSummary = Field(default_factory=SiteConstraintSummary)
+    custom_modules: list[CustomModuleSpec] = Field(default_factory=list)
+
+
+ALL_ARCHETYPES: tuple[str, ...] = (
+    "bridge_i_girder",
+    "bridge_box_girder",
+    "bridge_truss",
+    "bridge_cable_stayed",
+    "bridge_arch",
+    "flyover_viaduct",
+    "building_rcc_frame",
+    "building_steel_frame",
+    "industrial_truss_shed",
+    "box_culvert",
+    "retaining_wall",
+    "water_tank",
+    "road_corridor",
+    "pipeline_corridor",
+    "custom_parametric",
+)
+
+
+ARCHETYPE_TO_PROJECT_TYPE: dict[str, str] = {
+    "bridge_i_girder": "bridge",
+    "bridge_box_girder": "bridge",
+    "bridge_truss": "bridge",
+    "bridge_cable_stayed": "bridge",
+    "bridge_arch": "bridge",
+    "flyover_viaduct": "flyover",
+    "building_rcc_frame": "building",
+    "building_steel_frame": "building",
+    "industrial_truss_shed": "building",
+    "box_culvert": "culvert",
+    "retaining_wall": "retaining_wall",
+    "water_tank": "wastewater",
+    "road_corridor": "road",
+    "pipeline_corridor": "pipeline",
+    "custom_parametric": "bridge",
+}
+
+
+def map_archetype_to_project_type(archetype: str | None, fallback: str | None = None, *, has_alignment: bool = False) -> str:
+    if archetype == "custom_parametric":
+        if fallback and fallback not in ("unclassified", "", None):
+            return fallback
+        return "bridge" if has_alignment else "building"
+    if archetype and archetype in ARCHETYPE_TO_PROJECT_TYPE:
+        return ARCHETYPE_TO_PROJECT_TYPE[archetype]
+    if fallback and fallback not in ("unclassified", "", None):
+        return fallback
+    return "bridge" if has_alignment else "building"
+
+
+def infer_archetype_from_text(
+    prompt_notes: str = "",
+    *,
+    structure_type: str | None = None,
+    has_alignment: bool = False,
+) -> ArchetypeLiteral:
+    text = f"{structure_type or ''} {prompt_notes}".lower()
+    if any(k in text for k in ("footbridge", "pedestrian bridge", "skybridge", "canopy", "parking", "multi-level parking", "hybrid", "custom")):
+        if not any(k in text for k in ("office building", "apartment")) or any(k in text for k in ("footbridge", "parking", "hybrid", "canopy")):
+            return "custom_parametric"
+    if "box girder" in text or "box-girder" in text:
+        return "bridge_box_girder"
+    if "cable-stayed" in text or "cable stayed" in text:
+        return "bridge_cable_stayed"
+    if "arch bridge" in text or "tied arch" in text or ("arch" in text and "bridge" in text):
+        return "bridge_arch"
+    if "truss bridge" in text or ("truss" in text and "bridge" in text):
+        return "bridge_truss"
+    if "warehouse" in text or "industrial shed" in text or "factory shed" in text or "portal frame" in text or "truss shed" in text:
+        return "industrial_truss_shed"
+    if "steel building" in text or "steel frame building" in text or "steel office" in text:
+        return "building_steel_frame"
+    if "culvert" in text:
+        return "box_culvert"
+    if "retaining wall" in text or "retaining_wall" in text:
+        return "retaining_wall"
+    if "water tank" in text or "overhead tank" in text or "reservoir tank" in text or "wastewater" in text:
+        return "water_tank"
+    if "flyover" in text or "viaduct" in text or "interchange" in text:
+        return "flyover_viaduct"
+    if "bridge" in text:
+        return "bridge_i_girder"
+    if "pipeline" in text or "pipe" in text:
+        return "pipeline_corridor"
+    if "road" in text or "highway" in text or "railway" in text or "tunnel" in text:
+        return "road_corridor"
+    if "building" in text or "story" in text or "storey" in text or "floor" in text or "office" in text or "tower" in text:
+        return "building_rcc_frame"
+    if structure_type in ("bridge",):
+        return "bridge_i_girder"
+    if structure_type in ("flyover", "interchange"):
+        return "flyover_viaduct"
+    if structure_type in ("building", "substation", "solar_farm"):
+        return "building_rcc_frame"
+    if structure_type in ("road", "railway", "tunnel"):
+        return "road_corridor"
+    if structure_type == "pipeline":
+        return "pipeline_corridor"
+    return "bridge_i_girder" if has_alignment else "building_rcc_frame"
+
+
+def default_custom_modules_for_prompt(prompt_notes: str, length_m: float, width_m: float) -> list[CustomModuleSpec]:
+    text = (prompt_notes or "").lower()
+    if "footbridge" in text or "pedestrian" in text or "canopy" in text:
+        span_len = max(18.0, min(length_m, 120.0))
+        walk_w = max(3.0, min(width_m, 6.0))
+        return [
+            CustomModuleSpec(
+                module_id="footbridge-deck",
+                role="footbridge_deck",
+                name="Pedestrian steel-composite walkway deck",
+                length_m=span_len,
+                width_m=walk_w,
+                height_m=0.45,
+                elevation_m=5.5,
+                material="concrete",
+                notes="Main pedestrian span",
+            ),
+            CustomModuleSpec(
+                module_id="canopy-roof",
+                role="canopy_roof",
+                name="Curved steel canopy roof with glazing",
+                length_m=span_len,
+                width_m=walk_w + 0.8,
+                height_m=0.25,
+                elevation_m=8.6,
+                material="glazing",
+                notes="Weather-shield canopy ribs + skylight panels",
+            ),
+            CustomModuleSpec(
+                module_id="stair-approach-west",
+                role="stair_tower",
+                name="West access stair & ramp tower",
+                length_m=8.0,
+                width_m=walk_w + 1.2,
+                height_m=5.5,
+                elevation_m=0.0,
+                station_m=-span_len / 2 - 4.0,
+                material="steel",
+            ),
+            CustomModuleSpec(
+                module_id="stair-approach-east",
+                role="stair_tower",
+                name="East access stair & ramp tower",
+                length_m=8.0,
+                width_m=walk_w + 1.2,
+                height_m=5.5,
+                elevation_m=0.0,
+                station_m=span_len / 2 + 4.0,
+                material="steel",
+            ),
+        ]
+    if "parking" in text:
+        levels = 3
+        m = re.search(r"(\d+)\s*[-\s]?(?:level|story|storey|tier|floor)", text)
+        if m:
+            levels = max(2, min(12, int(m.group(1))))
+        deck_l = max(32.0, min(length_m, 90.0))
+        deck_w = max(22.0, min(width_m if width_m > 12 else 28.0, 60.0))
+        return [
+            CustomModuleSpec(
+                module_id="parking-deck-stack",
+                role="parking_deck",
+                name=f"{levels}-level post-tensioned parking deck stack",
+                length_m=deck_l,
+                width_m=deck_w,
+                height_m=3.1,
+                levels=levels,
+                material="concrete",
+                notes="Open-perimeter vehicular deck bays",
+            ),
+            CustomModuleSpec(
+                module_id="parking-helix-ramp",
+                role="ramp",
+                name="Circulation inter-floor ramp core",
+                length_m=18.0,
+                width_m=7.5,
+                height_m=levels * 3.1,
+                offset_y_m=deck_w / 2 + 4.0,
+                levels=levels,
+                material="concrete",
+            ),
+            CustomModuleSpec(
+                module_id="parking-stair-core",
+                role="stair_tower",
+                name="Vertical stair & lift core",
+                length_m=6.0,
+                width_m=6.0,
+                height_m=levels * 3.1 + 2.5,
+                station_m=-deck_l / 2 + 4.0,
+                offset_y_m=-deck_w / 2 + 4.0,
+                levels=levels,
+                material="concrete",
+            ),
+        ]
+    return [
+        CustomModuleSpec(
+            module_id="hybrid-primary-span",
+            role="truss_span" if "truss" in text else "portal_bay",
+            name="Primary hybrid superstructure module",
+            length_m=max(24.0, min(length_m, 140.0)),
+            width_m=max(6.0, min(width_m, 30.0)),
+            height_m=6.0,
+            elevation_m=5.5,
+            material="steel",
+            notes=prompt_notes[:140],
+        ),
+        CustomModuleSpec(
+            module_id="hybrid-retaining-west",
+            role="retaining_wall",
+            name="West reinforced earth retaining approach",
+            length_m=18.0,
+            width_m=max(6.0, min(width_m, 30.0)),
+            height_m=5.5,
+            station_m=-max(24.0, min(length_m, 140.0)) / 2 - 9.0,
+            material="concrete",
+        ),
+        CustomModuleSpec(
+            module_id="hybrid-foundation-pad",
+            role="foundation_pad",
+            name="Reinforced substructure bearing pad",
+            length_m=14.0,
+            width_m=max(8.0, min(width_m + 2.0, 32.0)),
+            height_m=1.6,
+            elevation_m=-1.6,
+            material="concrete",
+        ),
+    ]

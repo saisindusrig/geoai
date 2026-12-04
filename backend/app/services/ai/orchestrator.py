@@ -497,6 +497,10 @@ async def run_design_generation(
             jobs.ensure_not_cancelled(job_id)
             timer.start("database_save")
             _apply_scenario_name(scenario, project, params, mode)
+            if params.get("engineering_brief"):
+                design["engineering_brief"] = params["engineering_brief"]
+            if params.get("design_spec"):
+                design["design_spec"] = params["design_spec"]
             scenario.design_output_json = design
             scenario.assumptions_json = design["assumptions"]
             scenario.status = "preview"
@@ -600,10 +604,20 @@ async def run_design_generation(
             db.refresh(project)
             approved_for_scenario(db, project, scenario, job_id)
         _apply_scenario_name(scenario, project, params, mode)
+        if params.get("engineering_brief"):
+            design["engineering_brief"] = params["engineering_brief"]
+        if params.get("design_spec"):
+            design["design_spec"] = params["design_spec"]
         scenario.design_output_json = design
         scenario.assumptions_json = design["assumptions"]
         scenario.status = "completed"
         model_document = geometry_spec_to_document(project, scenario, spec)
+        if params.get("engineering_brief"):
+            model_document.setdefault("metadata", {})["engineering_brief"] = params["engineering_brief"]
+        if params.get("design_spec"):
+            model_document.setdefault("metadata", {})["design_spec"] = params["design_spec"]
+            model_document["metadata"]["archetype"] = params["design_spec"].get("archetype")
+            model_document["metadata"]["foundation_type"] = params["design_spec"].get("foundation_type")
         if approved_plan:
             model_document["origin"] = dict(approved_plan.context_json["origin"])
             # Numeric render origin is a local visual reference, never survey evidence.

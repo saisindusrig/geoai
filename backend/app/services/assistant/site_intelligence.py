@@ -144,12 +144,23 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
     if not geom:
         return {"ok": False, "reason": "Project has no site boundary, alignment, or center coordinates."}
 
-    buf_deg = max(0.001, min(0.02, float(buffer_m) / 111000.0))
-    bbox = spatial_analysis.bbox_with_buffer(geom, buffer_deg=buf_deg)
-    osm = _run_async(osm_overpass.fetch_osm_features(bbox))
+    degraded_reasons: list[str] = []
+    osm: dict[str, Any] = {"features": [], "mock": True}
+    try:
+        buf_deg = max(0.001, min(0.02, float(buffer_m) / 111000.0))
+        bbox = spatial_analysis.bbox_with_buffer(geom, buffer_deg=buf_deg)
+        osm = _run_async(osm_overpass.fetch_osm_features(bbox))
+    except Exception as exc:
+        degraded_reasons.append(f"OSM lookup unavailable ({str(exc)[:100]})")
+
     features = osm.get("features") or []
     classified = _classify_features(geom, features)
-    terr = _terrain_summary(project, geom)
+
+    try:
+        terr = _terrain_summary(project, geom)
+    except Exception as exc:
+        degraded_reasons.append(f"Elevation lookup unavailable ({str(exc)[:100]})")
+        terr = {"available": False, "provider": "NONE", "assumed": True}
 
     crossings = classified["crossings"]
     recs: list[str] = []
@@ -163,10 +174,14 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
         recs.append("Existing building footprint intersects site: review setback, realignment, or site clearance before construction.")
     if terr.get("available"):
         recs.append(terr["levelingAdvice"])
+    elif degraded_reasons:
+        recs.append("External terrain/OSM lookup timed out or was rate-limited; using safe conceptual site metrics fallback.")
 
     return {
         "ok": True,
-        "osmSource": "mock" if osm.get("mock") else "overpass",
+        "osmSource": "fallback" if degraded_reasons else ("mock" if osm.get("mock") else "overpass"),
+        "degraded": bool(degraded_reasons),
+        "fallbackReason": "; ".join(degraded_reasons) if degraded_reasons else None,
         "bufferM": buffer_m,
         "crossings": crossings,
         "nearbyFeatureCounts": classified["nearbyCounts"],
@@ -227,4 +242,77 @@ def plan_earthworks(
         "estimatedFillM3": round(fill_m3, 1),
         "netEarthworksM3": round(cut_m3 - fill_m3, 1),
         "notes": notes,
+    }
+
+
+def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
+    """Synthesize actionable engineering constraints (clearances, avoid stations, earthworks, bias) with graceful fallback."""
+    alignment = getattr(project, "alignment_geojson", None)
+    boundary = getattr(project, "boundary_geojson", None)
+    alignment_length_m = round(spatial_analysis.line_length_m(alignment), 1) if isinstance(alignment, dict) and alignment.get("type") == "LineString" else None
+    boundary_area_sqm = round(spatial_analysis.polygon_metrics(boundary)["area_sqm"], 1) if isinstance(boundary, dict) and boundary.get("type") == "Polygon" else None
+
+    try:
+        site_info = analyze_site(project, buffer_m=buffer_m)
+    except Exception as exc:
+        site_info = {
+            "ok": False,
+            "degraded": True,
+            "fallbackReason": f"Site intelligence fallback ({str(exc)[:100]})",
+            "crossings": {"waterways": [], "roads": [], "railways": [], "buildings": [], "other": []},
+            "terrainProfile": {"available": False, "gradeClass": "flat", "reliefM": 0.0, "slopePct": None},
+            "recommendations": ["Using geometric site fallback; verify crossings and ground levels manually."],
+        }
+
+    crossings = site_info.get("crossings") or {"waterways": [], "roads": [], "railways": [], "buildings": [], "other": []}
+    terr = site_info.get("terrainProfile") or {}
+    avoid_stations: list[dict[str, Any]] = []
+    min_clearance = 0.0
+    for kind, hw, req_clr in (("waterways", 14.0, 8.0), ("railways", 12.0, 7.0), ("roads", 9.0, 5.5)):
+        items = crossings.get(kind) or []
+        if items:
+            min_clearance = max(min_clearance, req_clr)
+        for item in items:
+            st = item.get("crossingStationM")
+            if st is not None:
+                avoid_stations.append({
+                    "station_m": float(st),
+                    "half_width_m": hw,
+                    "kind": kind,
+                    "name": item.get("name") or kind,
+                    "required_clearance_m": req_clr,
+                })
+
+    max_fill_m = 0.0
+    earthwork_strategy = "Standard localized foundation pad grading."
+    if terr.get("available"):
+        try:
+            ew = plan_earthworks(project)
+            if ew.get("ok"):
+                max_fill_m = float(ew.get("maxFillHeightM") or 0.0)
+                earthwork_strategy = (ew.get("notes") or [earthwork_strategy])[-1]
+        except Exception:
+            pass
+    elif terr.get("levelingAdvice"):
+        earthwork_strategy = str(terr["levelingAdvice"])
+
+    return {
+        "ok": True,
+        "degraded": bool(site_info.get("degraded", not site_info.get("ok", True))),
+        "fallbackReason": site_info.get("fallbackReason"),
+        "alignmentLengthM": alignment_length_m,
+        "boundaryAreaSqm": boundary_area_sqm,
+        "crossings": crossings,
+        "avoidStations": avoid_stations,
+        "hasWaterwayCrossing": bool(crossings.get("waterways")),
+        "hasRoadCrossing": bool(crossings.get("roads")),
+        "hasRailwayCrossing": bool(crossings.get("railways")),
+        "hasBuildingConflict": bool(crossings.get("buildings")),
+        "recommendedMinClearanceM": min_clearance,
+        "reliefM": float(terr.get("reliefM") or 0.0),
+        "slopePct": terr.get("slopePct"),
+        "gradeClass": str(terr.get("gradeClass") or "flat"),
+        "maxFillHeightM": max_fill_m,
+        "earthworkStrategy": earthwork_strategy,
+        "recommendations": list(site_info.get("recommendations") or []),
     }

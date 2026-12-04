@@ -1,12 +1,13 @@
 """Strict allowlisted adapters. No arbitrary URL, code, file write or solver tool."""
 import copy
-from typing import Literal
+from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from app.api.routes.projects import get_owned_project
 from app.db.models import Project, ModelRevision
 from app.services.assistant.engineering_guidance import saved_context
 from app.services.design.opensees_benchmark import digest
+from app.services.design.universal_spec import ArchetypeLiteral, FoundationLiteral, UniversalStructuralSpec
 
 
 class Strict(BaseModel):
@@ -27,18 +28,60 @@ class Transform(Strict):
     position: list[float] = Field(min_length=3, max_length=3)
 
 
+StructureTypeLiteral = Literal[
+    "bridge", "flyover", "interchange", "road", "railway", "tunnel",
+    "pipeline", "culvert", "retaining_wall", "building", "dam",
+    "wastewater", "substation", "solar_farm",
+]
+
+
+class PrepareDesignBrief(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    structure_type: StructureTypeLiteral | None = None
+    archetype: ArchetypeLiteral | None = None
+    foundation_type: FoundationLiteral | None = None
+    superstructure_system: str | None = Field(default=None, max_length=120)
+    roof_or_deck_type: str | None = Field(default=None, max_length=120)
+    deck_width_m: float | None = Field(default=None, ge=2, le=100)
+    clearance_m: float | None = Field(default=None, ge=0, le=120)
+    pier_spacing_m: float | None = Field(default=None, ge=4, le=400)
+    girder_count: int | None = Field(default=None, ge=1, le=16)
+    floors: int | None = Field(default=None, ge=1, le=60)
+    span_count: int | None = Field(default=None, ge=1, le=80)
+    building_width_m: float | None = Field(default=None, ge=4, le=500)
+    building_depth_m: float | None = Field(default=None, ge=4, le=500)
+    bay_spacing_m: float | None = Field(default=None, ge=2, le=30)
+    floor_height_m: float | None = Field(default=None, ge=2.2, le=12)
+    include_rebar_detail: bool = True
+    include_lighting: bool = True
+    prompt_notes: str = Field(default="", max_length=800)
+    custom_modules: list[dict[str, Any]] | None = None
+
+
 class GenerateDesign(Strict):
     project_id: int | None = Field(default=None, gt=0)
-    structure_type: Literal["bridge", "flyover", "road", "pipeline", "building", "dam"] | None = None
+    structure_type: StructureTypeLiteral | None = None
+    archetype: ArchetypeLiteral | None = None
+    foundation_type: FoundationLiteral | None = None
+    superstructure_system: str | None = Field(default=None, max_length=120)
+    roof_or_deck_type: str | None = Field(default=None, max_length=120)
     scenario_name: str = Field(default="AI 3D Concept", min_length=1, max_length=120)
-    deck_width_m: float | None = Field(default=None, ge=4, le=40)
-    clearance_m: float | None = Field(default=None, ge=2, le=40)
-    pier_spacing_m: float | None = Field(default=None, ge=10, le=120)
-    girder_count: int | None = Field(default=None, ge=2, le=8)
+    deck_width_m: float | None = Field(default=None, ge=2, le=100)
+    clearance_m: float | None = Field(default=None, ge=0, le=120)
+    pier_spacing_m: float | None = Field(default=None, ge=4, le=400)
+    girder_count: int | None = Field(default=None, ge=1, le=16)
     floors: int | None = Field(default=None, ge=1, le=60)
+    span_count: int | None = Field(default=None, ge=1, le=80)
+    building_width_m: float | None = Field(default=None, ge=4, le=500)
+    building_depth_m: float | None = Field(default=None, ge=4, le=500)
+    bay_spacing_m: float | None = Field(default=None, ge=2, le=30)
+    floor_height_m: float | None = Field(default=None, ge=2.2, le=12)
+    include_rebar_detail: bool = True
     include_lighting: bool = True
     avoid_crossing_stations: bool = True
-    prompt_notes: str = Field(default="", max_length=500)
+    prompt_notes: str = Field(default="", max_length=800)
+    custom_modules: list[dict[str, Any]] | None = None
+    design_spec: dict[str, Any] | None = None
 
 
 class InspectModel(Strict):
@@ -48,16 +91,28 @@ class InspectModel(Strict):
 class EditModel(Strict):
     project_id: int | None = Field(default=None, gt=0)
     action: Literal["fix_issues", "update_parameters", "edit_component"] = "fix_issues"
-    deck_width_m: float | None = Field(default=None, ge=4, le=40)
-    clearance_m: float | None = Field(default=None, ge=2, le=40)
-    pier_spacing_m: float | None = Field(default=None, ge=10, le=120)
-    girder_count: int | None = Field(default=None, ge=2, le=8)
+    archetype: ArchetypeLiteral | None = None
+    foundation_type: FoundationLiteral | None = None
+    superstructure_system: str | None = Field(default=None, max_length=120)
+    roof_or_deck_type: str | None = Field(default=None, max_length=120)
+    deck_width_m: float | None = Field(default=None, ge=2, le=100)
+    clearance_m: float | None = Field(default=None, ge=0, le=120)
+    pier_spacing_m: float | None = Field(default=None, ge=4, le=400)
+    girder_count: int | None = Field(default=None, ge=1, le=16)
     floors: int | None = Field(default=None, ge=1, le=60)
+    span_count: int | None = Field(default=None, ge=1, le=80)
+    building_width_m: float | None = Field(default=None, ge=4, le=500)
+    building_depth_m: float | None = Field(default=None, ge=4, le=500)
+    bay_spacing_m: float | None = Field(default=None, ge=2, le=30)
+    floor_height_m: float | None = Field(default=None, ge=2.2, le=12)
+    include_rebar_detail: bool | None = None
     include_lighting: bool | None = None
     component_id: str | None = Field(default=None, min_length=1, max_length=255)
     position: list[float] | None = Field(default=None, min_length=3, max_length=3)
     size: list[float] | None = Field(default=None, min_length=3, max_length=3)
-    fix_summary: str = Field(default="", max_length=500)
+    fix_summary: str = Field(default="", max_length=800)
+    custom_modules: list[dict[str, Any]] | None = None
+    design_spec: dict[str, Any] | None = None
 
 
 class AnalyzeSiteContext(Strict):
@@ -81,9 +136,10 @@ REGISTRY = {
     'prepare_position_preview': (Transform, 'Prepare a visual position preview for one selected editable component, in East/North/Up metres. Does not apply or save. User must review Preview, Apply, then Save model in the existing editor.'),
     'analyze_site_context': (AnalyzeSiteContext, 'Analyze the project site before generating a 3D model: detects intersecting rivers/waterways, roads, railways, and buildings from OSM, samples ground elevation profile along the site, and provides terrain slope and earth-surface leveling recommendations.'),
     'plan_earthworks_grading': (PlanEarthworksGrading, 'Compute a conceptual earth-surface cut/fill leveling plan (balanced target elevation, estimated cut/fill m3, max cut/fill depth, and retaining wall/drainage notes) for site preparation before civil work.'),
-    'generate_3d_model': (GenerateDesign, 'Generate a 3D infrastructure model (bridge, flyover, road, pipeline, building, or dam) for the owned project using its saved site boundary/alignment and start the background generation job. Tell the user generation has started and the 3D workspace will load the model when complete.'),
-    'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, structural completeness (girders, piers, caps, abutments, bearings, railings), and detect geometric/alignment issues.'),
-    'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters (deck_width_m, clearance_m, pier_spacing_m, girder_count, include_lighting), or edit a specific component position/size directly.'),
+    'prepare_design_brief': (PrepareDesignBrief, 'Synthesize site constraints and produce a Think-First Preliminary Engineering Design Brief + UniversalStructuralSpec (system choice, load path, foundation type, preliminary member sizing, and multi-layer plan) before generating 3D geometry.'),
+    'generate_3d_model': (GenerateDesign, 'Generate a Think-First multi-layer 3D structural model (bridges, buildings, industrial truss sheds, culverts, retaining walls, tanks, roads, pipelines, or custom_parametric multi-module assemblies) with an embedded Preliminary Engineering Design Brief and UniversalStructuralSpec saved into the scenario & model revision.'),
+    'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, embedded Engineering Design Brief, structural completeness, and detect geometric/alignment issues.'),
+    'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters or archetype/foundation/superstructure system, or edit a specific component position/size directly.'),
 }
 
 
@@ -186,46 +242,126 @@ def execute(name, arguments, db, owner, request):
             project={'revisionId':target_revision.id if target_revision else None,'selected':[]}
         suffix = {'editor':'workspace','inspect':'workspace','cad':'workspace','analysis':'workspace','results':'workspace','quantities':'estimate','exports':'report'}[dest]
         return {'kind':'navigation','href':f'/projects/{target_id}/{suffix}', 'destination':dest,'projectId':target_id,'revisionId':project['revisionId'],'componentIds':[c['id'] for c in project['selected']], 'executed':False}
-    if name == 'generate_3d_model':
-        from app.core.project_catalog import asset_supports_generation
-        from app.db.models import DesignScenario
-        from app.services import jobs
+    if name == 'prepare_design_brief':
+        from app.services.assistant.site_intelligence import synthesize_site_constraints
+        from app.services.design.engineering_brief import build_engineering_brief
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
         p = get_owned_project(target_id, db, owner)
+        site_constraints = synthesize_site_constraints(p)
+        overrides = {
+            k: v
+            for k, v in {
+                'deck_width_m': args.deck_width_m,
+                'width_m': args.building_width_m,
+                'depth_m': args.building_depth_m,
+                'clearance_m': args.clearance_m,
+                'pier_spacing_m': args.pier_spacing_m,
+                'girder_count': args.girder_count,
+                'floors': args.floors,
+                'span_count': args.span_count,
+                'bay_spacing_m': args.bay_spacing_m,
+                'floor_height_m': args.floor_height_m,
+                'include_rebar_detail': args.include_rebar_detail,
+                'include_lighting': args.include_lighting,
+            }.items()
+            if v is not None
+        }
+        brief = build_engineering_brief(
+            p,
+            site_constraints=site_constraints,
+            prompt_notes=args.prompt_notes,
+            structure_type=args.structure_type,
+            archetype=args.archetype,
+            foundation_type=args.foundation_type,
+            superstructure_system=args.superstructure_system,
+            roof_or_deck_type=args.roof_or_deck_type,
+            overrides=overrides,
+            custom_modules=args.custom_modules,
+        )
+        return brief.model_dump()
+    if name == 'generate_3d_model':
+        from app.core.project_catalog import asset_supports_generation
+        from app.db.models import DesignScenario
+        from app.services import jobs
+        from app.services.assistant.site_intelligence import synthesize_site_constraints
+        from app.services.design.engineering_brief import build_engineering_brief
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        site_constraints = synthesize_site_constraints(p)
+        overrides: dict[str, Any] = {
+            k: v
+            for k, v in {
+                'deck_width_m': args.deck_width_m,
+                'width_m': args.building_width_m,
+                'depth_m': args.building_depth_m,
+                'clearance_m': args.clearance_m,
+                'pier_spacing_m': args.pier_spacing_m,
+                'girder_count': args.girder_count,
+                'floors': args.floors,
+                'span_count': args.span_count,
+                'bay_spacing_m': args.bay_spacing_m,
+                'floor_height_m': args.floor_height_m,
+                'include_rebar_detail': args.include_rebar_detail,
+                'include_lighting': args.include_lighting,
+            }.items()
+            if v is not None
+        }
+        brief = build_engineering_brief(
+            p,
+            site_constraints=site_constraints,
+            prompt_notes=args.prompt_notes,
+            structure_type=args.structure_type,
+            archetype=args.archetype,
+            foundation_type=args.foundation_type,
+            superstructure_system=args.superstructure_system,
+            roof_or_deck_type=args.roof_or_deck_type,
+            overrides=overrides,
+            custom_modules=args.custom_modules,
+        )
+        spec = brief.design_spec
+        if args.design_spec:
+            merged_spec = spec.model_dump()
+            merged_spec.update({k: v for k, v in args.design_spec.items() if v is not None})
+            spec = UniversalStructuralSpec.model_validate(merged_spec)
         if args.structure_type:
             p.project_type = args.structure_type
+        elif spec.project_type and (p.project_type in ('unclassified', '', None) or args.archetype):
+            p.project_type = spec.project_type
         elif p.project_type in ('unclassified', '', None):
             p.project_type = 'bridge' if p.alignment_geojson else 'building'
         if not asset_supports_generation(p.project_type):
             raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
-        params = {'generation_mode': 'high_detail', 'assistant_prompt': args.prompt_notes, 'include_lighting': args.include_lighting}
-        if args.deck_width_m is not None:
-            params['deck_width_m'] = args.deck_width_m
-        if args.clearance_m is not None:
-            params['clearance_m'] = args.clearance_m
-        if args.pier_spacing_m is not None:
-            params['pier_spacing_m'] = args.pier_spacing_m
-        if args.girder_count is not None:
-            params['girder_count'] = args.girder_count
-        if getattr(args, 'floors', None) is not None:
-            params['floors'] = args.floors
-        avoid_stations: list[dict] = []
-        if args.avoid_crossing_stations and p.project_type in ('bridge', 'flyover') and p.alignment_geojson:
-            try:
-                from app.services.assistant.site_intelligence import analyze_site
-                site_info = analyze_site(p)
-                crossings = site_info.get('crossings') or {}
-                for kind, hw in (('waterways', 12.0), ('railways', 10.0), ('roads', 8.0)):
-                    for item in crossings.get(kind) or []:
-                        st = item.get('crossingStationM')
-                        if st is not None:
-                            avoid_stations.append({'station_m': float(st), 'half_width_m': hw, 'kind': kind, 'name': item.get('name') or kind})
-                if avoid_stations:
-                    params['avoid_stations'] = avoid_stations
-            except Exception:
-                pass
+        brief_summary = brief.model_dump(exclude={'design_spec'})
+        avoid_stations = list(site_constraints.get('avoidStations') or []) if args.avoid_crossing_stations else []
+        params = {
+            'generation_mode': 'high_detail',
+            'assistant_prompt': args.prompt_notes,
+            'include_lighting': spec.layers.include_lighting,
+            'include_rebar_detail': spec.layers.include_rebar_detail,
+            'archetype': spec.archetype,
+            'foundation_type': spec.foundation_type,
+            'superstructure_system': spec.superstructure_system,
+            'roof_or_deck_type': spec.roof_or_deck_type,
+            'deck_width_m': spec.dimensions.width_m,
+            'width_m': spec.dimensions.width_m,
+            'depth_m': spec.dimensions.depth_m,
+            'builtup_area_sqm': round(spec.dimensions.width_m * spec.dimensions.depth_m, 1),
+            'clearance_m': spec.dimensions.clearance_m,
+            'pier_spacing_m': spec.dimensions.span_length_m,
+            'span_count': spec.dimensions.span_count,
+            'girder_count': spec.dimensions.girder_count,
+            'floors': spec.dimensions.floors,
+            'floor_height_m': spec.dimensions.floor_height_m,
+            'foundation_depth_m_assumed': spec.dimensions.foundation_depth_m,
+            'design_spec': spec.model_dump(),
+            'engineering_brief': brief_summary,
+        }
+        if avoid_stations:
+            params['avoid_stations'] = avoid_stations
         scenario = DesignScenario(
             project_id=p.id,
             name=args.scenario_name,
@@ -247,10 +383,14 @@ def execute(name, arguments, db, owner, request):
             'scenarioId': scenario.id,
             'jobId': job_id,
             'structureType': p.project_type,
+            'archetype': spec.archetype,
+            'foundationType': spec.foundation_type,
+            'superstructureSystem': spec.superstructure_system,
             'status': 'queued',
             'hasBoundary': p.boundary_geojson is not None,
             'hasAlignment': p.alignment_geojson is not None,
             'avoidStations': avoid_stations,
+            'engineeringBrief': brief_summary,
         }
     if name == 'inspect_3d_model':
         from app.db.models import DesignScenario
@@ -286,6 +426,10 @@ def execute(name, arguments, db, owner, request):
             if layers.get('pier_caps', 0) == 0 and layers.get('piers', 0) > 0:
                 issues.append('Missing pier caps.')
         scen = db.get(DesignScenario, rev.design_scenario_id) if rev.design_scenario_id else None
+        meta = rev.document_json.get('metadata') or {}
+        scen_params = (scen.input_parameters_json if scen else {}) or {}
+        brief = meta.get('engineering_brief') or scen_params.get('engineering_brief')
+        spec_meta = meta.get('design_spec') or scen_params.get('design_spec')
         return {
             'projectId': p.id,
             'projectType': p.project_type,
@@ -296,7 +440,10 @@ def execute(name, arguments, db, owner, request):
             'componentCount': len(comps),
             'layers': layers,
             'boundingBox': {'min': [round(v, 2) for v in min_pt], 'max': [round(v, 2) for v in max_pt]} if comps else None,
-            'currentParameters': (scen.input_parameters_json if scen else {}) or {},
+            'currentParameters': scen_params,
+            'archetype': meta.get('archetype') or (spec_meta or {}).get('archetype'),
+            'hasEngineeringBrief': bool(brief),
+            'engineeringBrief': brief,
             'siteMetrics': _site_metrics(p),
             'issues': issues,
         }
@@ -355,27 +502,75 @@ def execute(name, arguments, db, owner, request):
                 'revisionNumber': new_rev.revision_number,
                 'editedComponent': args.component_id,
             }
+        from app.services.assistant.site_intelligence import synthesize_site_constraints
+        from app.services.design.engineering_brief import build_engineering_brief
         prev_scen = db.get(DesignScenario, rev.design_scenario_id) if (rev and rev.design_scenario_id) else None
         params = dict((prev_scen.input_parameters_json if prev_scen else {}) or {})
         params['generation_mode'] = 'high_detail'
         if args.fix_summary:
             params['assistant_prompt'] = args.fix_summary
-        if args.deck_width_m is not None:
-            params['deck_width_m'] = args.deck_width_m
-        if args.clearance_m is not None:
-            params['clearance_m'] = args.clearance_m
-        if args.pier_spacing_m is not None:
-            params['pier_spacing_m'] = args.pier_spacing_m
-        if args.girder_count is not None:
-            params['girder_count'] = args.girder_count
-        if getattr(args, 'floors', None) is not None:
-            params['floors'] = args.floors
-        if args.include_lighting is not None:
-            params['include_lighting'] = args.include_lighting
+        overrides: dict[str, Any] = {
+            k: v
+            for k, v in {
+                'deck_width_m': args.deck_width_m if args.deck_width_m is not None else params.get('deck_width_m'),
+                'width_m': args.building_width_m if args.building_width_m is not None else params.get('width_m'),
+                'depth_m': args.building_depth_m if args.building_depth_m is not None else params.get('depth_m'),
+                'clearance_m': args.clearance_m if args.clearance_m is not None else params.get('clearance_m'),
+                'pier_spacing_m': args.pier_spacing_m if args.pier_spacing_m is not None else params.get('pier_spacing_m'),
+                'girder_count': args.girder_count if args.girder_count is not None else params.get('girder_count'),
+                'floors': getattr(args, 'floors', None) if getattr(args, 'floors', None) is not None else params.get('floors'),
+                'span_count': args.span_count if args.span_count is not None else params.get('span_count'),
+                'bay_spacing_m': args.bay_spacing_m if args.bay_spacing_m is not None else params.get('bay_spacing_m'),
+                'floor_height_m': args.floor_height_m if args.floor_height_m is not None else params.get('floor_height_m'),
+                'include_rebar_detail': args.include_rebar_detail if args.include_rebar_detail is not None else params.get('include_rebar_detail'),
+                'include_lighting': args.include_lighting if args.include_lighting is not None else params.get('include_lighting'),
+            }.items()
+            if v is not None
+        }
+        site_constraints = synthesize_site_constraints(p)
+        brief = build_engineering_brief(
+            p,
+            site_constraints=site_constraints,
+            prompt_notes=args.fix_summary or str(params.get('assistant_prompt') or ''),
+            structure_type=p.project_type if p.project_type not in ('unclassified', '', None) else None,
+            archetype=args.archetype or params.get('archetype'),
+            foundation_type=args.foundation_type or params.get('foundation_type'),
+            superstructure_system=args.superstructure_system or params.get('superstructure_system'),
+            roof_or_deck_type=args.roof_or_deck_type or params.get('roof_or_deck_type'),
+            overrides=overrides,
+            custom_modules=args.custom_modules,
+        )
+        spec = brief.design_spec
+        if args.design_spec:
+            merged_spec = spec.model_dump()
+            merged_spec.update({k: v for k, v in args.design_spec.items() if v is not None})
+            spec = UniversalStructuralSpec.model_validate(merged_spec)
         if p.project_type in ('unclassified', '', None):
-            p.project_type = 'bridge' if p.alignment_geojson else 'building'
+            p.project_type = spec.project_type
         if not asset_supports_generation(p.project_type):
             raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
+        brief_summary = brief.model_dump(exclude={'design_spec'})
+        params.update({
+            'archetype': spec.archetype,
+            'foundation_type': spec.foundation_type,
+            'superstructure_system': spec.superstructure_system,
+            'roof_or_deck_type': spec.roof_or_deck_type,
+            'deck_width_m': spec.dimensions.width_m,
+            'width_m': spec.dimensions.width_m,
+            'depth_m': spec.dimensions.depth_m,
+            'builtup_area_sqm': round(spec.dimensions.width_m * spec.dimensions.depth_m, 1),
+            'clearance_m': spec.dimensions.clearance_m,
+            'pier_spacing_m': spec.dimensions.span_length_m,
+            'span_count': spec.dimensions.span_count,
+            'girder_count': spec.dimensions.girder_count,
+            'floors': spec.dimensions.floors,
+            'floor_height_m': spec.dimensions.floor_height_m,
+            'foundation_depth_m_assumed': spec.dimensions.foundation_depth_m,
+            'include_rebar_detail': spec.layers.include_rebar_detail,
+            'include_lighting': spec.layers.include_lighting,
+            'design_spec': spec.model_dump(),
+            'engineering_brief': brief_summary,
+        })
         scenario = DesignScenario(
             project_id=p.id,
             name='AI 3D Fix & Refinement',
@@ -397,8 +592,11 @@ def execute(name, arguments, db, owner, request):
             'scenarioId': scenario.id,
             'jobId': job_id,
             'structureType': p.project_type,
+            'archetype': spec.archetype,
+            'foundationType': spec.foundation_type,
             'status': 'queued',
-            'appliedParameters': {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'include_lighting') if k in params},
+            'appliedParameters': {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'floors', 'foundation_type', 'archetype', 'include_lighting') if k in params},
+            'engineeringBrief': brief_summary,
         }
     if project is None or project['stale'] or request.dirty or request.revision_id != project['revisionId']:
         raise ValueError('A current saved editor revision is required for previews')
