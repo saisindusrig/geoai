@@ -7,6 +7,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -144,12 +145,18 @@ function EstimateContent({projectId}:{projectId:number}) {
 
   const materialChart = useMemo(() => {
     if (!estimate) return [];
-    return [
-      { name: "Cement", value: estimate.cement_bags, unit: "bags" },
-      { name: "Steel", value: estimate.steel_kg / 1000, unit: "t" },
-      { name: "Concrete", value: estimate.concrete_m3, unit: "m³" },
-      { name: "Excavation", value: estimate.excavation_m3, unit: "m³" },
+    const entries = [
+      { name: "Cement (bags)", label: "Cement", raw: estimate.cement_bags, unit: "bags" },
+      { name: "Steel (kg)", label: "Steel", raw: estimate.steel_kg, unit: "kg" },
+      { name: "Concrete (m³)", label: "Concrete", raw: estimate.concrete_m3, unit: "m³" },
+      { name: "Excavation (m³)", label: "Excavation", raw: estimate.excavation_m3, unit: "m³" },
     ];
+    const maxLog = Math.max(...entries.map((entry) => Math.log10(Math.max(0, entry.raw) + 1)), 1);
+    return entries.map((entry) => ({
+      ...entry,
+      scaled: entry.raw > 0 ? Math.max(14, Math.round((Math.log10(entry.raw + 1) / maxLog) * 100)) : 0,
+      display: `${entry.raw.toLocaleString("en-IN")} ${entry.unit}`,
+    }));
   }, [estimate]);
 
   const updateItem = (i: number, field: "quantity" | "rate", value: number) => {
@@ -267,20 +274,25 @@ function EstimateContent({projectId}:{projectId:number}) {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">
-            <ChartCard title="Material quantities" subtitle="Preliminary takeoff by material type">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={materialChart} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+            <ChartCard
+              title="Material quantities"
+              subtitle="Preliminary takeoff by material (log-scaled bar heights; exact quantities & units shown)"
+            >
+              <ResponsiveContainer width="100%" height={224}>
+                <BarChart data={materialChart} margin={{ top: 24, right: 12, left: 12, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} vertical={false} />
                   <XAxis dataKey="name" tick={{ fontSize: 10, fill: CHART.tick }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: CHART.tick }} axisLine={false} tickLine={false} />
+                  <YAxis domain={[0, 120]} hide />
                   <Tooltip
                     contentStyle={CHART.tooltip}
-                    formatter={(v, _n, p) => {
-                      const unit = (p?.payload as { unit?: string })?.unit ?? "";
-                      return [`${Number(v).toLocaleString("en-IN")} ${unit}`, "Qty"];
+                    formatter={(_v, _n, p) => {
+                      const payload = p?.payload as { display?: string; label?: string } | undefined;
+                      return [payload?.display ?? "0", payload?.label ?? "Qty"];
                     }}
                   />
-                  <Bar dataKey="value" fill={CHART.accent} radius={[6, 6, 0, 0]} maxBarSize={48} />
+                  <Bar dataKey="scaled" fill={CHART.accent} radius={[6, 6, 0, 0]} maxBarSize={52}>
+                    <LabelList dataKey="display" position="top" fontSize={10} fill={CHART.tick} />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>

@@ -95,3 +95,28 @@ it("frames the selection and fits the project when nothing is selected", () => {
   fireEvent.click(screen.getByRole("button", { name: "Fit project" }));
   expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: "geoai:fit-project" }));
 });
+
+it("adds descriptive title tooltips to all 15 left-toolbar buttons and contextualizes by workflow phase", () => {
+  const editor = makeEditor();
+  const view = render(<WorkspaceToolRail editor={editor} />);
+  const buttons = screen.getByLabelText("Workspace tools").querySelectorAll("button");
+  expect(buttons).toHaveLength(15);
+  for (const btn of buttons) {
+    expect(btn.getAttribute("title")).toBeTruthy();
+    expect(btn.getAttribute("aria-label")).toBeTruthy();
+  }
+
+  view.rerender(<WorkspaceToolRail editor={editor} workflowPhase="site" />);
+  expect(screen.getByRole("button", { name: "Draw alignment" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Move selection" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Draw alignment" }));
+  expect(screen.getByLabelText("Drawing tool options").className).toContain("top-0");
+  expect(screen.getByLabelText("Drawing tool options").className).toContain("left-[88px]");
+
+  view.rerender(<WorkspaceToolRail editor={editor} workflowPhase="model" />);
+  expect(screen.getByRole("button", { name: "Move selection" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Draw alignment" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "All tools" }));
+  expect(screen.getByRole("button", { name: "Draw alignment" })).toBeInTheDocument();
+});

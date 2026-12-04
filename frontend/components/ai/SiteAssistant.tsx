@@ -10,7 +10,7 @@ import { AssistantRequestError, sendAssistant, type AssistantAvailability, type 
 import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/lib/workspace-assistant";
 import AssistantMarkdown from "./AssistantMarkdown";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
-import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, toolLabels } from "@/lib/assistant-presentation";
+import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
 
 const FLASH = "zai-org/GLM-5.3-Flash";
@@ -289,7 +289,7 @@ export default function SiteAssistant() {
     const primitive=receipt&&isPrimitive(receipt),state=receipt?primitiveStates[receipt.actionId]:undefined;
     const activePreview=state?.phase==='preview_pending'&&currentPrimitive?.actionId===state.actionId&&receipt?.projectId===projectId&&receipt?.revisionId===editorContext.revision_id;
     return <div key={key} className="assistant-action">
-      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `3D model updated (revision ${result.revisionNumber ?? ""})` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : toolLabels[event.name || ""] || "Checked requested information"}</p>
+      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `${event.name === "edit_3d_model" ? "Edited 3D model" : "3D model updated"}${result.revisionNumber ? ` (revision ${result.revisionNumber})` : ""}` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : formatToolBadgeLabel(event.name)}</p>
       {result?.kind === "design_generation" && result.projectId && path !== `/projects/${result.projectId}/workspace` && <button className="assistant-secondary" onClick={() => router.push(`/projects/${result.projectId}/workspace`)}>Open 3D workspace</button>}
       {primitive&&<p className="text-xs text-muted-foreground">{activePreview?'Apply is available only in the current editor review after rendering.':'History is evidence of an earlier proposal; it cannot apply or save geometry.'}</p>}
       {event.error && <p>{event.error}</p>}

@@ -11,14 +11,17 @@ export default function Toaster() {
   if (!toasts.length) return null;
 
   return (
-    <div className="fixed bottom-20 md:bottom-6 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+    <div
+      aria-label="Notifications"
+      className="fixed top-16 left-1/2 -translate-x-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-md flex-col gap-2 pointer-events-none"
+    >
       {toasts.map((t) => (
         <div
           key={t.id}
           role={t.variant === "error" ? "alert" : "status"}
           aria-atomic="true"
           className={cn(
-            "pointer-events-auto panel-glass border px-4 py-3 shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200",
+            "pointer-events-auto panel-glass rounded-xl border px-4 py-3 shadow-lg animate-in fade-in slide-in-from-top-2 duration-200",
             t.variant === "success" && "border-success/30",
             t.variant === "error" && "border-destructive/30",
             t.variant === "loading" && "border-primary/30",

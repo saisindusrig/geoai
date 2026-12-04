@@ -21,7 +21,7 @@ export const useToastStore = create<ToastState>((set) => ({
   toasts: [],
   push: (toast) => {
     const id = crypto.randomUUID();
-    set((s) => ({ toasts: [...s.toasts.slice(-4), { ...toast, id }] }));
+    set((s) => ({ toasts: [...s.toasts.slice(-2), { ...toast, id }] }));
     if (toast.variant !== "loading") {
       setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));

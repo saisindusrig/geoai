@@ -17,9 +17,38 @@ export function activityLabel(busy: boolean, events: AssistantEvent[]) {
   return "Thinking";
 }
 export const toolLabels: Record<string,string> = {
-  list_components:"Listed saved components",read_component_properties:"Read saved object properties",list_saved_results:"Checked available saved results",read_saved_result:"Read the exact saved result and load case",read_context:"Checked saved project evidence", list_projects:"Listed your projects", read_quantities:"Checked saved quantities",
-  read_capabilities:"Checked available analysis methods", read_diagnostics:"Checked diagnostics",
+  list_components:"Listed saved components",
+  read_component_properties:"Read saved object properties",
+  list_saved_results:"Checked available saved results",
+  read_saved_result:"Read the exact saved result and load case",
+  read_context:"Checked saved project evidence",
+  list_projects:"Listed your projects",
+  read_quantities:"Checked saved quantities",
+  read_capabilities:"Checked available analysis methods",
+  read_diagnostics:"Checked diagnostics",
+  analyze_site_context:"Analyzed site crossings & terrain",
+  plan_earthworks_grading:"Planned earthworks grading",
+  generate_3d_model:"Generated 3D model",
+  edit_3d_model:"Edited 3D model",
+  inspect_3d_model:"Inspected 3D model",
+  prepare_position_preview:"Prepared position preview",
+  prepare_beam_preview:"Prepared conceptual beam preview",
+  prepare_primitive_preview:"Prepared conceptual column preview",
+  cancel_primitive_preview:"Cancelled primitive preview",
+  open_project:"Opened project",
+  select_components:"Selected model components",
+  focus_components:"Focused camera on components",
+  switch_workspace_view:"Switched workspace view",
+  show_saved_result:"Displayed saved analysis result",
+  navigate:"Prepared workspace navigation",
 };
+
+export function formatToolBadgeLabel(name?: string) {
+  if (!name) return "Completed assistant action";
+  if (toolLabels[name]) return toolLabels[name];
+  const clean = name.replace(/[_-]+/g, " ").trim();
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "Completed assistant action";
+}
 
 /** Availability is independent of completed historical tasks. Fail closed while unknown. */
 export function canSendAssistant(status: AssistantAvailability | null) {

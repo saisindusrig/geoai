@@ -329,7 +329,7 @@ export default function WorkspacePage() {
           mapCreditsContainer={mapCreditsContainer}
           dockLeftContainer={dockLeftContainer}
           dockRightContainer={dockRightContainer}
-          toolRail={<WorkspaceToolRail editor={modelEditor} />}
+          toolRail={<WorkspaceToolRail editor={modelEditor} workflowPhase={workflowStep as "site" | "model" | "edit" | "analysis" | "review"} />}
           mapToolbar={
             <div className="workspace-commandbar pointer-events-auto relative flex min-w-0 flex-wrap items-center gap-2">
               <div className="flex items-center" title="Scene / Sun study">

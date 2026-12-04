@@ -117,3 +117,15 @@ it('withdraws the displayed preview immediately when numeric text changes before
  const previews=events.mock.calls.map(([event])=>event).filter(event=>event.type==='geoai:component-preview') as CustomEvent[];
  expect(previews.at(-1)?.detail).toBeNull();expect(update).not.toHaveBeenCalled();
 });
+it('enables Preview and Apply immediately onChange for valid numeric input without blur',async()=>{
+ const user=userEvent.setup(),update=vi.fn().mockReturnValue(true);
+ render(<PropertiesPanel editor={{selected:component,document:null,updateComponent:update} as unknown as EditableModelEditor}/>);
+ expect(screen.getByRole('button',{name:'Preview'})).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Apply'})).toBeDisabled();
+ const east=screen.getByLabelText('Position · metres East');
+ await user.clear(east);await user.type(east,'5');
+ expect(screen.getByRole('button',{name:'Preview'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Apply'})).toBeEnabled();
+ await user.click(screen.getByRole('button',{name:'Apply'}));
+ expect(update).toHaveBeenCalledWith('beam',{transform:{...component.transform,position:[5,0,1]}},'manual_edit');
+});

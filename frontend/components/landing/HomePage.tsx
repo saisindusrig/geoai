@@ -13,7 +13,21 @@ import "./engineering-home.css";
 
 const Terrain = dynamic(() => import("./EngineeringTerrain"), {
   ssr: false,
-  loading: () => <div className="geo-loading">Loading 3D terrain…</div>,
+  loading: () => (
+    <div className="geo-scene-fallback" aria-hidden="true">
+      <svg viewBox="0 0 1400 800" preserveAspectRatio="xMidYMid slice">
+        {Array.from({ length: 24 }, (_, i) => (
+          <path
+            key={i}
+            d={`M0 ${360 + i * 16} Q280 ${80 + i * 20} 540 ${310 + i * 12} T980 ${210 + i * 18} T1500 ${120 + i * 18}`}
+            fill="none"
+            stroke="#648894"
+            strokeOpacity=".25"
+          />
+        ))}
+      </svg>
+    </div>
+  ),
 });
 
 const SYSTEMS = [
@@ -168,34 +182,40 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="geo-hero-dock" aria-label="3D terrain controls">
-              <div className="geo-system-pills" role="tablist" aria-label="Infrastructure system">
-                {SYSTEMS.map((sys, idx) => (
-                  <button
-                    key={sys.name}
-                    id={`system-tab-${idx}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === systemIndex}
-                    aria-controls="studio-telemetry"
-                    onClick={() => setSystemIndex(idx)}
-                  >
-                    {sys.name}
+            <div className="geo-hero-stage" aria-label="Interactive terrain preview">
+              <div className="geo-hero-stage-badge" aria-hidden="true">
+                <span className="geo-stage-dot" />
+                <span>Live 3D Terrain · {activeSystem.name}</span>
+              </div>
+              <div className="geo-hero-dock" aria-label="3D terrain controls">
+                <div className="geo-system-pills" role="tablist" aria-label="Infrastructure system">
+                  {SYSTEMS.map((sys, idx) => (
+                    <button
+                      key={sys.name}
+                      id={`system-tab-${idx}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === systemIndex}
+                      aria-controls="studio-telemetry"
+                      onClick={() => setSystemIndex(idx)}
+                    >
+                      {sys.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="geo-view-switch" role="group" aria-label="Camera view">
+                  <button type="button" aria-pressed={!topDown} onClick={() => setTopDown(false)}>
+                    3D
                   </button>
-                ))}
-              </div>
-              <div className="geo-view-switch" role="group" aria-label="Camera view">
-                <button type="button" aria-pressed={!topDown} onClick={() => setTopDown(false)}>
-                  3D
-                </button>
-                <button type="button" aria-pressed={topDown} onClick={() => setTopDown(true)}>
-                  Plan
-                </button>
-              </div>
-              <div id="studio-telemetry" className="geo-dock-telemetry" role="tabpanel" aria-labelledby={`system-tab-${systemIndex}`}>
-                <span>{activeSystem.length}</span>
-                <span>{activeSystem.grade}</span>
-                <span>{activeSystem.detail}</span>
+                  <button type="button" aria-pressed={topDown} onClick={() => setTopDown(true)}>
+                    Plan
+                  </button>
+                </div>
+                <div id="studio-telemetry" className="geo-dock-telemetry" role="tabpanel" aria-labelledby={`system-tab-${systemIndex}`}>
+                  <span>{activeSystem.length}</span>
+                  <span>{activeSystem.grade}</span>
+                  <span>{activeSystem.detail}</span>
+                </div>
               </div>
             </div>
           </div>

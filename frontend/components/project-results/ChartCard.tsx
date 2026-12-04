@@ -7,7 +7,7 @@ export default function ChartCard({
   subtitle,
   children,
   className,
-  height = "h-56 sm:h-64",
+  height = "min-h-[224px] sm:min-h-[256px] h-56 sm:h-64",
   trailing,
 }: {
   title: string;
@@ -26,7 +26,7 @@ export default function ChartCard({
         </div>
         {trailing}
       </div>
-      <div className={cn("flex-1 min-h-0 p-3 sm:p-4", height)}>{children}</div>
+      <div className={cn("flex-1 p-3 sm:p-4", height)}>{children}</div>
     </GlassCard>
   );
 }

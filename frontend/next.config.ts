@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
   ...(process.env.LOCAL_SYNTHETIC_DATA_ROOT ? { typescript: { tsconfigPath: localProductionBuild ? "tsconfig.local-production.json" : "tsconfig.local-synthetic.json" } } : {}),
   ...(process.env.STRUVOCIVIL_FRESH_PREVIEW === "true" ? { typescript: { tsconfigPath: "tsconfig.fresh-preview.json" } } : {}),
   poweredByHeader: false,
+  devIndicators: false,
   async headers() {
     return [{ source: "/:path*", headers: [
       { key: "X-Content-Type-Options", value: "nosniff" },

@@ -49,7 +49,7 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
   const description = disabled && disabledReason ? `${item.label} · ${disabledReason}` : item.hint;
   return (
     <span title={description} className="block shrink-0">
-      <button type="button" aria-label={item.label} aria-describedby={hintId} aria-pressed={active}
+      <button type="button" title={description} aria-label={item.label} aria-describedby={hintId} aria-pressed={active}
         disabled={disabled} onClick={onClick}
         className={cn("grid size-8 place-items-center rounded-lg border border-transparent bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] disabled:cursor-not-allowed disabled:opacity-35", active && "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] shadow-[inset_2px_0_0_#0f766e]")}>
         <Icon className="size-4" />
@@ -59,9 +59,14 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
   );
 }
 
-export default function WorkspaceToolRail({ editor }: { editor: EditableModelEditor }) {
+export type WorkflowRailPhase = "site" | "model" | "edit" | "analysis" | "review" | "all";
+
+export default function WorkspaceToolRail({ editor, workflowPhase = "all" }: { editor: EditableModelEditor; workflowPhase?: WorkflowRailPhase }) {
   const [measureOpen, setMeasureOpen] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(false);
+  const [expandedPhase, setExpandedPhase] = useState<string | null>(null);
+  const showAllTools = workflowPhase === "all" || expandedPhase === workflowPhase;
+  const phase = showAllTools ? "all" : workflowPhase;
   const activeTool = useProjectStore(state => state.activeTool);
   const activateTool = useProjectStore(state => state.activateTool);
   const measureMode = useProjectStore(state => state.scene3dMeasureTool);
@@ -158,32 +163,55 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
     return () => window.removeEventListener("geoai:open-drawing", startDrawing);
   }, [activateTool, editor]);
 
+  const showEditTransforms = phase === "all" || phase === "model" || phase === "edit";
+  const showSiteGroup = phase === "all" || phase === "site";
+  const showActionsGroup = phase === "all" || phase === "model" || phase === "edit";
+  const showHistoryGroup = phase === "all" || phase === "site" || phase === "model" || phase === "edit" || phase === "review";
+  const visibleEditTools = showEditTransforms ? editTools : [editTools[0]];
+
   return (
     <>
-      <aside className="workspace-toolrail grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 rounded-xl border border-[#e2e8f0] bg-white/95 p-1.5 backdrop-blur-md" aria-label="Workspace tools">
-        <div role="group" aria-label="Object editing" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">Edit</span>
-          {editTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)}
+      <aside className="workspace-toolrail grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 rounded-xl border border-[#e2e8f0] bg-white/95 p-1.5 backdrop-blur-md" aria-label="Workspace tools" data-workflow-phase={phase}>
+        <div role="group" aria-label="Object editing" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">{showEditTransforms ? "Edit" : "Mode"}</span>
+          {visibleEditTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)}
             active={measureMode === "none" && activeTool === "select" && item.editorTool === editor.tool}
             disabled={item.id !== "select" && !hasEditableSelection || item.id === "scale" && cadScaleBlocked} disabledReason={item.id === "scale" && cadScaleBlocked ? "CAD scaling requires reviewed parametric regeneration" : selectionHint} />)}
         </div>
-        <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
-        <div role="group" aria-label="Site geometry" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">Site</span>
-          {surveyTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)} active={item.mapTool === activeTool}
-            disabled={item.id === "edit-boundary" ? !boundary : item.id === "edit-alignment" ? !alignment : false}
-            disabledReason={item.id === "edit-boundary" ? "Draw a site boundary first" : "Draw an alignment first"} />)}
-        </div>
+        {showSiteGroup && <>
+          <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
+          <div role="group" aria-label="Site geometry" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">Site</span>
+            {surveyTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)} active={item.mapTool === activeTool}
+              disabled={item.id === "edit-boundary" ? !boundary : item.id === "edit-alignment" ? !alignment : false}
+              disabledReason={item.id === "edit-boundary" ? "Draw a site boundary first" : "Draw an alignment first"} />)}
+          </div>
+        </>}
         <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
         <span className="col-span-2 text-[8px] uppercase tracking-wider text-muted-foreground">View</span><RailButton item={{ id: "measure", label: "Measure", hint: "Measure distance, elevation, slope, area or clearance · M", icon: Ruler }} active={measureMode !== "none"}
           onClick={() => measureMode !== "none" ? resetTools() : startMeasurement()} />
         <RailButton item={{ id: "frame", label: editor.selectedIds.length ? "Frame selection" : "Fit project", hint: editor.selectedIds.length ? "Focus the selected object · F" : "Fit the project in view · F", icon: Focus }} onClick={frameView} />
-        <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
-        <span className="col-span-2 text-[8px] uppercase tracking-wider text-muted-foreground">Actions</span><RailButton item={{ id: "duplicate", label: "Duplicate selection", hint: "Duplicate selected objects", icon: Copy }} onClick={editor.duplicateSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
-        <RailButton item={{ id: "delete", label: "Delete selection", hint: "Delete selected objects · Del", icon: Trash2 }} onClick={editor.deleteSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
-        <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
-        <RailButton item={{ id: "undo", label: "Undo", hint: "Undo edit · Ctrl / Cmd + Z", icon: Undo2 }} onClick={handleUndo} disabled={!canUndoAction} disabledReason={drawing ? "Place a vertex first" : "No edits to undo"} />
-        <RailButton item={{ id: "redo", label: "Redo", hint: "Redo edit · Ctrl / Cmd + Shift + Z", icon: Redo2 }} onClick={handleRedo} disabled={!canRedoAction} disabledReason={drawing ? "Finish drawing before redoing edits" : "No edits to redo"} />
+        {showActionsGroup && <>
+          <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
+          <span className="col-span-2 text-[8px] uppercase tracking-wider text-muted-foreground">Actions</span><RailButton item={{ id: "duplicate", label: "Duplicate selection", hint: "Duplicate selected objects", icon: Copy }} onClick={editor.duplicateSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
+          <RailButton item={{ id: "delete", label: "Delete selection", hint: "Delete selected objects · Del", icon: Trash2 }} onClick={editor.deleteSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
+        </>}
+        {showHistoryGroup && <>
+          <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
+          <RailButton item={{ id: "undo", label: "Undo", hint: "Undo edit · Ctrl / Cmd + Z", icon: Undo2 }} onClick={handleUndo} disabled={!canUndoAction} disabledReason={drawing ? "Place a vertex first" : "No edits to undo"} />
+          <RailButton item={{ id: "redo", label: "Redo", hint: "Redo edit · Ctrl / Cmd + Shift + Z", icon: Redo2 }} onClick={handleRedo} disabled={!canRedoAction} disabledReason={drawing ? "Finish drawing before redoing edits" : "No edits to redo"} />
+        </>}
+        {workflowPhase !== "all" && (
+          <button
+            type="button"
+            title={expandedPhase === workflowPhase ? "Show tools for active workflow step only" : "Show all workspace tools"}
+            aria-expanded={expandedPhase === workflowPhase}
+            onClick={() => setExpandedPhase(cur => cur === workflowPhase ? null : workflowPhase)}
+            className="col-span-2 mt-1 w-full rounded border border-[#e2e8f0] bg-[#f8fafc] px-1 py-0.5 text-[9px] font-medium text-[#475569] hover:border-[#ccfbf1] hover:text-[#0f766e]"
+          >
+            {expandedPhase === workflowPhase ? "Phase only" : "All tools"}
+          </button>
+        )}
       </aside>
-      {surveyOpen && drawing && <div aria-label="Drawing tool options" className="absolute left-20 top-44 z-40 w-52 space-y-2 border border-border bg-background-secondary p-3 shadow-xl">
+      {surveyOpen && drawing && <div aria-label="Drawing tool options" className="absolute left-[88px] top-0 z-40 w-52 space-y-2 rounded-xl border border-border bg-background-secondary/95 p-3 shadow-xl backdrop-blur-md">
         <p className="text-xs font-semibold">{surveyTools.find(item => item.mapTool === activeTool)?.label}</p>
         <p className="text-[10px] text-muted-foreground">{activeTool.startsWith("edit-") ? "Drag the white handles. Pan/zoom elsewhere. Enter finishes; Save boundary confirms." : activeTool === "draw-polygon" ? "Click corners, then click the blue first point to close. Enter also finishes; Save boundary confirms. Esc cancels." : activeTool === "draw-rectangle" ? "Click two opposite corners to complete the rectangle; then confirm Save boundary. Esc cancels." : "Click path points. Enter or Finish drawing completes the path. Esc cancels."}</p>
         <p className="text-[10px] text-muted-foreground">Approximate map positions · ground elevation unknown.</p>

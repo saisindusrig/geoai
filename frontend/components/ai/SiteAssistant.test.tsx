@@ -99,3 +99,27 @@ it("fails closed for contradictory availability and retains the backend reason",
  await open();await screen.findByText('AI unavailable — Provider disabled by administrator.');
  submit('Do not send');expect(screen.getByRole('button',{name:'Send'})).toBeDisabled();expect(sendAssistant).not.toHaveBeenCalled();
 });
+
+it("renders specific tool action badges instead of generic fallback labels", async () => {
+  const toolEvents: AssistantEvent[] = [
+    { type: "tool_result", name: "analyze_site_context", ok: true, result: { projectId: 1 } },
+    { type: "tool_result", name: "plan_earthworks_grading", ok: true, result: { projectId: 1 } },
+    { type: "tool_result", name: "generate_3d_model", ok: true, result: { projectId: 1 } },
+    { type: "tool_result", name: "edit_3d_model", ok: true, result: { kind: "model_updated", revisionNumber: 4 } },
+    { type: "tool_result", name: "inspect_3d_model", ok: true, result: { projectId: 1 } },
+  ];
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [{ ...task, events: toolEvents }] },
+  );
+  await open();
+  await screen.findByText("Analyzed site crossings & terrain");
+  expect(screen.getByText("Planned earthworks grading")).toBeVisible();
+  expect(screen.getByText("Generated 3D model")).toBeVisible();
+  expect(screen.getByText("Edited 3D model (revision 4)")).toBeVisible();
+  expect(screen.getByText("Inspected 3D model")).toBeVisible();
+  expect(screen.queryByText("Checked requested information")).toBeNull();
+});

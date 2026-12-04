@@ -134,7 +134,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     edgePoints.push(edgePoints[0]);
     const edge = ribbon(edgePoints, .035);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTopo: { value: .25 }, uContours: { value: 1 }, uTopDown: { value: 0 }, uReveal: { value: 0 },uMap:{value:0},uRoad:{value:0},uBridge:{value:0},uData:{value:0},
+      uniforms: { uTopo: { value: .45 }, uContours: { value: 1 }, uTopDown: { value: 0 }, uReveal: { value: 1 },uMap:{value:0},uRoad:{value:0},uBridge:{value:0},uData:{value:0},
         uPaper:{value:new THREE.Color(SCENE.paper)},uStone:{value:new THREE.Color(SCENE.limestone)},
         uChalk:{value:new THREE.Color(SCENE.chalk)},uContour:{value:new THREE.Color(SCENE.contour)} },
       vertexShader: `attribute float aBridgeY;attribute float aRoadY;uniform float uRoad;uniform float uBridge; varying vec3 vP; varying vec3 vN; varying float vDistance;void main(){vP=position;vP.y=mix(position.y,aBridgeY,uBridge);vP.y=mix(vP.y,aRoadY,uRoad);vN=normal;vec4 eye=modelViewMatrix*vec4(vP,1.);vDistance=length(eye.xyz);gl_Position=projectionMatrix*eye;}`,
@@ -220,7 +220,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
   useFrame(({ camera, clock }, delta) => {
     if (introStart.current === null) introStart.current = clock.elapsedTime;
     const elapsed = clock.elapsedTime - introStart.current;
-    const intro = state.reduced ? 1 : smooth01(Math.min(1, elapsed / 2));
+    const intro = state.stage === 5 || state.reduced ? 1 : smooth01(Math.min(1, elapsed / 2));
     const frameDelta = Math.min(delta, .1);
     const ease = state.reduced ? 1 : 1 - Math.exp(-frameDelta * 2.8);
     if (!state.reduced && !state.paused) ambientTime.current += frameDelta;
@@ -238,9 +238,9 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     targetCamera.set(x + (state.reduced ? 0 : pointer.current.x * .45) + drift, y, z + (state.reduced ? 0 : pointer.current.y * .3));
     camera.position.lerp(targetCamera, ease);
     if(state.topDown) {
-      targetLook.set(0,.5,0);
+      targetLook.set(-2.5,.5,0);
     } else if(s===5) {
-      targetLook.set(0,.8,0);
+      targetLook.set(-3.2,.7,0);
     } else targetLook.set(s===7?-1:s===0||s===12?-5:-3,1,0);
     lookAt.current.lerp(targetLook, ease);
     camera.lookAt(lookAt.current);
