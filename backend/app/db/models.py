@@ -58,6 +58,7 @@ class ProjectFolder(Base):
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

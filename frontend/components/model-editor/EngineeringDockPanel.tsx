@@ -11,7 +11,18 @@ type Station = { chainage_m:number; longitude:number; latitude:number; ground_el
 type Analysis = { id:number;type:string;status:string;model_revision_id:number;terrain_version_id:number|null;algorithm_version:string;result:{stations?:Station[]} };
 const tabs=["QUANTITIES","PROFILE","SECTION","CONFLICTS","VALIDATION","LOG"];
 const show=(value:unknown,unit="")=>typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(3)} ${unit}` : "Unavailable";
-export default function EngineeringDockPanel({editor,project,initialTab="QUANTITIES"}:{editor:EditableModelEditor;project:Project;initialTab?:string}) {
+export type DockBaselineEstimate = {
+  concrete_m3?: number;
+  steel_kg?: number;
+  rebar_kg?: number;
+  excavation_m3?: number;
+  backfill_m3?: number;
+  asphalt_m3?: number;
+  total_cost_estimate?: number;
+  currency?: string;
+};
+
+export default function EngineeringDockPanel({editor,project,initialTab="QUANTITIES",baselineEstimate}:{editor:EditableModelEditor;project:Project;initialTab?:string;baselineEstimate?:DockBaselineEstimate|null}) {
   const [tab,setTab]=useState(initialTab),[analyses,setAnalyses]=useState<Analysis[]>([]),[evidence,setEvidence]=useState<Record<string,unknown>|null>(null),[logs,setLogs]=useState<{id:number;action:string;timestamp:string}[]>([]);
   const [error,setError]=useState<string|null>(null),[busy,setBusy]=useState(false),[interval,setInterval]=useState(20);
   const [east,setEast]=useState(0),[north,setNorth]=useState(0),[heading,setHeading]=useState(0);
@@ -73,7 +84,11 @@ export default function EngineeringDockPanel({editor,project,initialTab="QUANTIT
       if(current===generation.current){setClearances(rows);setClearanceSnapshot(snapshot);}
     }catch(reason){if(current===generation.current)setError(formatApiErrorMessage(reason));}finally{setBusy(false);}
   };
-  const quantities=editor.impact?.quantities;
+  const useBaseline = !editor.dirty && baselineEstimate != null && baselineEstimate.concrete_m3 != null;
+  const quantities = useBaseline ? baselineEstimate : editor.impact?.quantities;
+  const dockCost = useBaseline && baselineEstimate?.total_cost_estimate != null ? baselineEstimate.total_cost_estimate : editor.impact?.total_cost_estimate;
+  const dockCurrency = useBaseline && baselineEstimate?.currency ? baselineEstimate.currency : (editor.impact?.currency ?? "");
+  const dockSteelKg = quantities ? (useBaseline && quantities.steel_kg != null ? quantities.steel_kg : (quantities.steel_kg ?? 0) + (quantities.rebar_kg ?? 0)) : null;
   const sectionTerrain=async()=>{
     if(!editor.document || !editor.baseRevision)return;
     const current=++generation.current,document=editor.document,key=sectionKey;
@@ -90,9 +105,9 @@ export default function EngineeringDockPanel({editor,project,initialTab="QUANTIT
     {error && <p role="alert" className="mb-2 text-xs text-amber-200">{error}</p>}
     <div role="tabpanel" aria-label={tab} className="p-2 text-xs">
       {tab === "QUANTITIES" && <><p className="mb-2 text-[10px] text-muted-foreground">PRELIMINARY · revision {editor.baseRevision?.revision_number ?? "unsaved"}{editor.dirty && " · unsaved geometry"} · no survey-dependent estimate is validated here</p><div className="grid grid-cols-5 gap-3">{[
-        ["Concrete",quantities?.concrete_m3,"m³"],["Steel",quantities ? quantities.steel_kg+quantities.rebar_kg : null,"kg"],
-        ["Excavation",null,"m³"],["Fill",null,"m³"],["Pavement",quantities?.asphalt_m3,"m³"],["Deck area",null,"m²"],["Foundations",editor.document?.components.filter(item=>item.category.includes("foundation")).length,"objects"],
-        ["Cost",editor.impact?.total_cost_estimate,editor.impact?.currency ?? ""],["Duration",null,"months"],
+        ["Concrete",quantities?.concrete_m3,"m³"],["Steel",dockSteelKg,"kg"],
+        ["Excavation",quantities?.excavation_m3 ?? null,"m³"],["Fill",quantities?.backfill_m3 ?? null,"m³"],["Pavement",quantities?.asphalt_m3,"m³"],["Deck area",null,"m²"],["Foundations",editor.document?.components.filter(item=>item.category.includes("foundation")).length,"objects"],
+        ["Cost",dockCost,dockCurrency],["Duration",null,"months"],
       ].map(([name,value,unit])=><div key={String(name)}><p className="text-muted-foreground">{String(name)}</p><p className="mt-1 font-mono">{show(value,String(unit))}</p><p className="text-[9px] text-muted-foreground">{value==null?"SURVEY / ANALYSIS DATA REQUIRED":"PRELIMINARY"}</p></div>)}</div></>}
       {tab === "PROFILE" && <><div className="mb-2 flex items-center gap-3"><label>Stations <select aria-label="Profile interval" className="border border-border bg-background px-2" value={interval} onChange={event=>setInterval(Number(event.target.value))}>{[10,20,50].map(value=><option key={value} value={value}>{value} m</option>)}</select></label><button className="text-primary disabled:opacity-40" disabled={busy || editor.dirty || !editor.baseRevision || !project.alignment_geojson} onClick={()=>void generate()}>{busy?"Calculating…":"Create terrain profile"}</button><span className="text-muted-foreground">{profile ? `${profile.status} · terrain v${profile.terrain_version_id ?? "unknown"} · revision ${profile.model_revision_id}${editor.dirty || profile.model_revision_id!==editor.baseRevision?.id ? " · STALE FOR CURRENT DRAFT" : ""}`:"A saved model, alignment and authoritative terrain are required."}</span></div>
         {stations.length>0 && <ProfilePlot stations={stations}/>}

@@ -44,6 +44,12 @@ def connection():
         db.close()
 
 
+def delete_project_history(owner: int, scope: int) -> None:
+    """Remove persisted assistant history when a project is deleted so reused IDs start clean."""
+    with connection() as db:
+        db.execute('DELETE FROM tasks WHERE owner=? AND scope=?', (owner, scope))
+
+
 def history(owner, scope=None):
     with connection() as db:
         query='SELECT payload FROM tasks WHERE owner=?'

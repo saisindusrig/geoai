@@ -1,16 +1,15 @@
 "use client";
 
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { Box, ChevronDown, Eye, EyeOff, Folder, FolderOpen, Layers3, Lock, ScanEye, Search, Unlock, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { EditableModelComponent } from "@/lib/types";
 import {componentDisplayName} from "@/lib/component-presentation";
-import {componentOverlaps} from "@/lib/component-overlaps";
 import { cn } from "@/lib/utils";
 
-export default function SceneLayersPanel({ editor }: { editor: EditableModelEditor }) {
+export default function SceneLayersPanel({ editor, onClose }: { editor: EditableModelEditor; onClose?: () => void }) {
   const [query, setQuery] = useState("");
   const [filter,setFilter]=useState("all");
   const scope=`${editor.document?.project_id}:${editor.document?.scenario_id}`;
@@ -19,6 +18,19 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
   const setVisibilityBeforeIsolation=useCallback((values:Record<string,boolean>|null)=>setIsolation(values?{scope,values}:null),[scope]);
   const editsBlocked=!!(editor.inspectorPending||editor.loading||editor.saving||editor.platformPreview||editor.aiPreview||editor.comparison);
   const [rangeAnchor, setRangeAnchor] = useState<string | null>(null);
+  const filterRef = useRef<HTMLDetailsElement>(null);
+  const actionsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeMenus = (target: EventTarget | null) => {
+      if (filterRef.current?.open && (!target || !filterRef.current.contains(target as Node))) filterRef.current.open = false;
+      if (actionsRef.current?.open && (!target || !actionsRef.current.contains(target as Node))) actionsRef.current.open = false;
+    };
+    const onPointerDown = (e: PointerEvent) => closeMenus(e.target);
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenus(null); };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
+  }, []);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -36,7 +48,6 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
   useEffect(() => {
     if (selectedId) document.getElementById(`layer-row-${selectedId}`)?.scrollIntoView?.({ block: "nearest" });
   }, [selectedId]);
-  const overlaps=useMemo(()=>componentOverlaps(components??[]),[components]);
   const groups = useMemo(() => {
     const result = new Map<string, EditableModelComponent[]>();
     for (const component of components ?? []) {
@@ -97,13 +108,39 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
   };
 
   return <div className="flex min-h-full flex-col" aria-label="Scene layer explorer">
-    {editsBlocked&&<p role="status" className="p-3 text-xs text-amber-200">Resolve pending edits or previews and finish loading/saving before changing layer visibility or locks.</p>}
-    <div className="sticky top-0 z-10 space-y-1.5 border-b border-border bg-card px-3 py-2 backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-2"><div><h3 className="text-xs font-semibold">Scene layers</h3><p className="mt-0.5 text-[9px] text-muted-foreground">{doc.components.length} objects · {visibleCount} visible · {doc.components.length - visibleCount} hidden</p></div><span className={cn("rounded-full px-1.5 py-0.5 text-[9px]", editor.dirty ? "bg-amber-400/10 text-amber-200" : "bg-primary/10 text-primary")}>{editor.dirty ? "Unsaved" : editor.baseRevision ? "Saved revision" : "Working model"}</span></div>
-      <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Find an object or layer…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-white/10 bg-black/20 pl-9 pr-8 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground"><X className="size-3" /></button>}</div>
-      <label className="flex items-center gap-2 text-[10px]">Filter<select aria-label="Component filter" className="min-w-0 flex-1 rounded border border-border bg-background p-1" value={filter} onChange={e=>setFilter(e.target.value)}>{['all','selected','visible','hidden','locked'].map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}</select></label>
-      {!!overlaps.length&&<details className="text-[10px] text-amber-200"><summary>{overlaps.length} envelope overlaps · review</summary><p className="py-1">Bounding envelopes may overlap intentionally. This is not a solid-clash test or a structural connection. No geometry was changed.</p><div className="max-h-40 overflow-auto">{overlaps.map((pair,i)=><button key={i} className="block py-1 text-left" onClick={()=>editor.selectMany([pair.a,pair.b])}>{pair.kind}: {componentDisplayName(doc.components.find(c=>c.id===pair.a)!)} / {componentDisplayName(doc.components.find(c=>c.id===pair.b)!)}</button>)}</div></details>}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse all</button><details className="relative ml-auto"><summary className="cursor-pointer text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-2 w-44 border border-border bg-card p-1 shadow-xl">{([
+    {editsBlocked&&<p role="status" className="p-2.5 text-xs text-amber-600">Finish pending edits before changing layers.</p>}
+    <div className="sticky top-0 z-10 space-y-1.5 border-b border-border bg-card px-2.5 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="text-xs font-semibold">Layers</h3>
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{visibleCount}/{doc.components.length}</span>
+        </div>
+        {onClose && <button type="button" aria-label="Close inspector" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-border bg-background pl-8 pr-7 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground"><X className="size-3" /></button>}</div>
+        <details ref={filterRef} className="relative">
+          <summary aria-label="Component filter" className="flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/70">
+            <span className="capitalize">{filter}</span>
+            <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </summary>
+          <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-border bg-card p-1 shadow-xl">
+            {(['all', 'selected', 'visible', 'hidden', 'locked'] as const).map(v => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={filter === v}
+                onClick={event => { setFilter(v); event.currentTarget.closest("details")?.removeAttribute("open"); }}
+                className={cn("flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs capitalize transition-colors", filter === v ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted/60")}
+              >
+                <span>{v}</span>
+                {filter === v && <span className="text-[10px]">✓</span>}
+              </button>
+            ))}
+          </div>
+        </details>
+      </div>
+      <div className="flex items-center gap-2.5 text-[11px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse</button><details ref={actionsRef} className="relative ml-auto"><summary className="cursor-pointer font-medium text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-lg border border-border bg-card p-1 shadow-xl">{([
         ["Select matching", () => editor.selectMany(groups.flatMap(([, items]) => items.map(item => item.id)))],
         ["Clear selection", () => editor.selectMany([])],
         ["Show selected", () => changeGroup(new Set(editor.selectedIds), { visible: true })],
@@ -113,47 +150,47 @@ export default function SceneLayersPanel({ editor }: { editor: EditableModelEdit
         ["Lock selected", () => changeGroup(new Set(editor.selectedIds), { locked: true })],
         ["Unlock selected", () => changeGroup(new Set(editor.selectedIds), { locked: false })],
         ["Isolate selected", () => isolate(new Set(editor.selectedIds))],
-      ] as const).map(([label, action]) => <button key={label} disabled={label.endsWith("selected") && !editor.selectedIds.length} className="block w-full px-2 py-2 text-left hover:bg-white/5 disabled:opacity-35" onClick={event => { action(); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{label}</button>)}</div></details></div>
-      {visibilityBeforeIsolation && <button className="text-[10px] text-primary" onClick={restoreVisibility}>Restore previous visibility</button>}
-      {doc.components.some(c => c.category === "room") && <div className="flex gap-3 text-[10px]">
+      ] as const).map(([label, action]) => <button key={label} disabled={label.endsWith("selected") && !editor.selectedIds.length} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-muted/60 disabled:opacity-35" onClick={event => { action(); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{label}</button>)}</div></details></div>
+      {visibilityBeforeIsolation && <button className="text-[11px] font-medium text-primary" onClick={restoreVisibility}>Restore previous visibility</button>}
+      {doc.components.some(c => c.category === "room") && <div className="flex gap-3 text-[11px]">
         <button className="text-primary" onClick={() => isolate(new Set(doc.components.filter(c => ["room", "wall", "door", "window", "slab"].includes(c.category)).map(c => c.id)))}>Architecture</button>
         <button className="text-primary" onClick={() => isolate(new Set(doc.components.filter(c => ["column", "beam", "slab", "foundation"].includes(c.category)).map(c => c.id)))}>Structural frame</button>
       </div>}
-      {editor.selectedIds.some(id=>!groups.some(([,items])=>items.some(c=>c.id===id)))&&<button className="text-[10px] text-primary" onClick={()=>{setQuery('');setFilter('selected');}}>Reveal selection · outside current filter</button>}
-      {!!editor.selectedIds.length && <div className="flex items-center justify-between text-[10px] text-primary"><span>{editor.selectedIds.length} selected · Shift for range</span><button onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }))}>Locate</button></div>}
+      {editor.selectedIds.some(id=>!groups.some(([,items])=>items.some(c=>c.id===id)))&&<button className="text-[11px] text-primary" onClick={()=>{setQuery('');setFilter('selected');}}>Reveal selection · outside current filter</button>}
+      {!!editor.selectedIds.length && <div className="flex items-center justify-between text-[11px] font-medium text-primary"><span>{editor.selectedIds.length} selected</span><button className="hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }))}>Locate</button></div>}
     </div>
-    <div className="flex-1 space-y-2 p-3">
+    <div className="flex-1 space-y-2 p-2.5">
       {groups.length === 0 && <div className="flex flex-col items-center gap-2 py-8 text-center"><Search className="size-6 text-muted-foreground" /><p className="text-xs text-muted-foreground">No matching components.</p><button className="text-xs text-primary" onClick={() => setQuery("")}>Clear search</button></div>}
       {folders.map(([folder, folderGroups]) => {
         const isOpen = query.trim().length > 0 || (expandedFolders[folder] ?? true);
         const folderIds = new Set(folderGroups.flatMap(([, items]) => items.map(item => item.id)));
         const folderHidden = folderGroups.flatMap(([, items]) => items).every(item => !item.visible);
-        return <section key={folder} aria-label={`${folder} folder`} className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]">
-          <div className="flex items-center gap-1 border-b border-white/5 bg-white/[0.025] px-2 py-1.5">
-            <button className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${isOpen ? "Collapse" : "Expand"} ${folder} folder`} aria-expanded={isOpen} onClick={() => setExpandedFolders(previous => ({ ...previous, [folder]: !isOpen }))}>
+        return <section key={folder} aria-label={`${folder} folder`} className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex items-center gap-1 border-b border-border bg-muted/40 px-2 py-1.5">
+            <button className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${isOpen ? "Collapse" : "Expand"} ${folder} folder`} aria-expanded={isOpen} onClick={() => setExpandedFolders(previous => ({ ...previous, [folder]: !isOpen }))}>
               <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !isOpen && "-rotate-90")} />
-              {isOpen ? <FolderOpen className="size-4 shrink-0 text-primary" /> : <Folder className="size-4 shrink-0 text-primary" />}
-              <span className="truncate text-[11px] font-semibold">{folder}</span>
-              <span className="ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] text-muted-foreground">{folderIds.size}</span>
+              {isOpen ? <FolderOpen className="size-3.5 shrink-0 text-primary" /> : <Folder className="size-3.5 shrink-0 text-primary" />}
+              <span className="truncate text-xs font-semibold">{folder}</span>
+              <span className="ml-auto rounded-full bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">{folderIds.size}</span>
             </button>
-            <button aria-label={`${folderHidden ? "Show" : "Hide"} ${folder}`} title={`${folderHidden ? "Show" : "Hide"} folder`} className="rounded-md p-1.5 text-muted-foreground hover:bg-white/5 hover:text-primary" onClick={() => changeGroup(folderIds, { visible: folderHidden })}>{folderHidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button>
+            <button aria-label={`${folderHidden ? "Show" : "Hide"} ${folder}`} title={`${folderHidden ? "Show" : "Hide"} folder`} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-primary" onClick={() => changeGroup(folderIds, { visible: folderHidden })}>{folderHidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button>
           </div>
-          {isOpen && <div className="space-y-1.5 p-1.5">{folderGroups.map(([category, items]) => {
-            const categoryOpen = query.trim().length > 0 || (expanded[category] ?? (items.some(item => editor.selectedIds.includes(item.id)) || items.length <= 6));
+          {isOpen && <div className="space-y-1 p-1.5">{folderGroups.map(([category, items]) => {
+            const categoryOpen = query.trim().length > 0 || (expanded[category] ?? items.some(item => editor.selectedIds.includes(item.id)));
             const ids = new Set(items.map(component => component.id));
             const allHidden = items.every(component => !component.visible);
             const allLocked = items.every(component => component.locked);
-            return <section key={category} className="overflow-hidden rounded-lg border border-white/[0.07]" aria-label={`${category} layer`}>
+            return <section key={category} className="overflow-hidden rounded-lg border border-border bg-background" aria-label={`${category} layer`}>
               <div className="flex items-center gap-1 px-1.5 py-1">
-                <button className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${categoryOpen ? "Collapse" : "Expand"} ${category}`} aria-expanded={categoryOpen} onClick={() => setExpanded(previous => ({ ...previous, [category]: !categoryOpen }))}><ChevronDown className={cn("size-3 shrink-0 text-muted-foreground transition-transform", !categoryOpen && "-rotate-90")} /><span className="grid size-5 shrink-0 place-items-center rounded bg-white/5"><Layers3 className="size-3" style={{ color: items[0]?.material.color }} /></span><span className="truncate text-[10px] font-medium capitalize">{category.replaceAll("_", " ")}</span><span className="ml-auto rounded bg-white/5 px-1 py-0.5 text-[9px] text-muted-foreground">{items.length}</span></button>
-                <button aria-label={`${allHidden ? "Show" : "Hide"} ${category} layer`} title={`${allHidden ? "Show" : "Hide"} layer`} className="rounded p-1 text-muted-foreground hover:bg-white/5 hover:text-primary" onClick={() => changeGroup(ids, { visible: allHidden })}>{allHidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}</button>
-                <button aria-label={`${allLocked ? "Unlock" : "Lock"} ${category} layer`} title={`${allLocked ? "Unlock" : "Lock"} layer`} className="rounded p-1 text-muted-foreground hover:bg-white/5 hover:text-primary" onClick={() => changeGroup(ids, { locked: !allLocked })}>{allLocked ? <Lock className="size-3 text-amber-200" /> : <Unlock className="size-3" />}</button>
-                <button aria-label={`Isolate ${category} layer`} title="Show only this layer · restore from header" className="rounded p-1 text-muted-foreground hover:bg-white/5 hover:text-primary" onClick={() => isolate(ids)}><ScanEye className="size-3" /></button>
+                <button className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${categoryOpen ? "Collapse" : "Expand"} ${category}`} aria-expanded={categoryOpen} onClick={() => setExpanded(previous => ({ ...previous, [category]: !categoryOpen }))}><ChevronDown className={cn("size-3 shrink-0 text-muted-foreground transition-transform", !categoryOpen && "-rotate-90")} /><span className="grid size-5 shrink-0 place-items-center rounded bg-muted/60"><Layers3 className="size-3" style={{ color: items[0]?.material.color }} /></span><span className="truncate text-xs font-medium capitalize">{category.replaceAll("_", " ")}</span><span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{items.length}</span></button>
+                <button aria-label={`${allHidden ? "Show" : "Hide"} ${category} layer`} title={`${allHidden ? "Show" : "Hide"} layer`} className="rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-primary" onClick={() => changeGroup(ids, { visible: allHidden })}>{allHidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button>
+                <button aria-label={`${allLocked ? "Unlock" : "Lock"} ${category} layer`} title={`${allLocked ? "Unlock" : "Lock"} layer`} className="rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-primary" onClick={() => changeGroup(ids, { locked: !allLocked })}>{allLocked ? <Lock className="size-3.5 text-amber-500" /> : <Unlock className="size-3.5" />}</button>
+                <button aria-label={`Isolate ${category} layer`} title="Isolate this layer" className="rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-primary" onClick={() => isolate(ids)}><ScanEye className="size-3.5" /></button>
               </div>
-              {categoryOpen && <div className="space-y-0.5 border-t border-white/5 p-1">{items.map(component => <div id={`layer-row-${component.id}`} key={component.id} className={cn("flex items-center gap-1 rounded-lg px-1.5 py-1", editor.selectedIds.includes(component.id) ? "bg-primary/10 ring-1 ring-inset ring-primary/30" : "hover:bg-white/[0.04]", !component.visible && "opacity-55")}>
-                <button className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-[11px]" aria-pressed={editor.selectedIds.includes(component.id)} onDoubleClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: component.id }))} onClick={event => selectRow(component.id, event.shiftKey, event.ctrlKey || event.metaKey)} title={`${componentDisplayName(component)} · ${component.id} · Ctrl to add · Shift for range · double-click to locate`}><Box className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{componentDisplayName(component)}</span></button>
-                <button aria-label={`${component.visible ? "Hide" : "Show"} ${componentDisplayName(component)}`} title={component.visible ? "Hide object" : "Show object"} className="rounded-md p-1.5 text-muted-foreground hover:text-primary" onClick={() => changeGroup(new Set([component.id]), { visible: !component.visible })}>{component.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}</button>
-                <button aria-label={`${component.locked ? "Unlock" : "Lock"} ${componentDisplayName(component)}`} title={component.locked ? "Unlock object" : "Lock object"} className="rounded-md p-1.5 text-muted-foreground hover:text-primary" onClick={() => editor.updateComponent(component.id, { locked: !component.locked })}>{component.locked ? <Lock className="size-3.5 text-amber-200" /> : <Unlock className="size-3.5" />}</button>
+              {categoryOpen && <div className="space-y-0.5 border-t border-border p-1">{items.map(component => <div id={`layer-row-${component.id}`} key={component.id} className={cn("flex items-center gap-1 rounded-md px-1.5 py-0.5", editor.selectedIds.includes(component.id) ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/30" : "hover:bg-muted/50", !component.visible && "opacity-50")}>
+                <button className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs" aria-pressed={editor.selectedIds.includes(component.id)} onDoubleClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: component.id }))} onClick={event => selectRow(component.id, event.shiftKey, event.ctrlKey || event.metaKey)} title={`${componentDisplayName(component)} · double-click to locate`}><Box className="size-3 shrink-0 text-muted-foreground" /><span className="truncate">{componentDisplayName(component)}</span></button>
+                <button aria-label={`${component.visible ? "Hide" : "Show"} ${componentDisplayName(component)}`} title={component.visible ? "Hide object" : "Show object"} className="rounded p-1 text-muted-foreground hover:text-primary" onClick={() => changeGroup(new Set([component.id]), { visible: !component.visible })}>{component.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}</button>
+                <button aria-label={`${component.locked ? "Unlock" : "Lock"} ${componentDisplayName(component)}`} title={component.locked ? "Unlock object" : "Lock object"} className="rounded p-1 text-muted-foreground hover:text-primary" onClick={() => editor.updateComponent(component.id, { locked: !component.locked })}>{component.locked ? <Lock className="size-3.5 text-amber-500" /> : <Unlock className="size-3.5" />}</button>
               </div>)}</div>}
             </section>;
           })}</div>}

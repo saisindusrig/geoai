@@ -95,12 +95,22 @@ export default function SystemStatusPanel() {
     );
   }
 
+  const aiReady = !status.ai.mock_mode || Boolean(status.ai.nebius_configured);
+  const aiDisplayName = status.ai.nebius_configured && status.ai.mock_mode ? "nebius" : status.ai.active_provider;
+  const aiDetail = status.ai.nebius_configured && status.ai.mock_mode
+    ? `Configured: nebius${status.ai.nebius_model ? ` (${status.ai.nebius_model})` : ""}`
+    : status.ai.mock_mode
+      ? "No provider configured — deterministic mock"
+      : status.ai.configured_provider
+        ? `Configured: ${status.ai.configured_provider}`
+        : undefined;
+
   const core = [
     status.postgis_available,
     status.redis_available,
     true, // storage
     status.survey_mode_available,
-    !status.ai.mock_mode,
+    aiReady,
   ];
   const activeCount = core.filter(Boolean).length;
 
@@ -145,10 +155,10 @@ export default function SystemStatusPanel() {
           <StatusRow label="Survey mode" ok={status.survey_mode_available} okText="Survey-grade" badText="Limited GIS" detail={status.survey_mode_available ? "Survey-grade geometry available" : "SQLite limited GIS mode"} />
           <StatusRow
             label="AI provider"
-            ok={!status.ai.mock_mode}
-            okText={status.ai.active_provider}
+            ok={aiReady}
+            okText={aiDisplayName}
             badText="Mock / demo"
-            detail={status.ai.mock_mode ? "No provider configured — deterministic mock" : status.ai.configured_provider ? `Configured: ${status.ai.configured_provider}` : undefined}
+            detail={aiDetail}
           />
           <StatusRow
             label="Map & 3D"

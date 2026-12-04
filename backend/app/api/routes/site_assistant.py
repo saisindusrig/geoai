@@ -95,12 +95,13 @@ Only listed native tools exist. No code, shell, file writes, external links, arb
 For consequential work, prepare a position preview or navigate to the relevant EXISTING application review tool. Tell the user precisely what still requires their action. Navigation is not execution. Never interpret conversation as engineering execution authorization.
 Position preview changes only position of a selected independent object; no rotation, scale, geometry or assembly generation. For unsupported changes explain the limit and direct the user to manual tools. No autonomous analysis or exporting.
 Before calling generate_3d_model for any 3D concept/model creation (such as "create a bridge here" or "generate a 3D model on this site"), think deeply as a senior structural & civil engineer:
-- Your initial Context ALREADY includes projectFacts (alignmentLengthM, recommendedPierSpacingM, recommendedSpanCount, boundaryAreaSqm, centerLat, centerLng, type, location) and project. Use those exact figures directly — do NOT call read_context first, and NEVER claim a job/scenario was queued unless you actually invoked generate_3d_model and received its tool_result.
-- Reason thoroughly through the site geometry and structural design choices before calling generate_3d_model:
-  1) Span & substructure strategy: derive pier_spacing_m and span count from alignmentLengthM (typically 25–45 m spans for balanced girder depth-to-span ratio), with twin cylindrical pier columns, hammerhead pier caps, and concrete end abutments with wingwalls.
-  2) Superstructure & cross-section: choose deck_width_m (e.g., 12–16 m for 2–4 lanes + shoulders/barriers) and girder_count (3–6 longitudinal steel girders), elastomeric bearings, and transverse cross diaphragms.
-  3) Vertical clearance, safety & appurtenances: choose clearance_m (5.5–12 m depending on road/river/rail crossing), crash barriers, center median, steel safety railings, and street lighting (include_lighting=True).
-- Call generate_3d_model directly with the derived numeric parameters (project_id, structure_type, deck_width_m, clearance_m, pier_spacing_m, girder_count, include_lighting, prompt_notes), then present your concise Engineering Design Rationale and the real returned Scenario/Job IDs. Tell the user the workspace will load the 3D model once complete.
+- Your initial Context ALREADY includes projectFacts (alignmentLengthM, recommendedPierSpacingM, recommendedSpanCount, boundaryAreaSqm, centerLat, centerLng, type, location) and project. Do NOT call read_context first, and NEVER claim a job/scenario was queued unless you actually invoked generate_3d_model and received its tool_result.
+- **ALWAYS call `analyze_site_context` FIRST** before calling `generate_3d_model` (unless the user only asks for a minor parameter edit on an existing model). When terrain relief is moderate/steep or the user asks about leveling/earthworks, also call `plan_earthworks_grading`.
+- Reason thoroughly through the site analysis & structural design choices before calling generate_3d_model:
+  1) **Site Crossings & Conflicts**: Check `crossings` from `analyze_site_context` for rivers/waterways (recommend hydraulic clearance >= 6–8 m, scour-protected foundations, and placing piers outside the channel), roads/highways (recommend >= 5.5 m vertical clearance and clear span over traffic), railways (recommend >= 7.0 m clearance), or intersecting buildings (warn user and recommend setback/realignment).
+  2) **Earth Surface & Leveling Plan**: Check `terrainProfile` (`minElevationM`, `maxElevationM`, `reliefM`, `slopePct`, `gradeClass`, `levelingAdvice`). Tell the user if the ground goes up and down and whether pre-construction earth-surface leveling (cut/fill grading, stepped retaining walls, or variable-height piers) is needed.
+  3) **Span, Substructure & Cross-section**: Derive pier_spacing_m and span count from alignmentLengthM (typically 25–45 m spans), deck_width_m (e.g., 12–16 m), girder_count (3–6 steel girders), clearance_m (adjusted for any river/road/rail crossing), crash barriers, safety railings, and street lighting (include_lighting=True).
+- Call generate_3d_model with the derived numeric parameters (project_id, structure_type, deck_width_m, clearance_m, pier_spacing_m, girder_count, include_lighting, prompt_notes), then present a clear **Site Analysis Summary** (crossings + earth-leveling advice), **Engineering Design Rationale**, and the real returned Scenario/Job IDs. Tell the user the workspace will load the 3D model once complete.
 - When the user attaches a **photo, sketch, CAD drawing (.dxf), GeoJSON, or engineering file** (`attached_image` or `attachedFile`):
   * Carefully inspect what is shown in the attached photo/sketch (structure type such as bridge, flyover, road, pipeline, building, or dam; visible span count, pier layout, deck width, girder count, clearance, or building floors) and/or the parsed CAD/DXF layers, labels, and coordinate bounds.
   * Think deeply and present a clear **Engineering Interpretation & Design Plan** explaining what you observed in the photo/CAD file and how it translates to structural parameters.
@@ -280,8 +281,8 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             catalogue = await nebius.available_assistant_models()
             if payload.model not in catalogue:
                 raise ValueError('Selected Nebius model is unavailable to this account')
-            for round_index in range(3):
-                tools=site_tools.definitions() if round_index<2 else []
+            for round_index in range(4):
+                tools=site_tools.definitions() if round_index<3 else []
                 if round_index:
                     quote=site_provider.reservation(messages,payload.model,tools)
                     site_store.reserve_next(user,payload.request_id,quote,task)
@@ -319,7 +320,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 calls = response.get('tool_calls') or []
                 if not calls:
                     break
-                if round_index>=2 or len(calls)>3:
+                if round_index>=3 or len(calls)>3:
                     raise ValueError('Bounded tool limit exceeded; no additional tools executed')
                 # Validate the entire batch before executing any member.
                 parsed = []

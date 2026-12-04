@@ -281,6 +281,14 @@ def update_project(
         _validate_owned_folder(data["folder_id"], db, user_id)
     for key, value in data.items():
         setattr(project, key, value)
+    if project.center_lat is None or project.center_lng is None:
+        from app.services.project_validation import geometry_centroid
+        centroid = geometry_centroid(project.boundary_geojson, project.alignment_geojson)
+        if centroid is not None:
+            project.center_lng, project.center_lat = centroid
+    if project.engineering_crs_epsg is None and project.center_lng is not None and project.center_lat is not None:
+        from app.services.geospatial.crs import estimate_utm_epsg
+        project.engineering_crs_epsg = estimate_utm_epsg(project.center_lng, project.center_lat)
     _sync_postgis_geometry(db, project)
     db.commit()
     db.refresh(project)
@@ -301,3 +309,8 @@ def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int 
             raise HTTPException(409, "Project contains retained engineering records. Deletion requires an explicit evidence-retention policy; no records were removed.")
     db.delete(project)
     db.commit()
+    try:
+        from app.services.assistant import site_store
+        site_store.delete_project_history(user_id, project_id)
+    except Exception:
+        pass

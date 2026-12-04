@@ -64,7 +64,18 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition", "X-Request-ID"],
+    expose_headers=[
+        "Content-Disposition",
+        "Content-Location",
+        "X-Request-ID",
+        "X-Struvo-Report-Mode",
+        "X-Struvo-Project-Id",
+        "X-Struvo-Scenario-Id",
+        "X-Struvo-Revision-Id",
+        "X-Struvo-Document-SHA256",
+        "X-Struvo-File-SHA256",
+        "X-Struvo-File-Id",
+    ],
 )
 logger.info(
     "CORS origins=%s netlify_regex=%s",

@@ -3,7 +3,10 @@ import asyncio
 import json
 import hashlib
 import codecs
+import logging
 import httpx
+
+logger = logging.getLogger(__name__)
 from app.services.ai.nebius_config import resolve
 from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
@@ -87,6 +90,8 @@ async def stream(messages, model, tools):
                 if response.status_code in (400, 422) and has_images:
                     retry_text_only = True
                 elif response.status_code != 200:
+                    err_body = (await response.aread()).decode("utf-8", errors="replace")[:500]
+                    logger.warning("Nebius chat/completions failed: status=%s model=%s body=%s", response.status_code, model, err_body)
                     raise ProviderFailure('PROVIDER_RATE_LIMITED' if response.status_code==429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if response.status_code==429 else 'Nebius inference unavailable. Retry manually.')
                 else:
                     async for line in sse_lines(response):

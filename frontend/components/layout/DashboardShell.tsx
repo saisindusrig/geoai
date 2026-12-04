@@ -403,15 +403,12 @@ export default function DashboardShell({
                         <Save className="h-3.5 w-3.5" />
                         Save site geometry
                       </Button>
-                      <Link href={`/projects/${projectId}/report`}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 gap-1.5 px-2 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Export
-                        </Button>
+                      <Link
+                        href={`/projects/${projectId}/report`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Export
                       </Link>
                     </div>
                   )}

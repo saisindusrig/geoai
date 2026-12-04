@@ -70,10 +70,11 @@ def export_model_glb(
         revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
         raise HTTPException(404, "No editable model revision is available")
-    if revision.document_json.get("structural_layout"):
+    from app.services.private_publication import generated_enabled, generated_export, document_digest
+    layout_cfg = revision.document_json.get("structural_layout")
+    if generated_enabled() and isinstance(layout_cfg, dict) and layout_cfg:
         from app.api.routes.structural_layout import require_layout_approval
         require_layout_approval(db, revision)
-    from app.services.private_publication import generated_enabled, generated_export, document_digest
     store=None
     if generated_enabled():
         from app.api.routes.files import private_store

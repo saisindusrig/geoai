@@ -62,6 +62,8 @@ export default function WorkspacePage() {
     project,
     scenario,
     design,
+    estimate,
+    calc,
     modelFile,
     excavationFile,
     resolvedModels,
@@ -96,12 +98,12 @@ export default function WorkspacePage() {
   const pendingSave = useProjectStore(state => state.pendingSave);
   const measuring = useProjectStore(state => state.scene3dMeasureTool !== "none");
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [workflowStep, setWorkflowStep] = useState("model");
+  const [workflowStep, setWorkflowStep] = useState("site");
   useEffect(() => {
     window.dispatchEvent(new Event("geoai:open-site-assistant"));
   }, []);
   useEffect(() => {
-    let presentation = "model";
+    let presentation = "site";
     const onPresentation = (event: Event) => {
       presentation = (event as CustomEvent<string>).detail === "site" ? "site" : "model";
       setWorkflowStep(presentation);
@@ -418,6 +420,20 @@ export default function WorkspacePage() {
           variant="bar"
           editor={modelEditor}
           project={project}
+          baselineEstimate={estimate ? {
+            concrete_m3: estimate.concrete_m3,
+            steel_kg: estimate.steel_kg,
+            rebar_kg: estimate.rebar_kg,
+            excavation_m3: estimate.excavation_m3,
+            backfill_m3: estimate.backfill_m3,
+            asphalt_m3: estimate.asphalt_m3,
+            total_cost_estimate: estimate.total_cost_estimate,
+            currency: calc?.cost_summary?.currency ?? "INR",
+          } : calc ? {
+            ...calc.quantities,
+            total_cost_estimate: calc.cost_summary?.total_medium,
+            currency: calc.cost_summary?.currency ?? "INR",
+          } : null}
           stats={editorStats}
           loading={generating}
           hideMetrics

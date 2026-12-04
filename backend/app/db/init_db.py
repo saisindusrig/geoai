@@ -186,9 +186,11 @@ def init_db() -> None:
                 conn.execute(text(col_sql))
             conn.commit()
     _migrate_sqlite_schema()
-    # Stage 1 foundation is installed by audited Alembic migrations, not an
-    # incidental application startup against an unversioned demo database.
-    Base.metadata.create_all(bind=engine, tables=[t for t in Base.metadata.sorted_tables if not t.info.get("stage1")])
+    if IS_POSTGRES:
+        # Stage 1 foundation is installed by audited Alembic migrations on PostgreSQL.
+        Base.metadata.create_all(bind=engine, tables=[t for t in Base.metadata.sorted_tables if not t.info.get("stage1")])
+    else:
+        Base.metadata.create_all(bind=engine, checkfirst=True)
 
     db: Session = SessionLocal()
     try:

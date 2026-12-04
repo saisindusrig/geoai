@@ -733,6 +733,35 @@ export function useEditableModelEditor({
     return placement && placement.elevation !== null ? { ...result.document, origin:{lng:placement.longitude,lat:placement.latitude,elevation_m:placement.elevation+placement.offset,heading_deg:placement.heading} } : result.document;
   },[project,scenarioId,editorScope]);
 
+  const restoreToSaved = useCallback(() => {
+    if (!baseRevision?.document) return;
+    draftVersion.current++;
+    setSavedRevisionId(null);
+    setPlatformPreview(null);
+    aiSequence.current += 1;
+    aiApproval.current = null;
+    setAiPreview(null);
+    setAiStatus(null);
+    setEditError(null);
+    setSaveConflict(false);
+    setSaveUnconfirmed(false);
+    setInspectorPending(false);
+    setLastImpact(null);
+    validationSequence.current += 1;
+    undoRef.current = [];
+    redoRef.current = [];
+    setHistoryState({ canUndo: false, canRedo: false });
+    const restored = clone(baseRevision.document);
+    setDocument(restored);
+    setSelectedIds((ids) => ids.filter((id) => restored.components.some((c) => c.id === id)));
+    setDirty(false);
+  }, [baseRevision, setInspectorPending, setPlatformPreview]);
+
+  useEffect(() => {
+    window.addEventListener("geoai:guided-restore-model", restoreToSaved);
+    return () => window.removeEventListener("geoai:guided-restore-model", restoreToSaved);
+  }, [restoreToSaved]);
+
   return {
     document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))); }, tool, setTool,
     comparison, setComparison, revisionDocument, platformPreview, setPlatformPreview,

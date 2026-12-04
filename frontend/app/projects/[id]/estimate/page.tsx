@@ -38,6 +38,18 @@ import { formatCurrency } from "@/lib/utils";
 
 const PHASES = ["all", "foundation", "structure", "road", "pipeline", "finishing"] as const;
 
+const PHASE_TOKENS: Record<Exclude<(typeof PHASES)[number], "all">, string[]> = {
+  foundation: ["earthwork", "foundation", "excav", "backfill", "pile", "footing", "subgrade"],
+  structure: ["concrete", "steel", "formwork", "cement", "rebar", "girder", "pier", "deck", "slab", "column", "beam", "structure"],
+  road: ["road", "asphalt", "pavement", "wmm", "base", "shoulder", "safety", "barrier"],
+  pipeline: ["pipeline", "pipe", "bedding", "manhole", "trench", "drain"],
+  finishing: ["finishing", "safety", "barrier", "parapet", "lighting", "railing", "paint", "facade", "signage"],
+};
+
+function serializeBoqBaseline(list: LineItem[]): string {
+  return JSON.stringify(list.map((i) => ({ c: i.item_code, q: Number(i.quantity), r: Number(i.rate) })));
+}
+
 export default function EstimatePage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
@@ -63,7 +75,11 @@ function EstimateContent({projectId}:{projectId:number}) {
   const estimate = loadedScope === scopeKey ? loadedEstimate : null;
   const items = useMemo(()=>loadedScope === scopeKey ? loadedItems : [],[loadedScope,scopeKey,loadedItems]);
   const [pendingNumbers, setPendingNumbers] = useState<Set<string>>(new Set());
-  const [dirty, setDirty] = useState(false);
+  const [savedBaseline, setSavedBaseline] = useState<string>("");
+  const dirty = useMemo(
+    () => loadedScope === scopeKey && savedBaseline !== "" && serializeBoqBaseline(items) !== savedBaseline,
+    [loadedScope, scopeKey, savedBaseline, items],
+  );
   useUnsavedChanges(dirty || pendingNumbers.size > 0);
   const [loadErr, setLoadErr] = useState("");
   const [phase, setPhase] = useState<(typeof PHASES)[number]>("all");
@@ -72,7 +88,7 @@ function EstimateContent({projectId}:{projectId:number}) {
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) setEstimateLoading(true); });
     if (!scenarioId) {
-      queueMicrotask(()=>{if(!cancelled){setEstimate(null);setItems([]);setLoadedScope(scopeKey);setLoadErr("");setEstimateLoading(false);setPendingNumbers(new Set());setDirty(false);}});
+      queueMicrotask(()=>{if(!cancelled){setEstimate(null);setItems([]);setSavedBaseline("");setLoadedScope(scopeKey);setLoadErr("");setEstimateLoading(false);setPendingNumbers(new Set());}});
       return ()=>{cancelled=true;};
     }
     const qs = `?scenario_id=${scenarioId}`;
@@ -82,10 +98,11 @@ function EstimateContent({projectId}:{projectId:number}) {
         if (!cancelled) {
           if (e && e.design_scenario_id !== scenarioId) throw new Error("BOQ scenario identity does not match the selected design.");
           setEstimate(e);
-          setItems(e?.line_items ?? []);
+          const nextItems = e?.line_items ?? [];
+          setItems(nextItems);
+          setSavedBaseline(serializeBoqBaseline(nextItems));
           setLoadedScope(scopeKey);
           setPendingNumbers(new Set());
-          setDirty(false);
           setLoadErr("");
         }
       })
@@ -105,9 +122,11 @@ function EstimateContent({projectId}:{projectId:number}) {
 
   const filteredItems = useMemo(() => {
     if (phase === "all") return items;
-    return items.filter(
-      (i) => i.category.toLowerCase().includes(phase) || i.item_name.toLowerCase().includes(phase),
-    );
+    const tokens = PHASE_TOKENS[phase];
+    return items.filter((i) => {
+      const hay = `${i.category} ${i.item_name} ${i.item_code}`.toLowerCase();
+      return tokens.some((token) => hay.includes(token));
+    });
   }, [items, phase]);
 
   const categorySubtotals = useMemo(() => {
@@ -137,7 +156,6 @@ function EstimateContent({projectId}:{projectId:number}) {
     setItems((prev) =>
       prev.map((item, idx) => (idx === i ? { ...item, [field]: value, amount: 0 } : item)),
     );
-    setDirty(true);
   };
 
   const save = async () => {
@@ -151,7 +169,7 @@ function EstimateContent({projectId}:{projectId:number}) {
       if (updated.id !== estimate.id || updated.design_scenario_id !== scenarioId) throw new Error("BOQ Save response identity did not match. Reload before retrying; your draft is retained.");
       setEstimate(updated);
       setItems(updated.line_items);
-      setDirty(false);
+      setSavedBaseline(serializeBoqBaseline(updated.line_items));
       toast("BOQ saved",{variant:"success"});
     } catch (reason) {
       if (alive.current && currentScope.current === key) toast(reason instanceof Error ? reason.message : "BOQ Save failed; your draft is retained.",{variant:"error"});
@@ -203,7 +221,7 @@ function EstimateContent({projectId}:{projectId:number}) {
           onSelect={(s) => {
             if (savingRef.current || ((dirty || pendingNumbers.size > 0) && !window.confirm("Discard unsaved BOQ edits and switch scenarios?"))) return;
             const summary = scenarioSummaries.find((x) => x.scenario_id === s.id);
-            if (summary) void selectScenario(summary).then(selected=>{if(selected && alive.current){setDirty(false);setPendingNumbers(new Set());}}).catch(reason=>{if(alive.current)toast(reason instanceof Error ? reason.message : "Scenario could not be opened. Draft retained.",{variant:"error"});});
+            if (summary) void selectScenario(summary).then(selected=>{if(selected && alive.current){setPendingNumbers(new Set());}}).catch(reason=>{if(alive.current)toast(reason instanceof Error ? reason.message : "Scenario could not be opened. Draft retained.",{variant:"error"});});
           }}
         />
       </div>

@@ -12,7 +12,7 @@ const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,mess
 it("announces pending history before showing an empty conversation and restores keyboard focus", async () => {
  let finish!: (value: {tasks: AssistantTask[]}) => void;
  const history = new Promise<{tasks: AssistantTask[]}>(resolve => { finish = resolve; });
- vi.mocked(api.get).mockImplementation(async path => path === "/api/assistant/history" ? history : path.includes("status") ? {enabled:true,state:"AVAILABLE",message:"Ready"} : {outcomes:[]});
+ vi.mocked(api.get).mockImplementation(async path => path.startsWith("/api/assistant/history") ? history : path.includes("status") ? {enabled:true,state:"AVAILABLE",message:"Ready"} : {outcomes:[]});
  render(<SiteAssistant/>);
  const launcher = screen.getByRole("button", {name:"StruvoCivil Assistant"});
  launcher.focus(); fireEvent.click(launcher);

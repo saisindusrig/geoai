@@ -127,13 +127,54 @@ def sample_station(
     return x1, y1, _bearing_deg(x0, y0, x1, y1)
 
 
-def pier_stations(total_length_m: float, pier_count: int) -> list[float]:
+def pier_stations(
+    total_length_m: float,
+    pier_count: int,
+    avoid_zones: list[dict] | None = None,
+) -> list[float]:
     if pier_count <= 1:
         return [0.0]
     if pier_count == 2:
         return [0.0, total_length_m]
     step = total_length_m / (pier_count - 1)
-    return [i * step for i in range(pier_count)]
+    stations = [i * step for i in range(pier_count)]
+    if not avoid_zones:
+        return stations
+
+    zones: list[tuple[float, float]] = []
+    for z in avoid_zones:
+        try:
+            st = float(z["station_m"])
+            hw = max(2.0, float(z.get("half_width_m", 8.0)))
+            zones.append((st - hw, st + hw))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not zones:
+        return stations
+
+    def _in_zone(pos: float) -> tuple[float, float] | None:
+        for lo, hi in zones:
+            if lo <= pos <= hi:
+                return (lo, hi)
+        return None
+
+    min_edge = min(8.0, total_length_m * 0.1)
+    adjusted = [stations[0]]
+    for s in stations[1:-1]:
+        hit = _in_zone(s)
+        if hit is None:
+            adjusted.append(s)
+            continue
+        lo, hi = hit
+        candidates = sorted((lo - 1.5, hi + 1.5), key=lambda c: abs(c - s))
+        chosen = s
+        for cand in candidates:
+            if min_edge <= cand <= total_length_m - min_edge and _in_zone(cand) is None:
+                chosen = round(cand, 2)
+                break
+        adjusted.append(chosen)
+    adjusted.append(stations[-1])
+    return sorted(adjusted)
 
 
 def corridor_segment_boxes(

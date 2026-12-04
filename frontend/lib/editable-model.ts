@@ -105,7 +105,7 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
     const layer = component.category.toLowerCase();
     if (layer.includes("excav") || layer.includes("trench")) excavation += volume;
     else if (layer.includes("road") || layer.includes("asphalt")) asphalt += volume;
-    else if (layer.includes("steel") || layer.includes("truss") || layer.includes("arch")) steel += volume * 7850;
+    else if (layer.includes("steel") || layer.includes("truss") || layer.includes("arch")) steel += volume * 7850 * (component.geometry.kind === "box" || component.geometry.kind === "extrusion" ? 0.12 : 0.15);
     else concrete += volume;
   }
   const rebar = concrete * 110;

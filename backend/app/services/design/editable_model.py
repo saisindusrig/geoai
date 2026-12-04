@@ -242,7 +242,9 @@ def calculate_revision_impact(document: dict[str, Any]) -> dict[str, Any]:
         elif "road" in layer or "asphalt" in layer or "pavement" in layer:
             asphalt += volume
         elif "steel" in layer or "truss" in layer or "arch" in layer:
-            steel += volume * 7850
+            # Structural girder/truss boxes represent open/rolled sections (~12% solid volume), not solid billets.
+            factor = 0.12 if obj["kind"] == "box" else 0.15
+            steel += volume * 7850 * factor
         else:
             concrete += volume
     rebar = concrete * 110

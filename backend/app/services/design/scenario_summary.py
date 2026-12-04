@@ -63,7 +63,7 @@ def _estimate_for_scenario(db: Session, scenario_id: int) -> QuantityEstimate | 
     return (
         db.query(QuantityEstimate)
         .filter(QuantityEstimate.design_scenario_id == scenario_id)
-        .order_by(QuantityEstimate.created_at.desc())
+        .order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc())
         .first()
     )
 

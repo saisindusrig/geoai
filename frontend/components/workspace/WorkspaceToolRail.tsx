@@ -76,6 +76,22 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
   const drawing = activeTool.startsWith("draw-") || activeTool.startsWith("edit-");
   const pendingSave = useProjectStore(state => state.pendingSave);
   const stepMeters = editor.snapMeters || 0.1;
+  const siteHistoryUndo = useProjectStore(state => state.siteHistoryUndo);
+  const siteHistoryRedo = useProjectStore(state => state.siteHistoryRedo);
+  const undoSiteGeometry = useProjectStore(state => state.undoSiteGeometry);
+  const redoSiteGeometry = useProjectStore(state => state.redoSiteGeometry);
+  const canUndoAction = drawing ? (activeTool.startsWith("draw-") && vertices.length > 0) : (editor.canUndo || siteHistoryUndo.length > 0);
+  const canRedoAction = !drawing && (editor.canRedo || siteHistoryRedo.length > 0);
+  const handleUndo = () => {
+    if (drawing) { if (activeTool.startsWith("draw-") && vertices.length > 0) useProjectStore.getState().popDrawVertex(); return; }
+    if (editor.canUndo) editor.undo();
+    else if (siteHistoryUndo.length > 0) undoSiteGeometry();
+  };
+  const handleRedo = () => {
+    if (drawing) return;
+    if (editor.canRedo) editor.redo();
+    else if (siteHistoryRedo.length > 0) redoSiteGeometry();
+  };
 
   const resetTools = () => {
     setMeasureOpen(false);
@@ -164,8 +180,8 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
         <span className="col-span-2 text-[8px] uppercase tracking-wider text-muted-foreground">Actions</span><RailButton item={{ id: "duplicate", label: "Duplicate selection", hint: "Duplicate selected objects", icon: Copy }} onClick={editor.duplicateSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
         <RailButton item={{ id: "delete", label: "Delete selection", hint: "Delete selected objects · Del", icon: Trash2 }} onClick={editor.deleteSelected} disabled={!hasEditableSelection} disabledReason={selectionHint} />
         <span aria-hidden="true" className="col-span-2 my-1 h-px w-full bg-white/10" />
-        <RailButton item={{ id: "undo", label: "Undo", hint: "Undo object edit · Ctrl / Cmd + Z", icon: Undo2 }} onClick={editor.undo} disabled={drawing || !editor.canUndo} disabledReason={drawing ? "Finish drawing before undoing object edits" : "No object edits to undo"} />
-        <RailButton item={{ id: "redo", label: "Redo", hint: "Redo object edit · Ctrl / Cmd + Shift + Z", icon: Redo2 }} onClick={editor.redo} disabled={drawing || !editor.canRedo} disabledReason={drawing ? "Finish drawing before redoing object edits" : "No object edits to redo"} />
+        <RailButton item={{ id: "undo", label: "Undo", hint: "Undo edit · Ctrl / Cmd + Z", icon: Undo2 }} onClick={handleUndo} disabled={!canUndoAction} disabledReason={drawing ? "Place a vertex first" : "No edits to undo"} />
+        <RailButton item={{ id: "redo", label: "Redo", hint: "Redo edit · Ctrl / Cmd + Shift + Z", icon: Redo2 }} onClick={handleRedo} disabled={!canRedoAction} disabledReason={drawing ? "Finish drawing before redoing edits" : "No edits to redo"} />
       </aside>
       {surveyOpen && drawing && <div aria-label="Drawing tool options" className="absolute left-20 top-44 z-40 w-52 space-y-2 border border-border bg-background-secondary p-3 shadow-xl">
         <p className="text-xs font-semibold">{surveyTools.find(item => item.mapTool === activeTool)?.label}</p>

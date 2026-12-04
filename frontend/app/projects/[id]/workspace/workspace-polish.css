@@ -298,6 +298,12 @@ body.bg-ambient:has(.engineering-workspace) {
   background: #ffffff;
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
+.engineering-workspace select[aria-label="Component filter"] {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
 
 /* Bottom BOQ & Engineering Dock */
 .engineering-workspace [aria-label="Engineering dock"] {

@@ -167,6 +167,7 @@ def _straight_geometry(
     *,
     girder_count: int = 4,
     include_lighting: bool = True,
+    avoid_stations: list[dict] | None = None,
 ) -> list[dict]:
     super_base = clearance + BEARING_HEIGHT_M
     deck_bottom = super_base + GIRDER_DEPTH_M
@@ -235,6 +236,7 @@ def _alignment_geometry(
     *,
     girder_count: int = 4,
     include_lighting: bool = True,
+    avoid_stations: list[dict] | None = None,
 ) -> list[dict]:
     points = alignment_ctx.centerline_xy
     segments = polyline_segments(points)
@@ -379,7 +381,7 @@ def _alignment_geometry(
         )
     )
 
-    stations = pier_stations(alignment_ctx.length_m, pier_count)
+    stations = pier_stations(alignment_ctx.length_m, pier_count, avoid_zones=avoid_stations)
     for idx, station in enumerate(stations):
         x, y, bearing = sample_station(points, station)
         rad = math.radians(bearing)
@@ -529,6 +531,7 @@ def generate(
     if alignment_ctx is not None:
         length = alignment_ctx.length_m
         pier_count = int(geom.get("pier_count") or max(2, math.floor(length / pier_spacing) + 1))
+        avoid_stations = params.get("avoid_stations") or geom.get("avoid_stations") or None
         objects = _alignment_geometry(
             alignment_ctx,
             deck_width,
@@ -539,6 +542,7 @@ def generate(
             elevation_profile,
             girder_count=girder_count,
             include_lighting=include_lighting,
+            avoid_stations=avoid_stations,
         )
         geometry_mode = "alignment"
         logger.info(

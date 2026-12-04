@@ -203,27 +203,28 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     if latest:
         # Identity follows retained objects across snapshots. Trust persisted
         # lineage, never client-submitted provenance or newly introduced IDs.
-        from app.services.assistant.storage import table, insert, identity
         import sqlalchemy as sa
-        lineage_table = table("model_object_lineage")
-        retained = {component["id"] for component in payload.document["components"]}
-        previous = db.execute(sa.select(lineage_table).where(
-            lineage_table.c.project_id == project_id,
-            lineage_table.c.model_revision_id == latest.id,
-        )).mappings().all()
-        for lineage in previous:
-            if lineage["object_id"] not in retained:
-                continue
-            fields = {key: deepcopy(lineage[key]) for key in (
-                "asset_id", "proposal_version_id", "specification_version_id",
-                "object_id", "component_id", "generator_id", "generator_version", "payload",
-            )}
-            fields["payload"].setdefault("generationModelRevisionId", latest.id)
-            fields["payload"]["previousModelRevisionId"] = latest.id
-            if lineage_updates and lineage["object_id"] in lineage_updates:
-                fields["payload"]["patchProvenance"] = {**lineage_updates[lineage["object_id"]], "resultingModelRevisionId":revision.id}
-            insert(db, "model_object_lineage", id=identity(revision.id, lineage["object_id"]),
-                   project_id=project_id, model_revision_id=revision.id, **fields)
+        if sa.inspect(db.connection()).has_table("model_object_lineage"):
+            from app.services.assistant.storage import table, insert, identity
+            lineage_table = table("model_object_lineage")
+            retained = {component["id"] for component in payload.document["components"]}
+            previous = db.execute(sa.select(lineage_table).where(
+                lineage_table.c.project_id == project_id,
+                lineage_table.c.model_revision_id == latest.id,
+            )).mappings().all()
+            for lineage in previous:
+                if lineage["object_id"] not in retained:
+                    continue
+                fields = {key: deepcopy(lineage[key]) for key in (
+                    "asset_id", "proposal_version_id", "specification_version_id",
+                    "object_id", "component_id", "generator_id", "generator_version", "payload",
+                )}
+                fields["payload"].setdefault("generationModelRevisionId", latest.id)
+                fields["payload"]["previousModelRevisionId"] = latest.id
+                if lineage_updates and lineage["object_id"] in lineage_updates:
+                    fields["payload"]["patchProvenance"] = {**lineage_updates[lineage["object_id"]], "resultingModelRevisionId":revision.id}
+                insert(db, "model_object_lineage", id=identity(revision.id, lineage["object_id"]),
+                       project_id=project_id, model_revision_id=revision.id, **fields)
         previous_placement = db.query(ModelPlacement).filter_by(project_id=project_id, model_revision_id=latest.id).one_or_none()
         if previous_placement:
             origin_changed = latest.document_json.get("origin") != payload.document.get("origin")
@@ -239,12 +240,26 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
 
     impact = calculate_revision_impact(payload.document)
     quantities = impact["quantities"]
+    from app.services.calculations import boq as _boq
+    boq_inputs = [
+        {"item_code": "EXC-SOIL", "item_name": "Foundation excavation", "category": "earthwork", "quantity": quantities.get("excavation_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+        {"item_code": "CONC-M35" if project.project_type in ("flyover", "bridge") else "CONC-M25", "item_name": "Structural concrete", "category": "concrete", "quantity": quantities.get("concrete_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+        {"item_code": "STEEL-FE500", "item_name": "Structural & reinforcement steel", "category": "steel", "quantity": quantities.get("steel_kg", 0.0) + quantities.get("rebar_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
+        {"item_code": "FORMWORK", "item_name": "Formwork", "category": "concrete", "quantity": quantities.get("formwork_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+    ]
+    if quantities.get("asphalt_m3", 0.0) > 0:
+        boq_inputs.append({"item_code": "ASPHALT", "item_name": "Wearing coat asphalt", "category": "road", "quantity": quantities["asphalt_m3"], "unit": "m3", "assumption": "Derived from model revision"})
+    if quantities.get("pipe_length_m", 0.0) > 0:
+        boq_inputs.append({"item_code": "PIPE-RCC-600", "item_name": "Pipeline length", "category": "pipeline", "quantity": quantities["pipe_length_m"], "unit": "m", "assumption": "Derived from model revision"})
+    boq_inputs = [row for row in boq_inputs if row["quantity"] > 0]
+    boq_result = _boq.build_boq(db, boq_inputs)
+    total_est = boq_result["cost_summary"]["total_medium"] or impact["total_cost_estimate"]
     estimate = QuantityEstimate(
         design_scenario_id=scenario_id,
         model_revision_id=revision.id,
         **quantities,
-        total_cost_estimate=impact["total_cost_estimate"],
-        line_items_json=[],
+        total_cost_estimate=total_est,
+        line_items_json=boq_result["line_items"],
     )
     db.add(estimate)
 
@@ -280,6 +295,8 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     design["geometry_spec"] = spec
     design["editable_model_revision_id"] = revision.id
     design["editable_model_revision_number"] = revision_number
+    if isinstance(design.get("calculated"), dict):
+        design["calculated"] = {**design["calculated"], "quantities": quantities, "cost_summary": boq_result["cost_summary"]}
     scenario.design_output_json = design
     if commit:
         db.commit()

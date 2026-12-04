@@ -18,8 +18,12 @@ export default function ExperimentalCadReview({editor, projectId}: {editor: Edit
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    if (projectId) api.get(`/api/projects/${projectId}/experimental-cad/capability`).then(() => {if(active) setEnabled(true);}).catch(() => {if(active) setEnabled(false);});
-    return () => {active = false;};
+    if (projectId) {
+      api.get<{ enabled?: boolean; experimentalCad?: boolean }>(`/api/projects/${projectId}/experimental-cad/capability`)
+        .then(res => { if (active) setEnabled(Boolean(res?.enabled ?? res?.experimentalCad)); })
+        .catch(() => { if (active) setEnabled(false); });
+    }
+    return () => { active = false; };
   }, [projectId]);
   if (!enabled || !projectId || !editor.baseRevision) return null;
   const root = `/api/projects/${projectId}/experimental-cad`;

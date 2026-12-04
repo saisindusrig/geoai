@@ -37,6 +37,7 @@ class GenerateDesign(Strict):
     girder_count: int | None = Field(default=None, ge=2, le=8)
     floors: int | None = Field(default=None, ge=1, le=60)
     include_lighting: bool = True
+    avoid_crossing_stations: bool = True
     prompt_notes: str = Field(default="", max_length=500)
 
 
@@ -51,11 +52,23 @@ class EditModel(Strict):
     clearance_m: float | None = Field(default=None, ge=2, le=40)
     pier_spacing_m: float | None = Field(default=None, ge=10, le=120)
     girder_count: int | None = Field(default=None, ge=2, le=8)
+    floors: int | None = Field(default=None, ge=1, le=60)
     include_lighting: bool | None = None
     component_id: str | None = Field(default=None, min_length=1, max_length=255)
     position: list[float] | None = Field(default=None, min_length=3, max_length=3)
     size: list[float] | None = Field(default=None, min_length=3, max_length=3)
     fix_summary: str = Field(default="", max_length=500)
+
+
+class AnalyzeSiteContext(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    buffer_m: float = Field(default=250.0, ge=50, le=2000)
+
+
+class PlanEarthworksGrading(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    target_elevation_m: float | None = None
+    pad_width_m: float | None = Field(default=None, ge=3, le=200)
 
 
 REGISTRY = {
@@ -66,6 +79,8 @@ REGISTRY = {
     'read_diagnostics': (Empty, 'Read existing runtime diagnostics with a bounded solver version-only probe; no numerical analysis or inference.'),
     'navigate': (Destination, 'Prepare a link to an existing website tool. Analysis, imports, exports and saving require manual review in that tool.'),
     'prepare_position_preview': (Transform, 'Prepare a visual position preview for one selected editable component, in East/North/Up metres. Does not apply or save. User must review Preview, Apply, then Save model in the existing editor.'),
+    'analyze_site_context': (AnalyzeSiteContext, 'Analyze the project site before generating a 3D model: detects intersecting rivers/waterways, roads, railways, and buildings from OSM, samples ground elevation profile along the site, and provides terrain slope and earth-surface leveling recommendations.'),
+    'plan_earthworks_grading': (PlanEarthworksGrading, 'Compute a conceptual earth-surface cut/fill leveling plan (balanced target elevation, estimated cut/fill m3, max cut/fill depth, and retaining wall/drainage notes) for site preparation before civil work.'),
     'generate_3d_model': (GenerateDesign, 'Generate a 3D infrastructure model (bridge, flyover, road, pipeline, building, or dam) for the owned project using its saved site boundary/alignment and start the background generation job. Tell the user generation has started and the 3D workspace will load the model when complete.'),
     'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, structural completeness (girders, piers, caps, abutments, bearings, railings), and detect geometric/alignment issues.'),
     'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters (deck_width_m, clearance_m, pier_spacing_m, girder_count, include_lighting), or edit a specific component position/size directly.'),
@@ -194,8 +209,23 @@ def execute(name, arguments, db, owner, request):
             params['pier_spacing_m'] = args.pier_spacing_m
         if args.girder_count is not None:
             params['girder_count'] = args.girder_count
-        if args.floors is not None:
+        if getattr(args, 'floors', None) is not None:
             params['floors'] = args.floors
+        avoid_stations: list[dict] = []
+        if args.avoid_crossing_stations and p.project_type in ('bridge', 'flyover') and p.alignment_geojson:
+            try:
+                from app.services.assistant.site_intelligence import analyze_site
+                site_info = analyze_site(p)
+                crossings = site_info.get('crossings') or {}
+                for kind, hw in (('waterways', 12.0), ('railways', 10.0), ('roads', 8.0)):
+                    for item in crossings.get(kind) or []:
+                        st = item.get('crossingStationM')
+                        if st is not None:
+                            avoid_stations.append({'station_m': float(st), 'half_width_m': hw, 'kind': kind, 'name': item.get('name') or kind})
+                if avoid_stations:
+                    params['avoid_stations'] = avoid_stations
+            except Exception:
+                pass
         scenario = DesignScenario(
             project_id=p.id,
             name=args.scenario_name,
@@ -220,6 +250,7 @@ def execute(name, arguments, db, owner, request):
             'status': 'queued',
             'hasBoundary': p.boundary_geojson is not None,
             'hasAlignment': p.alignment_geojson is not None,
+            'avoidStations': avoid_stations,
         }
     if name == 'inspect_3d_model':
         from app.db.models import DesignScenario
@@ -269,6 +300,20 @@ def execute(name, arguments, db, owner, request):
             'siteMetrics': _site_metrics(p),
             'issues': issues,
         }
+    if name == 'analyze_site_context':
+        from app.services.assistant.site_intelligence import analyze_site
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        return analyze_site(p, buffer_m=args.buffer_m)
+    if name == 'plan_earthworks_grading':
+        from app.services.assistant.site_intelligence import plan_earthworks
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        return plan_earthworks(p, target_elevation_m=args.target_elevation_m, pad_width_m=args.pad_width_m)
     if name == 'edit_3d_model':
         from app.core.project_catalog import asset_supports_generation
         from app.db.models import DesignScenario
@@ -323,7 +368,7 @@ def execute(name, arguments, db, owner, request):
             params['pier_spacing_m'] = args.pier_spacing_m
         if args.girder_count is not None:
             params['girder_count'] = args.girder_count
-        if args.floors is not None:
+        if getattr(args, 'floors', None) is not None:
             params['floors'] = args.floors
         if args.include_lighting is not None:
             params['include_lighting'] = args.include_lighting

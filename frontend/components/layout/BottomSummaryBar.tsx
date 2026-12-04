@@ -16,7 +16,7 @@ import { useState, useEffect } from "react";
 import type { RefCallback } from "react";
 import { SidebarSection } from "@/components/ui/collapsible-section";
 import { cn, formatCurrency, formatQty } from "@/lib/utils";
-import EngineeringDockPanel from "@/components/model-editor/EngineeringDockPanel";
+import EngineeringDockPanel, { type DockBaselineEstimate } from "@/components/model-editor/EngineeringDockPanel";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { Project } from "@/lib/types";
 
@@ -103,6 +103,7 @@ export default function BottomSummaryBar({
   hideMetrics = false,
   editor,
   project,
+  baselineEstimate,
 }: {
   stats: SummaryStats;
   loading?: boolean;
@@ -113,6 +114,7 @@ export default function BottomSummaryBar({
   hideMetrics?: boolean;
   editor?: EditableModelEditor;
   project?: Project;
+  baselineEstimate?: DockBaselineEstimate | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [dockTab,setDockTab]=useState("QUANTITIES");
@@ -227,7 +229,7 @@ export default function BottomSummaryBar({
       {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="ml-auto flex shrink-0 items-center gap-2" />}
       {onCreditsContainerChange && <div hidden ref={onCreditsContainerChange} aria-label="Map source attribution" className="workspace-map-attribution min-w-0 basis-full text-[9px]" />}
       </div>
-      {expanded && editor && project ? <EngineeringDockPanel key={dockTab} initialTab={dockTab} editor={editor} project={project}/> : expanded && (
+      {expanded && editor && project ? <EngineeringDockPanel key={dockTab} initialTab={dockTab} editor={editor} project={project} baselineEstimate={baselineEstimate}/> : expanded && (
         <div className="mt-3 grid grid-cols-4 gap-2 border-t border-white/10 pt-3">
           <div className="col-span-2 rounded-lg border border-border bg-black/10 p-3"><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Quantities</p><p className="mt-1 text-xs text-muted-foreground">Values are calculated from the current project summary when available.</p></div>
           <div className="rounded-lg border border-border bg-black/10 p-3"><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Profile</p><p className="mt-1 text-xs text-muted-foreground">Open the alignment view to inspect terrain and grade.</p></div>

@@ -110,6 +110,12 @@ export default function WorkspaceLayout({
   }, [projectId]);
 
   useEffect(() => {
+    const onToggleFocus = () => toggleFocus();
+    window.addEventListener("geoai:toggle-focus", onToggleFocus);
+    return () => window.removeEventListener("geoai:toggle-focus", onToggleFocus);
+  }, [toggleFocus]);
+
+  useEffect(() => {
     if (!focusMode) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -161,6 +167,7 @@ export default function WorkspaceLayout({
       )}
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
+        <div id="workspace-assistant-slot" className="hidden md:flex relative shrink-0 min-h-0" />
         {showInlineLeft && (
           <aside aria-label="Engineering tools sidebar" className={cn("hidden lg:flex shrink-0 min-h-0 flex-col border-r border-border bg-sidebar overflow-hidden", "w-[304px]")}>
             {leftPanel}
@@ -211,15 +218,18 @@ export default function WorkspaceLayout({
             )}
             <div className="absolute inset-0">{map}</div>
 
+            {!focusMode && (
+              <div id="workspace-mouse-nav-slot" className="pointer-events-auto absolute left-3 top-3 z-40 flex items-center" />
+            )}
             {!focusMode && toolRail && (
-              <div className="absolute left-3 top-3 z-30 pointer-events-auto">
+              <div className="absolute left-3 top-[64px] z-30 pointer-events-auto">
                 {toolRail}
               </div>
             )}
             {mapToolbar && (
               <div className="workspace-map-commandrow absolute left-16 right-3 top-3 z-40 min-w-0 pointer-events-none">
                 <div ref={setLeftControlsContainer} className="absolute left-0 top-0 flex items-center gap-2 pointer-events-auto" />
-                <div className="workspace-main-tools pointer-events-none absolute top-0 flex w-max items-center gap-2.5">{!focusMode && mapToolbar}{!focusMode && <div id="workspace-mouse-nav-slot" className="pointer-events-auto flex items-center" />}</div>
+                <div className="workspace-main-tools pointer-events-none absolute top-0 flex w-max items-center gap-2.5">{!focusMode && mapToolbar}</div>
                 <div ref={setRightControlsContainer} className="absolute right-0 top-0 flex items-center gap-2 pointer-events-auto" />
               </div>
             )}
@@ -242,7 +252,6 @@ export default function WorkspaceLayout({
             </aside>
           </div>
         )}
-        <div id="workspace-assistant-slot" className="hidden md:flex relative shrink-0 min-h-0" />
       </div>
 
       <AnimatePresence>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal
 
 from shapely.geometry import shape
@@ -95,20 +96,47 @@ def _alignment_near_boundary(boundary: dict, alignment: dict, buffer_m: float = 
         return False, f"Could not verify alignment placement: {exc}"
 
 
+def geometry_centroid(boundary_geojson: dict | None, alignment_geojson: dict | None) -> tuple[float, float] | None:
+    """Return (lng, lat) centroid from alignment or boundary GeoJSON when center coords are unset."""
+    pts: list[list[float]] = []
+    if isinstance(alignment_geojson, dict) and alignment_geojson.get("type") == "LineString":
+        pts = [c for c in (alignment_geojson.get("coordinates") or []) if isinstance(c, (list, tuple)) and len(c) >= 2]
+    if not pts and isinstance(boundary_geojson, dict) and boundary_geojson.get("type") == "Polygon":
+        rings = boundary_geojson.get("coordinates") or []
+        if rings and isinstance(rings[0], list):
+            ring = [c for c in rings[0] if isinstance(c, (list, tuple)) and len(c) >= 2]
+            if len(ring) > 1 and ring[0][:2] == ring[-1][:2]:
+                ring = ring[:-1]
+            pts = ring
+    if not pts:
+        return None
+    lng = sum(float(c[0]) for c in pts) / len(pts)
+    lat = sum(float(c[1]) for c in pts) / len(pts)
+    if not (math.isfinite(lng) and math.isfinite(lat)):
+        return None
+    return round(lng, 6), round(lat, 6)
+
+
 def validate_project(db: Session, project: Project) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
     recommended: list[str] = []
 
-    has_location = bool(
+    derived_center = (
+        (float(project.center_lng), float(project.center_lat))
+        if project.center_lat is not None and project.center_lng is not None
+        else geometry_centroid(project.boundary_geojson, project.alignment_geojson)
+    )
+    has_location = bool(project.location_name or derived_center is not None)
+    location_detail = (
         project.location_name
-        or (project.center_lat is not None and project.center_lng is not None)
+        or (f"{derived_center[1]:.5f}, {derived_center[0]:.5f}" if derived_center is not None else "Location is missing")
     )
     checks.append(
         _check(
             "location",
             "Project location",
             has_location,
-            project.location_name or f"{project.center_lat}, {project.center_lng}" if has_location else "Location is missing",
+            location_detail,
             severity="error",
             action="Set a site location in the map or new project wizard",
         )
@@ -172,8 +200,8 @@ def validate_project(db: Session, project: Project) -> dict[str, Any]:
     if crs_epsg:
         crs_detail = f"Engineering CRS: EPSG:{crs_epsg}"
         crs_ok = True
-    elif project.center_lng is not None and project.center_lat is not None:
-        crs_epsg = estimate_utm_epsg(project.center_lng, project.center_lat)
+    elif derived_center is not None:
+        crs_epsg = estimate_utm_epsg(derived_center[0], derived_center[1])
         crs_detail = f"Auto UTM available: EPSG:{crs_epsg} (not yet saved on project)"
         crs_ok = True
     else:

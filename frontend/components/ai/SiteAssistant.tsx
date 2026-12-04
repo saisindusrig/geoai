@@ -111,7 +111,13 @@ export default function SiteAssistant() {
   const controller = useRef<AbortController | null>(null), sending = useRef(false);
   const frozen = useRef<object | null>(null), activeScope = useRef(projectId);
   const pendingNavigation = useRef<ToolResult | null>(null);
-  useEffect(() => { activeScope.current = projectId; }, [projectId]);
+  useEffect(() => {
+    activeScope.current = projectId;
+    setTasks([]);
+    setEvents([]);
+    setOutgoing(null);
+    setError(null);
+  }, [projectId]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -154,7 +160,8 @@ export default function SiteAssistant() {
     if (!open) return;
     let active = true;
     setHistoryLoading(true);
-    void Promise.all([api.get<AssistantAvailability>("/api/assistant/status"), api.get<{ tasks: AssistantTask[] }>("/api/assistant/history")])
+    const historyUrl = projectId ? `/api/assistant/history?project_id=${projectId}` : "/api/assistant/history";
+    void Promise.all([api.get<AssistantAvailability>("/api/assistant/status"), api.get<{ tasks: AssistantTask[] }>(historyUrl)])
       .then(([s, h]) => { if (active) { setStatus(s); if (!sending.current) { setTasks(h.tasks); setError(null); } } })
       .catch(e => { if (active) { setStatus(null); setTasks([]); setError(e instanceof Error ? e.message : "Assistant history unavailable."); } })
       .finally(() => { if (active) setHistoryLoading(false); });
@@ -232,7 +239,16 @@ export default function SiteAssistant() {
           else { setError(task.error || "The response did not finish. Check history before trying again."); frozen.current = null; }
         } else {
           if (event.type === "tool_result" && event.ok && event.result?.kind === "position_preview") setPreviewPending(true);
-          if (event.type === "error" && event.availability) setStatus(old => ({ ...old, enabled: false, state: event.availability, code: event.code, message: event.message || "Inference unavailable. Retry manually." }));
+          if (event.type === "error" && event.availability) {
+            const hardLock = event.availability === "RATE_LIMITED" || event.code === "ACCOUNTING_REVIEW_REQUIRED";
+            setStatus(old => ({
+              ...old,
+              enabled: hardLock ? false : (old?.enabled ?? true),
+              state: hardLock ? event.availability! : "AVAILABLE",
+              code: event.code,
+              message: event.message || "Inference unavailable. Retry manually.",
+            }));
+          }
           setEvents(old => [...old, event]);
         }
       }, controller.current.signal);
@@ -309,18 +325,18 @@ export default function SiteAssistant() {
     el.style.height = "auto";
     el.style.height = `${Math.min(140, Math.max(40, el.scrollHeight))}px`;
   }, [input]);
-  if (!path || path === "/" || /^\/(login|register|signup)(\/|$)/.test(path)) return null;
+  if (!path || !/^\/projects\/\d+\/workspace(\/|$)/.test(path)) return null;
   const dockSlot = typeof document !== "undefined" ? document.getElementById("workspace-assistant-slot") : null;
   const docked = !!dockSlot;
   const content = <>
     {!open && !(path?.endsWith('/workspace') && inspectorView === 'copilot') && (docked
-      ? <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" title="Open StruvoCivil Assistant" className="flex h-full w-11 flex-col items-center justify-center gap-2 border-l border-border bg-background-secondary px-1 py-3 text-xs font-semibold text-primary transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary" onClick={() => setOpen(true)}><Sparkles className="size-4 shrink-0" aria-hidden="true" /><span className="[writing-mode:vertical-rl] rotate-180 tracking-wide">StruvoCivil Assistant</span></button>
+      ? <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" title="Open StruvoCivil Assistant" className="flex h-full w-11 flex-col items-center justify-center gap-2 border-r border-border bg-background-secondary px-1 py-3 text-xs font-semibold text-primary transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary" onClick={() => setOpen(true)}><Sparkles className="size-4 shrink-0" aria-hidden="true" /><span className="[writing-mode:vertical-rl] rotate-180 tracking-wide">StruvoCivil Assistant</span></button>
       : <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" className="assistant-launcher fixed bottom-6 right-6 z-[95] inline-flex items-center gap-2 rounded-full border border-border bg-background/95 py-2 pl-2.5 pr-3.5 text-xs font-medium shadow-lg backdrop-blur-xl transition-colors hover:border-primary/50 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" onClick={() => setOpen(true)}><span className="grid size-6 place-items-center rounded-full bg-primary/15 text-primary"><Sparkles className="size-3.5" aria-hidden="true" /></span>StruvoCivil Assistant</button>)}
     {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={docked ? "site-assistant site-assistant-docked" : "site-assistant"} data-busy={busy} style={{width}} onKeyDown={event => { if (event.key === "Escape") { setOpen(false); } }}>
       <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={680} aria-valuenow={width} className="assistant-resizer"
-        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); setWidth(w => Math.max(320,Math.min(680,w+(e.key === "ArrowLeft" ? 24 : -24)))); } }}
+        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); setWidth(w => Math.max(320,Math.min(680,w+((docked ? e.key === "ArrowRight" : e.key === "ArrowLeft") ? 24 : -24)))); } }}
         onPointerDown={e => { resizeStart.current={x:e.clientX,width}; e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(680,resizeStart.current.width+resizeStart.current.x-e.clientX))); }}
+        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(680,resizeStart.current.width+(docked ? e.clientX-resizeStart.current.x : resizeStart.current.x-e.clientX)))); }}
         onPointerUp={() => { resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
       <header className="assistant-header"><div className="assistant-brand"><span className="assistant-brand-icon"><Sparkles size={14} aria-hidden="true" /></span><div className="min-w-0 flex items-center gap-2"><h2 className="truncate">StruvoCivil Assistant</h2><span className="assistant-status" aria-label="Latest task status" data-state={label} role="status" aria-live="polite"><span className={busy ? "assistant-dot busy" : "assistant-dot"} /><strong aria-label="Task status" className="truncate max-w-[110px]">{label}</strong></span><span className="sr-only" aria-label="AI availability">{availabilityLabel(status)}</span></div></div><div className="flex shrink-0 items-center gap-0.5"><button aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => setWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><button aria-label="Close site assistant" onClick={() => setOpen(false)}><X size={14} /></button></div></header>
       {detail && <div id="assistant-notice" className="assistant-notice" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p>{detail}</p><button className="assistant-link" disabled={busy} onClick={() => void refreshAvailability()}>Refresh availability</button></div>}

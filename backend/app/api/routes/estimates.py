@@ -56,7 +56,7 @@ def get_estimate(
             db.query(QuantityEstimate)
             .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
             .filter(DesignScenario.project_id == project_id, DesignScenario.id == scenario_id)
-            .order_by(QuantityEstimate.created_at.desc())
+            .order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc())
             .first()
         )
     else:
