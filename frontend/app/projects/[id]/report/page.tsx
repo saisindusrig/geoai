@@ -105,9 +105,9 @@ export default function ReportPage() {
       />
 
       <ProjectValidationPanel projectId={projectId} className="mb-1" readOnly={!desktopEditing} />
-      <section aria-label="Export scope" className="rounded border border-border p-3 text-xs text-muted-foreground">
-        <p>Project {project.id} · selected scenario {scenario?.id ?? "none"} (viewing context only).</p>
-        {!!scenarioSummaries?.length&&<label className="block">Report source scenario<select aria-label="Report source scenario" className="ml-2 border border-border bg-background" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
+      <section aria-label="Export scope" className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground space-y-2 shadow-sm">
+        <p className="font-medium text-foreground">Project {project.id} · selected scenario {scenario?.id ?? "none"} <span className="font-normal text-muted-foreground">(viewing context only)</span></p>
+        {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground">Report source scenario<select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
         <p>The PDF control below explicitly selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest and are not exact revision reports. Unsaved edits and previews are excluded.</p>
         <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
       </section>
@@ -201,7 +201,7 @@ export default function ReportPage() {
               title="Quantity snapshot"
               body={
                 estimate
-                  ? `Concrete ${estimate.concrete_m3} m³ · Steel & Rebar ${(estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0)} kg · Cement ${estimate.cement_bags} bags`
+                  ? `Concrete ${estimate.concrete_m3.toLocaleString()} m³ · Steel & Rebar ${((estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0)).toLocaleString()} kg · Cement ${estimate.cement_bags.toLocaleString()} bags`
                   : "BOQ available after estimate generation."
               }
             />

@@ -176,7 +176,8 @@ function EstimateContent({projectId}:{projectId:number}) {
     return entries.map((entry) => ({
       ...entry,
       scaled: entry.raw > 0 ? Math.max(14, Math.round((Math.log10(entry.raw + 1) / maxLog) * 100)) : 0,
-      display: `${entry.raw.toLocaleString("en-IN")} ${entry.unit}`,
+      display: entry.raw.toLocaleString(),
+      tooltipDisplay: `${entry.raw.toLocaleString()} ${entry.unit}`,
     }));
   }, [estimate]);
 
@@ -283,10 +284,10 @@ function EstimateContent({projectId}:{projectId:number}) {
       {!estimateLoading && estimate && (
         <>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString("en-IN")} unit="m³" icon={Layers} />
-            <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString("en-IN")} unit="bags" icon={Box} />
-            <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString("en-IN")} unit="kg" icon={Layers} />
-            <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString("en-IN")} unit="m³" icon={Shovel} />
+            <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString()} unit="m³" icon={Layers} />
+            <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString()} unit="bags" icon={Box} />
+            <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString()} unit="kg" icon={Layers} />
+            <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString()} unit="m³" icon={Shovel} />
             <MetricCard
               label="Total Cost"
               value={formatCurrency(estimate.total_cost_estimate, cost?.currency)}
@@ -323,8 +324,8 @@ function EstimateContent({projectId}:{projectId:number}) {
                   <Tooltip
                     contentStyle={CHART.tooltip}
                     formatter={(_v, _n, p) => {
-                      const payload = p?.payload as { display?: string; label?: string } | undefined;
-                      return [payload?.display ?? "0", payload?.label ?? "Qty"];
+                      const payload = p?.payload as { tooltipDisplay?: string; label?: string } | undefined;
+                      return [payload?.tooltipDisplay ?? "0", payload?.label ?? "Qty"];
                     }}
                   />
                   <Bar dataKey="scaled" fill={CHART.accent} radius={[6, 6, 0, 0]} maxBarSize={52}>
@@ -369,7 +370,13 @@ function EstimateContent({projectId}:{projectId:number}) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((item) => {
+                  {filteredItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-xs text-muted-foreground">
+                        No BOQ line items in this phase. Select &ldquo;All Phases&rdquo; to view all items.
+                      </td>
+                    </tr>
+                  ) : filteredItems.map((item) => {
                     const idx = items.indexOf(item);
                     return (
                       <tr key={`${estimate.id}:${idx}`}>
@@ -382,6 +389,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                             label={`Quantity · ${item.item_name} (${item.unit})`}
                             hideLabel
                             min={0}
+                            inputClassName="ml-auto w-28 text-right"
                             value={item.quantity}
                             onChange={value => updateItem(idx, "quantity", value)}
                             onPendingChange={pending=>numericPending(`${idx}:quantity`,pending)}
@@ -394,6 +402,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                             label={`Rate · ${item.item_name} (INR/${item.unit})`}
                             hideLabel
                             min={0}
+                            inputClassName="ml-auto w-28 text-right"
                             value={item.rate}
                             onChange={value => updateItem(idx, "rate", value)}
                             onPendingChange={pending=>numericPending(`${idx}:rate`,pending)}
@@ -403,7 +412,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                           {(item as LineItem & { rate_source?: string }).rate_source ?? "Rate library"}
                         </td>
                         <td className="text-right font-medium font-data">
-                          {(item.quantity * item.rate).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                          {(item.quantity * item.rate).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </td>
                       </tr>
                     );
@@ -417,7 +426,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                       </td>
                       <td />
                       <td className="text-right font-medium text-foreground-secondary py-1.5">
-                        {amt.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                        {amt.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </td>
                     </tr>
                   ))}
@@ -427,7 +436,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                     </td>
                     <td />
                     <td className="text-right py-2.5 font-data text-primary">
-                      {footerTotal.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                      {footerTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                     </td>
                   </tr>
                 </tfoot>

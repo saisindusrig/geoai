@@ -20,10 +20,20 @@ export default function RiskList({
   if (!Array.isArray(items)) {
     return <p role="status" className="text-xs text-warning-text">Risk information is unavailable. Engineering review is still required.</p>;
   }
-  const parsed = items.map((item) => ({
-    text: formatRiskText(item),
-    severity: riskSeverity(item),
-  })).filter((x) => x.text);
+  const seen = new Set<string>();
+  const parsed = items
+    .map((item) => {
+      const raw = formatRiskText(item).trim();
+      const text = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "";
+      return { text, severity: riskSeverity(item) };
+    })
+    .filter((x) => {
+      if (!x.text) return false;
+      const key = x.text.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
   if (parsed.length === 0) {
     return <p className="text-[11px] text-muted-foreground leading-relaxed">{emptyMessage}</p>;

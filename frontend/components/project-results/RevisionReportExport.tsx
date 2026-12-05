@@ -40,16 +40,23 @@ export default function RevisionReportExport({projectId,scenarioId}:{projectId:n
     catch(reason){if(operation.current===current)setMessage(reason instanceof Error?reason.message:"Report export failed. Retry explicitly.");}
     finally{if(operation.current===current){operation.current=null;setBusy(false);}}
   };
-  return <section aria-label="Revision-bound PDF export" className="rounded border border-border p-4 space-y-3">
-    <h2 className="text-sm font-semibold">PDF report source</h2>
-    <p className="text-xs">Project {projectId} · selected scenario {scenarioId??"none"}. Unsaved edits and previews are excluded.</p>
-    <label className="block text-xs">Report scope<select aria-label="PDF report scope" value={mode} onChange={e=>setMode(e.target.value as typeof mode)} className="ml-2 border border-border bg-background"><option value="exact_revision">Exact saved model revision — limited record</option><option value="latest_saved">Latest saved project planning state</option></select></label>
-    {mode==="exact_revision"?<><p className="text-xs">Saved geometry, inputs and provenance only. Historical calculations, BOQ, site analysis and engineering approval are not snapshotted with this revision and are excluded.</p>
-      <label className="block text-xs">Saved model revision<select aria-label="PDF saved revision" value={revisionId??""} onChange={e=>setSelected(e.target.value?{key,id:Number(e.target.value)}:null)} className="ml-2 border border-border bg-background"><option value="">Select an exact saved revision</option>{revisions.map(r=><option key={r.id} value={r.id}>v{r.revision_number} · ID {r.id}</option>)}</select></label>
-      {!scenarioId?<p>Select a saved scenario first.</p>:list?.key!==key?<p role="status">Loading saved revisions…</p>:list.error?<p role="alert">{list.error}</p>:!revisions.length?<p>No saved model revisions available.</p>:null}
-      <button type="button" className="text-xs underline" onClick={()=>setVersion(v=>v+1)}>Refresh saved revisions</button></>:<p className="text-xs">Uses the latest completed scenario at request time, which may differ from the selected scenario. Not an exact model-revision or atomic engineering snapshot.</p>}
-    <div className="flex gap-2"><Button disabled={!path||busy} aria-busy={busy} onClick={()=>void download()}>{busy?"Preparing PDF…":"Download selected PDF"}</Button><Button variant="secondary" disabled={!path||busy} onClick={()=>setPreview(path)}>Preview selected PDF</Button>{(busy||preview)&&<Button variant="secondary" onClick={cancel}>Cancel PDF export / preview</Button>}</div>
-    {message&&<p role="status" className="text-xs">{message}</p>}
+  return <section aria-label="Revision-bound PDF export" className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3 shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">PDF report source</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">Project {projectId} · selected scenario {scenarioId??"none"}. Unsaved edits and previews are excluded.</p>
+      </div>
+      {mode==="exact_revision" && <Button type="button" variant="outline" size="sm" onClick={()=>setVersion(v=>v+1)}>Refresh saved revisions</Button>}
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">Report scope<select aria-label="PDF report scope" value={mode} onChange={e=>setMode(e.target.value as typeof mode)} className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs font-normal text-foreground focus:border-primary focus:outline-none"><option value="exact_revision">Exact saved model revision — limited record</option><option value="latest_saved">Latest saved project planning state</option></select></label>
+      {mode==="exact_revision" && <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">Saved model revision<select aria-label="PDF saved revision" value={revisionId??""} onChange={e=>setSelected(e.target.value?{key,id:Number(e.target.value)}:null)} className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs font-normal text-foreground focus:border-primary focus:outline-none"><option value="">Select an exact saved revision</option>{revisions.map(r=><option key={r.id} value={r.id}>v{r.revision_number} · ID {r.id}</option>)}</select></label>}
+    </div>
+    {mode==="exact_revision"?<><p className="text-xs text-muted-foreground">Saved geometry, inputs and provenance only. Historical calculations, BOQ, site analysis and engineering approval are not snapshotted with this revision and are excluded.</p>
+      {!scenarioId?<p className="text-xs text-muted-foreground">Select a saved scenario first.</p>:list?.key!==key?<p role="status" className="text-xs text-muted-foreground">Loading saved revisions…</p>:list.error?<p role="alert" className="text-xs text-destructive">{list.error}</p>:!revisions.length?<p className="text-xs text-muted-foreground">No saved model revisions available.</p>:null}
+    </>:<p className="text-xs text-muted-foreground">Uses the latest completed scenario at request time, which may differ from the selected scenario. Not an exact model-revision or atomic engineering snapshot.</p>}
+    <div className="flex flex-wrap gap-2 pt-1"><Button disabled={!path||busy} aria-busy={busy} onClick={()=>void download()}>{busy?"Preparing PDF…":"Download selected PDF"}</Button><Button variant="outline" disabled={!path||busy} onClick={()=>setPreview(path)}>Preview selected PDF</Button>{(busy||preview)&&<Button variant="secondary" onClick={cancel}>Cancel PDF export / preview</Button>}</div>
+    {message&&<p role="status" className="text-xs text-foreground-secondary">{message}</p>}
     {preview&&preview===path&&<ProtectedPdfPreview key={path} path={path} identity={mode==="exact_revision"?identity:undefined}/>}
   </section>;
 }

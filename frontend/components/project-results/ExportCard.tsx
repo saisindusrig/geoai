@@ -32,38 +32,40 @@ export default function ExportCard({
     <GlassCard
       hover={available}
       className={cn(
-        "h-full p-4 transition-all duration-200 group",
+        "flex h-full flex-col p-4 transition-all duration-200 group",
         !available && "cursor-not-allowed",
         available && "hover:border-primary/30",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex flex-1 items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10">
           <Icon className="h-5 w-5 text-primary" strokeWidth={1.75} />
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex min-w-0 flex-1 flex-col h-full">
+          <div className="flex items-start justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            <StatusPill label={fileType} variant="muted" />
-            {available ? (
-              <StatusPill label="Available" variant="success" />
-            ) : (
-              <StatusPill label="Unavailable" variant="muted" />
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <StatusPill label={fileType} variant="muted" />
+              {available ? (
+                <StatusPill label="Available" variant="success" />
+              ) : (
+                <StatusPill label="Unavailable" variant="muted" />
+              )}
+            </div>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
           {preview && (
-            <p className="mt-2 text-[10px] text-muted-foreground rounded-md border border-border bg-background-secondary px-2 py-1 inline-block">
+            <p className="mt-2 inline-block self-start rounded-md border border-border bg-background-secondary px-2 py-1 text-[10px] text-muted-foreground">
               {preview}
             </p>
           )}
           {!available && unavailableReason && (
             <p className="mt-2 text-[10px] text-muted-foreground">{unavailableReason}</p>
           )}
-          {available && (
-            <div className="mt-3 flex items-center gap-3">
-              {href && <DownloadButton path={href} filename={`project-export.${fileType.toLowerCase()}`} variant="ghost" aria-label={`${title} (${fileType})`} className="inline-flex min-h-11 items-center gap-1 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
-                <Download className="h-3 w-3" />
+          {available && (href || onPreview) && (
+            <div className="mt-auto flex items-center gap-3 pt-3">
+              {href && <DownloadButton path={href} filename={`project-export.${fileType.toLowerCase()}`} variant="ghost" aria-label={`${title} (${fileType})`} className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+                <Download className="h-3.5 w-3.5" />
                 Download
               </DownloadButton>}
               {onPreview && (
@@ -74,7 +76,7 @@ export default function ExportCard({
                     e.stopPropagation();
                     onPreview();
                   }}
-                  className="min-h-11 px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-9 px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   Preview
                 </button>

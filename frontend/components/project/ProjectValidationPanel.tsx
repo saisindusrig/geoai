@@ -87,7 +87,7 @@ export default function ProjectValidationPanel({
           </span>
           <span className="font-data text-foreground-secondary">{progress}%</span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted border border-border">
           <div
             className={cn(
               "h-full rounded-full transition-all",
