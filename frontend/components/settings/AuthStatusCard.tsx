@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LogIn, LogOut, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,12 +10,13 @@ import { authRequired, clearAuthToken } from "@/lib/api";
 import { useAuthUser } from "@/lib/useAuthUser";
 
 export default function AuthStatusCard() {
+  const router = useRouter();
   const { user, loading, reload } = useAuthUser();
 
   function logout() {
     clearAuthToken();
     if (authRequired()) {
-      window.location.href = "/login";
+      router.push("/login");
     } else {
       reload();
     }
@@ -66,9 +68,9 @@ export default function AuthStatusCard() {
         ) : (
           <Link
             href="/login"
-            className="inline-flex items-center rounded-md border border-input bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
           >
-            <LogIn className="h-4 w-4 mr-1" />
+            <LogIn className="h-3.5 w-3.5" />
             Sign in
           </Link>
         )}

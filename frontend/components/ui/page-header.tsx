@@ -14,9 +14,9 @@ export function PageHeader({
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6", className)}>
       <div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">StruvoCivil / workspace</p>
-        <h1 className="mt-3 text-3xl font-medium tracking-[-0.045em] sm:text-[40px]">{title}</h1>
-        {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
+        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-primary">StruvoCivil / workspace</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{title}</h1>
+        {description && <p className="mt-1.5 text-sm text-foreground-secondary">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

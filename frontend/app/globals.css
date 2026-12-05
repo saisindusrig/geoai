@@ -52,15 +52,15 @@
 :root {
   --font-inter: "Segoe UI", Arial, sans-serif;
   --font-jetbrains: Consolas, "Liberation Mono", monospace;
-  /* Architectural Ivory + Deep Ink: the application source of truth. */
-  --palette-bg: #F5F3EE;
-  --palette-text: #182D35;
-  --palette-primary: #26687A;
-  --palette-secondary: #D8DFDC;
-  --palette-muted: #586C75;
+  /* StruvoCivil White Engineering SaaS Palette (MASTER.md source of truth). */
+  --palette-bg: #FFFFFF;
+  --palette-text: #0F172A;
+  --palette-primary: #0F766E;
+  --palette-secondary: #E2E8F0;
+  --palette-muted: #475569;
   --palette-accent: var(--palette-primary);
   --background: var(--palette-bg);
-  --background-secondary: #FFFFFF;
+  --background-secondary: #F8FAFC;
   --background-elevated: #FFFFFF;
   --card: #FFFFFF;
   --card-foreground: var(--palette-text);
@@ -69,33 +69,33 @@
   --header-bg: var(--card);
   --foreground: var(--palette-text);
   --foreground-secondary: var(--palette-muted);
-  --muted-foreground: var(--foreground-secondary);
-  --text-disabled: #667981;
-  --muted: #ECEFEA;
-  --surface-hover: #EDF3F3;
-  --surface-active: #E1ECEE;
+  --muted-foreground: #64748B;
+  --text-disabled: #94A3B8;
+  --muted: #F8FAFC;
+  --surface-hover: #F8FAFC;
+  --surface-active: #F1F5F9;
   --nav-hover: var(--surface-hover);
   --primary: var(--palette-primary);
-  --primary-hover: #1E5666;
-  --primary-active: #184653;
+  --primary-hover: #0D625B;
+  --primary-active: #0B4F4A;
   --primary-foreground: #FFFFFF;
   --accent: var(--primary);
   --accent-foreground: #FFFFFF;
-  --success: #2B7054;
-  --success-muted: #E9F2EC;
+  --success: #15803D;
+  --success-muted: #F0FDF4;
   --success-text: var(--success);
-  --warning: #86610F;
-  --warning-muted: #FAF1DA;
+  --warning: #B45309;
+  --warning-muted: #FFFBEB;
   --warning-text: var(--warning);
-  --destructive: #AD3838;
-  --destructive-hover: #902C2C;
-  --destructive-muted: #FBECEC;
+  --destructive: #DC2626;
+  --destructive-hover: #B91C1C;
+  --destructive-muted: #FEF2F2;
   --destructive-text: var(--destructive);
   --info: var(--primary);
-  --info-muted: var(--surface-hover);
+  --info-muted: #F0FDFA;
   --info-text: var(--primary);
-  --viewport-background: #1B3039;
-  --viewport-text: #F5F3EE;
+  --viewport-background: #0F172A;
+  --viewport-text: #F8FAFC;
   /* Engineering drawing colors retain their original meaning. */
   --map-road: #f59e0b;
   --map-valid: #8CB223;
@@ -105,7 +105,7 @@
   --map-water: #8CB223;
   --border: var(--palette-secondary);
   --border-soft: var(--border);
-  --border-strong: #8CABA9;
+  --border-strong: #CBD5E1;
   --border-active: var(--primary);
   --divider: var(--border);
   --ring: var(--primary);
@@ -138,10 +138,10 @@
   --motion-card: 180ms;
   --motion-nav: 160ms;
   --motion-inspector: 200ms;
-  --shadow-sm: 0 1px 3px #182D3508;
-  --shadow-md: 0 8px 24px #182D3510;
-  --shadow-lg: 0 16px 40px #182D3518;
-  --shadow-focus: 0 0 0 2px #26687A40;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.07);
+  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.10);
+  --shadow-focus: 0 0 0 3px rgba(15, 118, 110, 0.16);
   --brand-name: "StruvoCivil";
   --marketing-primary: var(--primary);
   --marketing-secondary: var(--palette-secondary);
@@ -194,7 +194,7 @@ textarea,
 [role="button"],
 [role="tab"],
 [role="option"] {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
@@ -337,27 +337,27 @@ input[type="radio"] {
 
 /* Buttons */
 .btn-primary-gradient {
-  background: var(--gradient-cta);
+  background: var(--primary);
   color: var(--primary-foreground);
   border: none;
   border-radius: var(--radius-button);
-  box-shadow: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   transition:
-    filter 0.15s ease,
+    background-color 0.15s ease,
     box-shadow 0.15s ease;
 }
 
 .btn-primary-gradient:hover {
-  filter: brightness(1.08);
-  box-shadow: none;
+  background: var(--primary-hover);
+  box-shadow: var(--shadow-md);
 }
 
 .btn-primary-gradient:active {
-  filter: brightness(0.95);
+  background: var(--primary-active);
 }
 
 .btn-marketing {

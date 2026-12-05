@@ -8,6 +8,7 @@ import SiteUtilities from "@/components/layout/SiteUtilities";
 import SiteAssistant from "@/components/ai/SiteAssistant";
 import { inter, jetbrainsMono } from "@/lib/fonts";
 import SessionBoundary from "@/components/auth/SessionBoundary";
+import { Agentation } from "agentation";
 
 export const metadata: Metadata = {
   metadataBase: publicSiteUrl(),
@@ -45,6 +46,7 @@ export default function RootLayout({
           <SiteUtilities />
           <SiteAssistant />
           </SessionBoundary>
+          {process.env.NODE_ENV === "development" && <Agentation />}
         </ThemeProvider>
       </body>
     </html>

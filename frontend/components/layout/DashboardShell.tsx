@@ -313,7 +313,7 @@ export default function DashboardShell({
             ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : (
               <div className="min-w-0">
                 <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" /></Link>
-                <p className="truncate text-[10px] text-muted-foreground">
+                <p className="hidden truncate text-[10px] text-muted-foreground sm:block">
                   AI-powered, site-aware construction concept visualization
                 </p>
               </div>
@@ -421,7 +421,7 @@ export default function DashboardShell({
                       className="h-8 gap-1.5 text-xs"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      New concept
+                      New project
                     </Button>
                   </Link>
                   <Link
@@ -449,7 +449,7 @@ export default function DashboardShell({
           !pathname?.includes("/map") &&
           !pathname?.includes("/projects/new") &&
           pathname !== "/dashboard" && (
-            <div className="panel border-t border-border px-4 py-2">
+            <div className="border-t border-border bg-background-secondary px-4 py-2 pr-16 sm:pr-20">
               <DisclaimerBanner compact />
             </div>
           )}

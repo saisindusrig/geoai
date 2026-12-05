@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, Key, Server, Settings, Wrench } from "lucide-react";
+import { ArrowUpRight, Key, Server, Settings, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -59,37 +59,17 @@ export default function SettingsPageClient() {
   const sections: SectionLink[] = loading || isAdmin ? [...BASE_SECTIONS, ...ADMIN_SECTIONS] : BASE_SECTIONS;
 
   return (
-    <div
-      className="flex-1 overflow-y-auto bg-white text-[#0f172a]"
-      style={{
-        ["--background" as string]: "#ffffff",
-        ["--card" as string]: "#ffffff",
-        ["--foreground" as string]: "#0f172a",
-        ["--foreground-secondary" as string]: "#475569",
-        ["--muted-foreground" as string]: "#64748b",
-        ["--muted" as string]: "#f1f5f9",
-        ["--border" as string]: "#e2e8f0",
-        ["--primary" as string]: "#0f766e",
-        ["--primary-hover" as string]: "#115e59",
-        ["--surface-hover" as string]: "#f8fafc",
-      }}
-    >
+    <div className="flex-1 overflow-y-auto bg-background text-foreground">
       <div className="mx-auto max-w-4xl px-6 py-8 pb-24 space-y-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e2e8f0] pb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
           <div>
-            <Link
-              href="/dashboard"
-              className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f766e] hover:underline"
-            >
-              <ArrowLeft className="size-3.5" /> Back to projects
-            </Link>
-            <h1 className="text-3xl font-semibold tracking-tight text-[#0f172a]">Settings</h1>
-            <p className="mt-1.5 text-sm text-[#475569]">
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
+            <p className="mt-1.5 text-sm text-foreground-secondary">
               Account, usage limits, infrastructure status, and provider configuration.
             </p>
           </div>
-          <span className="inline-flex items-center rounded-full border border-[#ccfbf1] bg-[#f0fdfa] px-3 py-1 text-xs font-semibold text-[#0f766e]">
-            Preliminary planning &amp; BOQ
+          <span className="inline-flex items-center rounded-full border border-primary/20 bg-info-muted px-3 py-1 text-xs font-semibold text-primary">
+            Preliminary Planning &amp; BOQ Only
           </span>
         </div>
 

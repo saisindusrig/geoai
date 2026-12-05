@@ -336,7 +336,7 @@ export default function CreativeDashboard() {
           <section className="hub-studio-header">
             <div className="hub-studio-title">
               <h1>{section === "overview" ? "Your projects" : "Projects"}</h1>
-              <span>Preliminary planning &amp; BOQ estimation</span>
+              <span>Preliminary Planning &amp; BOQ Only</span>
             </div>
             <div className="hub-starter-strip" aria-label="Start from template">
               {STARTER_STRIP.map((item) => (

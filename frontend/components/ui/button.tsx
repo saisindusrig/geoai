@@ -3,15 +3,15 @@ import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-40",
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-medium transition-all duration-[150ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-40",
   {
     variants: {
       variant: {
         default: "btn-primary-gradient text-primary-foreground shadow-sm hover:shadow-md",
         secondary: "btn-glass",
-        outline: "bg-transparent border border-border text-foreground hover:bg-surface-hover",
+        outline: "bg-card border border-border text-foreground hover:bg-surface-hover hover:border-border-strong",
         ghost: "btn-ghost",
-        accent: "bg-info-muted text-info-text border border-[rgba(142,160,163,0.28)] hover:bg-primary/15",
+        accent: "bg-info-muted text-info-text border border-primary/20 hover:bg-primary/15",
         marketing: "btn-marketing text-primary-foreground shadow-[var(--shadow-glow-cyan)] hover:brightness-110",
         destructive: "btn-danger",
       },
