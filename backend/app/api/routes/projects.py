@@ -300,13 +300,21 @@ def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int 
     project = get_owned_project(project_id, db, user_id)
     # New engineering foreign keys retain provenance. Fail explicitly rather
     # than orphaning evidence on SQLite or surfacing a FK error on PostGIS.
-    from app.db.models import Base
+    from app.db.models import AuditLog, Base, DesignScenario, GeneratedFile, QuantityEstimate, UsageEvent
     retained = ("building_plans", "terrain_datasets", "ground_samples", "model_placements", "survey_control_points", "survey_validation_runs",
                 "engineering_analyses", "constraint_datasets", "engineering_audit_events", "saved_camera_views", "project_map_preferences")
     for name in retained:
         table = Base.metadata.tables[name]
         if db.execute(table.select().where(table.c.project_id == project_id).limit(1)).first():
             raise HTTPException(409, "Project contains retained engineering records. Deletion requires an explicit evidence-retention policy; no records were removed.")
+    # Nullify nullable project audit/usage links and clear dependent BOQ/file children in FK order before deleting the project.
+    db.query(UsageEvent).filter(UsageEvent.project_id == project_id).update({UsageEvent.project_id: None}, synchronize_session=False)
+    db.query(AuditLog).filter(AuditLog.project_id == project_id).update({AuditLog.project_id: None}, synchronize_session=False)
+    db.query(GeneratedFile).filter(GeneratedFile.project_id == project_id).delete(synchronize_session=False)
+    scenario_ids = [row[0] for row in db.query(DesignScenario.id).filter(DesignScenario.project_id == project_id).all()]
+    if scenario_ids:
+        db.query(QuantityEstimate).filter(QuantityEstimate.design_scenario_id.in_(scenario_ids)).delete(synchronize_session=False)
+    db.flush()
     db.delete(project)
     db.commit()
     try:

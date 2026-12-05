@@ -51,3 +51,72 @@ def test_production_never_admitted_by_staging_flag(monkeypatch):
     cfg = Settings(**_staging_kwargs(ENVIRONMENT="production"))
     with pytest.raises(StartupSecurityError):
         enforce_startup(cfg)
+
+
+def test_site_store_uses_sqlite_fallback_when_staging_cloud_run_admitted(tmp_path, monkeypatch):
+    from app.services.assistant import site_store
+    from app.core import config as config_mod
+
+    nested_db = tmp_path / "nested_staging" / "assistant.sqlite"
+    fake_settings = Settings(**_staging_kwargs(
+        SECURE_DATA_ROOT=str(tmp_path),
+        LOCAL_STORAGE_DIR=str(tmp_path / "files"),
+        ASSISTANT_HISTORY_DB=str(nested_db),
+    ))
+    monkeypatch.setattr(site_store, "settings", fake_settings)
+    monkeypatch.setattr(config_mod, "settings", fake_settings)
+
+    snap = site_store.snapshot(7)
+    assert snap["daily_requests"] == 0
+    assert nested_db.exists()
+    assert site_store.history(7) == []
+
+
+def test_delete_project_clears_usage_and_audit_fks_under_strict_fk(tmp_path):
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import sessionmaker
+
+    from app.api.routes.projects import delete_project
+    from app.db.models import AuditLog, Base, DesignScenario, GeneratedFile, ModelRevision, Project, QuantityEstimate, SiteAnalysis, UsageEvent, User
+
+    db_file = tmp_path / "fk_delete.db"
+    engine = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+
+    @event.listens_for(engine, "connect")
+    def _fk_on(conn, _rec):
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = SessionLocal()
+    try:
+        user = User(name="FK Test", email="fk@test.local", password_hash="x", role="user")
+        db.add(user)
+        db.flush()
+        project = Project(user_id=user.id, name="FK Project", project_type="bridge")
+        db.add(project)
+        db.flush()
+        scenario = DesignScenario(project_id=project.id, name="S1", status="completed")
+        db.add(scenario)
+        db.flush()
+        rev = ModelRevision(project_id=project.id, design_scenario_id=scenario.id, revision_number=1, document_json={"components": []}, user_id=user.id)
+        db.add(rev)
+        db.flush()
+        db.add(QuantityEstimate(design_scenario_id=scenario.id, model_revision_id=rev.id, concrete_m3=10.0))
+        db.add(GeneratedFile(project_id=project.id, design_scenario_id=scenario.id, model_revision_id=rev.id, file_type="glb", file_url="/files/x.glb"))
+        db.add(SiteAnalysis(project_id=project.id, area_sqm=100.0))
+        db.add(UsageEvent(user_id=user.id, project_id=project.id, event_type="project.created", units=1))
+        db.add(AuditLog(user_id=user.id, project_id=project.id, action="project.create"))
+        db.commit()
+
+        delete_project(project.id, db=db, user_id=user.id)
+
+        assert db.get(Project, project.id) is None
+        usage_row = db.query(UsageEvent).first()
+        audit_row = db.query(AuditLog).first()
+        assert usage_row is not None and usage_row.project_id is None
+        assert audit_row is not None and audit_row.project_id is None
+    finally:
+        db.close()
+        engine.dispose()
+

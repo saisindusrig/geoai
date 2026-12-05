@@ -10,6 +10,7 @@ import json
 import sqlite3
 import time
 from functools import wraps
+from pathlib import Path
 from contextlib import contextmanager
 from decimal import Decimal,ROUND_CEILING
 from fastapi import HTTPException
@@ -25,7 +26,9 @@ def _money(*values):
 @contextmanager
 def connection():
     enforce_qualified_dependencies(settings)
-    db = sqlite3.connect(settings.ASSISTANT_HISTORY_DB, timeout=5)
+    db_path = Path(settings.ASSISTANT_HISTORY_DB)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(str(db_path), timeout=5)
     db.row_factory = sqlite3.Row
     try:
         db.execute('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, scope INTEGER NOT NULL, started REAL NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, reserved REAL NOT NULL, tokens INTEGER NOT NULL, payload TEXT NOT NULL)')
@@ -161,8 +164,8 @@ def settle(owner,task_id,index,usage,task,*,not_sent=False):
 def _protected_backend(name,local):
     @wraps(local)
     def dispatch(*args,**kwargs):
-        from app.core.startup_security import is_secure_environment
-        if is_secure_environment(settings.ENVIRONMENT):
+        from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
             from app.services.sql_recovery import runtime_store
             return getattr(runtime_store(),name)(*args,**kwargs)
         return local(*args,**kwargs)
