@@ -226,7 +226,7 @@ export default function BottomSummaryBar({
         })}
         {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="flex flex-wrap items-center gap-2" />}
       </div>
-      {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="ml-auto flex shrink-0 items-center gap-2" />}
+      {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="ml-auto mr-16 flex shrink-0 items-center gap-2" />}
       {onCreditsContainerChange && <div hidden ref={onCreditsContainerChange} aria-label="Map source attribution" className="workspace-map-attribution min-w-0 basis-full text-[9px]" />}
       </div>
       {expanded && editor && project ? <EngineeringDockPanel key={dockTab} initialTab={dockTab} editor={editor} project={project} baselineEstimate={baselineEstimate}/> : expanded && (

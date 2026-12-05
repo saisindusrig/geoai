@@ -43,7 +43,7 @@ export default function WorkspaceSearch({ onClose, onNavigate }: { onClose: () =
     onClose();
   };
   const count = places.length;
-  return <section data-workspace-popup="search" aria-label="Workspace search" className="absolute left-1/2 top-16 z-50 w-[480px] max-w-[calc(100%-5rem)] -translate-x-1/2">
+  return <section data-workspace-popup="search" aria-label="Workspace search" className="absolute left-1/2 top-[72px] z-50 w-[480px] max-w-[calc(100%-5rem)] -translate-x-1/2">
     <div className="flex items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3.5 text-foreground shadow-xl backdrop-blur-md">
       <Search className="size-4 shrink-0 text-muted-foreground" />
       <input

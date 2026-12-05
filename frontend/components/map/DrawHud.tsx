@@ -50,7 +50,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
   return (
     <>
       {instruction && activeTool !== "select" && (!pendingSave || editing) && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-10 rounded-full border border-border bg-background/95 px-4 py-1.5 text-xs text-foreground pointer-events-none max-w-[90vw] text-center shadow-lg backdrop-blur-md">
+        <div className="pointer-events-none absolute left-1/2 top-[72px] z-10 max-w-[min(90vw,520px)] -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-1.5 text-center text-xs text-foreground shadow-md backdrop-blur-md">
           {instruction}
           {activeTool === "draw-corridor" && (
             <span className="ml-2 text-muted-foreground">· Width {corridorWidthM} m</span>

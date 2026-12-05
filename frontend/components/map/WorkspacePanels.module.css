@@ -59,7 +59,7 @@
 .scenePanel {
   position: absolute;
   left: 50%;
-  top: 64px;
+  top: 72px;
   right: auto;
   bottom: auto;
   transform: translateX(-50%);
@@ -92,7 +92,7 @@
 
 
 
-.engineering-workspace .scenePanel { left: 50%; top: 64px; right: auto; bottom: auto; transform: translateX(-50%); width: min(360px, calc(100% - 24px)); max-height: calc(100% - 140px); }
-@media(max-width:700px) { .engineering-workspace .scenePanel { left: 50%; top: 60px; right: auto; bottom: auto; transform: translateX(-50%); width: min(360px, calc(100% - 16px)); max-height: calc(100% - 120px); } }
-.engineering-workspace section.scenePanel { top: 64px !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translateX(-50%) !important; }
-@media(max-width:700px) { .engineering-workspace section.scenePanel { left: 50% !important; top: 60px !important; right: auto !important; bottom: auto !important; transform: translateX(-50%) !important; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 120px); } }
+.engineering-workspace .scenePanel { left: 50%; top: 72px; right: auto; bottom: auto; transform: translateX(-50%); width: min(360px, calc(100% - 24px)); max-height: calc(100% - 140px); }
+@media(max-width:700px) { .engineering-workspace .scenePanel { left: 50%; top: 68px; right: auto; bottom: auto; transform: translateX(-50%); width: min(360px, calc(100% - 16px)); max-height: calc(100% - 120px); } }
+.engineering-workspace section.scenePanel { top: 72px !important; left: 50% !important; right: auto !important; bottom: auto !important; transform: translateX(-50%) !important; }
+@media(max-width:700px) { .engineering-workspace section.scenePanel { left: 50% !important; top: 68px !important; right: auto !important; bottom: auto !important; transform: translateX(-50%) !important; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 120px); } }

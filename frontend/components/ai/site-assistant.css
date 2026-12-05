@@ -58,7 +58,7 @@
 .site-assistant .assistant-status[data-state="Completed"] .assistant-dot { background: var(--success); }
 .site-assistant .assistant-status[data-state="Connection error"] .assistant-dot { background: var(--destructive); }
 .site-assistant .assistant-availability { padding: 0; border: 0; font-size: 11px; line-height: 1.3; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.site-assistant .assistant-notice { flex-shrink: 0; margin: 16px 24px 0; padding: 12px 16px; max-height: 160px; border: 1px solid color-mix(in srgb,var(--warning) 25%,transparent); border-radius: 12px; background: var(--warning-muted); color: var(--warning-text); font-size: 13px; line-height: 1.625; }
+.site-assistant .assistant-notice { flex-shrink: 0; margin: 10px 12px 0; padding: 8px 12px; max-height: 120px; border: 1px solid color-mix(in srgb,var(--warning) 25%,transparent); border-radius: 10px; background: var(--warning-muted); color: var(--warning-text); font-size: 12px; line-height: 1.45; }
 .site-assistant .assistant-notice[data-tone="error"] { border-color: color-mix(in srgb,var(--destructive) 30%,transparent); background: var(--destructive-muted); color: var(--destructive-text); }
 .site-assistant .assistant-conversation { padding: 12px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .site-assistant .assistant-conversation :is(p,li) { max-width: 70ch; }

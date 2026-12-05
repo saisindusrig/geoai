@@ -88,10 +88,10 @@ export default function SectionXrayPopover({
         aria-label="Section & X-Ray"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-md backdrop-blur-md transition-colors",
+          "flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-md backdrop-blur-md transition-colors",
           activeCount > 0 || open
-            ? "border-primary/50 bg-primary/15 text-primary"
-            : "border-border bg-background/90 text-foreground hover:border-primary/40 hover:text-primary",
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-border bg-card/95 text-foreground hover:border-primary/40 hover:text-primary",
         )}
       >
         <Scissors className="size-3.5" aria-hidden="true" />

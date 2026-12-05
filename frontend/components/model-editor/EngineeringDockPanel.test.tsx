@@ -15,7 +15,7 @@ describe("engineering dock",()=>{
     render(<EngineeringDockPanel project={project} editor={editor}/>);
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab",{name:"VALIDATION"}));
-    await screen.findByText("Readiness: VISUAL_REFERENCE");
+    await screen.findByText("Readiness: Visual reference");
     expect(screen.getByText(/No engineering clearance/)).toBeVisible();
   });
   it("sections rendered geometry, applies view-only clipping and restores clipping on unmount",()=>{
@@ -48,7 +48,7 @@ describe("engineering dock",()=>{
       validateDraft:vi.fn().mockResolvedValue({}),
     } as unknown as EditableModelEditor;
     render(<EngineeringDockPanel project={project} editor={rccEditor} baselineEstimate={{concrete_m3:420,steel_kg:0,rebar_kg:46200,excavation_m3:90,total_cost_estimate:1200000,currency:"INR"}}/>);
-    expect(screen.getByText("46200.000 kg")).toBeVisible();
-    expect(screen.getByText("2.000 objects")).toBeVisible();
+    expect(screen.getByText("46,200 kg")).toBeVisible();
+    expect(screen.getByText("2 objects")).toBeVisible();
   });
 });

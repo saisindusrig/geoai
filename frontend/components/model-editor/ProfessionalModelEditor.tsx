@@ -289,8 +289,8 @@ export function ProfessionalModelPanel({ editor, projectId, siteGeometry, showSt
       const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       setTabState(items[next].id);
       document.getElementById(`inspector-tab-${items[next].id}`)?.focus();
-    }} className="flex h-full w-11 shrink-0 flex-col items-center gap-1 border-l border-border bg-background py-3">
-      {TABS.map(({ id, label, icon: Icon }) => <button type="button" key={id} role="tab" id={`inspector-tab-${id}`} aria-controls={`inspector-panel-${id}`} aria-selected={tab === id} aria-label={label} title={label} onClick={() => setTab(id)} className={cn("flex w-9 flex-col items-center gap-2 rounded py-3 text-[10px]", tab === id ? "bg-white/10 text-foreground" : "text-muted-foreground hover:bg-white/5 hover:text-foreground")}><Icon className="size-4" /><span style={{ writingMode: "vertical-rl" }}>{label}</span></button>)}
+    }} className="flex h-full w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border bg-card py-2">
+      {TABS.map(({ id, label, icon: Icon }) => <button type="button" key={id} role="tab" id={`inspector-tab-${id}`} aria-controls={`inspector-panel-${id}`} aria-selected={tab === id} aria-label={label} title={label} onClick={() => setTab(id)} className={cn("flex w-9 shrink-0 flex-col items-center gap-1.5 rounded-lg py-2 text-[10px] transition-colors", tab === id ? "bg-info-muted font-semibold text-primary" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground")}><Icon className="size-4 shrink-0" /><span style={{ writingMode: "vertical-rl" }}>{label}</span></button>)}
 
     </div>}
 
