@@ -51,7 +51,7 @@ function buildBatchedSegmentsGeometry(
   const up = new THREE.Vector3(0, 1, 0);
   const centerVec = new THREE.Vector3(...centerOrigin);
   const invQuat = new THREE.Quaternion()
-    .setFromEuler(new THREE.Euler(...(rotationDeg.map(THREE.MathUtils.degToRad) as [number, number, number])))
+    .setFromEuler(new THREE.Euler(...(rotationDeg.map(THREE.MathUtils.degToRad) as [number, number, number]), "ZYX"))
     .invert();
   for (const seg of segments) {
     if (!Array.isArray(seg.start) || !Array.isArray(seg.end)) continue;
@@ -76,6 +76,7 @@ export function componentObject(component: EditableModelComponent): THREE.Group 
   const group = new THREE.Group();
   group.userData.componentId = component.id;
   group.position.fromArray(component.transform.position);
+  group.rotation.order = "ZYX";
   group.rotation.set(...component.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]);
   group.scale.fromArray(component.transform.scale);
   const geometry = component.geometry;

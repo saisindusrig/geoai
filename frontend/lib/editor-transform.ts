@@ -16,7 +16,7 @@ export const defaultTransformSettings: TransformSettings = {
 export const snap = (value: number, interval: number) => interval > 0 ? Math.round(value / interval) * interval : value;
 export function transformMatrix(transform: EditableModelComponent["transform"]) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...transform.position),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number])),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], "ZYX")),
     new THREE.Vector3(...transform.scale));
 }
 /** Inspect a rectangular member through the renderer's existing XYZ transform. */
@@ -55,8 +55,8 @@ export function applyTransformDelta(components: EditableModelComponent[], settin
       transform.position = new THREE.Vector3(...transform.position).add(delta).toArray() as [number, number, number];
     } else if (settings.mode === "rotate") {
       const rotation = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-      const original = new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]));
-      const euler = new THREE.Euler().setFromQuaternion(rotation.clone().multiply(original));
+      const original = new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], "ZYX"));
+      const euler = new THREE.Euler(0, 0, 0, "ZYX").setFromQuaternion(rotation.clone().multiply(original));
       transform.rotation_deg = [euler.x, euler.y, euler.z].map(THREE.MathUtils.radToDeg) as [number, number, number];
       if (settings.pivot !== "individual") transform.position = new THREE.Vector3(...transform.position).sub(pivot).applyQuaternion(rotation).add(pivot).toArray() as [number, number, number];
     } else if (settings.mode === "scale") {

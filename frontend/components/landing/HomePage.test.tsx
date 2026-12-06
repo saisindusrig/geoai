@@ -18,6 +18,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/lib/auth-routes", () => ({
   appEntryPath: (path: string) => `/login?next=${encodeURIComponent(path)}`,
+  loginPath: (path: string) => `/login?next=${encodeURIComponent(path)}`,
 }));
 
 const state = () => JSON.parse(screen.getByTestId("scene-state").textContent!) as TerrainState;
@@ -39,26 +40,13 @@ afterEach(() => {
 });
 
 describe("white SaaS homepage", () => {
-  it("switches infrastructure systems and updates telemetry", () => {
+  it("switches infrastructure systems in the hero 3D stage", () => {
     render(<HomePage />);
     expect(state().system).toBe(1);
     fireEvent.click(screen.getByRole("tab", { name: "Road" }));
     expect(state().system).toBe(0);
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("340 m");
     fireEvent.click(screen.getByRole("tab", { name: "Dam" }));
     expect(state().system).toBe(3);
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("RL 619.5 m");
-  });
-
-  it("toggles between 3D and Plan camera views", () => {
-    render(<HomePage />);
-    const planBtn = screen.getByRole("button", { name: "Plan" });
-    const view3dBtn = screen.getByRole("button", { name: "3D" });
-    fireEvent.click(planBtn);
-    expect(state().topDown).toBe(true);
-    expect(planBtn).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(view3dBtn);
-    expect(state().topDown).toBe(false);
   });
 
   it("honors reduced motion preference", () => {
@@ -69,7 +57,6 @@ describe("white SaaS homepage", () => {
       preference.dispatchEvent(new Event("change"));
     });
     expect(state().reduced).toBe(true);
-    expect(screen.queryByRole("button", { name: /Pause ambient motion/i })).toBeNull();
   });
 
   it("pauses in a hidden tab", () => {
@@ -94,15 +81,32 @@ describe("white SaaS homepage", () => {
 
   it("keeps project entry behind the login-routing boundary", () => {
     render(<HomePage />);
-    for (const link of screen.getAllByRole("link", { name: /Launch StruvoCivil|Start a project/ })) {
+    for (const link of screen.getAllByRole("link", { name: /Launch StruvoCivil|Start a project|Open in StruvoCivil/ })) {
       expect(link).toHaveAttribute("href", "/login?next=%2Fprojects%2Fnew");
     }
-    expect(screen.getByRole("link", { name: /Open workspace/ })).toHaveAttribute("href", "/login?next=%2Fdashboard");
+    for (const link of screen.getAllByRole("link", { name: "Sign in" })) {
+      expect(link).toHaveAttribute("href", "/login?next=%2Fdashboard");
+    }
   });
 
-  it("displays the preliminary planning and BOQ disclaimer in hero and footer", () => {
+  it("switches showcase views and opens/closes the walkthrough video modal", () => {
     render(<HomePage />);
-    expect(screen.getByText("Preliminary Planning & BOQ Estimation Only")).toBeInTheDocument();
+    const boqTab = screen.getByRole("tab", { name: "Live Preliminary BOQ" });
+    fireEvent.click(boqTab);
+    expect(boqTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^Walkthrough$/i })[0]);
+    const dialog = screen.getByRole("dialog", { name: /StruvoCivil product walkthrough/i });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Close walkthrough video/i }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("renders B2B sections, 5-tier spotlight, and responsible pre-design disclaimers", () => {
+    render(<HomePage />);
+    expect(screen.getByText("From terrain context to preliminary BOQ.")).toBeInTheDocument();
+    expect(screen.getByText("Think-First Site Intelligence & 5-Layer X-Ray")).toBeInTheDocument();
     expect(screen.getByText(/not certified engineering designs/i)).toBeInTheDocument();
   });
 

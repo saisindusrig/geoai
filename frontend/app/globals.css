@@ -44,14 +44,17 @@
   --radius-lg: 12px;
   --radius-xl: 12px;
   --font-sans:
-    var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-heading:
+    var(--font-ibm-plex-sans), "IBM Plex Sans", ui-sans-serif, system-ui,
+    -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace;
 }
 
 :root {
-  --font-inter: "Segoe UI", Arial, sans-serif;
-  --font-jetbrains: Consolas, "Liberation Mono", monospace;
+  --font-inter: var(--font-dm-sans), "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-jetbrains: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace;
   /* StruvoCivil White Engineering SaaS Palette (MASTER.md source of truth). */
   --palette-bg: #FFFFFF;
   --palette-text: #0F172A;
@@ -180,6 +183,19 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+}
+
+button, input, select, textarea, [role="button"] {
+  font-family: var(--font-sans);
+}
+
+code, pre, kbd, samp, .font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .site-scroll-progress { position: fixed; inset: 0 auto auto 0; z-index: 200; width: 100%; height: 2px; transform-origin: left; background: var(--primary); }

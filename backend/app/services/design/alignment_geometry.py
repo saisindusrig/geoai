@@ -60,8 +60,127 @@ def _bearing_deg(x0: float, y0: float, x1: float, y1: float) -> float:
     return math.degrees(math.atan2(y1 - y0, x1 - x0))
 
 
+def _wrap_angle_deg(deg: float) -> float:
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+def smooth_centerline_xy(
+    points: list[tuple[float, float]],
+    *,
+    max_step_m: float = 7.0,
+    fillet_radius_m: float = 45.0,
+) -> list[tuple[float, float]]:
+    """Replace sharp PI bends with tangent-preserving circular arc curves."""
+    if len(points) < 3:
+        return list(points)
+
+    clean: list[tuple[float, float]] = [points[0]]
+    for pt in points[1:]:
+        if math.hypot(pt[0] - clean[-1][0], pt[1] - clean[-1][1]) >= 1e-3:
+            clean.append(pt)
+    if len(clean) < 3:
+        return clean
+
+    out: list[tuple[float, float]] = [clean[0]]
+    for i in range(1, len(clean) - 1):
+        p_prev = clean[i - 1]
+        p_curr = clean[i]
+        p_next = clean[i + 1]
+
+        vx_in, vy_in = p_curr[0] - p_prev[0], p_curr[1] - p_prev[1]
+        vx_out, vy_out = p_next[0] - p_curr[0], p_next[1] - p_curr[1]
+        len_in = math.hypot(vx_in, vy_in)
+        len_out = math.hypot(vx_out, vy_out)
+        if len_in < 1e-3 or len_out < 1e-3:
+            out.append(p_curr)
+            continue
+
+        ux_in, uy_in = vx_in / len_in, vy_in / len_in
+        ux_out, uy_out = vx_out / len_out, vy_out / len_out
+        dot = max(-1.0, min(1.0, ux_in * ux_out + uy_in * uy_out))
+        delta = math.acos(dot)
+
+        if delta < math.radians(1.0):
+            out.append(p_curr)
+            continue
+
+        tan_half = math.tan(delta / 2.0)
+        max_tangent = 0.45 * min(len_in, len_out)
+        tangent_dist = min(fillet_radius_m * tan_half, max_tangent)
+        if tangent_dist < 1.0:
+            out.append(p_curr)
+            continue
+
+        eff_radius = tangent_dist / tan_half
+        pc = (p_curr[0] - tangent_dist * ux_in, p_curr[1] - tangent_dist * uy_in)
+        pt = (p_curr[0] + tangent_dist * ux_out, p_curr[1] + tangent_dist * uy_out)
+
+        cross = ux_in * uy_out - uy_in * ux_out
+        turn_sign = 1.0 if cross >= 0.0 else -1.0
+        # Left normal of incoming tangent points toward circle center when turning left (+1)
+        cx = pc[0] - turn_sign * eff_radius * uy_in
+        cy = pc[1] + turn_sign * eff_radius * ux_in
+
+        ang_start = math.atan2(pc[1] - cy, pc[0] - cx)
+        arc_len = eff_radius * delta
+        n_steps = max(4, min(32, math.ceil(arc_len / max(2.0, max_step_m))))
+
+        if math.hypot(pc[0] - out[-1][0], pc[1] - out[-1][1]) >= 1e-3:
+            out.append(pc)
+        for s_idx in range(1, n_steps):
+            frac = s_idx / n_steps
+            ang = ang_start + turn_sign * delta * frac
+            out.append((cx + eff_radius * math.cos(ang), cy + eff_radius * math.sin(ang)))
+        if math.hypot(pt[0] - out[-1][0], pt[1] - out[-1][1]) >= 1e-3:
+            out.append(pt)
+
+    if math.hypot(clean[-1][0] - out[-1][0], clean[-1][1] - out[-1][1]) >= 1e-3:
+        out.append(clean[-1])
+    return out
+
+
+def refine_polyline_for_vertical_ramps(
+    points: list[tuple[float, float]],
+    total_length_m: float,
+    ramp_len_m: float,
+    *,
+    max_ramp_step_m: float = 8.0,
+) -> list[tuple[float, float]]:
+    """Subdivide polyline segments overlapping entry/exit vertical approach ramps."""
+    if len(points) < 2 or ramp_len_m <= 1e-3 or total_length_m <= 1e-3:
+        return list(points)
+
+    xy_total = polyline_length_xy(points)
+    if xy_total <= 1e-3:
+        return list(points)
+
+    scale = total_length_m / xy_total
+    out: list[tuple[float, float]] = [points[0]]
+    cum_st = 0.0
+    for i in range(len(points) - 1):
+        x0, y0 = points[i]
+        x1, y1 = points[i + 1]
+        seg_xy = math.hypot(x1 - x0, y1 - y0)
+        if seg_xy < 1e-6:
+            continue
+        seg_st = seg_xy * scale
+        st0 = cum_st
+        st1 = cum_st + seg_st
+        cum_st = st1
+
+        in_entry = st0 < ramp_len_m
+        in_exit = st1 > (total_length_m - ramp_len_m)
+        if (in_entry or in_exit) and seg_st > max_ramp_step_m:
+            n_sub = max(2, min(24, math.ceil(seg_st / max_ramp_step_m)))
+            for k in range(1, n_sub):
+                t = k / n_sub
+                out.append((x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
+        out.append((x1, y1))
+    return out
+
+
 def polyline_segments(points: list[tuple[float, float]]) -> list[dict]:
-    """Segment metadata for corridor meshing: length, midpoint, bearing."""
+    """Segment metadata for corridor meshing: length, midpoint, bearing, turn angles."""
     segments: list[dict] = []
     for i in range(len(points) - 1):
         x0, y0 = points[i]
@@ -78,8 +197,16 @@ def polyline_segments(points: list[tuple[float, float]]) -> list[dict]:
                 "start": (x0, y0),
                 "end": (x1, y1),
                 "station_m": 0.0,
+                "start_station_m": 0.0,
+                "end_station_m": 0.0,
+                "start_turn_deg": 0.0,
+                "end_turn_deg": 0.0,
             }
         )
+    for i in range(len(segments) - 1):
+        turn = _wrap_angle_deg(segments[i + 1]["bearing_deg"] - segments[i]["bearing_deg"])
+        segments[i]["end_turn_deg"] = turn
+        segments[i + 1]["start_turn_deg"] = turn
     return segments
 
 
@@ -88,13 +215,18 @@ def assign_segment_stations(
     points: list[tuple[float, float]],
     total_length_m: float,
 ) -> None:
-    """Map each segment midpoint to chainage (m) along alignment."""
+    """Map each segment start/midpoint/end to chainage (m) along alignment."""
     xy_total = polyline_length_xy(points)
     cumulative = 0.0
     for seg in segments:
+        st0 = (cumulative / xy_total * total_length_m) if xy_total > 1e-6 else 0.0
         mid_xy = cumulative + seg["length_m"] / 2
-        seg["station_m"] = (mid_xy / xy_total * total_length_m) if xy_total > 1e-6 else 0.0
+        st_mid = (mid_xy / xy_total * total_length_m) if xy_total > 1e-6 else 0.0
         cumulative += seg["length_m"]
+        st1 = (cumulative / xy_total * total_length_m) if xy_total > 1e-6 else 0.0
+        seg["start_station_m"] = st0
+        seg["station_m"] = st_mid
+        seg["end_station_m"] = st1
 
 
 def sample_station(
@@ -185,8 +317,9 @@ def corridor_segment_boxes(
     z_center: float | list[float] | Callable[[dict], float],
     layer: str,
     name_prefix: str,
+    z_at_station: Callable[[float], float] | None = None,
 ) -> list[dict]:
-    """Place rotated box primitives along each centerline segment."""
+    """Place rotated/sloped box primitives along each centerline segment with curve mitering."""
     if isinstance(z_center, list):
         z_values = z_center
     elif callable(z_center):
@@ -196,15 +329,44 @@ def corridor_segment_boxes(
 
     objects: list[dict] = []
     for idx, seg in enumerate(segments):
-        objects.append(
-            box(
-                f"{name_prefix}_{idx + 1}",
-                layer,
-                (seg["mid_x"], seg["mid_y"], z_values[idx]),
-                (seg["length_m"], width_m, thickness_m),
-                rotation_z_deg=seg["bearing_deg"],
-            )
+        seg_len = float(seg["length_m"])
+        bearing = float(seg["bearing_deg"])
+        brad = math.radians(bearing)
+
+        start_turn = abs(float(seg.get("start_turn_deg", 0.0)))
+        end_turn = abs(float(seg.get("end_turn_deg", 0.0)))
+        extra_start = min(seg_len * 0.35, width_m * 0.5 * math.tan(math.radians(min(60.0, start_turn) / 2.0)))
+        extra_end = min(seg_len * 0.35, width_m * 0.5 * math.tan(math.radians(min(60.0, end_turn) / 2.0)))
+        render_len = seg_len + extra_start + extra_end
+        shift_along = (extra_end - extra_start) / 2.0
+        mx = float(seg["mid_x"]) + shift_along * math.cos(brad)
+        my = float(seg["mid_y"]) + shift_along * math.sin(brad)
+
+        mz = z_values[idx]
+        pitch_deg = 0.0
+        if z_at_station is not None:
+            st0 = float(seg.get("start_station_m", seg.get("station_m", 0.0)))
+            st1 = float(seg.get("end_station_m", seg.get("station_m", 0.0)))
+            z0 = float(z_at_station(st0))
+            z1 = float(z_at_station(st1))
+            dz = z1 - z0
+            if abs(dz) > 1e-4 and seg_len > 1e-4:
+                pitch_deg = -math.degrees(math.atan2(dz, seg_len))
+                render_len = math.hypot(render_len, dz)
+                # Keep z_values[idx] as the base center Z (offset by z_fn vs z_at_station)
+                # Wait: z_values[idx] is evaluated at midpoint; (z0+z1)/2 matches linear chord center.
+                mz = (z0 + z1) / 2.0 + (z_values[idx] - float(z_at_station(float(seg.get("station_m", (st0 + st1) / 2.0)))))
+
+        obj = box(
+            f"{name_prefix}_{idx + 1}",
+            layer,
+            (mx, my, mz),
+            (render_len, width_m, thickness_m),
+            rotation_z_deg=bearing,
         )
+        if abs(pitch_deg) > 0.05:
+            obj["rotation_deg"] = (0.0, round(pitch_deg, 3), round(bearing, 3))
+        objects.append(obj)
     return objects
 
 
@@ -218,12 +380,64 @@ def offset_corridor_segment_boxes(
     z_center: float | list[float] | Callable[[dict], float],
     layer: str,
     name_prefix: str,
+    z_at_station: Callable[[float], float] | None = None,
 ) -> list[dict]:
-    """Corridor boxes offset perpendicular to each segment centerline."""
-    shifted: list[dict] = []
+    """Corridor boxes miter-offset perpendicular to each segment centerline."""
+    if not segments:
+        return []
+
+    sign = 1.0 if side == "left" else -1.0
+    normals: list[tuple[float, float]] = []
     for seg in segments:
-        mx, my = offset_point(seg["mid_x"], seg["mid_y"], seg["bearing_deg"], offset_m, side)
-        shifted.append({**seg, "mid_x": mx, "mid_y": my})
+        rad = math.radians(seg["bearing_deg"])
+        normals.append((-math.sin(rad) * sign, math.cos(rad) * sign))
+
+    n_pts = len(segments) + 1
+    raw_pts = [segments[0]["start"]] + [seg["end"] for seg in segments]
+    offset_pts: list[tuple[float, float]] = []
+    for i in range(n_pts):
+        px, py = raw_pts[i]
+        if i == 0:
+            nx, ny = normals[0]
+            miter = 1.0
+        elif i == n_pts - 1:
+            nx, ny = normals[-1]
+            miter = 1.0
+        else:
+            ax, ay = normals[i - 1]
+            bx, by = normals[i]
+            sx, sy = ax + bx, ay + by
+            slen = math.hypot(sx, sy)
+            if slen < 1e-6:
+                nx, ny = bx, by
+                miter = 1.0
+            else:
+                nx, ny = sx / slen, sy / slen
+                dot = max(0.5, nx * bx + ny * by)
+                miter = min(1.8, 1.0 / dot)
+        offset_pts.append((px + nx * offset_m * miter, py + ny * offset_m * miter))
+
+    shifted: list[dict] = []
+    for idx, seg in enumerate(segments):
+        x0, y0 = offset_pts[idx]
+        x1, y1 = offset_pts[idx + 1]
+        olen = math.hypot(x1 - x0, y1 - y0)
+        if olen < 1e-6:
+            mx, my = offset_point(seg["mid_x"], seg["mid_y"], seg["bearing_deg"], offset_m, side)
+            shifted.append({**seg, "mid_x": mx, "mid_y": my})
+        else:
+            obearing = _bearing_deg(x0, y0, x1, y1)
+            shifted.append(
+                {
+                    **seg,
+                    "length_m": olen,
+                    "mid_x": (x0 + x1) / 2.0,
+                    "mid_y": (y0 + y1) / 2.0,
+                    "bearing_deg": obearing,
+                    "start": (x0, y0),
+                    "end": (x1, y1),
+                }
+            )
     return corridor_segment_boxes(
         shifted,
         width_m=width_m,
@@ -231,6 +445,7 @@ def offset_corridor_segment_boxes(
         z_center=z_center,
         layer=layer,
         name_prefix=name_prefix,
+        z_at_station=z_at_station,
     )
 
 

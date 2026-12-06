@@ -20,7 +20,7 @@ PREVIEW_SKIP_LAYERS = {
 def _apply_rotation_and_center(mesh: trimesh.Trimesh, obj: dict) -> trimesh.Trimesh:
     rot = obj.get("rotation_z_deg", 0.0)
     if "rotation_deg" in obj:
-        mesh.apply_transform(trimesh.transformations.euler_matrix(*np.radians(obj["rotation_deg"]), axes="rxyz"))
+        mesh.apply_transform(trimesh.transformations.euler_matrix(*np.radians(obj["rotation_deg"]), axes="sxyz"))
     elif rot:
         mesh.apply_transform(trimesh.transformations.rotation_matrix(np.radians(rot), [0, 0, 1]))
     mesh.apply_translation(obj.get("center", [0.0, 0.0, 0.0]))

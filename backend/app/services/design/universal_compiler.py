@@ -14,7 +14,9 @@ from app.services.design.alignment_geometry import (
     offset_point,
     pier_stations,
     polyline_segments,
+    refine_polyline_for_vertical_ramps,
     sample_station,
+    smooth_centerline_xy,
 )
 from app.services.design.elevation_profile import ElevationProfile
 from app.services.design.geometry_metadata import geometry_spec_metadata
@@ -36,7 +38,16 @@ def _ground_z(profile: ElevationProfile | None, station_m: float) -> float:
     return profile.z_at_station(station_m)
 
 
-def _seg_boxes(name_prefix: str, layer: str, segments: list[dict], width_m: float, thickness_m: float, *, z_fn) -> list[dict]:
+def _seg_boxes(
+    name_prefix: str,
+    layer: str,
+    segments: list[dict],
+    width_m: float,
+    thickness_m: float,
+    *,
+    z_fn,
+    z_at_station=None,
+) -> list[dict]:
     return corridor_segment_boxes(
         segments,
         width_m=width_m,
@@ -44,6 +55,7 @@ def _seg_boxes(name_prefix: str, layer: str, segments: list[dict], width_m: floa
         z_center=z_fn,
         layer=layer,
         name_prefix=name_prefix,
+        z_at_station=z_at_station,
     )
 
 
@@ -56,6 +68,7 @@ def _off_boxes(
     *,
     offset_m: float,
     z_fn,
+    z_at_station=None,
 ) -> list[dict]:
     return offset_corridor_segment_boxes(
         segments,
@@ -66,6 +79,22 @@ def _off_boxes(
         z_center=z_fn,
         layer=layer,
         name_prefix=name_prefix,
+        z_at_station=z_at_station,
+    )
+
+
+def _emit_seg_box(objs: list[dict[str, Any]], box_obj: dict, layer: str, *, quantity_included: bool = True) -> None:
+    rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+    objs.append(
+        prim_box(
+            box_obj["name"],
+            layer,
+            tuple(box_obj["center"]),
+            tuple(box_obj["size"]),
+            rotation_z_deg=box_obj.get("rotation_z_deg", 0.0),
+            rotation_deg=rot3,
+            quantity_included=quantity_included,
+        )
     )
 
 
@@ -73,13 +102,25 @@ def _off_pt(x: float, y: float, bearing_deg: float, signed_offset: float) -> tup
     return offset_point(x, y, bearing_deg, abs(signed_offset), "left" if signed_offset >= 0 else "right")
 
 
-def _segment_points(alignment_ctx: AlignmentContext | None, length_m: float) -> tuple[list[tuple[float, float]], list[dict], float]:
+def _segment_points(
+    alignment_ctx: AlignmentContext | None,
+    length_m: float,
+    *,
+    ramp_len_m: float = 0.0,
+) -> tuple[list[tuple[float, float]], list[dict], float]:
     if alignment_ctx is not None:
-        pts = alignment_ctx.centerline_xy
-        segs = polyline_segments(pts)
-        if segs:
-            assign_segment_stations(segs, pts, alignment_ctx.length_m)
-            return pts, segs, alignment_ctx.length_m
+        pts = smooth_centerline_xy(alignment_ctx.centerline_xy, max_step_m=7.0, fillet_radius_m=45.0)
+        total_len = alignment_ctx.length_m
+    else:
+        half = length_m / 2.0
+        pts = [(-half, 0.0), (half, 0.0)]
+        total_len = length_m
+    if ramp_len_m > 0.0:
+        pts = refine_polyline_for_vertical_ramps(pts, total_len, ramp_len_m, max_ramp_step_m=8.0)
+    segs = polyline_segments(pts)
+    if segs:
+        assign_segment_stations(segs, pts, total_len)
+        return pts, segs, total_len
     half = length_m / 2.0
     pts = [(-half, 0.0), (half, 0.0)]
     segs = polyline_segments(pts)
@@ -93,7 +134,6 @@ def _compile_bridge_like(
     elevation_profile: ElevationProfile | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     dims = spec.dimensions
-    points, segments, length_m = _segment_points(alignment_ctx, dims.length_m)
     deck_w = dims.width_m
     clearance = max(4.2, dims.clearance_m)
     pier_count = max(2, dims.span_count + 1)
@@ -105,18 +145,39 @@ def _compile_bridge_like(
     if spec.archetype == "bridge_truss":
         girder_d = max(2.6, min(5.5, round(dims.span_length_m / 12.0, 2)))
 
+    raw_len = alignment_ctx.length_m if alignment_ctx is not None else dims.length_m
+    ramp_len = min(raw_len * 0.24, max(28.0, clearance / 0.055)) if raw_len >= 60.0 else 0.0
+    points, segments, length_m = _segment_points(alignment_ctx, dims.length_m, ramp_len_m=ramp_len)
+    if ramp_len > 0.0:
+        ramp_len = min(length_m * 0.24, max(28.0, clearance / 0.055))
+
     objs: list[dict[str, Any]] = []
     avoid = spec.site_constraints.avoid_stations or None
     stations = pier_stations(length_m, pier_count, avoid_zones=avoid)
 
-    def super_base_z(st: float) -> float:
-        return _ground_z(elevation_profile, st) + clearance + bearing_h
+    deck_top_rise = clearance + bearing_h + girder_d + deck_thk - 0.35
 
-    def deck_center_z(st: float) -> float:
-        return super_base_z(st) + girder_d + deck_thk / 2.0
+    def _ramp_factor(st: float) -> float:
+        if ramp_len <= 1e-3:
+            return 1.0
+        if st <= 0.0 or st >= length_m:
+            return 0.0
+        if st < ramp_len:
+            u = st / ramp_len
+            return 3.0 * u * u - 2.0 * u * u * u
+        if st > length_m - ramp_len:
+            u = (length_m - st) / ramp_len
+            return 3.0 * u * u - 2.0 * u * u * u
+        return 1.0
 
     def deck_top_z(st: float) -> float:
-        return deck_center_z(st) + deck_thk / 2.0
+        return _ground_z(elevation_profile, st) + 0.35 + _ramp_factor(st) * deck_top_rise
+
+    def deck_center_z(st: float) -> float:
+        return deck_top_z(st) - deck_thk / 2.0
+
+    def super_base_z(st: float) -> float:
+        return deck_top_z(st) - deck_thk - girder_d
 
     # Tier 4 & Tier 5: Continuous deck, cantilevers, asphalt, NJ barriers, railings, markings along alignment
     core_w = max(4.0, deck_w - 2.4)
@@ -140,41 +201,41 @@ def _compile_bridge_like(
     def mark_z_seg(seg: dict) -> float:
         return deck_top_z(seg["station_m"]) + asphalt_thk + 0.01
 
-    for box_obj in _seg_boxes("deck_slab", "deck", segments, core_w, deck_thk, z_fn=deck_z_seg):
-        objs.append(prim_box(box_obj["name"], "deck", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+    for box_obj in _seg_boxes("deck_slab", "deck", segments, core_w, deck_thk, z_fn=deck_z_seg, z_at_station=deck_top_z):
+        _emit_seg_box(objs, box_obj, "deck")
     for side_tag, sign in (("left", 1.0), ("right", -1.0)):
-        for box_obj in _off_boxes(f"cantilever_{side_tag}", "cantilevers", segments, cant_w, 0.28, offset_m=sign * (core_w / 2 + cant_w / 2), z_fn=cant_z_seg):
-            objs.append(prim_box(box_obj["name"], "cantilevers", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+        for box_obj in _off_boxes(f"cantilever_{side_tag}", "cantilevers", segments, cant_w, 0.28, offset_m=sign * (core_w / 2 + cant_w / 2), z_fn=cant_z_seg, z_at_station=deck_top_z):
+            _emit_seg_box(objs, box_obj, "cantilevers")
 
     if spec.layers.include_outer_finishes:
-        for box_obj in _seg_boxes("road_surface", "asphalt", segments, max(2.0, deck_w - 1.1), asphalt_thk, z_fn=asp_z_seg):
-            objs.append(prim_box(box_obj["name"], "asphalt", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("centerline_marking", "markings", segments, 0.18, 0.015, z_fn=mark_z_seg):
-            objs.append(prim_box(box_obj["name"], "markings", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), quantity_included=False))
+        for box_obj in _seg_boxes("road_surface", "asphalt", segments, max(2.0, deck_w - 1.1), asphalt_thk, z_fn=asp_z_seg, z_at_station=deck_top_z):
+            _emit_seg_box(objs, box_obj, "asphalt")
+        for box_obj in _seg_boxes("centerline_marking", "markings", segments, 0.18, 0.015, z_fn=mark_z_seg, z_at_station=deck_top_z):
+            _emit_seg_box(objs, box_obj, "markings", quantity_included=False)
         for side_tag, sign in (("left", 1.0), ("right", -1.0)):
             off = sign * (deck_w / 2 - 0.28)
-            for box_obj in _off_boxes(f"barrier_{side_tag}", "barriers", segments, 0.48, 0.95, offset_m=off, z_fn=bar_z_seg):
-                objs.append(prim_box(box_obj["name"], "barriers", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-            for box_obj in _off_boxes(f"railing_{side_tag}", "railings", segments, 0.1, 0.14, offset_m=off, z_fn=rail_z_seg):
-                objs.append(prim_box(box_obj["name"], "railings", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"barrier_{side_tag}", "barriers", segments, 0.48, 0.95, offset_m=off, z_fn=bar_z_seg, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "barriers")
+            for box_obj in _off_boxes(f"railing_{side_tag}", "railings", segments, 0.1, 0.14, offset_m=off, z_fn=rail_z_seg, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "railings")
         if deck_w >= 10.0:
-            for box_obj in _seg_boxes("median_barrier", "barriers", segments, 0.42, 0.78, z_fn=bar_z_seg):
-                objs.append(prim_box(box_obj["name"], "barriers", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _seg_boxes("median_barrier", "barriers", segments, 0.42, 0.78, z_fn=bar_z_seg, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "barriers")
 
     # Tier 2 Superstructure per archetype
     if spec.archetype == "bridge_box_girder":
         box_w = max(4.2, deck_w * 0.56)
         # Hollow single-cell box girder represented by soffit slab + twin inclined/vertical webs + inner void diaphragms + PT ducts
-        for box_obj in _seg_boxes("box_soffit", "concrete", segments, box_w * 0.78, 0.28, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.14):
-            objs.append(prim_box(box_obj["name"], "concrete", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+        for box_obj in _seg_boxes("box_soffit", "concrete", segments, box_w * 0.78, 0.28, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.14, z_at_station=deck_top_z):
+            _emit_seg_box(objs, box_obj, "concrete")
         for web_i, sign in enumerate((-1.0, 1.0)):
-            for box_obj in _off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.42, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2):
-                objs.append(prim_box(box_obj["name"], "concrete", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.42, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "concrete")
             if spec.layers.include_rebar_detail:
                 # Parabolic / continuous post-tensioning duct along web
                 for si, seg in enumerate(segments):
-                    st_a = seg["station_m"] - seg["length_m"] / 2
-                    st_b = seg["station_m"] + seg["length_m"] / 2
+                    st_a = seg.get("start_station_m", seg["station_m"] - seg["length_m"] / 2)
+                    st_b = seg.get("end_station_m", seg["station_m"] + seg["length_m"] / 2)
                     ax, ay, ab = sample_station(points, st_a)
                     bx, by, bb = sample_station(points, st_b)
                     oa_x, oa_y = _off_pt(ax, ay, ab, sign * (box_w * 0.36))
@@ -184,10 +245,10 @@ def _compile_bridge_like(
         truss_offsets = [-(deck_w * 0.44), deck_w * 0.44]
         for ti, off in enumerate(truss_offsets):
             # Bottom & top chords along alignment
-            for box_obj in _off_boxes(f"truss_bot_chord_{ti+1}", "trusses", segments, 0.38, 0.38, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.2):
-                objs.append(prim_box(box_obj["name"], "trusses", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-            for box_obj in _off_boxes(f"truss_top_chord_{ti+1}", "trusses", segments, 0.38, 0.38, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d + deck_thk + 2.2):
-                objs.append(prim_box(box_obj["name"], "trusses", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"truss_bot_chord_{ti+1}", "trusses", segments, 0.38, 0.38, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "trusses")
+            for box_obj in _off_boxes(f"truss_top_chord_{ti+1}", "trusses", segments, 0.38, 0.38, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d + deck_thk + 2.2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "trusses")
         # Warren verticals & diagonals every ~7m
         panel_n = max(4, min(28, int(length_m / 7.5)))
         for pi in range(panel_n):
@@ -210,8 +271,8 @@ def _compile_bridge_like(
     elif spec.archetype == "bridge_cable_stayed":
         # Girders + central or twin pylons + fan cables
         for gi, off in enumerate((-deck_w * 0.36, 0.0, deck_w * 0.36)):
-            for box_obj in _off_boxes(f"edge_girder_{gi+1}", "girders", segments, 0.48, girder_d, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2):
-                objs.append(prim_box(box_obj["name"], "girders", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"edge_girder_{gi+1}", "girders", segments, 0.48, girder_d, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "girders")
         pylon_sts = [length_m * 0.32, length_m * 0.68] if length_m >= 120.0 else [length_m * 0.5]
         for py_i, pst in enumerate(pylon_sts):
             px, py, pb = sample_station(points, pst)
@@ -229,8 +290,8 @@ def _compile_bridge_like(
             objs.append(prim_box(f"pylon_crossbeam_{py_i+1}", "pier_caps", (px, py, pylon_top - 2.0), (1.4, deck_w + 1.4, 1.4), rotation_z_deg=pb))
     elif spec.archetype == "bridge_arch":
         for gi, off in enumerate((-deck_w * 0.35, deck_w * 0.35)):
-            for box_obj in _off_boxes(f"tie_girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2):
-                objs.append(prim_box(box_obj["name"], "girders", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"tie_girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "girders")
         arch_rise = max(9.0, length_m * 0.14)
         arch_steps = 12
         for side_i, side in enumerate((-1.0, 1.0)):
@@ -253,8 +314,8 @@ def _compile_bridge_like(
         usable = max(deck_w - 2.2, 2.0)
         g_offs = [0.0] if dims.girder_count <= 1 else [-usable / 2 + i * usable / (dims.girder_count - 1) for i in range(dims.girder_count)]
         for gi, gy in enumerate(g_offs):
-            for box_obj in _off_boxes(f"girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=gy, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2):
-                objs.append(prim_box(box_obj["name"], "girders", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=gy, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "girders")
 
     # Piers, abutments, wingwalls, bearings, diaphragms, foundations, rebar cages, drainage, expansion joints, lighting
     for idx, st in enumerate(stations):
@@ -263,34 +324,42 @@ def _compile_bridge_like(
         is_end = idx == 0 or idx == len(stations) - 1
         rad = math.radians(bearing)
         nx, ny = -math.sin(rad), math.cos(rad)
+        local_clear = super_base_z(st) - bearing_h - gz
         if is_end:
-            ab_h = clearance + deck_thk + 0.5
-            objs.append(prim_box(f"abutment_{idx+1}", "abutments", (px, py, gz + ab_h / 2), (2.2, deck_w + 0.6, ab_h), rotation_z_deg=bearing))
-            objs.append(prim_box(f"expansion_joint_{idx+1}", "expansion_joints", (px, py, deck_top_z(st)), (0.35, deck_w, 0.12), rotation_z_deg=bearing, quantity_included=False))
+            ab_h = max(1.4, local_clear + deck_thk + girder_d + 0.5)
+            ab_top = deck_top_z(st)
+            ab_z = ab_top - ab_h / 2
+            objs.append(prim_box(f"abutment_{idx+1}", "abutments", (px, py, ab_z), (2.2, deck_w + 0.6, ab_h), rotation_z_deg=bearing))
+            objs.append(prim_box(f"expansion_joint_{idx+1}", "expansion_joints", (px, py, ab_top), (0.35, deck_w, 0.12), rotation_z_deg=bearing, quantity_included=False))
             for s_tag, sign in (("left", 1.0), ("right", -1.0)):
                 wx, wy = px + nx * sign * (deck_w / 2 + 0.65), py + ny * sign * (deck_w / 2 + 0.65)
                 wing_poly = [(-1.8, -0.25), (1.8, -0.25), (1.8, 0.35), (-1.4, 0.25)]
-                objs.append(prim_extrusion(f"wingwall_{s_tag}_{idx+1}", "wingwalls", wing_poly, clearance, center=(wx, wy, gz + clearance / 2), rotation_z_deg=bearing))
+                objs.append(prim_extrusion(f"wingwall_{s_tag}_{idx+1}", "wingwalls", wing_poly, ab_h, center=(wx, wy, ab_z), rotation_z_deg=bearing))
             objs.extend(build_foundation_assembly(f"abut_fd_{idx+1}", spec.foundation_type, (px, py), gz, (4.8, deck_w + 1.2), fd_depth, rotation_z_deg=bearing, pile_diameter_m=dims.pile_diameter_m, piles_per_cap=dims.piles_per_cap, include_rebar=spec.layers.include_rebar_detail))
-        else:
+        elif local_clear >= 1.2:
             col_off = max(deck_w * 0.24, 1.8)
-            for s_tag, sign in (("l", 1.0), ("r", -1.0)):
-                cx, cy = px + nx * sign * col_off, py + ny * sign * col_off
-                # Octagonal/tapered pier column extrusion
-                objs.append(prim_cylinder(f"pier_{idx+1}_col_{s_tag}", "piers", (cx, cy, gz), (cx, cy, gz + clearance - 0.8), 0.78))
-                if spec.layers.include_rebar_detail and idx in (1, len(stations) // 2):
-                    objs.append(build_batched_rebar_cage(f"pier_{idx+1}_rebar_{s_tag}", (cx, cy, gz + (clearance - 0.8) / 2), (1.25, 1.25, clearance - 0.8), rotation_z_deg=bearing))
-            objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + clearance - 0.45), (2.4, deck_w * 0.88, 0.95), rotation_z_deg=bearing))
+            col_top = gz + local_clear - 0.8
+            if col_top - gz > 0.3:
+                for s_tag, sign in (("l", 1.0), ("r", -1.0)):
+                    cx, cy = px + nx * sign * col_off, py + ny * sign * col_off
+                    objs.append(prim_cylinder(f"pier_{idx+1}_col_{s_tag}", "piers", (cx, cy, gz), (cx, cy, col_top), 0.78))
+                    if spec.layers.include_rebar_detail and idx in (1, len(stations) // 2):
+                        objs.append(build_batched_rebar_cage(f"pier_{idx+1}_rebar_{s_tag}", (cx, cy, (gz + col_top) / 2), (1.25, 1.25, col_top - gz), rotation_z_deg=bearing))
+            objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + local_clear - 0.45), (2.4, deck_w * 0.88, 0.95), rotation_z_deg=bearing))
             objs.extend(build_foundation_assembly(f"pier_fd_{idx+1}", spec.foundation_type, (px, py), gz, (6.0, max(6.0, deck_w * 0.85)), fd_depth, rotation_z_deg=bearing, pile_diameter_m=dims.pile_diameter_m, piles_per_cap=dims.piles_per_cap, include_rebar=spec.layers.include_rebar_detail))
             if spec.layers.include_outer_finishes:
                 dx, dy = px + nx * (deck_w * 0.42), py + ny * (deck_w * 0.42)
                 objs.append(prim_cylinder(f"drain_downspout_{idx+1}", "drainage", (dx, dy, gz + 0.2), (dx, dy, deck_top_z(st) - 0.1), 0.11))
+        else:
+            # Low approach sleeper / embankment tie-in beam
+            objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + max(0.25, local_clear / 2)), (2.0, deck_w * 0.92, 0.75), rotation_z_deg=bearing))
 
-        # Bearings & diaphragm at each support
-        objs.append(prim_box(f"diaphragm_{idx+1}", "diaphragms", (px, py, super_base_z(st) + girder_d / 2), (0.38, deck_w * 0.78, girder_d * 0.82), rotation_z_deg=bearing))
-        for b_i, b_sign in enumerate((-1.0, 1.0)):
-            bx, by = px + nx * b_sign * (deck_w * 0.26), py + ny * b_sign * (deck_w * 0.26)
-            objs.append(prim_box(f"bearing_{idx+1}_{b_i+1}", "bearings", (bx, by, gz + clearance + bearing_h / 2), (0.7, 0.7, bearing_h), rotation_z_deg=bearing))
+        # Bearings & diaphragm at each elevated support
+        if local_clear >= 0.4:
+            objs.append(prim_box(f"diaphragm_{idx+1}", "diaphragms", (px, py, super_base_z(st) + girder_d / 2), (0.38, deck_w * 0.78, girder_d * 0.82), rotation_z_deg=bearing))
+            for b_i, b_sign in enumerate((-1.0, 1.0)):
+                bx, by = px + nx * b_sign * (deck_w * 0.26), py + ny * b_sign * (deck_w * 0.26)
+                objs.append(prim_box(f"bearing_{idx+1}_{b_i+1}", "bearings", (bx, by, gz + local_clear + bearing_h / 2), (0.7, 0.7, bearing_h), rotation_z_deg=bearing))
 
     if spec.layers.include_lighting and spec.layers.include_outer_finishes:
         pole_count = max(2, min(20, int(length_m // 35) + 1))
@@ -452,13 +521,14 @@ def _compile_civil_or_hydraulic(
             objs.append(prim_box(box_obj["name"], "blinding", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
         for box_obj in _seg_boxes("culvert_bottom_slab", "raft", segments, cw + 0.6, wt, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - ch + wt / 2):
             objs.append(prim_box(box_obj["name"], "raft", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("culvert_top_slab", "deck", segments, cw + 0.6, wt, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - wt / 2):
-            objs.append(prim_box(box_obj["name"], "deck", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+        ground_fn = lambda st: _ground_z(elevation_profile, st)
+        for box_obj in _seg_boxes("culvert_top_slab", "deck", segments, cw + 0.6, wt, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - wt / 2, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "deck")
         for w_i, off in enumerate((-cw / 2, 0.0, cw / 2)):
-            for box_obj in _off_boxes(f"culvert_wall_{w_i+1}", "concrete", segments, wt, ch - wt, offset_m=off, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - ch / 2):
-                objs.append(prim_box(box_obj["name"], "concrete", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("culvert_road_top", "asphalt", segments, cw, 0.12, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.06):
-            objs.append(prim_box(box_obj["name"], "asphalt", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+            for box_obj in _off_boxes(f"culvert_wall_{w_i+1}", "concrete", segments, wt, ch - wt, offset_m=off, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - ch / 2, z_at_station=ground_fn):
+                _emit_seg_box(objs, box_obj, "concrete")
+        for box_obj in _seg_boxes("culvert_road_top", "asphalt", segments, cw, 0.12, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.06, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "asphalt")
         if spec.layers.include_rebar_detail:
             cx, cy, cb = sample_station(points, length_m / 2)
             objs.append(build_batched_rebar_cage("culvert_cell_rebar", (cx, cy, -ch / 2), (cw * 0.9, min(12.0, length_m * 0.8), ch * 0.9), rotation_z_deg=cb))
@@ -466,16 +536,17 @@ def _compile_civil_or_hydraulic(
 
     if spec.archetype == "retaining_wall":
         wh = max(3.0, min(12.0, dims.height_m or 5.0))
-        for box_obj in _seg_boxes("ret_excavation", "excavation", segments, 4.0, 1.4, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.7):
-            objs.append(prim_box(box_obj["name"], "excavation", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("ret_blinding", "blinding", segments, 3.6, 0.1, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.95):
-            objs.append(prim_box(box_obj["name"], "blinding", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("ret_base_slab", "footings", segments, 3.4, 0.6, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.6):
-            objs.append(prim_box(box_obj["name"], "footings", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _seg_boxes("ret_stem_wall", "concrete", segments, 0.55, wh, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + wh / 2 - 0.3):
-            objs.append(prim_box(box_obj["name"], "concrete", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _off_boxes("ret_subdrain", "drainage", segments, 0.25, 0.25, offset_m=0.8, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"])):
-            objs.append(prim_box(box_obj["name"], "drainage", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+        ground_fn = lambda st: _ground_z(elevation_profile, st)
+        for box_obj in _seg_boxes("ret_excavation", "excavation", segments, 4.0, 1.4, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.7, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "excavation")
+        for box_obj in _seg_boxes("ret_blinding", "blinding", segments, 3.6, 0.1, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.95, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "blinding")
+        for box_obj in _seg_boxes("ret_base_slab", "footings", segments, 3.4, 0.6, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.6, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "footings")
+        for box_obj in _seg_boxes("ret_stem_wall", "concrete", segments, 0.55, wh, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + wh / 2 - 0.3, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "concrete")
+        for box_obj in _off_boxes("ret_subdrain", "drainage", segments, 0.25, 0.25, offset_m=0.8, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]), z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "drainage")
         if spec.layers.include_rebar_detail:
             cx, cy, cb = sample_station(points, length_m / 2)
             objs.append(build_batched_rebar_cage("ret_stem_rebar", (cx, cy, wh / 2 - 0.3), (min(12.0, length_m * 0.8), 0.45, wh * 0.9), rotation_z_deg=cb))
@@ -484,29 +555,43 @@ def _compile_civil_or_hydraulic(
     if spec.archetype == "pipeline_corridor":
         dia = 0.6
         trench_w, trench_d = 1.4, 2.2
-        objs.append(prim_box("trench_cut", "excavation", (0.0, 0.0, -trench_d / 2), (length_m, trench_w, trench_d)))
-        objs.append(prim_box("bedding_sand", "bedding", (0.0, 0.0, -trench_d + 0.08), (length_m, trench_w, 0.16)))
-        objs.append(prim_cylinder("main_pipe", "pipe_drain", (-length_m / 2, 0.0, -trench_d + 0.46), (length_m / 2, 0.0, -trench_d + 0.46), dia / 2))
-        objs.append(prim_box("trench_backfill", "backfill", (0.0, 0.0, -0.6), (length_m, trench_w, 1.2)))
+        ground_fn = lambda st: _ground_z(elevation_profile, st)
+        for box_obj in _seg_boxes("trench_cut", "excavation", segments, trench_w, trench_d, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - trench_d / 2, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "excavation")
+        for box_obj in _seg_boxes("bedding_sand", "bedding", segments, trench_w, 0.16, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - trench_d + 0.08, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "bedding")
+        for si, seg in enumerate(segments):
+            st0 = seg.get("start_station_m", seg["station_m"])
+            st1 = seg.get("end_station_m", seg["station_m"])
+            gz0 = _ground_z(elevation_profile, st0)
+            gz1 = _ground_z(elevation_profile, st1)
+            x0, y0 = seg["start"]
+            x1, y1 = seg["end"]
+            objs.append(prim_cylinder(f"main_pipe_{si+1}", "pipe_drain", (x0, y0, gz0 - trench_d + 0.46), (x1, y1, gz1 - trench_d + 0.46), dia / 2))
+        for box_obj in _seg_boxes("trench_backfill", "backfill", segments, trench_w, 1.2, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.6, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "backfill")
         mh_n = max(2, int(length_m // 35) + 1)
         for i in range(mh_n):
-            mx = -length_m / 2 + i * (length_m / max(1, mh_n - 1))
-            objs.append(prim_box(f"manhole_{i+1}", "manhole", (mx, 0.0, -trench_d / 2), (1.2, 1.2, trench_d + 0.2)))
+            st = i * (length_m / max(1, mh_n - 1))
+            mx, my, mb = sample_station(points, st)
+            gz = _ground_z(elevation_profile, st)
+            objs.append(prim_box(f"manhole_{i+1}", "manhole", (mx, my, gz - trench_d / 2), (1.2, 1.2, trench_d + 0.2), rotation_z_deg=mb))
         return objs, {"archetype": "pipeline_corridor", "length_m": length_m, "pipe_diameter_mm": 600}
 
     # road_corridor default
     rw = max(7.0, dims.width_m)
-    for box_obj in _seg_boxes("road_formation", "grading", segments, rw + 3.0, 0.3, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.25):
-        objs.append(prim_box(box_obj["name"], "grading", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-    for box_obj in _seg_boxes("road_base_course", "blinding", segments, rw + 2.0, 0.22, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.05):
-        objs.append(prim_box(box_obj["name"], "blinding", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-    for box_obj in _seg_boxes("road_asphalt", "asphalt", segments, rw, 0.1, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.1):
-        objs.append(prim_box(box_obj["name"], "asphalt", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+    ground_fn = lambda st: _ground_z(elevation_profile, st)
+    for box_obj in _seg_boxes("road_formation", "grading", segments, rw + 3.0, 0.3, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.25, z_at_station=ground_fn):
+        _emit_seg_box(objs, box_obj, "grading")
+    for box_obj in _seg_boxes("road_base_course", "blinding", segments, rw + 2.0, 0.22, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) - 0.05, z_at_station=ground_fn):
+        _emit_seg_box(objs, box_obj, "blinding")
+    for box_obj in _seg_boxes("road_asphalt", "asphalt", segments, rw, 0.1, z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.1, z_at_station=ground_fn):
+        _emit_seg_box(objs, box_obj, "asphalt")
     for side_tag, sign in (("left", 1.0), ("right", -1.0)):
-        for box_obj in _off_boxes(f"shoulder_{side_tag}", "shoulder", segments, 1.2, 0.14, offset_m=sign * (rw / 2 + 0.6), z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.06):
-            objs.append(prim_box(box_obj["name"], "shoulder", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
-        for box_obj in _off_boxes(f"drain_{side_tag}", "drainage", segments, 0.45, 0.3, offset_m=sign * (rw / 2 + 1.4), z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"])):
-            objs.append(prim_box(box_obj["name"], "drainage", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0)))
+        for box_obj in _off_boxes(f"shoulder_{side_tag}", "shoulder", segments, 1.2, 0.14, offset_m=sign * (rw / 2 + 0.6), z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]) + 0.06, z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "shoulder")
+        for box_obj in _off_boxes(f"drain_{side_tag}", "drainage", segments, 0.45, 0.3, offset_m=sign * (rw / 2 + 1.4), z_fn=lambda seg: _ground_z(elevation_profile, seg["station_m"]), z_at_station=ground_fn):
+            _emit_seg_box(objs, box_obj, "drainage")
     return objs, {"archetype": "road_corridor", "length_m": length_m, "width_m": rw}
 
 

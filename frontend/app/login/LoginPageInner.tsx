@@ -9,7 +9,7 @@ import { ArrowRight, ArrowUpRight, Eye, EyeOff, ShieldCheck } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import BrandWordmark from "@/components/landing/BrandWordmark";
-import { api, authRequired, formatApiErrorMessage, setAuthToken } from "@/lib/api";
+import { api, authRequired, clearAuthToken, formatApiErrorMessage, setAuthToken } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { safeAuthReturnPath } from "@/lib/auth-routes";
 import { assertSession, browserFirebaseConfiguration, firebaseGoogleSignIn, firebaseGoogleSignInAllowed, firebasePasswordSignInAllowed, firebaseRecoverPassword, firebaseSignIn, firebaseSignInAllowed, firebaseSignOut, isAuthConfiguration, passwordSignInAllowed, sessionRevision, signInPreparation, type AuthConfiguration } from "@/lib/firebase-auth";
@@ -242,7 +242,7 @@ export default function LoginPageInner() {
           </p>}
           {!authRequired() && configuration?.mode === 'local_development' && (
             <p className="mt-3 text-center text-sm text-muted-foreground">
-              <Link href="/dashboard" className="hover:text-foreground">
+              <Link href="/dashboard" onClick={() => clearAuthToken()} className="hover:text-foreground">
                 Continue to dashboard
               </Link>
             </p>

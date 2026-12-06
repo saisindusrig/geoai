@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api } from "@/lib/api";
@@ -52,7 +53,34 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     }
   }, [isPublicRoute, state, pathname, loadConfig]);
   if (state !== "ready" && !isPublicRoute) {
-    return <div className="p-6 text-sm text-muted-foreground" role="status">{state === "checking" ? "Checking authentication configuration…" : "Authentication configuration unavailable. Reload to try again."}</div>;
+    if (state === "checking") {
+      return <div className="p-6 text-sm text-muted-foreground" role="status">Checking authentication configuration…</div>;
+    }
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center p-6" role="status">
+        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-sm shadow-sm">
+          <p className="font-medium text-foreground">Authentication configuration unavailable. Reload to try again.</p>
+          <p className="mt-2 text-muted-foreground">
+            The backend authentication service could not be reached. Check that the API server is running, then retry.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setState("checking");
+                loadConfig();
+              }}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Retry
+            </button>
+            <Link href="/" className="text-sm font-medium text-muted-foreground hover:text-foreground">
+              Back to homepage
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (firebaseMode() && typeof window !== "undefined" && /(?:[?&](?:local|demo)=1)|\/projects\/999999\/workspace/.test(window.location.pathname + window.location.search)) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">Local development workspaces are unavailable in Firebase mode. Open an authorized project from the dashboard.</div>;

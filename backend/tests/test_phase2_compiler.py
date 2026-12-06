@@ -199,3 +199,52 @@ def test_legacy_generators_route_design_spec_cleanly():
     assert building_generator.generate({"design_spec": spec_bldg}, {})["geometry_spec"]["archetype"] == "industrial_truss_shed"
     assert road_generator.generate({"design_spec": spec_road}, {})["geometry_spec"]["archetype"] == "road_corridor"
     assert pipeline_generator.generate({"design_spec": spec_pipe}, {})["geometry_spec"]["archetype"] == "pipeline_corridor"
+
+
+def test_curved_corridors_smooth_subdivision_and_slopes():
+    from app.services.design.alignment_geometry import AlignmentContext
+
+    pts = [(-180.0, 0.0), (0.0, 0.0), (160.0, 120.0)]
+    ctx = AlignmentContext(
+        mode="alignment",
+        length_m=380.0,
+        centerline_xy=pts,
+        center_lng=77.59,
+        center_lat=12.97,
+        coords_lnglat=[[77.588, 12.97], [77.59, 12.97], [77.5915, 12.971]],
+    )
+
+    bridge_spec = UniversalStructuralSpec(
+        archetype="bridge_cable_stayed",
+        dimensions=SpecDimensions(length_m=380.0, width_m=14.0, span_count=5, span_length_m=76.0, clearance_m=9.0),
+    )
+    bridge_out = compile_universal_design(bridge_spec, alignment_ctx=ctx)
+    decks = [o for o in bridge_out["geometry_spec"]["objects"] if o["name"].startswith("deck_slab_")]
+    assert len(decks) >= 10
+    # Entry climbs (+Z along tangent -> negative ry pitch), exit descends (positive ry pitch)
+    assert decks[0].get("rotation_deg", [0, 0, 0])[1] < -1.0
+    assert decks[-1].get("rotation_deg", [0, 0, 0])[1] > 1.0
+    # Entry/exit tie down near ground while mid-span reaches full clearance
+    mid_deck = decks[len(decks) // 2]
+    assert mid_deck["center"][2] > 9.0
+    assert decks[0]["center"][2] < 3.0
+    assert decks[-1]["center"][2] < 3.0
+    assert len(generate_glb(bridge_out["geometry_spec"], quality="preview")) > 500
+
+    for arch in ("road_corridor", "pipeline_corridor", "retaining_wall"):
+        corridor_spec = UniversalStructuralSpec(
+            archetype=arch,
+            dimensions=SpecDimensions(length_m=380.0, width_m=10.0),
+        )
+        out = compile_universal_design(corridor_spec, alignment_ctx=ctx)
+        objs = out["geometry_spec"]["objects"]
+        if arch == "pipeline_corridor":
+            pipes = [o for o in objs if o["name"].startswith("main_pipe_")]
+            assert len(pipes) >= 6
+            assert max(abs(p["end"][1]) for p in pipes) > 50.0
+        elif arch == "road_corridor":
+            asphalt = [o for o in objs if o["name"].startswith("road_asphalt_")]
+            assert len(asphalt) >= 6
+        else:
+            stems = [o for o in objs if o["name"].startswith("ret_stem_wall_")]
+            assert len(stems) >= 6
