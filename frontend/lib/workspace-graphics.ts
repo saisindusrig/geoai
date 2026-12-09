@@ -7,6 +7,17 @@ export function graphicsSettings(quality: GraphicsQuality, width: number, height
     : quality === "balanced" ? 1 : Math.max(0.65, Math.min(1, Math.sqrt(1_400_000 / area)));
   return { scale, shadows: quality === "high", fxaa: quality === "high" };
 }
+
+/** World terrain and 3D tileset LOD thresholds (presentation-only). */
+export function terrainLodSettings(quality: GraphicsQuality) {
+  if (quality === "high") {
+    return { globeMaxScreenSpaceError: 0.75, tilesetMaxScreenSpaceError: 2, globeTileCacheSize: 1000 };
+  }
+  if (quality === "performance") {
+    return { globeMaxScreenSpaceError: 3.5, tilesetMaxScreenSpaceError: 10, globeTileCacheSize: 200 };
+  }
+  return { globeMaxScreenSpaceError: 1.25, tilesetMaxScreenSpaceError: 4, globeTileCacheSize: 500 };
+}
 type GraphicsViewer = {
   canvas: HTMLCanvasElement; resolutionScale: number; useBrowserRecommendedResolution: boolean;
   shadows: boolean; useDefaultRenderLoop: boolean; resize(): void; isDestroyed(): boolean;

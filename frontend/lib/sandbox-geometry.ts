@@ -46,6 +46,7 @@ function buildBatchedSegmentsGeometry(
   segments: BatchedSegment[],
   centerOrigin: [number, number, number],
   rotationDeg: [number, number, number],
+  radialSegments = 14,
 ): THREE.BufferGeometry | null {
   const parts: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
@@ -61,7 +62,7 @@ function buildBatchedSegmentsGeometry(
     const len = dir.length();
     if (!Number.isFinite(len) || len < 1e-4) continue;
     const r = Math.max(0.012, Number(seg.radius_m ?? 0.025));
-    const cyl = new THREE.CylinderGeometry(r, r, len, 6, 1, false);
+    const cyl = new THREE.CylinderGeometry(r, r, len, radialSegments, 1, false);
     const q = new THREE.Quaternion().setFromUnitVectors(up, dir.normalize());
     const m = new THREE.Matrix4().compose(start.add(end).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
     cyl.applyMatrix4(m);
@@ -84,10 +85,18 @@ export function componentObject(component: EditableModelComponent): THREE.Group 
   const batchedRaw = component.metadata?.batched_segments ?? component.metadata?.segments;
   let mesh: THREE.Mesh;
   if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
+    const layer = String(component.layer_group ?? component.category ?? "");
+    const batchedRadial =
+      layer === "rebar_cages"
+        ? 10
+        : /cable|pt_duct|pipe|utilit/i.test(layer)
+          ? 14
+          : 12;
     const merged = buildBatchedSegmentsGeometry(
       batchedRaw as BatchedSegment[],
       component.transform.position,
       component.transform.rotation_deg,
+      batchedRadial,
     );
     mesh = new THREE.Mesh(
       merged ?? new THREE.BoxGeometry(...(geometry.kind === "box" || geometry.kind === "extrusion" ? geometry.size : [0.5, 0.5, 0.5])),
@@ -103,7 +112,7 @@ export function componentObject(component: EditableModelComponent): THREE.Group 
     });
     shape.closePath();
     const depth = Math.max(0.02, Number(geometry.height_m ?? geometry.size?.[2] ?? 1));
-    const extruded = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    const extruded = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 24 });
     extruded.translate(0, 0, -depth / 2);
     mesh = new THREE.Mesh(extruded, material);
   } else if (geometry.kind === "box" || geometry.kind === "extrusion") {
@@ -112,7 +121,7 @@ export function componentObject(component: EditableModelComponent): THREE.Group 
     const start = new THREE.Vector3().fromArray(geometry.start);
     const end = new THREE.Vector3().fromArray(geometry.end);
     const direction = end.clone().sub(start);
-    mesh = new THREE.Mesh(new THREE.CylinderGeometry(geometry.radius_m, geometry.radius_m, direction.length(), 24), material);
+    mesh = new THREE.Mesh(new THREE.CylinderGeometry(geometry.radius_m, geometry.radius_m, direction.length(), 40), material);
     mesh.position.copy(start.add(end).multiplyScalar(0.5));
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
   } else {

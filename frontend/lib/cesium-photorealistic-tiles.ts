@@ -58,7 +58,7 @@ export function destroyPhotorealisticTiles(viewer: any, state: PhotorealisticTil
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function configurePhotorealisticTileset(tileset: any) {
   tileset.show = true;
-  tileset.maximumScreenSpaceError = 8;
+  tileset.maximumScreenSpaceError = 4;
   tileset.dynamicScreenSpaceError = true;
 }
 
@@ -133,6 +133,16 @@ export async function syncPhotorealisticTiles({
   cesiumDevLog("tiles-google", "No photorealistic 3D tile provider available");
   if (stillEnabled() && !ionToken) onStatus?.("MISSING_TOKEN");
   return working;
+}
+
+/** Update LOD error threshold on loaded photorealistic 3D tilesets. */
+export function applyPhotorealisticTilesQuality(state: PhotorealisticTileState, maximumScreenSpaceError: number) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const apply = (t: any) => {
+    if (t && !t.isDestroyed?.()) t.maximumScreenSpaceError = maximumScreenSpaceError;
+  };
+  apply(state.google);
+  apply(state.ion);
 }
 
 /** Toggle visibility without rebuilding (layer panel / quick hide). */

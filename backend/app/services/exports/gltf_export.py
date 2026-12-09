@@ -66,7 +66,7 @@ def _make_batched_mesh(obj: dict, *, sections: int) -> trimesh.Trimesh | None:
             if seg.get("kind") == "box":
                 parts.append(_make_box(seg))
             else:
-                parts.append(_make_cylinder(seg, sections=max(6, min(sections, 12))))
+                parts.append(_make_cylinder(seg, sections=max(10, min(sections, 18))))
         except Exception:
             continue
     if not parts:
@@ -111,7 +111,7 @@ def _resolve_color(obj: dict, quality: str) -> tuple[int, int, int, int]:
 
 def generate_glb(geometry_spec: dict, *, quality: str = "final") -> bytes:
     """Export multi-layer GLB with tier/layer hierarchy and vertex RGBA transparency."""
-    sections = 8 if quality == "preview" else 18
+    sections = 12 if quality == "preview" else 36
     objects = _filter_objects(list(geometry_spec.get("objects", [])), quality)
     scene = trimesh.Scene()
     pier_meshes: list[trimesh.Trimesh] = []

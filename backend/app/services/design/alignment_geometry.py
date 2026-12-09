@@ -123,7 +123,7 @@ def smooth_centerline_xy(
 
         ang_start = math.atan2(pc[1] - cy, pc[0] - cx)
         arc_len = eff_radius * delta
-        n_steps = max(4, min(32, math.ceil(arc_len / max(2.0, max_step_m))))
+        n_steps = max(4, min(48, math.ceil(arc_len / max(2.0, max_step_m))))
 
         if math.hypot(pc[0] - out[-1][0], pc[1] - out[-1][1]) >= 1e-3:
             out.append(pc)
