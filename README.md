@@ -1,191 +1,188 @@
-# StruvoCivil — Structural Engineering Software
+<div align="center">
 
-**Model. Analyze. Design.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/main-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="frontend/public/brand/main-light.svg" />
+  <img alt="StruvoCivil" src="frontend/public/brand/main-light.svg" height="56" />
+</picture>
 
-Public domain preparation: `https://struvocivil.com` (not deployed or verified).
+<h3>Model. Analyze. Design.</h3>
+<p><strong>Geospatial 3D Civil &amp; Structural Planning Workspace on Real Terrain</strong></p>
 
 [![CI](https://github.com/saisindusrig/geoai/actions/workflows/ci.yml/badge.svg)](https://github.com/saisindusrig/geoai/actions/workflows/ci.yml)
-[![CAD worker](https://github.com/saisindusrig/geoai/actions/workflows/cad-worker-linux.yml/badge.svg)](https://github.com/saisindusrig/geoai/actions/workflows/cad-worker-linux.yml)
-[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
-[![CesiumJS](https://img.shields.io/badge/3D-CesiumJS-6CADDF)](https://cesium.com/platform/cesiumjs/)
+[![CAD Worker](https://github.com/saisindusrig/geoai/actions/workflows/cad-worker-linux.yml/badge.svg)](https://github.com/saisindusrig/geoai/actions/workflows/cad-worker-linux.yml)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.11+-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![CesiumJS](https://img.shields.io/badge/3D-CesiumJS-6CADDF?style=flat-square&logo=cesium&logoColor=white)](https://cesium.com/platform/cesiumjs/)
+[![IFC4](https://img.shields.io/badge/BIM-IFC4_Bridge-0f766e?style=flat-square)](#-open-source-bim--ifc4-bridge)
 
-StruvoCivil is an end-to-end workspace for exploring civil and infrastructure concepts on real terrain. It combines geospatial context, editable 3D models, approval-gated AI assistance, deterministic engineering calculators, and preliminary project reporting in one browser-based workflow.
+</div>
 
-![StruvoCivil terrain planning workspace](frontend/public/images/hero-planning-still.png)
+---
+
+**StruvoCivil** is a browser-based engineering workspace for planning bridges, buildings, roads, culverts, pipelines, and hydraulic structures directly on real-world terrain. It unifies **CesiumJS 3D terrain**, **crisp vector tiles & spatial clash detection**, **5-tier editable structural assemblies**, **Open-Source IFC4 BIM import/export**, **approval-gated AI assistance**, and **deterministic BOQ, cost, and schedule calculators** into one reviewable workflow.
+
+<div align="center">
+  <img src="frontend/public/images/hero-planning-still.png" alt="StruvoCivil 3D terrain planning workspace" width="100%" />
+</div>
 
 > [!IMPORTANT]
-> StruvoCivil produces **preliminary planning outputs**, not final structural drawings, legal construction approvals, or a substitute for licensed engineers, surveyors, and authority sign-off.
+> StruvoCivil produces **preliminary planning outputs** — not final structural drawings, legal construction approvals, or a substitute for licensed civil/structural/geotechnical engineers, surveyors, and authority sign-off.
 
-## Why StruvoCivil
+---
 
-Infrastructure planning data is usually fragmented across maps, spreadsheets, CAD tools, reports, and disconnected AI experiments. StruvoCivil brings the early-stage workflow together while keeping important decisions reviewable:
+## Visual Overview
 
-- Ground project context in maps, terrain, survey inputs, and visible evidence.
-- Generate bounded building and infrastructure concepts through an assistant.
-- Review proposals before they modify the active project revision.
-- Edit typed model components instead of accepting opaque generated geometry.
-- Calculate BOQ, cost, and schedule outputs in deterministic backend services.
-- Export planning evidence as PDF, CSV, GeoJSON, DXF, and CAD artifacts.
+| 3D Geospatial & Structural Workspace | Subsurface X-Ray & Section Cutaway |
+| :---: | :---: |
+| <img src="frontend/public/media/workspace-3d.png" alt="3D Geospatial Workspace" width="440" /> | <img src="frontend/public/media/xray-cutaway.png" alt="X-Ray and Section Cutaway" width="440" /> |
+| *Real-terrain CesiumJS workspace with sun shadows, SSAO, IBL & GPU-instanced assemblies* | *Interactive Z/X section slicing, concrete X-ray, and subsurface foundation inspection* |
 
-## Product capabilities
+| Deterministic BOQ & Cost Estimate | Terrain Contours & Civil Massing |
+| :---: | :---: |
+| <img src="frontend/public/media/boq-estimate.png" alt="BOQ and Cost Estimate" width="440" /> | <img src="frontend/public/media/cards/bridge-map-3d.jpg" alt="Bridge on Topographic Terrain" width="440" /> |
+| *Material quantities, IS-aligned schedules, and transparent cost ranges* | *Site-grounded bridge, building, and corridor assemblies over elevation contours* |
 
-### Geospatial workspace
+---
 
-- MapLibre and Cesium 3D views with terrain and imagery provenance.
-- Boundary drawing, measurement, search, feature inspection, and sun study tools.
-- Survey imports, CRS handling, GCP validation, accuracy tiers, and mesh export.
-- Seeded **Demo Flyover (Bengaluru)** project for a complete offline-friendly tour.
+## Core Capabilities
 
-### AI-assisted design
+### 1. Geospatial Workspace & Real-World Terrain
+- **CesiumJS 3D Globe & Isolated Model Studio:** Seamlessly switch between georeferenced **Site & Earth View** and **Isolated 3D Model View** (with studio directional lighting, ENU ground reference grid, `TOP`/`BTM`/`N`/`S`/`E`/`W` camera gizmo, and unrestricted 360° orbit).
+- **Real-World Terrain Relief & Sun Study:** Cesium World Terrain vertex normals & water mask, live solar azimuth/elevation clock, and zero-API-key **AWS Terrain Normals** directional hillshade synced to Sun mode.
+- **Crisp Vector Tiles & Spatial Clash Engine:** High-DPI (`2x`) MapLibre/Protomaps vector overlays (roads, railways, buildings, boundaries) plus Turf.js + Shapely/PostGIS terrain-draped hazard & watershed zones (30m/50m river buffers, steep-grade cut slopes, corridor crossings, and setback conflicts).
+- **Visual Realism & Performance:** Dynamic `Graphics Quality` presets (`Performance`, `Balanced`, `Auto`, `High`), Screen-Space Ambient Occlusion (SSAO), soft sun shadows, Image-Based Lighting (IBL), and `ModelInstanceCollection` GPU instancing for repeated piles, railings, bearings, and poles.
 
-- Core Assistant, Building Specialist, and Building Patch workflows.
-- Context preflight, clarification, selection awareness, and typed tool boundaries.
-- Approval-gated proposals with revision history and editable parameters.
-- Ollama, OpenAI, Anthropic, Nebius, and mock-provider paths.
-- AI proposes concepts; backend calculators remain the source of quantities and costs.
+### 2. Open-Source BIM / IFC4 Bridge
+- **5-Tier IFC4 Exporter (`GET /api/projects/{id}/exports/model.ifc`):** Exports any saved `ModelRevision` into valid ISO-10303-21 STEP `.ifc` (via `ifcopenshell` or pure-Python IFC4 writer fallback), georeferenced to project WGS84 coordinates (`IfcSite` `RefLatitude` / `RefLongitude` / `RefElevation`) across all 5 structural tiers with `StruvoCivil_TierProperties`.
+- **External `.ifc` Architectural / MEP Overlay (`POST /api/projects/{id}/import-ifc`):** Import external `.ifc` files onto real GPS coordinates (`anchorLat`, `anchorLng`, `anchorAltM`, `headingDeg`) with click-to-inspect IFC metadata.
 
-### BIM and CAD experimentation
+### 3. Approval-Gated AI & Deterministic Engineering
+- **Workspace Assistant:** Site-aware assistant with context preflight, clarification, and approval-gated proposals — AI proposes bounded concepts while deterministic backend calculators remain the source of quantities, costs, and schedules.
+- **Editable 3D Assemblies & Revisions:** Direct component selection, translate/rotate/scale transforms, undo/redo history, and revision-confirmed exports.
+- **Reports & Export Center:** Revision-bound PDF reports, Excel BOQ (`.csv`), AutoCAD 3D DXF (`.dxf`), 2D longitudinal profile (`.svg`), 3D `.glb`, IFC4 `.ifc`, `.json`, and `.geojson`.
 
-- Structured BIM project and authoring contracts.
-- Assembly authoring, orchestration, model evaluation, and canary tooling.
-- Experimental CAD geometry, revision, artifact, and workspace APIs.
-- Dedicated Linux CAD worker image and automated runtime verification.
-- Browser-side mesh conversion and review inside the model editor.
-
-### Planning and reporting
-
-- Site analysis, scenarios, BOQ and estimate generation, cost analysis, and timeline.
-- Project-readiness validation and system capability reporting.
-- PostGIS/Redis/S3 production services with lightweight local fallbacks.
-- PDF, CSV, GeoJSON, DXF, and model-oriented export flows.
+---
 
 ## Architecture
 
-```text
-┌──────────────────────────────────────────────────────────────┐
-│ Next.js workspace                                            │
-│ Dashboard · MapLibre · Cesium · Model editor · Assistant UI │
-└──────────────────────────────┬───────────────────────────────┘
-                               │ REST / JSON
-┌──────────────────────────────▼───────────────────────────────┐
-│ FastAPI application                                          │
-│ Projects · Assistant · Design · BIM/CAD · BOQ · Exports     │
-└──────────────┬───────────────────────┬───────────────────────┘
-               │                       │
-      ┌────────▼────────┐     ┌────────▼──────────────────────┐
-      │ PostGIS/SQLite  │     │ Redis/Arq · S3/MinIO · AI   │
-      └─────────────────┘     └───────────────────────────────┘
+```mermaid
+flowchart LR
+    UI["Next.js 16 Workspace<br/>CesiumJS · MapLibre · Three.js · Zustand"] -->|REST / JSON| API["FastAPI Backend<br/>Projects · Design · BIM/IFC4 · BOQ · Exports"]
+    API --> DB["PostGIS (Full) / SQLite (Local)"]
+    API --> JOBS["Redis + Arq / Local In-Process"]
+    API --> STORE["S3 / MinIO / Local Filesystem"]
+    API --> AI["Nebius / OpenAI / Anthropic / Ollama"]
 ```
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Next.js, React, TypeScript, Tailwind CSS, Zustand |
-| Maps and 3D | MapLibre GL, CesiumJS, deck.gl, Three.js |
-| Backend | FastAPI, SQLAlchemy, Alembic, Pydantic |
-| Data | PostGIS in full mode; SQLite local fallback |
-| Jobs | Redis + Arq; in-process development fallback |
-| Storage | S3/MinIO; local filesystem fallback |
-| AI | Ollama, OpenAI, Anthropic, Nebius, or deterministic mock |
+| **Frontend** | Next.js 16, React, TypeScript, Tailwind CSS, Zustand |
+| **3D & GIS** | CesiumJS, MapLibre GL, PMTiles, Turf.js, Three.js |
+| **Backend** | FastAPI, Python 3.11+, SQLAlchemy, Alembic, Pydantic, Shapely, `trimesh`, `ifcopenshell` |
+| **Database** | PostGIS (production/full GIS) · SQLite (zero-setup local dev) |
+| **Jobs & Storage** | Redis + Arq · S3 / MinIO (with local in-process & disk fallbacks) |
 
-## Quick start
+---
+
+## Quick Start
 
 ### Prerequisites
+- **Node.js 20+**
+- **Python 3.11+**
+- **Docker Desktop** *(optional — local development runs out-of-the-box with SQLite, in-process jobs, and local storage)*
 
-- Node.js 20+
-- Python 3.11+
-- Docker Desktop (optional, for PostGIS, Redis, and MinIO)
-
-### Run locally
+### Run Locally
 
 ```bash
 git clone https://github.com/saisindusrig/geoai.git
 cd geoai
 cp .env.example .env
 
-# Optional full-service infrastructure
+# Optional: start PostGIS, Redis, and MinIO
 docker compose up -d
+```
 
-# Terminal 1 — API
+**Terminal 1 — Backend API (`http://127.0.0.1:8001`):**
+```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload --port 8001
+```
 
-# Terminal 2 — web app
+**Terminal 2 — Frontend Web App (`http://localhost:3001`):**
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open the app at [http://localhost:3001](http://localhost:3001) and the API documentation at [http://localhost:8001/docs](http://localhost:8001/docs).
+Open **`http://localhost:3001`** for the web app and **`http://127.0.0.1:8001/docs`** for the interactive OpenAPI docs. See [LOCAL_SETUP.md](./LOCAL_SETUP.md) for environment variables and detailed configuration.
 
-Docker is optional for the primary demo. Local development can use SQLite, in-process jobs and local storage. The site-wide StruvoCivil Assistant requires Nebius Token Factory; no offline AI fallback is enabled. See [LOCAL_SETUP.md](./LOCAL_SETUP.md) for environment variables and detailed setup.
+---
 
-## Validation and tests
+## Validation & Tests
 
 ```bash
 # Frontend
 cd frontend
 npm run lint
+npx tsc --noEmit -p tsconfig.json
 npm test
-npm run build
 
-# Backend
+# Backend (local SQLite)
 cd backend
 python -c "from app.db.init_db import init_db; init_db()"
 pytest -q tests
 pytest -q civicspan_tests
 ```
 
-The suites cover API health, project validation, calculators, auth, exports, assistant safety, proposal approval, revision handling, BIM/CAD contracts, terrain provenance, and workspace flows. The two backend test directories run separately because both contain a `test_civicspan.py` module.
+> [!NOTE]
+> `tests/` and `civicspan_tests/` are invoked separately because both directories contain a `test_civicspan.py` module.
 
-## API highlights
+---
 
-- `GET /health`
-- `GET /api/system/status`
-- `GET /api/projects/demo`
-- `GET /api/projects/{id}/validation`
-- `GET /api/projects/{id}/exports/pdf`
-- Experimental CAD routes are capability-gated and intended for evaluation.
+## Accuracy Tiers
 
-## Accuracy tiers
-
-| Tier | Intended use |
+| Tier | Intended Use |
 | --- | --- |
-| `visual` | Concept and client preview |
-| `gis_grade` | Planning GIS workflows |
-| `survey_grade` | Survey-adjusted geometry |
-| `engineering_ready` | Highest input confidence; outputs remain preliminary |
+| `visual` | Concept & client visualization |
+| `gis_grade` | Preliminary GIS & corridor planning |
+| `survey_grade` | Survey-adjusted site geometry |
+| `engineering_ready` | Highest input confidence *(outputs remain preliminary)* |
 
-Full survey workflows require PostGIS. SQLite environments report **Limited GIS mode** in Settings.
+Full survey & PostGIS spatial workflows require PostgreSQL + PostGIS; SQLite environments automatically surface **Limited GIS mode** in Readiness & Settings.
 
-## Repository guide
+---
+
+## Repository Guide
 
 ```text
-frontend/        Next.js application, map/3D workspace, and browser tests
-backend/         FastAPI services, engineering logic, BIM/CAD experiments, tests
-docs/            Technical decisions, contracts, acceptance evidence, deployment
-.github/         CI and CAD-worker verification workflows
-docker-compose.yml
-.env.example
+geoai/
+├── frontend/             # Next.js 16 app, CesiumJS 3D workspace, MapLibre vector/hazard layers, Vitest
+├── backend/              # FastAPI services, structural/BOQ calculators, IFC4/DXF/GLB/PDF exporters, pytest
+├── docs/                 # Architecture decisions, contracts, acceptance evidence, deployment docs
+├── .github/              # CI and Linux CAD worker verification workflows
+├── docker-compose.yml    # Optional PostGIS, Redis, and MinIO stack
+└── .env.example          # Environment configuration template
 ```
 
-Start with these documents:
+### Key Documentation
+- [Local Setup](./LOCAL_SETUP.md)
+- [Deployment Guide](./DEPLOYMENT.md)
+- [Manual QA Checklist](./MANUAL_QA.md)
+- [Staging Checklist](./STAGING_CHECKLIST.md)
+- [BIM Foundation](./docs/BIM_FOUNDATION_V1.md)
+- [CAD Integration Foundation](./docs/CAD_INTEGRATION_FOUNDATION_3B1.md)
 
-- [Local setup](./LOCAL_SETUP.md)
-- [Deployment guide](./DEPLOYMENT.md)
-- [Manual QA](./MANUAL_QA.md)
-- [Staging checklist](./STAGING_CHECKLIST.md)
-- [BIM foundation](./docs/BIM_FOUNDATION_V1.md)
-- [CAD integration foundation](./docs/CAD_INTEGRATION_FOUNDATION_3B1.md)
+---
 
 ## Contributing
 
-Useful contributions include focused bug fixes, tests, accessibility improvements, documentation corrections, geospatial interoperability, and bounded BIM/CAD experiments. Please use a feature branch, keep changes reviewable, and open a pull request describing the user-facing outcome and validation performed.
+Contributions are welcome for focused bug fixes, test coverage, accessibility improvements, geospatial interoperability, and documentation. Please branch from main, keep PRs scoped, and include verification output.
 
 ## License
 
