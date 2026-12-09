@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { Download } from "lucide-react";
+import { ArrowUpRight, Download } from "lucide-react";
 import { GlassCard } from "@/components/ui/glass-card";
 import { StatusPill } from "@/components/project-results/StatusPill";
 import { DownloadButton } from "@/components/ui/download-button";
@@ -14,6 +15,8 @@ export default function ExportCard({
   fileType,
   icon: Icon,
   href,
+  hrefPage,
+  actionLabel = "Open",
   available = true,
   unavailableReason,
   onPreview,
@@ -24,6 +27,8 @@ export default function ExportCard({
   fileType: string;
   icon: LucideIcon;
   href?: string;
+  hrefPage?: string;
+  actionLabel?: string;
   available?: boolean;
   unavailableReason?: string;
   onPreview?: () => void;
@@ -62,12 +67,21 @@ export default function ExportCard({
           {!available && unavailableReason && (
             <p className="mt-2 text-[10px] text-muted-foreground">{unavailableReason}</p>
           )}
-          {available && (href || onPreview) && (
+          {available && (href || hrefPage || onPreview) && (
             <div className="mt-auto flex items-center gap-3 pt-3">
               {href && <DownloadButton path={href} filename={`project-export.${fileType.toLowerCase()}`} variant="ghost" aria-label={`${title} (${fileType})`} className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
                 <Download className="h-3.5 w-3.5" />
                 Download
               </DownloadButton>}
+              {hrefPage && (
+                <Link
+                  href={hrefPage}
+                  className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {actionLabel}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
               {onPreview && (
                 <button
                   type="button"

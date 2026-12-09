@@ -1,5 +1,5 @@
 import { fetchBinary } from "./api";
-import { toast } from "./toast";
+import { toast, useToastStore } from "./toast";
 import { verifyReportResponse, type ReportIdentity } from "./report-export";
 
 export function downloadFilename(disposition: string | null, fallback: string): string {
@@ -17,7 +17,7 @@ export function downloadFile(path: string, fallback = "download.bin", signal?: A
   const existing = !signal && pending.get(path);
   if (existing) return existing;
   const task = (async () => {
-    toast("Preparing download…");
+    const loadingToastId = toast("Preparing download…", { variant: "loading" });
     try {
       signal?.throwIfAborted();
       const response = await fetchBinary(path, signal);
@@ -37,8 +37,10 @@ export function downloadFile(path: string, fallback = "download.bin", signal?: A
         // Allow the browser to acquire the Blob before releasing our reference.
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
+      useToastStore.getState().dismiss(loadingToastId);
       toast("Download prepared", { variant: "success" });
     } catch (reason) {
+      useToastStore.getState().dismiss(loadingToastId);
       if(signal?.aborted)throw reason;
       toast(reason instanceof Error ? reason.message : "Download failed. Retry the download.", { variant: "error" });
       throw reason;

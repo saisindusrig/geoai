@@ -1,7 +1,6 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
@@ -11,7 +10,8 @@ import {
   FileText,
   Layers,
   Mountain,
-  Ruler,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import RevisionReportExport from "@/components/project-results/RevisionReportExport";
@@ -33,7 +33,6 @@ import { toast } from "@/lib/toast";
 
 const EXPORTS = [
   { id: "csv", label: "Download Excel BOQ", desc: "Bill of quantities spreadsheet (CSV)", icon: FileSpreadsheet, preview: "Line items, rates, quantities", fileType: "CSV" },
-  { id: "dxf", label: "Download DXF", desc: "CAD exchange format for site layout", icon: Ruler, preview: "Boundary and alignment linework", fileType: "DXF" },
   { id: "json", label: "Download Project Data", desc: "Complete structured JSON export", icon: FileJson, preview: "Parameters, geometry, estimates", fileType: "JSON" },
   { id: "geojson", label: "Download GeoJSON", desc: "Boundary, alignment & site layers", icon: FileJson, preview: "GIS-compatible site data", fileType: "GeoJSON" },
 ] as const;
@@ -108,7 +107,7 @@ export default function ReportPage() {
       <ProjectValidationPanel projectId={projectId} className="mb-1" readOnly={!desktopEditing} />
       <section aria-label="Export scope" className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground space-y-2 shadow-sm">
         <p className="font-medium text-foreground">Project {project.id} · selected scenario {scenario?.id ?? "none"} <span className="font-normal text-muted-foreground">(viewing context only)</span></p>
-        {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground">Report source scenario<select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
+        {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground"><span>Report source scenario</span><select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 py-1.5 leading-normal text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
         <p>The PDF control below explicitly selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest and are not exact revision reports. Unsaved edits and previews are excluded.</p>
         <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
       </section>
@@ -123,15 +122,9 @@ export default function ReportPage() {
             preview={preview}
             fileType={fileType}
             icon={icon}
-            href={id === "dxf" ? undefined : apiUrl(`/api/projects/${projectId}/exports/${id}`)}
-            available={id === "dxf" ? false : !!design || id === "json" || id === "geojson"}
-            unavailableReason={
-              id === "dxf"
-                ? "DXF export is planned — use GeoJSON or GLB for now."
-                : !design
-                  ? "Generate a design in AI Design Studio first."
-                  : undefined
-            }
+            href={apiUrl(`/api/projects/${projectId}/exports/${id}`)}
+            available={!!design || id === "json" || id === "geojson"}
+            unavailableReason={!design ? "Generate a design in AI Design Studio first." : undefined}
           />
         ))}
 
@@ -207,16 +200,16 @@ export default function ReportPage() {
           unavailableReason="Generate a design to export the 2D profile."
         />
 
-        <Link href={`/projects/${projectId}/timeline`} className="block h-full">
-          <ExportCard
-            title="Construction Timeline"
-            description="View sequence and export from Timeline page"
-            fileType="JSON"
-            icon={Calendar}
-            available={!!design}
-            unavailableReason="Generate a design to view timeline."
-          />
-        </Link>
+        <ExportCard
+          title="Construction Timeline"
+          description="View sequence and export from Timeline page"
+          fileType="PAGE"
+          icon={Calendar}
+          hrefPage={`/projects/${projectId}/timeline`}
+          actionLabel="Open Timeline"
+          available={!!design}
+          unavailableReason="Generate a design to view timeline."
+        />
       </div>
 
       {design ? (
@@ -226,7 +219,7 @@ export default function ReportPage() {
             <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{design.summary}</p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <PreviewSection title="Executive summary" body={design.summary} />
             <PreviewSection
               title="Quantity snapshot"
@@ -258,38 +251,72 @@ export default function ReportPage() {
             <div className="flex items-center justify-between mb-2">
               <h4 className="text-sm font-semibold text-foreground">Assumptions</h4>
               {scenario && desktopEditing && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  aria-busy={saving}
-                  onClick={() => {
-                    if (editing) {
-                      void saveAssumptions();
-                    } else {
-                      setDraftAssumptions([...serverAssumptions]);
-                      setEditing(true);
-                    }
-                  }}
-                  className="text-xs text-primary hover:underline"
-                >
-                  {saving ? "Saving…" : editing ? "Save" : "Edit"}
-                </button>
+                <div className="flex items-center gap-3">
+                  {editing && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        setDraftAssumptions([...serverAssumptions]);
+                        setEditing(false);
+                      }}
+                      className="text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    aria-busy={saving}
+                    onClick={() => {
+                      if (editing) {
+                        void saveAssumptions();
+                      } else {
+                        setDraftAssumptions([...serverAssumptions]);
+                        setEditing(true);
+                      }
+                    }}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    {saving ? "Saving…" : editing ? "Save" : "Edit"}
+                  </button>
+                </div>
               )}
             </div>
             {editing && desktopEditing ? (
               <div className="space-y-1.5">
                 {assumptions.map((a, i) => (
-                  <Input
-                    key={i}
-                    aria-label={`Assumption ${i + 1}`}
-                    value={a}
-                    disabled={saving}
-                    onChange={(e) =>
-                      setDraftAssumptions((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))
-                    }
-                    className="h-8 text-xs bg-background-secondary/80 border-border"
-                  />
+                  <div key={i} className="flex items-center gap-1.5">
+                    <Input
+                      aria-label={`Assumption ${i + 1}`}
+                      value={a}
+                      disabled={saving}
+                      onChange={(e) =>
+                        setDraftAssumptions((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))
+                      }
+                      className="h-8 flex-1 text-xs bg-background-secondary/80 border-border"
+                    />
+                    <button
+                      type="button"
+                      disabled={saving}
+                      aria-label={`Remove assumption ${i + 1}`}
+                      onClick={() => setDraftAssumptions((prev) => prev.filter((_, j) => j !== i))}
+                      className="grid size-8 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 ))}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setDraftAssumptions((prev) => [...prev, ""])}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary"
+                >
+                  <Plus className="size-3.5" />
+                  Add assumption
+                </button>
               </div>
             ) : (
               <ul className="text-xs text-muted-foreground list-disc pl-4 space-y-0.5">

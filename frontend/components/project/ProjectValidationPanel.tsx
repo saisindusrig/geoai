@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Circle, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import AccuracyBadge from "@/components/survey/AccuracyBadge";
 import { SidebarStatChip, SidebarStatusCard } from "@/components/layout/SidebarStatusCard";
@@ -142,17 +143,24 @@ export default function ProjectValidationPanel({
       {nextStep && (
         <div className="space-y-1.5 border-t border-border/50 pt-2">
           <p className="text-[10px] text-primary/90 leading-snug">Next: {nextStep}</p>
-          {!readOnly && <div className="grid grid-cols-1 gap-1">
-            {["Import survey DEM", "Draw alignment", "Run site analysis"].map((label) => (
-              <button
-                key={label}
-                type="button"
-                className="h-6 rounded-md border border-[rgba(148,163,184,0.14)] bg-white/[0.03] px-2 text-left text-[10px] text-foreground-secondary hover:bg-surface-hover"
-              >
-                {label}
-              </button>
-            ))}
-          </div>}
+          {!readOnly && (
+            <div className={cn("gap-1.5", compact ? "grid grid-cols-1" : "flex flex-wrap")}>
+              {[
+                { label: "Import survey DEM", href: `/projects/${projectId}/workspace?panel=gis` },
+                { label: "Draw alignment", href: `/projects/${projectId}/workspace?tool=draw-line` },
+                { label: "Run site analysis", href: `/projects/${projectId}/analysis` },
+              ].map((item) => (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-muted/40 px-2.5 text-[11px] font-medium text-foreground-secondary transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                >
+                  <span>{item.label}</span>
+                  <ArrowUpRight className="h-3 w-3 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>
