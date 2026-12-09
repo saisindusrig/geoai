@@ -101,7 +101,7 @@ export default function ReportPage() {
   const timeline = calc?.timeline;
 
   return (
-    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-5xl">
+    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-none px-4 sm:px-6 lg:px-8">
       <ResultPageHeader
         title="Reports & Export Center"
         subtitle="Export engineering reports, BOQ spreadsheets, and 3D/BIM files."
@@ -255,10 +255,7 @@ export default function ReportPage() {
 
       {design ? (
         <GlassCard className="p-4 sm:p-6 space-y-5">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Report preview</h3>
-            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{design.summary}</p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">Report preview</h3>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <PreviewSection title="Executive summary" body={design.summary} />
@@ -374,10 +371,6 @@ export default function ReportPage() {
               <RiskList items={design.risks} />
             </section>
           </div>
-
-          <p className="text-[10px] text-muted-foreground border-t border-border pt-3">
-            Preliminary AI planning only. Final construction drawings, quantities, and approvals must be verified by licensed engineers and survey data.
-          </p>
         </GlassCard>
       ) : (
         <GlassCard className="p-8">
