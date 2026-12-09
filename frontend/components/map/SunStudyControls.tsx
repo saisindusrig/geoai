@@ -35,29 +35,35 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   const panelContainer = rightControlsContainer?.closest(".workspace-map-viewport");
   const layers = useProjectStore((state) => state.layers);
   const underground = useProjectStore((state) => state.undergroundView);
+  const groundOpacity = useProjectStore((state) => state.groundOpacity);
   const setTerrainReliefEnabled = useProjectStore((state) => state.setTerrainReliefEnabled);
   useEffect(() => {
     const controller = viewer.scene.screenSpaceCameraController;
-    controller.minimumZoomDistance = underground ? 1 : 2;
-    controller.maximumTiltAngle = underground ? undefined : Math.PI / 2 - .05;
+    const freeOrbit = underground || groundOpacity < 0.999 || viewer.scene.globe.show === false;
+    controller.minimumZoomDistance = freeOrbit ? 0.5 : 2;
+    controller.maximumTiltAngle = undefined;
     const protectSurface = () => {
       if (viewer.isDestroyed()) return;
+      const isModelOnly = viewer.scene.globe.show === false;
+      const allowBelowSurface = underground || groundOpacity < 0.999 || isModelOnly;
       const position = viewer.camera.positionCartographic;
       const floor = cameraSurfaceFloor(viewer.scene.globe.getHeight(position), viewer.scene.verticalExaggeration, viewer.scene.verticalExaggerationRelativeHeight);
-      viewer.canvas.dataset.cameraSurfaceMode = underground ? "underground" : "surface";
-      viewer.canvas.dataset.cameraHeight = String(position.height);
-      viewer.canvas.dataset.cameraSurfaceFloor = String(floor);
-      viewer.canvas.dataset.terrainSource = viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider ? "ellipsoid-reference" : "loaded-terrain";
+      if (viewer.canvas?.dataset) {
+        viewer.canvas.dataset.cameraSurfaceMode = allowBelowSurface ? "free" : "surface";
+        viewer.canvas.dataset.cameraHeight = String(position.height);
+        viewer.canvas.dataset.cameraSurfaceFloor = String(floor);
+        viewer.canvas.dataset.terrainSource = viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider ? "ellipsoid-reference" : "loaded-terrain";
+      }
       // Camera flights and terrain loading can bypass input-controller collisions.
-      // Explicit underground inspection remains available; no terrain is replaced.
-      if (!underground && position.height < floor && Number.isFinite(floor)) {
+      // Explicit underground / subsurface / isolated model inspection remains unrestricted.
+      if (!allowBelowSurface && position.height < floor && Number.isFinite(floor)) {
         viewer.camera.setView({ destination: Cesium.Cartesian3.fromRadians(position.longitude, position.latitude, floor),
           orientation: { heading: viewer.camera.heading, pitch: viewer.camera.pitch, roll: viewer.camera.roll } });
         viewer.scene.requestRender();
       }
     };
     return viewer.scene.postUpdate.addEventListener(protectSurface);
-  }, [viewer, Cesium, underground]);
+  }, [viewer, Cesium, underground, groundOpacity]);
   const toggleLayer = useProjectStore((state) => state.toggleLayer);
   const terrainAnalysisMode = useProjectStore((state) => state.terrainAnalysisMode);
   const contourSpacingM = useProjectStore((state) => state.contourSpacingM);

@@ -17,7 +17,15 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
   const [pitchDeg, setPitchDeg] = useState(-45);
   const underground = useProjectStore((state) => state.undergroundView);
   const groundOpacity = useProjectStore((state) => state.groundOpacity);
-  const canInspectBottom = underground || groundOpacity < 0.999;
+  const [modelView, setModelView] = useState(false);
+  useEffect(() => {
+    const onPresentation = (event: Event) => {
+      setModelView((event as CustomEvent<string>).detail === "model");
+    };
+    window.addEventListener("geoai:presentation-view", onPresentation);
+    return () => window.removeEventListener("geoai:presentation-view", onPresentation);
+  }, []);
+  const canInspectBottom = underground || groundOpacity < 0.999 || modelView;
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
 
   useEffect(() => {

@@ -62,7 +62,7 @@ export default function WorkspaceMouseControls(props: Props) {
       return pivot ?? latest.current.bounds()?.center ?? viewer.camera.pickEllipsoid(new C.Cartesian2(p.x, p.y)) ?? null;
     };
     const cameraDestination = (position: Cesium.Cartesian3) => {
-      if (latest.current.modelView || latest.current.underground) return position;
+      if (latest.current.modelView || latest.current.underground || useProjectStore.getState().groundOpacity < 0.999) return position;
       const location = C.Cartographic.fromCartesian(position), terrain = viewer.scene.globe.getHeight(location);
       const minimum = (Number.isFinite(terrain) ? terrain! : 0) + .5;
       const clampedHeight = Math.min(Math.max(location.height, minimum), 19_500_000);
@@ -93,7 +93,7 @@ export default function WorkspaceMouseControls(props: Props) {
           const orthoUp = C.Cartesian3.normalize(C.Cartesian3.cross(right, lookDir, new C.Cartesian3()), new C.Cartesian3());
           viewer.camera.setView({ destination: cameraDestination(nextPos), orientation: { direction: lookDir, up: orthoUp } });
         } else {
-          const tilt = C.Math.clamp(viewer.camera.pitch - dy * .005 * prefs.current.sensitivity, -Math.PI / 2 + .01, latest.current.modelView || latest.current.underground ? Math.PI / 2 - .01 : -.02) - viewer.camera.pitch;
+          const tilt = C.Math.clamp(viewer.camera.pitch - dy * .005 * prefs.current.sensitivity, -Math.PI / 2 + .01, Math.PI / 2 - .01) - viewer.camera.pitch;
           const heading = C.Quaternion.fromAxisAngle(C.Ellipsoid.WGS84.geodeticSurfaceNormal(pivot, new C.Cartesian3()), -dx * .005 * prefs.current.sensitivity);
           const pitch = C.Quaternion.fromAxisAngle(viewer.camera.rightWC, tilt);
           const rotation = C.Matrix3.fromQuaternion(C.Quaternion.multiply(heading, pitch, new C.Quaternion()));
