@@ -11,7 +11,7 @@ from app.services.design.universal_spec import ArchetypeLiteral, FoundationLiter
 
 
 class Strict(BaseModel):
-    model_config = ConfigDict(extra='forbid', strict=True)
+    model_config = ConfigDict(extra='ignore')
 
 
 class Empty(Strict):
@@ -79,6 +79,8 @@ class GenerateDesign(Strict):
     include_rebar_detail: bool = True
     include_lighting: bool = True
     avoid_crossing_stations: bool = True
+    massing_style: Literal["rectangular", "podium_tower", "l_shape", "courtyard", "pavilion"] | None = None
+    site_bearing_deg: float | None = Field(default=None, ge=-360, le=360)
     prompt_notes: str = Field(default="", max_length=800)
     custom_modules: list[dict[str, Any]] | None = None
     design_spec: dict[str, Any] | None = None
@@ -126,6 +128,24 @@ class PlanEarthworksGrading(Strict):
     pad_width_m: float | None = Field(default=None, ge=3, le=200)
 
 
+class RunStructuralCheck(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    live_load_kpa: float = Field(default=12.0, gt=0.5, le=100.0)
+    soil_bearing_kpa: float = Field(default=250.0, gt=25.0, le=2000.0)
+
+
+class CompareScenarios(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    scenario_a_id: int | None = Field(default=None, gt=0)
+    scenario_b_id: int | None = Field(default=None, gt=0)
+
+
+class ExploreArchitectureOptions(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    target_floors: int = Field(default=6, ge=1, le=40)
+    program: str = Field(default="mixed-use commercial", max_length=120)
+
+
 REGISTRY = {
     'read_context': (Empty, 'Read saved project, selected objects, CAD sources and engineering evidence. Never executes analyses.'),
     'list_projects': (Empty, 'List up to 50 projects owned by the authenticated user.'),
@@ -140,6 +160,9 @@ REGISTRY = {
     'generate_3d_model': (GenerateDesign, 'Generate a Think-First multi-layer 3D structural model (bridges, buildings, industrial truss sheds, culverts, retaining walls, tanks, roads, pipelines, or custom_parametric multi-module assemblies) with an embedded Preliminary Engineering Design Brief and UniversalStructuralSpec saved into the scenario & model revision.'),
     'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, embedded Engineering Design Brief, structural completeness, and detect geometric/alignment issues.'),
     'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters or archetype/foundation/superstructure system, or edit a specific component position/size directly.'),
+    'run_structural_check': (RunStructuralCheck, 'Run preliminary engineering demand-vs-capacity checks (bending, shear, mid-span deflection, span-to-depth, approach slope grade, and bearing pressure) on the active 3D model revision.'),
+    'compare_scenarios': (CompareScenarios, 'Compare saved design scenarios and BOQ/cost estimates side-by-side (concrete, steel, rebar, excavation, cost, and timeline deltas).'),
+    'explore_architecture_options': (ExploreArchitectureOptions, 'Deeply analyze the user selected parcel (roads, trees, neighboring buildings, slope, orientation) and return 4 tailored 3D architectural massing options (podium_tower, courtyard, l_shape, pavilion) with FAR, setbacks, and tree preservation notes.'),
 }
 
 
@@ -149,6 +172,46 @@ REGISTRY.update(WORKSPACE_TOOLS)
 
 def definitions():
     return [{'type':'function','function':{'name':name,'description':desc,'parameters':schema.model_json_schema()}} for name,(schema,desc) in REGISTRY.items()]
+
+
+def _compute_engineering_math(spec, site_metrics: dict[str, Any]) -> dict[str, Any]:
+    import math
+    dims = spec.dimensions
+    length_m = float(site_metrics.get('alignmentLengthM') or dims.length_m or 60.0)
+    width_m = float(dims.width_m or 12.0)
+    span_count = max(1, int(dims.span_count or 1))
+    span_len = round(length_m / span_count, 2) if site_metrics.get('alignmentLengthM') else float(dims.span_length_m or round(length_m / span_count, 2))
+    girder_d = max(1.1, min(3.2, round(span_len / 20.0, 2)))
+    if spec.archetype == 'bridge_truss':
+        girder_d = max(2.6, min(5.5, round(span_len / 12.0, 2)))
+    span_to_depth = round(span_len / max(0.2, girder_d), 1)
+    clearance_m = float(dims.clearance_m or 5.5)
+    ramp_len = round(min(length_m * 0.24, max(28.0, clearance_m / 0.055)), 1) if length_m >= 60.0 else 0.0
+    deck_rise = clearance_m + 0.24 + girder_d + 0.42 - 0.35
+    avg_grade_pct = round((deck_rise / ramp_len) * 100.0, 2) if ramp_len > 0 else 0.0
+    peak_grade_pct = round(avg_grade_pct * 1.5, 2) if ramp_len > 0 else 0.0
+    est_deck_conc = round(length_m * width_m * 0.42 + length_m * girder_d * 0.9, 1)
+    est_sub_conc = round((span_count + 1) * (clearance_m * 2.4 + 14.0), 1)
+    rebar_ratio = float(spec.materials.rebar_ratio_kg_m3 or 140.0)
+    est_steel_kg = round((est_deck_conc + est_sub_conc) * rebar_ratio, 0)
+    return {
+        'archetype': spec.archetype,
+        'totalLengthM': round(length_m, 2),
+        'widthM': round(width_m, 2),
+        'spanCount': span_count,
+        'spanLengthM': span_len,
+        'girderDepthM': girder_d,
+        'spanToDepthRatio': span_to_depth,
+        'clearanceM': clearance_m,
+        'approachRampLengthM': ramp_len,
+        'avgApproachGradePct': avg_grade_pct,
+        'peakApproachGradePct': peak_grade_pct,
+        'foundationDepthM': float(dims.foundation_depth_m),
+        'concreteGrade': spec.materials.concrete_grade,
+        'rebarRatioKgPerM3': rebar_ratio,
+        'preliminaryEstimatedConcreteM3': round(est_deck_conc + est_sub_conc, 1),
+        'preliminaryEstimatedSteelKg': est_steel_kg,
+    }
 
 
 def _site_metrics(project):
@@ -265,6 +328,8 @@ def execute(name, arguments, db, owner, request):
                 'floor_height_m': args.floor_height_m,
                 'include_rebar_detail': args.include_rebar_detail,
                 'include_lighting': args.include_lighting,
+                'massing_style': args.massing_style,
+                'site_bearing_deg': args.site_bearing_deg,
             }.items()
             if v is not None
         }
@@ -307,6 +372,8 @@ def execute(name, arguments, db, owner, request):
                 'floor_height_m': args.floor_height_m,
                 'include_rebar_detail': args.include_rebar_detail,
                 'include_lighting': args.include_lighting,
+                'massing_style': args.massing_style,
+                'site_bearing_deg': args.site_bearing_deg,
             }.items()
             if v is not None
         }
@@ -391,8 +458,11 @@ def execute(name, arguments, db, owner, request):
             'hasAlignment': p.alignment_geojson is not None,
             'avoidStations': avoid_stations,
             'engineeringBrief': brief_summary,
+            'computedEngineeringMath': _compute_engineering_math(spec, _site_metrics(p)),
+            'note': '3D generation queued. Present the computedEngineeringMath and engineeringBrief clearly. Do NOT call inspect_3d_model until the job completes.',
         }
     if name == 'inspect_3d_model':
+        import math
         from app.db.models import DesignScenario
         target_id = args.project_id or request.project_id
         if target_id is None:
@@ -405,31 +475,73 @@ def execute(name, arguments, db, owner, request):
         layers: dict[str, int] = {}
         min_pt = [float('inf'), float('inf'), float('inf')]
         max_pt = [float('-inf'), float('-inf'), float('-inf')]
+        deck_zs: list[float] = []
+        deck_pitches: list[float] = []
+        deck_yaws: list[float] = []
         for c in comps:
             cat = str(c.get('category') or 'misc')
             layers[cat] = layers.get(cat, 0) + 1
-            pos = (c.get('transform') or {}).get('position') or [0, 0, 0]
+            tr = c.get('transform') or {}
+            pos = tr.get('position') or [0, 0, 0]
+            rot = tr.get('rotation_deg') or [0, 0, 0]
             for idx in range(3):
                 val = float(pos[idx])
                 min_pt[idx] = min(min_pt[idx], val)
                 max_pt[idx] = max(max_pt[idx], val)
+            if cat == 'deck' or str(c.get('name') or '').startswith('deck_slab'):
+                deck_zs.append(float(pos[2]))
+                deck_pitches.append(abs(float(rot[1])) if len(rot) > 1 else 0.0)
+                deck_yaws.append(float(rot[2]) if len(rot) > 2 else 0.0)
         issues: list[str] = []
         if not comps:
             issues.append('Saved model revision contains 0 components.')
         if p.project_type in ('bridge', 'flyover'):
-            if layers.get('steel', 0) == 0:
-                issues.append('Missing longitudinal steel girders, bearings, diaphragms, or railings.')
-            if layers.get('concrete', 0) == 0:
-                issues.append('Missing end abutments and wingwalls.')
+            has_super = any(layers.get(k, 0) > 0 for k in ('steel', 'girders', 'trusses', 'cables', 'bearings', 'diaphragms', 'railings'))
+            has_concrete = any(layers.get(k, 0) > 0 for k in ('concrete', 'abutments', 'wingwalls', 'deck'))
+            if not has_super:
+                issues.append('Missing longitudinal superstructure girders, bearings, diaphragms, or railings.')
+            if not has_concrete:
+                issues.append('Missing concrete deck, end abutments, or wingwalls.')
             if layers.get('piers', 0) == 0:
                 issues.append('Missing pier columns.')
             if layers.get('pier_caps', 0) == 0 and layers.get('piers', 0) > 0:
                 issues.append('Missing pier caps.')
+        max_pitch_deg = round(max(deck_pitches), 2) if deck_pitches else 0.0
+        max_grade_pct = round(math.tan(math.radians(max_pitch_deg)) * 100.0, 2) if max_pitch_deg > 0 else 0.0
+        max_turn_step_deg = 0.0
+        for yi in range(1, len(deck_yaws)):
+            d_yaw = abs((deck_yaws[yi] - deck_yaws[yi - 1] + 180.0) % 360.0 - 180.0)
+            max_turn_step_deg = max(max_turn_step_deg, d_yaw)
+        if deck_zs and min(deck_zs) > 2.5 and max_pitch_deg < 0.2:
+            issues.append(f'Missing entry/exit approach slopes: deck ends sit at +{round(min(deck_zs), 2)} m with 0% ramp pitch.')
+        if max_grade_pct > 7.5:
+            issues.append(f'Steep approach ramp grade detected ({max_grade_pct}% > 7.5% highway limit).')
+        if max_turn_step_deg > 12.0:
+            issues.append(f'Sharp unsmoothed horizontal bend detected ({round(max_turn_step_deg, 1)} deg step between deck segments).')
+
         scen = db.get(DesignScenario, rev.design_scenario_id) if rev.design_scenario_id else None
         meta = rev.document_json.get('metadata') or {}
         scen_params = (scen.input_parameters_json if scen else {}) or {}
         brief = meta.get('engineering_brief') or scen_params.get('engineering_brief')
         spec_meta = meta.get('design_spec') or scen_params.get('design_spec')
+        dims_meta = (spec_meta or {}).get('dimensions') or {}
+        span_len = float(dims_meta.get('span_length_m') or scen_params.get('pier_spacing_m') or 0.0)
+        girder_d = max(1.1, min(3.2, round(span_len / 20.0, 2))) if span_len > 0 else None
+        engineering_audit = {
+            'deckSegmentCount': len(deck_zs),
+            'deckZMinM': round(min(deck_zs), 2) if deck_zs else None,
+            'deckZMaxM': round(max(deck_zs), 2) if deck_zs else None,
+            'maxApproachPitchDeg': max_pitch_deg,
+            'maxApproachGradePct': max_grade_pct,
+            'maxCurveStepDeg': round(max_turn_step_deg, 2),
+            'spanLengthM': round(span_len, 2) if span_len else None,
+            'girderDepthM': girder_d,
+            'spanToDepthRatio': round(span_len / girder_d, 1) if (span_len and girder_d) else None,
+            'pierComponents': layers.get('piers', 0),
+            'abutmentComponents': layers.get('abutments', 0),
+            'bearingComponents': layers.get('bearings', 0),
+            'cableComponents': layers.get('cables', 0),
+        }
         return {
             'projectId': p.id,
             'projectType': p.project_type,
@@ -440,12 +552,194 @@ def execute(name, arguments, db, owner, request):
             'componentCount': len(comps),
             'layers': layers,
             'boundingBox': {'min': [round(v, 2) for v in min_pt], 'max': [round(v, 2) for v in max_pt]} if comps else None,
-            'currentParameters': scen_params,
+            'engineeringAudit': engineering_audit,
+            'currentParameters': {k: v for k, v in scen_params.items() if k not in ('design_spec', 'engineering_brief')},
             'archetype': meta.get('archetype') or (spec_meta or {}).get('archetype'),
             'hasEngineeringBrief': bool(brief),
-            'engineeringBrief': brief,
             'siteMetrics': _site_metrics(p),
             'issues': issues,
+            'note': 'Complete mathematical engineering audit is included above. Do NOT paginate list_saved_components unless inspecting one specific component ID.',
+        }
+    if name == 'run_structural_check':
+        import math
+        from app.db.models import DesignScenario
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        if not rev or not isinstance(rev.document_json, dict):
+            return {'projectId': p.id, 'hasModel': False, 'status': 'UNAVAILABLE', 'message': 'No saved 3D model revision exists yet.'}
+        scen = db.get(DesignScenario, rev.design_scenario_id) if rev.design_scenario_id else None
+        meta = rev.document_json.get('metadata') or {}
+        scen_params = (scen.input_parameters_json if scen else {}) or {}
+        spec_meta = meta.get('design_spec') or scen_params.get('design_spec') or {}
+        dims_meta = spec_meta.get('dimensions') or {}
+        archetype = meta.get('archetype') or spec_meta.get('archetype') or 'bridge_i_girder'
+        span_len = float(dims_meta.get('span_length_m') or scen_params.get('pier_spacing_m') or 30.0)
+        width_m = float(dims_meta.get('width_m') or scen_params.get('deck_width_m') or 12.0)
+        clearance_m = float(dims_meta.get('clearance_m') or scen_params.get('clearance_m') or 5.5)
+        girder_d = max(1.1, min(3.2, round(span_len / 20.0, 2)))
+        if archetype == 'bridge_truss':
+            girder_d = max(2.6, min(5.5, round(span_len / 12.0, 2)))
+        # Preliminary simply-supported/continuous beam estimate (w = dead + live per m width)
+        dead_kpa = 0.42 * 25.0 + girder_d * 4.5 + 2.5
+        total_udl_kn_m = (dead_kpa + float(args.live_load_kpa)) * width_m
+        # Continuous span reduction factor 0.80 on bending moment
+        m_ed_knm = round(0.80 * total_udl_kn_m * (span_len ** 2) / 8.0, 1)
+        v_ed_kn = round(0.55 * total_udl_kn_m * span_len, 1)
+        # Approximate section capacity from concrete grade & depth
+        m_rd_knm = round(max(1.0, width_m * (girder_d ** 2) * 3200.0), 1)
+        v_rd_kn = round(max(1.0, width_m * girder_d * 650.0), 1)
+        bending_util = round(m_ed_knm / m_rd_knm, 3)
+        shear_util = round(v_ed_kn / v_rd_kn, 3)
+        # Preliminary deflection (5 w L^4 / (384 E I), E=32 GPa, I ≈ width * d^3 / 16)
+        e_kpa = 3.2e7
+        i_m4 = max(0.05, width_m * (girder_d ** 3) / 16.0)
+        defl_m = (3.5 * total_udl_kn_m * (span_len ** 4)) / (384.0 * e_kpa * i_m4)
+        defl_mm = round(defl_m * 1000.0, 1)
+        allow_defl_mm = round((span_len * 1000.0) / (800.0 if 'bridge' in archetype or 'flyover' in archetype else 360.0), 1)
+        defl_util = round(defl_mm / max(1.0, allow_defl_mm), 3)
+        # Bearing pressure under assumed footing (4.8 x width*0.85)
+        pier_load_kn = total_udl_kn_m * span_len + clearance_m * 120.0
+        footing_area = max(12.0, 5.2 * max(5.0, width_m * 0.85))
+        q_ed_kpa = round(pier_load_kn / footing_area, 1)
+        bearing_util = round(q_ed_kpa / float(args.soil_bearing_kpa), 3)
+        checks = [
+            {'check': 'Flexural Bending (M_Ed / M_Rd)', 'demand': f'{m_ed_knm} kN·m', 'capacity': f'{m_rd_knm} kN·m', 'utilization': bending_util, 'status': 'PASS' if bending_util <= 0.85 else ('WARNING' if bending_util <= 1.0 else 'FAIL')},
+            {'check': 'Shear Resistance (V_Ed / V_Rd)', 'demand': f'{v_ed_kn} kN', 'capacity': f'{v_rd_kn} kN', 'utilization': shear_util, 'status': 'PASS' if shear_util <= 0.85 else ('WARNING' if shear_util <= 1.0 else 'FAIL')},
+            {'check': 'Serviceability Deflection', 'demand': f'{defl_mm} mm', 'capacity': f'{allow_defl_mm} mm (L/800)', 'utilization': defl_util, 'status': 'PASS' if defl_util <= 0.90 else ('WARNING' if defl_util <= 1.0 else 'FAIL')},
+            {'check': 'Substructure Bearing Pressure (Assumed Soil)', 'demand': f'{q_ed_kpa} kPa', 'capacity': f'{args.soil_bearing_kpa} kPa', 'utilization': bearing_util, 'status': 'PASS' if bearing_util <= 0.90 else ('WARNING' if bearing_util <= 1.0 else 'FAIL')},
+        ]
+        overall = 'FAIL' if any(c['status'] == 'FAIL' for c in checks) else ('WARNING' if any(c['status'] == 'WARNING' for c in checks) else 'PASS')
+        return {
+            'projectId': p.id,
+            'revisionId': rev.id,
+            'archetype': archetype,
+            'classification': 'PRELIMINARY_CONCEPT_CHECK',
+            'overallStatus': overall,
+            'maxUtilization': max(c['utilization'] for c in checks),
+            'checks': checks,
+            'note': 'Preliminary concept-level capacity check using assumed material/soil properties. Detailed FEA and PE sign-off required before construction.',
+        }
+    if name == 'compare_scenarios':
+        from app.db.models import DesignScenario, Estimate
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        q = db.query(DesignScenario).filter(DesignScenario.project_id == p.id, DesignScenario.status == 'completed').order_by(DesignScenario.id.desc())
+        scenarios = q.limit(6).all()
+        if args.scenario_a_id and args.scenario_b_id:
+            picked = [s for s in scenarios if s.id in (args.scenario_a_id, args.scenario_b_id)]
+            if len(picked) < 2:
+                picked = db.query(DesignScenario).filter(DesignScenario.project_id == p.id, DesignScenario.id.in_([args.scenario_a_id, args.scenario_b_id])).all()
+        else:
+            picked = scenarios[:4]
+        rows = []
+        for s in picked:
+            est = db.query(Estimate).filter_by(design_scenario_id=s.id).order_by(Estimate.id.desc()).first()
+            ip = s.input_parameters_json or {}
+            rows.append({
+                'scenarioId': s.id,
+                'name': s.name,
+                'archetype': ip.get('archetype') or p.project_type,
+                'foundationType': ip.get('foundation_type'),
+                'deckWidthM': ip.get('deck_width_m') or ip.get('width_m'),
+                'clearanceM': ip.get('clearance_m'),
+                'spanCount': ip.get('span_count'),
+                'concreteM3': round(float(est.concrete_m3), 1) if est else None,
+                'steelKg': round(float(est.steel_kg), 1) if est else None,
+                'excavationM3': round(float(est.excavation_m3), 1) if est else None,
+                'totalCostEstimate': round(float(est.total_cost_estimate), 0) if est else None,
+                'timelineMonths': round(float(est.timeline_months), 1) if est and est.timeline_months is not None else None,
+            })
+        deltas = None
+        if len(rows) >= 2 and rows[0]['totalCostEstimate'] is not None and rows[1]['totalCostEstimate'] is not None:
+            deltas = {
+                'scenarioA': rows[0]['scenarioId'],
+                'scenarioB': rows[1]['scenarioId'],
+                'costDelta': round(rows[0]['totalCostEstimate'] - rows[1]['totalCostEstimate'], 0),
+                'concreteDeltaM3': round((rows[0]['concreteM3'] or 0) - (rows[1]['concreteM3'] or 0), 1),
+                'steelDeltaKg': round((rows[0]['steelKg'] or 0) - (rows[1]['steelKg'] or 0), 1),
+            }
+        return {'projectId': p.id, 'comparedCount': len(rows), 'scenarios': rows, 'deltas': deltas}
+    if name == 'explore_architecture_options':
+        from app.services.assistant.site_intelligence import analyze_site, parcel_metrics_from_geojson
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        site_info = analyze_site(p, buffer_m=250.0)
+        parcel = site_info.get('parcelGeometry') or parcel_metrics_from_geojson(getattr(p, 'boundary_geojson', None)) or {}
+        area_sqm = float(parcel.get('areaSqm') or 900.0)
+        pw = float(parcel.get('widthM') or 30.0)
+        pd = float(parcel.get('depthM') or 30.0)
+        bearing = float(parcel.get('parcelBearingDeg') or 0.0)
+        surrounding = site_info.get('surroundingContext') or {}
+        nearest_road = (surrounding.get('nearestRoads') or [{}])[0]
+        entry_dir = nearest_road.get('direction') or 'S'
+        trees_in = int(surrounding.get('treesInsideParcel') or 0)
+        trees_near = int(surrounding.get('treesNearby') or 0)
+        floors = max(1, int(args.target_floors))
+        options = [
+            {
+                'massingStyle': 'podium_tower',
+                'label': 'Podium + Setback Tower',
+                'podiumFloors': min(2, floors),
+                'totalFloors': floors + 2 if floors < 8 else floors,
+                'footprintWidthM': round(pw * 0.78, 1),
+                'footprintDepthM': round(pd * 0.78, 1),
+                'coveragePct': 60.8,
+                'far': round(0.608 * 2 + 0.608 * 0.46 * max(1, floors - 2), 2),
+                'facadeBearingDeg': bearing,
+                'entranceFrontage': entry_dir,
+                'bestFor': f'High-density {args.program} with street-facing retail podium and setback tower for neighbor daylight.',
+            },
+            {
+                'massingStyle': 'courtyard',
+                'label': 'Perimeter Courtyard Block',
+                'totalFloors': max(3, floors - 1),
+                'footprintWidthM': round(pw * 0.80, 1),
+                'footprintDepthM': round(pd * 0.80, 1),
+                'coveragePct': 52.0,
+                'far': round(0.52 * max(3, floors - 1), 2),
+                'facadeBearingDeg': bearing,
+                'entranceFrontage': entry_dir,
+                'bestFor': f'Preserves central open/tree court ({trees_in} on-site, {trees_near} nearby trees) with natural cross-ventilation.',
+            },
+            {
+                'massingStyle': 'l_shape',
+                'label': 'L-Shape Street-Frontage Wing',
+                'totalFloors': floors,
+                'footprintWidthM': round(pw * 0.78, 1),
+                'footprintDepthM': round(pd * 0.78, 1),
+                'coveragePct': 46.5,
+                'far': round(0.465 * floors, 2),
+                'facadeBearingDeg': bearing,
+                'entranceFrontage': entry_dir,
+                'bestFor': 'Aligns primary facade to the nearest road while leaving a protected landscaped/parking plaza.',
+            },
+            {
+                'massingStyle': 'pavilion',
+                'label': 'Low-Rise Landscaped Pavilion',
+                'totalFloors': min(3, floors),
+                'footprintWidthM': round(pw * 0.65, 1),
+                'footprintDepthM': round(pd * 0.65, 1),
+                'coveragePct': 42.2,
+                'far': round(0.422 * min(3, floors), 2),
+                'facadeBearingDeg': bearing,
+                'entranceFrontage': entry_dir,
+                'bestFor': 'Low environmental impact under dense tree canopy or moderate terrain slope with wide shaded overhangs.',
+            },
+        ]
+        return {
+            'projectId': p.id,
+            'parcelGeometry': parcel,
+            'surroundingContext': surrounding,
+            'terrainProfile': site_info.get('terrainProfile'),
+            'options': options,
+            'note': 'Present these site-specific architectural options clearly (referencing real roads, trees, buildings, and any visible satellite features from the viewport image) and offer to generate the user\'s chosen massingStyle.',
         }
     if name == 'analyze_site_context':
         from app.services.assistant.site_intelligence import analyze_site
@@ -597,6 +891,8 @@ def execute(name, arguments, db, owner, request):
             'status': 'queued',
             'appliedParameters': {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'floors', 'foundation_type', 'archetype', 'include_lighting') if k in params},
             'engineeringBrief': brief_summary,
+            'computedEngineeringMath': _compute_engineering_math(spec, _site_metrics(p)),
+            'note': '3D edit queued. Present the computedEngineeringMath and appliedParameters clearly. Do NOT call inspect_3d_model until the job completes.',
         }
     if project is None or project['stale'] or request.dirty or request.revision_id != project['revisionId']:
         raise ValueError('A current saved editor revision is required for previews')

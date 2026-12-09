@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { formatAreaForUnit, formatDistanceForUnit, lineLengthM, polygonAreaSqm } from "@/lib/geo";
 import { toolInstruction } from "@/lib/map-draw";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,14 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
   const saving = useProjectStore(s => s.geometrySaving);
   const error = useProjectStore(s => s.drawingError);
   const editing = activeTool.startsWith("edit-");
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => {
+      useProjectStore.setState({ drawingError: null });
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [error]);
 
   const instruction = toolInstruction(activeTool);
 
@@ -73,24 +82,29 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
       )}
 
       {pendingSave && !editing && (
-        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 rounded-xl border border-primary/30 bg-background/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur-md flex flex-col sm:flex-row items-center gap-3">
-          <span>
-            {pendingSave.kind === "boundary" ? "Boundary" : "Alignment"}: {pendingSummary} · Unsaved
+        <div
+          aria-disabled={saving}
+          className={`absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex h-9 items-center gap-2 rounded-xl border border-primary/25 bg-white/95 px-3 text-[11px] shadow-lg backdrop-blur-md transition-opacity ${saving ? "pointer-events-none opacity-60" : ""}`}
+        >
+          <span className="font-medium whitespace-nowrap text-foreground">
+            {pendingSave.kind === "boundary" ? "Boundary" : "Alignment"} · <span className="font-data text-primary">{pendingSummary}</span>
           </span>
-          <div className="flex gap-2 pointer-events-auto">
-            <Button disabled={saving} size="sm" className="h-8 text-xs" onClick={onConfirmSave}>
+          <div className="flex items-center gap-1 pointer-events-auto">
+            <Button disabled={saving} size="sm" className="h-6 rounded-lg px-2.5 text-[11px]" onClick={onConfirmSave}>
               {saving ? "Saving…" : pendingSave.kind === "boundary" ? "Save boundary" : "Save alignment"}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 text-xs"
+              className="h-6 rounded-lg px-2 text-[11px] text-muted-foreground hover:text-foreground"
               disabled={saving}
               onClick={() => useProjectStore.getState().activateTool(pendingSave.kind === "boundary" ? "edit-boundary" : "edit-alignment")}
             >
-              Continue editing
+              Edit
             </Button>
-            <Button disabled={saving} size="sm" variant="ghost" onClick={() => useProjectStore.getState().cancelDrawing()}>Discard draft</Button>
+            <Button disabled={saving} size="sm" variant="ghost" aria-label="Discard draft" className="h-6 rounded-lg px-2 text-[11px] text-muted-foreground hover:text-destructive" onClick={() => useProjectStore.getState().cancelDrawing()}>
+              Discard
+            </Button>
           </div>
         </div>
       )}

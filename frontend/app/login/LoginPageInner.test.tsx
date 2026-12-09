@@ -17,7 +17,7 @@ beforeEach(() => { vi.mocked(api.get).mockResolvedValue(local); vi.mocked(authRe
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); });
 it("keeps existing local login and explicitly labels the development identity", async () => {
   render(<LoginPageInner />);
-  await screen.findByText(/Local development identity/);
+  await screen.findByRole("link", { name: "Continue to dashboard" });
   expect(screen.getByRole("link", { name: "Continue to dashboard" })).toHaveAttribute("href", "/dashboard");
   vi.mocked(api.post).mockResolvedValue({ access_token: "synthetic-local-token" });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "synthetic@example.test" } });

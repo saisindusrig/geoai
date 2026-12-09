@@ -55,11 +55,69 @@ def _sample_points_for_project(project: Any, geom: dict) -> tuple[list[tuple[flo
     return pts, span_m
 
 
+def _compass_direction(dx: float, dy: float) -> str:
+    import math
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+        return "on-site"
+    ang = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
+    dirs = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    return dirs[int((ang + 22.5) // 45.0) % 8]
+
+
+def parcel_metrics_from_geojson(geom: dict | None) -> dict[str, Any]:
+    """Extract parcel area, width, depth, and dominant orientation angle from a Polygon GeoJSON."""
+    import math
+    if not geom or geom.get("type") != "Polygon":
+        return {}
+    ring = (geom.get("coordinates") or [[]])[0]
+    if len(ring) < 3:
+        return {}
+    lats = [float(c[1]) for c in ring]
+    lngs = [float(c[0]) for c in ring]
+    c_lat = sum(lats) / len(lats)
+    c_lng = sum(lngs) / len(lngs)
+    m_per_lat = 110540.0
+    m_per_lng = 111320.0 * max(0.1, math.cos(math.radians(c_lat)))
+    pts_m = [((float(c[0]) - c_lng) * m_per_lng, (float(c[1]) - c_lat) * m_per_lat) for c in ring]
+    poly_m = Polygon(pts_m)
+    area_sqm = round(abs(poly_m.area), 1)
+    rect = poly_m.minimum_rotated_rectangle
+    rcoords = list(rect.exterior.coords) if hasattr(rect, "exterior") else []
+    width_m, depth_m, bearing_deg = 24.0, 18.0, 0.0
+    if len(rcoords) >= 4:
+        e1x, e1y = rcoords[1][0] - rcoords[0][0], rcoords[1][1] - rcoords[0][1]
+        e2x, e2y = rcoords[2][0] - rcoords[1][0], rcoords[2][1] - rcoords[1][1]
+        len1 = math.hypot(e1x, e1y)
+        len2 = math.hypot(e2x, e2y)
+        if len1 >= len2:
+            width_m, depth_m = len1, len2
+            bearing_deg = math.degrees(math.atan2(e1y, e1x))
+        else:
+            width_m, depth_m = len2, len1
+            bearing_deg = math.degrees(math.atan2(e2y, e2x))
+    return {
+        "areaSqm": area_sqm,
+        "widthM": round(max(4.0, width_m), 2),
+        "depthM": round(max(4.0, depth_m), 2),
+        "parcelBearingDeg": round(bearing_deg, 2),
+        "centerLat": round(c_lat, 6),
+        "centerLng": round(c_lng, 6),
+    }
+
+
 def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
+    import math
     target = shape(geom)
+    t_cent = target.centroid
+    m_per_lat = 110540.0
+    m_per_lng = 111320.0 * max(0.1, math.cos(math.radians(t_cent.y)))
     length_m = spatial_analysis.line_length_m(geom) if geom.get("type") == "LineString" else 0.0
-    crossings: dict[str, list[dict[str, Any]]] = {"waterways": [], "roads": [], "railways": [], "buildings": [], "other": []}
-    nearby_counts: dict[str, int] = {"waterways": 0, "roads": 0, "railways": 0, "buildings": 0, "other": 0}
+    crossings: dict[str, list[dict[str, Any]]] = {"waterways": [], "roads": [], "railways": [], "buildings": [], "trees": [], "other": []}
+    nearby_counts: dict[str, int] = {"waterways": 0, "roads": 0, "railways": 0, "buildings": 0, "trees": 0, "green_cover": 0, "landuse": 0, "other": 0}
+    nearest_roads: list[dict[str, Any]] = []
+    nearest_buildings: list[dict[str, Any]] = []
+    landuse_tags: set[str] = set()
+    green_areas: list[str] = []
 
     for feat in features:
         props = feat.get("properties") or {}
@@ -72,17 +130,56 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
             bucket = "railways"
         elif raw_cat == "building" or props.get("building"):
             bucket = "buildings"
+        elif raw_cat == "tree" or props.get("natural") == "tree":
+            bucket = "trees"
+        elif raw_cat == "green_cover":
+            bucket = "green_cover"
+        elif raw_cat == "landuse":
+            bucket = "landuse"
         else:
             bucket = "other"
         nearby_counts[bucket] += 1
+        if props.get("landuse"):
+            landuse_tags.add(str(props["landuse"]))
+        if props.get("leisure"):
+            landuse_tags.add(str(props["leisure"]))
         try:
             fgeom = shape(feat["geometry"])
         except Exception:
             continue
+
+        f_cent = fgeom.centroid
+        dx_m = (f_cent.x - t_cent.x) * m_per_lng
+        dy_m = (f_cent.y - t_cent.y) * m_per_lat
+        # Approximate edge-to-edge distance in meters
+        dist_deg = target.distance(fgeom)
+        dist_m = round(dist_deg * ((m_per_lat + m_per_lng) / 2.0), 1)
+        direction = _compass_direction(dx_m, dy_m)
+
+        if bucket == "roads":
+            nearest_roads.append({
+                "name": props.get("name") or "(unnamed road)",
+                "highway": props.get("highway") or "road",
+                "distanceM": dist_m,
+                "direction": direction,
+            })
+        elif bucket == "buildings":
+            nearest_buildings.append({
+                "name": props.get("name") or "(building)",
+                "buildingType": props.get("building") or "yes",
+                "levels": props.get("building_levels") or None,
+                "height": props.get("height") or None,
+                "distanceM": dist_m,
+                "direction": direction,
+            })
+        elif bucket == "green_cover" and len(green_areas) < 8:
+            label = props.get("name") or props.get("leisure") or props.get("natural") or props.get("landuse") or "green area"
+            green_areas.append(f"{label} ({direction}, {dist_m}m)")
+
         if not fgeom.intersects(target):
             continue
         entry: dict[str, Any] = {
-            "name": props.get("name") or "(unnamed)",
+            "name": props.get("name") or f"({bucket})",
             "category": raw_cat or bucket,
             "osmId": props.get("osm_id"),
         }
@@ -94,10 +191,20 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
                     entry["crossingStationM"] = round(frac * length_m, 1)
             except Exception:
                 pass
-        if len(crossings[bucket]) < 15:
+        if bucket in crossings and len(crossings[bucket]) < 15:
             crossings[bucket].append(entry)
 
-    return {"crossings": crossings, "nearbyCounts": nearby_counts}
+    nearest_roads.sort(key=lambda r: r["distanceM"])
+    nearest_buildings.sort(key=lambda b: b["distanceM"])
+    surrounding = {
+        "nearestRoads": nearest_roads[:5],
+        "nearestBuildings": nearest_buildings[:5],
+        "treesInsideParcel": len(crossings["trees"]),
+        "treesNearby": nearby_counts["trees"],
+        "greenAreasNearby": green_areas,
+        "landuseZones": sorted(landuse_tags)[:8],
+    }
+    return {"crossings": crossings, "nearbyCounts": nearby_counts, "surroundingContext": surrounding}
 
 
 def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
@@ -163,6 +270,8 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
         terr = {"available": False, "provider": "NONE", "assumed": True}
 
     crossings = classified["crossings"]
+    surrounding = classified["surroundingContext"]
+    parcel_geom = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
     recs: list[str] = []
     if crossings["waterways"]:
         recs.append("Waterway/river crosses site: keep piers out of main channel, add scour-protected foundations, and verify hydraulic clearance (>= 6–8 m).")
@@ -172,6 +281,14 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
         recs.append("Railway corridor intersects site: maintain >= 7.0 m vertical clearance and clear span across tracks.")
     if crossings["buildings"]:
         recs.append("Existing building footprint intersects site: review setback, realignment, or site clearance before construction.")
+    if surrounding["treesInsideParcel"] > 0 or surrounding["treesNearby"] > 0 or surrounding["greenAreasNearby"]:
+        recs.append(f"Vegetation context: {surrounding['treesInsideParcel']} mapped tree(s) inside parcel, {surrounding['treesNearby']} nearby — consider courtyard/L-shape massing or setbacks to preserve mature tree canopy.")
+    if surrounding["nearestRoads"]:
+        nr = surrounding["nearestRoads"][0]
+        recs.append(f"Primary road access: {nr['name']} ({nr['highway']}) is {nr['distanceM']} m to the {nr['direction']} — orient main entrance lobby and vehicular drop-off toward {nr['direction']}.")
+    if surrounding["nearestBuildings"]:
+        nb = surrounding["nearestBuildings"][0]
+        recs.append(f"Adjacent structure: {nb['name']} is {nb['distanceM']} m to the {nb['direction']} — maintain fire/daylight setback.")
     if terr.get("available"):
         recs.append(terr["levelingAdvice"])
     elif degraded_reasons:
@@ -183,8 +300,10 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
         "degraded": bool(degraded_reasons),
         "fallbackReason": "; ".join(degraded_reasons) if degraded_reasons else None,
         "bufferM": buffer_m,
+        "parcelGeometry": parcel_geom,
         "crossings": crossings,
         "nearbyFeatureCounts": classified["nearbyCounts"],
+        "surroundingContext": surrounding,
         "terrainProfile": terr,
         "recommendations": recs,
     }

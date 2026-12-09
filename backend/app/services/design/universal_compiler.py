@@ -345,7 +345,12 @@ def _compile_bridge_like(
                     objs.append(prim_cylinder(f"pier_{idx+1}_col_{s_tag}", "piers", (cx, cy, gz), (cx, cy, col_top), 0.78))
                     if spec.layers.include_rebar_detail and idx in (1, len(stations) // 2):
                         objs.append(build_batched_rebar_cage(f"pier_{idx+1}_rebar_{s_tag}", (cx, cy, (gz + col_top) / 2), (1.25, 1.25, col_top - gz), rotation_z_deg=bearing))
-            objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + local_clear - 0.45), (2.4, deck_w * 0.88, 0.95), rotation_z_deg=bearing))
+            if spec.archetype in ("bridge_box_girder", "bridge_cable_stayed", "bridge_arch"):
+                cap_w = deck_w * 0.88
+                cap_poly = [(-1.2, -cap_w * 0.44), (0.0, -cap_w * 0.5), (1.2, -cap_w * 0.44), (1.2, cap_w * 0.44), (0.0, cap_w * 0.5), (-1.2, cap_w * 0.44)]
+                objs.append(prim_extrusion(f"pier_cap_{idx+1}", "pier_caps", cap_poly, 0.95, center=(px, py, gz + local_clear - 0.45), rotation_z_deg=bearing))
+            else:
+                objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + local_clear - 0.45), (2.4, deck_w * 0.88, 0.95), rotation_z_deg=bearing))
             objs.extend(build_foundation_assembly(f"pier_fd_{idx+1}", spec.foundation_type, (px, py), gz, (6.0, max(6.0, deck_w * 0.85)), fd_depth, rotation_z_deg=bearing, pile_diameter_m=dims.pile_diameter_m, piles_per_cap=dims.piles_per_cap, include_rebar=spec.layers.include_rebar_detail))
             if spec.layers.include_outer_finishes:
                 dx, dy = px + nx * (deck_w * 0.42), py + ny * (deck_w * 0.42)
@@ -412,24 +417,43 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
     beam_layer = "steel" if spec.archetype in ("building_steel_frame", "industrial_truss_shed") else "beams"
     col_sz = 0.48 if floors >= 5 else 0.40
 
+    massing = dims.massing_style if not is_shed else "rectangular"
     # Tier 2 + Tier 3 + Tier 4: Floors, columns, beams, shear core, stairs, rebar cages
     for f in range(floors):
         z0 = f * floor_h
-        objs.append(prim_box(f"slab_floor_{f+1}", "slabs", (0.0, 0.0, z0 + (0.1 if f == 0 else floor_h - slab_thk / 2)), (w + 0.4, d + 0.4, slab_thk)))
+        is_tower = massing == "podium_tower" and floors >= 4 and f >= 2
+        fw = round(w * 0.68, 2) if is_tower else w
+        fd_m = round(d * 0.68, 2) if is_tower else d
+        slab_z = z0 + (0.1 if f == 0 else floor_h - slab_thk / 2)
+        if massing == "l_shape" and not is_shed:
+            objs.append(prim_box(f"slab_floor_{f+1}_main", "slabs", (0.0, -d * 0.24, slab_z), (w + 0.4, d * 0.52 + 0.4, slab_thk)))
+            objs.append(prim_box(f"slab_floor_{f+1}_wing", "slabs", (-w * 0.24, d * 0.24, slab_z), (w * 0.52 + 0.4, d * 0.52 + 0.4, slab_thk)))
+        else:
+            objs.append(prim_box(f"slab_floor_{f+1}", "slabs", (0.0, 0.0, slab_z), (fw + 0.4, fd_m + 0.4, slab_thk)))
         if not is_shed:
             for i, x in enumerate(xs):
                 for j, y in enumerate(ys):
+                    if is_tower and (abs(x) > fw / 2 + 0.2 or abs(y) > fd_m / 2 + 0.2):
+                        continue
+                    if massing == "l_shape" and x > w * 0.05 and y > d * 0.05:
+                        continue
+                    if massing == "courtyard" and bx >= 4 and by >= 4 and 0 < i < bx - 1 and 0 < j < by - 1:
+                        continue
                     objs.append(prim_box(f"col_f{f+1}_{i}_{j}", col_layer, (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h)))
                     if spec.layers.include_rebar_detail and col_layer == "columns" and f == 0 and i == 0 and j in (0, 1):
                         objs.append(build_batched_rebar_cage(f"col_rebar_f1_{i}_{j}", (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h)))
             # Frame beams along X & Y
             for j, y in enumerate(ys):
-                objs.append(prim_box(f"beam_x_f{f+1}_{j}", beam_layer, (0.0, y, z0 + floor_h - 0.35), (w, 0.32, 0.52)))
+                if is_tower and abs(y) > fd_m / 2 + 0.2:
+                    continue
+                objs.append(prim_box(f"beam_x_f{f+1}_{j}", beam_layer, (0.0, y, z0 + floor_h - 0.35), (fw, 0.32, 0.52)))
             for i, x in enumerate(xs):
-                objs.append(prim_box(f"beam_y_f{f+1}_{i}", beam_layer, (x, 0.0, z0 + floor_h - 0.35), (0.32, d, 0.52)))
+                if is_tower and abs(x) > fw / 2 + 0.2:
+                    continue
+                objs.append(prim_box(f"beam_y_f{f+1}_{i}", beam_layer, (x, 0.0, z0 + floor_h - 0.35), (0.32, fd_m, 0.52)))
             # Stair flight per story
             if spec.layers.include_stairs and f < floors:
-                objs.append(prim_box(f"stair_flight_{f+1}", "stairs", (w * 0.16, -d * 0.12, z0 + floor_h / 2), (4.2, 2.0, floor_h * 0.55), rotation_deg=(0.0, -28.0, 0.0)))
+                objs.append(prim_box(f"stair_flight_{f+1}", "stairs", (fw * 0.16, -fd_m * 0.12, z0 + floor_h / 2), (4.2, 2.0, floor_h * 0.55), rotation_deg=(0.0, -28.0, 0.0)))
         else:
             # Portal columns on perimeter lines + Pratt pitched trusses along X bays
             for i, x in enumerate(xs):
@@ -462,10 +486,12 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             objs.append(prim_box("cladding_west", "cladding", (-w / 2 - 0.12, 0.0, floor_h / 2), (0.14, d, floor_h)))
             objs.append(prim_box("cladding_east", "cladding", (w / 2 + 0.12, 0.0, floor_h / 2), (0.14, d, floor_h)))
     else:
-        # Roof slab + shear core + curtain glazing/cladding + parapet
-        objs.append(prim_box("roof_slab", "roofing", (0.0, 0.0, total_h + slab_thk / 2), (w + 0.4, d + 0.4, slab_thk)))
+        # Roof slab + shear core + curtain glazing/cladding + entrance canopy
+        roof_w = round(w * 0.68, 2) if (massing == "podium_tower" and floors >= 4) else (w + 2.8 if massing == "pavilion" else w)
+        roof_d = round(d * 0.68, 2) if (massing == "podium_tower" and floors >= 4) else (d + 2.8 if massing == "pavilion" else d)
+        objs.append(prim_box("roof_slab", "roofing", (0.0, 0.0, total_h + slab_thk / 2), (roof_w + 0.4, roof_d + 0.4, slab_thk)))
         if spec.layers.include_shear_core:
-            core_w, core_d = min(w * 0.24, 5.5), min(d * 0.28, 6.0)
+            core_w, core_d = min(roof_w * 0.24, 5.5), min(roof_d * 0.28, 6.0)
             objs.append(prim_box("shear_core_wall_n", "shear_core", (0.0, core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
             objs.append(prim_box("shear_core_wall_s", "shear_core", (0.0, -core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
             objs.append(prim_box("shear_core_wall_w", "shear_core", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d, total_h + 1.2)))
@@ -476,13 +502,44 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             objs.append(prim_cylinder("core_brace_2", "bracing", (xs[1], ys[0], 0.2), (xs[0], ys[0], total_h - 0.2), 0.11))
         if spec.layers.include_outer_finishes:
             if spec.layers.include_glazing:
-                objs.append(prim_box("curtain_glazing_south", "glazing", (0.0, -d / 2 - 0.15, total_h / 2), (w, 0.1, total_h)))
-                objs.append(prim_box("curtain_glazing_north", "glazing", (0.0, d / 2 + 0.15, total_h / 2), (w, 0.1, total_h)))
-            objs.append(prim_box("cladding_west", "cladding", (-w / 2 - 0.15, 0.0, total_h / 2), (0.14, d, total_h)))
-            objs.append(prim_box("cladding_east", "cladding", (w / 2 + 0.15, 0.0, total_h / 2), (0.14, d, total_h)))
+                objs.append(prim_box("curtain_glazing_south", "glazing", (0.0, -roof_d / 2 - 0.15, total_h / 2), (roof_w, 0.1, total_h)))
+                objs.append(prim_box("curtain_glazing_north", "glazing", (0.0, roof_d / 2 + 0.15, total_h / 2), (roof_w, 0.1, total_h)))
+            objs.append(prim_box("cladding_west", "cladding", (-roof_w / 2 - 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
+            objs.append(prim_box("cladding_east", "cladding", (roof_w / 2 + 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
             objs.append(prim_box("entry_ramp", "ramps", (0.0, -d / 2 - 2.4, 0.15), (4.8, 3.6, 0.3)))
+            objs.append(prim_box("entry_canopy", "roofing", (0.0, -d / 2 - 1.8, floor_h + 0.15), (6.0, 3.4, 0.18)))
 
-    return objs, {"floors": floors, "footprint_m": [w, d], "column_grid": [bx, by], "archetype": spec.archetype}
+    rot_deg = float(dims.site_bearing_deg or 0.0)
+    if abs(rot_deg) > 0.05:
+        rad = math.radians(rot_deg)
+        cr, sr = math.cos(rad), math.sin(rad)
+
+        def _rxy(px: float, py: float) -> tuple[float, float]:
+            return (round(px * cr - py * sr, 4), round(px * sr + py * cr, 4))
+
+        for obj in objs:
+            if "center" in obj:
+                cx, cy, cz = obj["center"]
+                rx, ry = _rxy(cx, cy)
+                obj["center"] = [rx, ry, cz]
+                obj["rotation_z_deg"] = round(float(obj.get("rotation_z_deg") or 0.0) + rot_deg, 3)
+                if "rotation_deg" in obj:
+                    r0, r1, r2 = obj["rotation_deg"]
+                    obj["rotation_deg"] = [r0, r1, round(float(r2) + rot_deg, 3)]
+            if "start" in obj and "end" in obj:
+                sx, sy, sz = obj["start"]
+                ex, ey, ez = obj["end"]
+                obj["start"] = [*_rxy(sx, sy), sz]
+                obj["end"] = [*_rxy(ex, ey), ez]
+            if obj.get("metadata") and isinstance(obj["metadata"].get("batched_segments"), list):
+                for seg in obj["metadata"]["batched_segments"]:
+                    if "start" in seg and "end" in seg:
+                        ssx, ssy, ssz = seg["start"]
+                        eex, eey, eez = seg["end"]
+                        seg["start"] = [*_rxy(ssx, ssy), ssz]
+                        seg["end"] = [*_rxy(eex, eey), eez]
+
+    return objs, {"floors": floors, "footprint_m": [w, d], "column_grid": [bx, by], "archetype": spec.archetype, "massing_style": massing, "site_bearing_deg": rot_deg}
 
 
 def _compile_civil_or_hydraulic(
@@ -595,7 +652,11 @@ def _compile_civil_or_hydraulic(
     return objs, {"archetype": "road_corridor", "length_m": length_m, "width_m": rw}
 
 
-def _compile_custom_parametric(spec: UniversalStructuralSpec) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _compile_custom_parametric(
+    spec: UniversalStructuralSpec,
+    alignment_ctx: AlignmentContext | None = None,
+    elevation_profile: ElevationProfile | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     objs: list[dict[str, Any]] = []
     modules = spec.custom_modules
     if not modules:
@@ -606,6 +667,27 @@ def _compile_custom_parametric(spec: UniversalStructuralSpec) -> tuple[list[dict
         cx, cy, cz = mod.station_m, mod.offset_y_m, mod.elevation_m
         l, w, h = mod.length_m, mod.width_m, mod.height_m
         rot = mod.rotation_deg
+        if mod.role in ("road_corridor", "box_culvert", "culvert_cell", "pipeline_corridor") or (mod.role == "retaining_wall" and alignment_ctx is not None):
+            sub_arch = "box_culvert" if mod.role == "culvert_cell" else mod.role
+            sub_spec = spec.model_copy(
+                update={
+                    "archetype": sub_arch,
+                    "dimensions": spec.dimensions.model_copy(update={"length_m": l, "width_m": w, "height_m": h}),
+                }
+            )
+            sub_objs, _ = _compile_civil_or_hydraulic(sub_spec, alignment_ctx, elevation_profile)
+            for s_obj in sub_objs:
+                s_copy = dict(s_obj)
+                s_copy["name"] = f"{mod.module_id}_{s_obj['name']}"
+                if abs(cy) > 1e-3:
+                    if "center" in s_copy:
+                        s_copy["center"] = (s_copy["center"][0], s_copy["center"][1] + cy, s_copy["center"][2])
+                    if "start" in s_copy:
+                        s_copy["start"] = (s_copy["start"][0], s_copy["start"][1] + cy, s_copy["start"][2])
+                    if "end" in s_copy:
+                        s_copy["end"] = (s_copy["end"][0], s_copy["end"][1] + cy, s_copy["end"][2])
+                objs.append(s_copy)
+            continue
         if mod.role in ("footbridge_deck", "parking_deck"):
             for lvl in range(mod.levels):
                 lz = cz + lvl * h
@@ -808,7 +890,7 @@ def compile_universal_design(
         objects, derived = _compile_building_or_shed(spec)
         driver = ("floors", derived["floors"])
     elif spec.archetype == "custom_parametric":
-        objects, derived = _compile_custom_parametric(spec)
+        objects, derived = _compile_custom_parametric(spec, alignment_ctx=alignment_ctx, elevation_profile=elevation_profile)
         driver = ("length_m", spec.dimensions.length_m)
     else:
         objects, derived = _compile_civil_or_hydraulic(spec, alignment_ctx, elevation_profile)

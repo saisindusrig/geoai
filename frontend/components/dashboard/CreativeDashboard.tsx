@@ -5,20 +5,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
-  Box,
   Building2,
+  Calculator,
+  Check,
+  ChevronDown,
   Droplets,
+  ExternalLink,
+  FileDown,
   Folder,
   GitBranch,
-  LayoutGrid,
-  List,
   MapPinned,
   MoreHorizontal,
+  Pencil,
   Route,
   SearchX,
   Search,
   Plus,
-  Settings,
   Trash2,
   Waypoints,
   X,
@@ -36,7 +38,6 @@ import {
 } from "@/lib/construction";
 import { assetDefinition } from "@/lib/asset-types";
 import type { Project, ProjectFolder } from "@/lib/types";
-import { LOCAL_SANDBOX_PATH } from "@/lib/local-sandbox";
 
 type FolderFilter = "all" | "unfiled" | number;
 type SortOption = "recent" | "name";
@@ -69,23 +70,16 @@ function TypeIcon({ type }: { type: string }) {
   return <Waypoints size={17} />;
 }
 
-const STARTER_STRIP = [
-  { label: "Bridge", sub: "Spans & piers", template: "bridge" },
-  { label: "Road", sub: "Corridor & grade", template: "road" },
-  { label: "Pipeline", sub: "Utility route", template: "pipeline" },
-  { label: "Dam", sub: "Impoundment", template: "dam" },
-] as const;
-
 export default function CreativeDashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [newProjectTemplate, setNewProjectTemplate] = useState<string>("unclassified");
 
   const [collapsed,setCollapsed] = useState(false);
   const [section,setSection] = useState<"overview"|"concepts">("overview");
   const [recentOnly,setRecentOnly] = useState(false);
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
@@ -98,6 +92,10 @@ export default function CreativeDashboard() {
   const mutations = useRef(new Set<number>());
   const [pendingProjects, setPendingProjects] = useState<Set<number>>(new Set());
   const [activeMenu, setActiveMenu] = useState<number | null>(null);
+  const [renameDialog, setRenameDialog] = useState<Project | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [savingRename, setSavingRename] = useState(false);
 
   const [folderDialog, setFolderDialog] = useState<
     { kind: "create" } | { kind: "rename"; folder: ProjectFolder } | null
@@ -108,7 +106,16 @@ export default function CreativeDashboard() {
   const folderSubmitting = useRef(false);
   const folderReturnFocus = useRef<HTMLElement | null>(null);
 
-  const navigate = (target:"overview"|"concepts") => { setSection(target); setActiveMenu(null); if(target === "overview") { setQuery(""); setFolderFilter("all"); setRecentOnly(false); setSort("recent"); } };
+  const navigate = (target:"overview"|"concepts") => { setSection(target); setActiveMenu(null); setSortMenuOpen(false); if(target === "overview") { setQuery(""); setFolderFilter("all"); setRecentOnly(false); setSort("recent"); } };
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(event.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -117,14 +124,17 @@ export default function CreativeDashboard() {
         if (event.key === "Escape" && dialog.getAttribute("aria-labelledby") === "folder-dialog-title" && !folderSubmitting.current) {
           event.preventDefault(); setFolderDialog(null);
         }
+        if (event.key === "Escape" && dialog.getAttribute("aria-labelledby") === "rename-dialog-title" && !savingRename) {
+          event.preventDefault(); setRenameDialog(null);
+        }
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); searchRef.current?.focus(); }
-      if (event.key === "Escape") { setActiveMenu(null); setFolderDialog(null); }
+      if (event.key === "Escape") { setActiveMenu(null); setSortMenuOpen(false); setFolderDialog(null); setRenameDialog(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [savingRename]);
   useEffect(() => {
     if (!folderDialog) return;
     const previous = folderReturnFocus.current;
@@ -246,6 +256,34 @@ export default function CreativeDashboard() {
     } finally { pending(project.id, false); }
   };
 
+  const openRenameDialog = (project: Project) => {
+    setActiveMenu(null);
+    setRenameError(null);
+    setRenameValue(project.name);
+    setRenameDialog(project);
+  };
+
+  const saveRenameProject = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!renameDialog || savingRename) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed || trimmed.length > 255) return;
+    setSavingRename(true);
+    setRenameError(null);
+    pending(renameDialog.id, true);
+    try {
+      const updated = await api.put<Project>(`/api/projects/${renameDialog.id}`, { name: trimmed });
+      setProjects(current => current?.map(item => item.id === renameDialog.id ? updated : item) ?? current);
+      setRenameDialog(null);
+      toast("Project renamed", { variant: "success" });
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : "Could not rename project.");
+    } finally {
+      pending(renameDialog.id, false);
+      setSavingRename(false);
+    }
+  };
+
   const openFolderDialog = (folder?: ProjectFolder) => {
     folderReturnFocus.current = document.activeElement as HTMLElement | null;
     setFolderError(null);
@@ -316,9 +354,7 @@ export default function CreativeDashboard() {
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("newProject");
     if (requested !== "1") return;
-    const tpl = params.get("template");
     queueMicrotask(() => {
-      if (tpl) setNewProjectTemplate(tpl);
       setNewProjectOpen(true);
     });
     const url = new URL(window.location.href);
@@ -330,36 +366,18 @@ export default function CreativeDashboard() {
     <div className={`geo-dashboard-hub ${collapsed?"hub-collapsed":""}`}>
       <DashboardSidebar folders={folders} selected={folderFilter} collapsed={collapsed} onCollapse={()=>setCollapsed(!collapsed)} onFolder={id=>{setFolderFilter(id);setRecentOnly(false);navigate("concepts");}} onManage={openFolderDialog} onNavigate={navigate} section={section}/>
       <div className="hub-main">
-        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) navigate("concepts");}}/><kbd>Ctrl K</kbd></label><div className="hub-toolbar-actions"><Link href={LOCAL_SANDBOX_PATH} className="hub-secondary"><Box size={15}/>Open sandbox</Link><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New project</button><Link href="/settings" title="Settings" aria-label="Open settings" className="hub-icon-btn"><Settings size={17}/></Link></div></header>
+        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) navigate("concepts");}}/></label><div className="hub-toolbar-actions"><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New project</button></div></header>
         <div className={`hub-content ${section === "overview" ? "hub-command-center" : "hub-library-view"}`}>
           <ProjectReturnLink projects={projects} />
-          <section className="hub-studio-header">
-            <div className="hub-studio-title">
-              <h1>{section === "overview" ? "Your projects" : "Projects"}</h1>
-              <span>Preliminary Planning &amp; BOQ Only</span>
-            </div>
-            <div className="hub-starter-strip" aria-label="Start from template">
-              {STARTER_STRIP.map((item) => (
-                <button
-                  type="button"
-                  key={item.template}
-                  onClick={() => {
-                    setNewProjectTemplate(item.template);
-                    setNewProjectOpen(true);
-                  }}
-                  className="hub-starter-tile text-left"
-                >
-                  <div>
-                    <strong>{item.label}</strong>
-                    <span>{item.sub}</span>
-                  </div>
-                  <ArrowRight size={14} />
-                </button>
-              ))}
-            </div>
-          </section>
-          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Saved projects"}</h2>{section === "overview" && visibleProjects.length > 6 && <button onClick={() => navigate("concepts")}>View all {visibleProjects.length} projects <ArrowRight size={14}/></button>}</div>
-          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":`${visibleProjects.length} ${visibleProjects.length===1?"project":"projects"}`}</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div className="hub-view-toggle" role="group" aria-label="Project layout"><button type="button" aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")} title="Grid view" aria-label="Grid view"><LayoutGrid size={15}/></button><button type="button" aria-pressed={viewMode==="list"} onClick={()=>setViewMode("list")} title="List view" aria-label="List view"><List size={15}/></button></div><label className="hub-sort">Sort <select aria-label="Sort projects" value={sort} onChange={e=>setSort(e.target.value as SortOption)}><option value="recent">Recently updated</option><option value="name">Name A–Z</option></select></label></div></div>
+          {section !== "overview" && (
+            <section className="hub-studio-header">
+              <div className="hub-studio-title">
+                <h1>Projects</h1>
+              </div>
+            </section>
+          )}
+          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Saved projects"}</h2></div>
+          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":`${visibleProjects.length} ${visibleProjects.length===1?"project":"projects"}`}</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div ref={sortMenuRef} className="hub-sort-wrap"><button type="button" className="hub-sort-btn" aria-label="Sort projects" aria-haspopup="listbox" aria-expanded={sortMenuOpen} onClick={() => setSortMenuOpen(open => !open)}><span className="hub-sort-prefix">Sort</span><span className="hub-sort-value">{sort === "recent" ? "Recently updated" : "Name A–Z"}</span><ChevronDown size={14} className={`hub-sort-chevron ${sortMenuOpen ? "is-open" : ""}`} /></button>{sortMenuOpen && (<div role="listbox" aria-label="Sort order" className="hub-sort-menu">{([["recent", "Recently updated"], ["name", "Name A–Z"]] as const).map(([value, label]) => (<button key={value} type="button" role="option" aria-selected={sort === value} className={`hub-sort-option ${sort === value ? "is-selected" : ""}`} onClick={() => { setSort(value); setSortMenuOpen(false); }}><span>{label}</span>{sort === value && <Check size={14} />}</button>))}</div>)}</div></div></div>
           {error && (
             <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning-text">
               <span>{error}</span>
@@ -412,7 +430,7 @@ export default function CreativeDashboard() {
           )}
 
           {visibleProjects.length > 0 && (
-            <div className={viewMode === "list" ? "hub-concept-list" : "hub-concept-grid"}>
+            <div className="hub-concept-grid">
               {(recentOnly || section === "overview" ? visibleProjects.slice(0,6) : visibleProjects).map((project) => {
                 const type = project.project_type as ConstructionType;
                 const folder = folders.find(
@@ -475,32 +493,67 @@ export default function CreativeDashboard() {
                       </div>
                     </Link>
                     {activeMenu === project.id && (
-                      <div className="absolute top-12 right-4 z-20 w-52 rounded-xl border border-border bg-card p-2 shadow-[var(--shadow-lg)]">
-                        <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="hub-card-menu absolute top-12 right-4 z-20 w-56 rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-lg)]">
+                        <Link
+                          href={`/projects/${project.id}/workspace`}
+                          onClick={() => setActiveMenu(null)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
+                        >
+                          <ExternalLink className="size-3.5 text-muted-foreground" />
+                          Open workspace
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openRenameDialog(project)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
+                        >
+                          <Pencil className="size-3.5 text-muted-foreground" />
+                          Rename project
+                        </button>
+                        <Link
+                          href={`/projects/${project.id}/workspace?panel=analysis`}
+                          onClick={() => setActiveMenu(null)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
+                        >
+                          <Calculator className="size-3.5 text-muted-foreground" />
+                          View BOQ &amp; Estimate
+                        </Link>
+                        <Link
+                          href={`/projects/${project.id}/workspace?panel=export`}
+                          onClick={() => setActiveMenu(null)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
+                        >
+                          <FileDown className="size-3.5 text-muted-foreground" />
+                          Export Report
+                        </Link>
+                        <div className="my-1 border-t border-border" />
+                        <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Move to folder
                         </p>
                         <button
                           type="button"
                           onClick={() => void moveProject(project, null)}
-                          className="flex w-full items-center rounded-lg px-2 py-2 text-left text-xs text-foreground transition hover:bg-surface-hover"
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition hover:bg-surface-hover"
                         >
-                          Unfiled
+                          <span>Unfiled</span>
+                          {project.folder_id == null && <Check className="size-3.5 text-[#0f766e]" />}
                         </button>
                         {folders.map((item) => (
                           <button
                             key={item.id}
                             type="button"
                             onClick={() => void moveProject(project, item.id)}
-                            className="flex w-full items-center rounded-lg px-2 py-2 text-left text-xs text-foreground transition hover:bg-surface-hover"
+                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition hover:bg-surface-hover"
                           >
-                            {item.name}
+                            <span className="truncate">{item.name}</span>
+                            {project.folder_id === item.id && <Check className="size-3.5 shrink-0 text-[#0f766e]" />}
                           </button>
                         ))}
                         <div className="my-1 border-t border-border" />
                         <button
                           type="button"
                           onClick={() => void removeProject(project)}
-                          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-destructive transition hover:bg-destructive/10"
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-destructive transition hover:bg-destructive/10"
                         >
                           <Trash2 className="size-3.5" />
                           Delete project
@@ -513,10 +566,86 @@ export default function CreativeDashboard() {
             </div>
           )}
 
+          {visibleProjects.length > 0 && section === "overview" && visibleProjects.length > 6 && (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => navigate("concepts")}
+                className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-[#0f766e] hover:underline"
+              >
+                View all {visibleProjects.length} projects <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+
           </section>
         </div>
       </div>
-      {newProjectOpen && <NewProjectDialog initialTemplate={newProjectTemplate} onClose={() => { setNewProjectOpen(false); setNewProjectTemplate("unclassified"); }} returnFocus={() => newProjectButton.current?.focus()} />}
+      {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} returnFocus={() => newProjectButton.current?.focus()} />}
+      {renameDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rename-dialog-title"
+        >
+          <form
+            onSubmit={saveRenameProject}
+            className="w-[420px] rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-lg)]"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 id="rename-dialog-title" className="font-semibold text-foreground">
+                  Rename project
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Update the display name for this engineering workspace.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingRename}
+                onClick={() => setRenameDialog(null)}
+                aria-label="Close rename dialog"
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <label className="mt-5 block text-xs font-semibold text-foreground-secondary">
+              Project name
+              <input
+                autoFocus
+                required
+                disabled={savingRename}
+                value={renameValue}
+                onChange={(event) => setRenameValue(event.target.value)}
+                maxLength={255}
+                className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
+              />
+            </label>
+            {renameError && <p role="alert" className="mt-3 text-xs text-destructive">{renameError}</p>}
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingRename}
+                onClick={() => setRenameDialog(null)}
+                className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingRename || !renameValue.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {savingRename && <InlineSpinner />}
+                {savingRename ? "Saving…" : "Save name"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {folderDialog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-8"

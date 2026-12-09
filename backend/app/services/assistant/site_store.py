@@ -23,9 +23,104 @@ def _money(*values):
     return float(max(Decimal(0),value).quantize(Decimal('0.000000000001'),rounding=ROUND_CEILING))
 
 
+class _PgRow:
+    def __init__(self, row, keys):
+        self._row = row
+        self._keys = list(keys)
+        self._map = dict(zip(self._keys, row))
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._row[key]
+        return self._map[key]
+
+
+class _PgResult:
+    def __init__(self, rows, keys=()):
+        self._rows = [_PgRow(r, keys) for r in rows]
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+class _PgConnection:
+    """Minimal sqlite3-compatible wrapper over SQLAlchemy PostgreSQL Session."""
+
+    def __init__(self, session):
+        self._session = session
+
+    def execute(self, sql: str, params: tuple | list = ()):
+        import sqlalchemy as sa
+
+        stripped = sql.strip()
+        if stripped.upper().startswith("BEGIN IMMEDIATE"):
+            self._session.execute(sa.text("SELECT pg_advisory_xact_lock(918273645)"))
+            return _PgResult([])
+        pg_sql = (
+            stripped.replace("FROM tasks", "FROM assistant_history_tasks")
+            .replace("INTO tasks", "INTO assistant_history_tasks")
+            .replace("UPDATE tasks", "UPDATE assistant_history_tasks")
+            .replace("TABLE IF NOT EXISTS tasks", "TABLE IF NOT EXISTS assistant_history_tasks")
+            .replace(
+                "json_extract(payload,'$.accounting_blocked')=1",
+                "(payload::jsonb->>'accounting_blocked') IN ('1','true')",
+            )
+            .replace("started REAL", "started DOUBLE PRECISION")
+            .replace("reserved REAL", "reserved DOUBLE PRECISION")
+        )
+        bind_params = {}
+        if params:
+            parts = pg_sql.split("?")
+            rebuilt = []
+            for idx, part in enumerate(parts[:-1]):
+                key = f"p{idx}"
+                rebuilt.append(f"{part}:{key}")
+                bind_params[key] = params[idx]
+            rebuilt.append(parts[-1])
+            pg_sql = "".join(rebuilt)
+        res = self._session.execute(sa.text(pg_sql), bind_params)
+        if res.returns_rows:
+            return _PgResult(res.fetchall(), res.keys())
+        return _PgResult([])
+
+
 @contextmanager
 def connection():
     enforce_qualified_dependencies(settings)
+    if str(settings.DATABASE_URL).startswith("postgresql"):
+        from app.db.session import IS_POSTGRES, SessionLocal
+
+        if IS_POSTGRES:
+            session = SessionLocal()
+            db = _PgConnection(session)
+            try:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, scope INTEGER NOT NULL, started REAL NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, reserved REAL NOT NULL, tokens INTEGER NOT NULL, payload TEXT NOT NULL)"
+                )
+                db.execute("BEGIN IMMEDIATE")
+                for row in db.execute(
+                    "SELECT id,payload FROM tasks WHERE status='RUNNING' AND started<?",
+                    (time.time() - 300,),
+                ).fetchall():
+                    value = json.loads(row["payload"])
+                    value["status"] = "INTERRUPTED"
+                    value["error"] = "Previous request interrupted. Reservation retained; retry requires a new explicit request."
+                    db.execute("UPDATE tasks SET status=?,payload=? WHERE id=?", ("INTERRUPTED", json.dumps(value), row["id"]))
+                yield db
+                session.commit()
+            except BaseException:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+            return
+
     db_path = Path(settings.ASSISTANT_HISTORY_DB)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(str(db_path), timeout=5)

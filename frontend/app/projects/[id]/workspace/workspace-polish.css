@@ -226,17 +226,15 @@ body.bg-ambient:has(.engineering-workspace) {
 /* Coordinate Readout & Inspector */
 .engineering-workspace .workspace-coordinate-readout {
   --tw-translate-x: 0px;
-  left: 12px;
+  left: 10px;
   top: auto;
-  bottom: 12px;
+  bottom: 8px;
   transform: none;
   translate: 0;
-  min-height: 34px;
-  border-color: #e2e8f0;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 .engineering-workspace .workspace-inspector {

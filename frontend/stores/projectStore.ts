@@ -37,6 +37,84 @@ export type Scene3DLayerVisibility = Record<Scene3DLayerKey, boolean>;
 export type MeasureUnit = "m" | "ft";
 
 export type XrayMode = "off" | "concrete" | "envelope";
+export type Context3dMode = "off" | "osm" | "google";
+export type SatelliteLayerId = "none" | "sentinel2" | "worldcover" | "nasa_gibs" | "bhuvan";
+export type PointCloudColorMode = "rgb" | "elevation";
+export type SimMode = "none" | "4d" | "flythrough";
+
+export interface FlythroughHudState {
+  stationM: number;
+  totalM: number;
+  speedKmh: number;
+  clearanceOk: boolean;
+}
+
+export interface FloodFreeboardStatus {
+  freeboardM: number | null;
+  waterElevationM: number;
+  soffitElevationM: number | null;
+}
+
+export interface GradingMetrics {
+  cutM3: number;
+  fillM3: number;
+  netBalanceM3: number;
+  datumM: number;
+}
+
+export interface VectorLayerToggles {
+  roads: boolean;
+  railways: boolean;
+  buildings: boolean;
+  boundaries: boolean;
+}
+
+export interface HazardLayerToggles {
+  waterway_catchment: boolean;
+  steep_slope: boolean;
+  corridor_clash: boolean;
+  building_setback: boolean;
+}
+
+export interface RealityCaptureConfig {
+  enabled: boolean;
+  sourceType: "tileset" | "glb";
+  tilesetUrl: string;
+  localMeshUrl: string | null;
+  localMeshName: string | null;
+  ifcElements?: Array<{
+    id: number;
+    nodeName: string;
+    ifcType: string;
+    name: string;
+    globalId: string;
+    properties: Record<string, string | number | boolean>;
+  }>;
+  anchorLat: number | null;
+  anchorLng: number | null;
+  anchorAltM: number;
+  headingDeg: number;
+  scale: number;
+  pointCloudMode: boolean;
+  pointSize: number;
+  colorMode: PointCloudColorMode;
+}
+
+const DEFAULT_REALITY_CAPTURE: RealityCaptureConfig = {
+  enabled: false,
+  sourceType: "tileset",
+  tilesetUrl: "",
+  localMeshUrl: null,
+  localMeshName: null,
+  anchorLat: null,
+  anchorLng: null,
+  anchorAltM: 0,
+  headingDeg: 0,
+  scale: 1,
+  pointCloudMode: true,
+  pointSize: 3,
+  colorMode: "rgb",
+};
 
 export type LayerPreset = "planning" | "analysis" | "presentation";
 
@@ -91,6 +169,8 @@ export interface MapControls {
 
 export interface MapCursorState {
   lngLat: [number, number] | null;
+  elevationM?: number | null;
+  metersPerPixel?: number | null;
   zoom: number;
   bearing: number;
   scaleLabel: string;
@@ -210,6 +290,30 @@ interface ProjectState {
   setScene3dLayers: (partial: Partial<Scene3DLayerVisibility>) => void;
   undergroundView: boolean;
   toggleUndergroundView: () => void;
+  terrainAnalysisMode: "none" | "contours" | "slope" | "aspect";
+  contourSpacingM: 1 | 5 | 10;
+  setTerrainAnalysisMode: (mode: "none" | "contours" | "slope" | "aspect") => void;
+  setContourSpacing: (spacing: 1 | 5 | 10) => void;
+  coordinateFormat: "wgs84" | "utm";
+  toggleCoordinateFormat: () => void;
+  excavateSiteBoundary: boolean;
+  toggleExcavateSiteBoundary: () => void;
+  drawOrthoSnap: boolean;
+  toggleDrawOrthoSnap: () => void;
+  showElevationProfile: boolean;
+  toggleElevationProfile: () => void;
+  alignmentProfile: { distance_m: number; elevation_m: number | null; grade_pct: number | null }[];
+  setAlignmentProfile: (points: { distance_m: number; elevation_m: number | null; grade_pct: number | null }[]) => void;
+  earthworkSamples: { elevationsM: number[]; cellAreaM2: number } | null;
+  setEarthworkSamples: (samples: { elevationsM: number[]; cellAreaM2: number } | null) => void;
+  targetPadElevationM: number | null;
+  setTargetPadElevationM: (m: number | null) => void;
+  waterLevelEnabled: boolean;
+  toggleWaterLevel: () => void;
+  waterLevelM: number;
+  setWaterLevelM: (m: number) => void;
+  surveyBenchmarks: { id: string; lat: number; lng: number; elevationM: number | null }[];
+  setSurveyBenchmarks: (points: { id: string; lat: number; lng: number; elevationM: number | null }[]) => void;
   selectedObject3d: Scene3DObjectInfo | null;
   setSelectedObject3d: (o: Scene3DObjectInfo | null) => void;
   scene3dMeasureTool: Scene3DMeasureTool;
@@ -232,6 +336,66 @@ interface ProjectState {
   toggleDesignMeshLayer: (layerId: string) => void;
   xrayMode: XrayMode;
   setXrayMode: (mode: XrayMode) => void;
+  groundOpacity: number;
+  setGroundOpacity: (opacity: number) => void;
+  context3dMode: Context3dMode;
+  setContext3dMode: (mode: Context3dMode) => void;
+  satelliteLayer: SatelliteLayerId;
+  setSatelliteLayer: (layer: SatelliteLayerId) => void;
+  satelliteOpacity: number;
+  setSatelliteOpacity: (opacity: number) => void;
+  realityCapture: RealityCaptureConfig;
+  setRealityCapture: (patch: Partial<RealityCaptureConfig>) => void;
+  resetRealityCapture: () => void;
+  surveyDemVisible: boolean;
+  setSurveyDemVisible: (visible: boolean) => void;
+  surveyDemVersion: number;
+  bumpSurveyDemVersion: () => void;
+  simMode: SimMode;
+  setSimMode: (mode: SimMode) => void;
+  constructionPhaseIndex: number;
+  setConstructionPhaseIndex: (index: number) => void;
+  isPlaying4D: boolean;
+  setIsPlaying4D: (playing: boolean) => void;
+  flythroughPlaying: boolean;
+  setFlythroughPlaying: (playing: boolean) => void;
+  flythroughSpeedKmh: 30 | 60 | 80;
+  setFlythroughSpeedKmh: (speed: 30 | 60 | 80) => void;
+  flythroughProgress: number;
+  setFlythroughProgress: (progress: number) => void;
+  flythroughHud: FlythroughHudState | null;
+  setFlythroughHud: (hud: FlythroughHudState | null) => void;
+  resetSimulation: () => void;
+  floodEnabled: boolean;
+  setFloodEnabled: (enabled: boolean) => void;
+  floodOffsetM: number;
+  setFloodOffsetM: (offset: number) => void;
+  floodFreeboardStatus: FloodFreeboardStatus | null;
+  setFloodFreeboardStatus: (status: FloodFreeboardStatus | null) => void;
+  gradingPreviewEnabled: boolean;
+  setGradingPreviewEnabled: (enabled: boolean) => void;
+  targetDatumOffsetM: number;
+  setTargetDatumOffsetM: (offset: number) => void;
+  showCutFillHeatmap: boolean;
+  setShowCutFillHeatmap: (show: boolean) => void;
+  gradingMetrics: GradingMetrics | null;
+  setGradingMetrics: (metrics: GradingMetrics | null) => void;
+  vectorTilesEnabled: boolean;
+  setVectorTilesEnabled: (enabled: boolean) => void;
+  vectorLayers: VectorLayerToggles;
+  setVectorLayer: (key: keyof VectorLayerToggles, visible: boolean) => void;
+  spatialHazardsEnabled: boolean;
+  setSpatialHazardsEnabled: (enabled: boolean) => void;
+  waterwayBufferM: 30 | 50;
+  setWaterwayBufferM: (bufferM: 30 | 50) => void;
+  hazardLayers: HazardLayerToggles;
+  setHazardLayer: (key: keyof HazardLayerToggles, visible: boolean) => void;
+  spatialHazardSummary: Record<string, number> | null;
+  setSpatialHazardSummary: (summary: Record<string, number> | null) => void;
+  ssaoEnabled: boolean;
+  setSsaoEnabled: (enabled: boolean) => void;
+  instancedTreesEnabled: boolean;
+  setInstancedTreesEnabled: (enabled: boolean) => void;
   viewportClip: AnalysisClip;
   setViewportClip: (clip: AnalysisClip) => void;
   resetViewportInspection: () => void;
@@ -248,7 +412,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
     selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
-    xrayMode: "off", viewportClip: DEFAULT_CLIP,
+    xrayMode: "off", groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
     siteHistoryUndo: [], siteHistoryRedo: [],
   }),
   activeTool: "select",
@@ -434,6 +598,30 @@ export const useProjectStore = create<ProjectState>((set) => ({
     })),
   undergroundView: false,
   toggleUndergroundView: () => set((s) => ({ undergroundView: !s.undergroundView })),
+  terrainAnalysisMode: "none",
+  contourSpacingM: 5,
+  setTerrainAnalysisMode: (terrainAnalysisMode) => set({ terrainAnalysisMode }),
+  setContourSpacing: (contourSpacingM) => set({ contourSpacingM }),
+  coordinateFormat: "wgs84",
+  toggleCoordinateFormat: () => set((s) => ({ coordinateFormat: s.coordinateFormat === "wgs84" ? "utm" : "wgs84" })),
+  excavateSiteBoundary: false,
+  toggleExcavateSiteBoundary: () => set((s) => ({ excavateSiteBoundary: !s.excavateSiteBoundary })),
+  drawOrthoSnap: false,
+  toggleDrawOrthoSnap: () => set((s) => ({ drawOrthoSnap: !s.drawOrthoSnap })),
+  showElevationProfile: false,
+  toggleElevationProfile: () => set((s) => ({ showElevationProfile: !s.showElevationProfile })),
+  alignmentProfile: [],
+  setAlignmentProfile: (alignmentProfile) => set({ alignmentProfile }),
+  earthworkSamples: null,
+  setEarthworkSamples: (earthworkSamples) => set({ earthworkSamples }),
+  targetPadElevationM: null,
+  setTargetPadElevationM: (targetPadElevationM) => set({ targetPadElevationM }),
+  waterLevelEnabled: false,
+  toggleWaterLevel: () => set((s) => ({ waterLevelEnabled: !s.waterLevelEnabled })),
+  waterLevelM: 0,
+  setWaterLevelM: (waterLevelM) => set({ waterLevelM }),
+  surveyBenchmarks: [],
+  setSurveyBenchmarks: (surveyBenchmarks) => set({ surveyBenchmarks }),
   selectedObject3d: null,
   setSelectedObject3d: (selectedObject3d) => set({ selectedObject3d }),
   scene3dMeasureTool: "none",
@@ -484,7 +672,116 @@ export const useProjectStore = create<ProjectState>((set) => ({
     })),
   xrayMode: "off",
   setXrayMode: (xrayMode) => set({ xrayMode }),
+  groundOpacity: 1.0,
+  setGroundOpacity: (groundOpacity) =>
+    set({ groundOpacity: Math.min(1, Math.max(0.1, Number.isFinite(groundOpacity) ? groundOpacity : 1)) }),
+  context3dMode: "off",
+  setContext3dMode: (context3dMode) => set({ context3dMode }),
+  satelliteLayer: "none",
+  setSatelliteLayer: (satelliteLayer) => set({ satelliteLayer }),
+  satelliteOpacity: 0.75,
+  setSatelliteOpacity: (satelliteOpacity) =>
+    set({ satelliteOpacity: Math.min(1, Math.max(0, Number.isFinite(satelliteOpacity) ? satelliteOpacity : 0.75)) }),
+  realityCapture: DEFAULT_REALITY_CAPTURE,
+  setRealityCapture: (patch) =>
+    set((state) => ({
+      realityCapture: {
+        ...state.realityCapture,
+        ...patch,
+        pointSize: Math.min(
+          8,
+          Math.max(1, Number.isFinite(patch.pointSize ?? state.realityCapture.pointSize) ? (patch.pointSize ?? state.realityCapture.pointSize) : 3),
+        ),
+        scale: Math.max(
+          0.01,
+          Number.isFinite(patch.scale ?? state.realityCapture.scale) ? (patch.scale ?? state.realityCapture.scale) : 1,
+        ),
+      },
+    })),
+  resetRealityCapture: () => set({ realityCapture: DEFAULT_REALITY_CAPTURE }),
+  surveyDemVisible: true,
+  setSurveyDemVisible: (surveyDemVisible) => set({ surveyDemVisible }),
+  surveyDemVersion: 0,
+  bumpSurveyDemVersion: () => set((state) => ({ surveyDemVersion: state.surveyDemVersion + 1 })),
+  simMode: "none",
+  setSimMode: (simMode) =>
+    set({
+      simMode,
+      isPlaying4D: false,
+      flythroughPlaying: simMode === "flythrough",
+      ...(simMode === "none" ? { flythroughProgress: 0, flythroughHud: null } : {}),
+    }),
+  constructionPhaseIndex: 5,
+  setConstructionPhaseIndex: (index) =>
+    set({ constructionPhaseIndex: Math.min(5, Math.max(0, Math.round(index))) }),
+  isPlaying4D: false,
+  setIsPlaying4D: (isPlaying4D) => set({ isPlaying4D }),
+  flythroughPlaying: false,
+  setFlythroughPlaying: (flythroughPlaying) => set({ flythroughPlaying }),
+  flythroughSpeedKmh: 60,
+  setFlythroughSpeedKmh: (flythroughSpeedKmh) => set({ flythroughSpeedKmh }),
+  flythroughProgress: 0,
+  setFlythroughProgress: (flythroughProgress) =>
+    set({ flythroughProgress: Math.min(1, Math.max(0, flythroughProgress)) }),
+  flythroughHud: null,
+  setFlythroughHud: (flythroughHud) => set({ flythroughHud }),
+  resetSimulation: () =>
+    set({
+      simMode: "none",
+      isPlaying4D: false,
+      flythroughPlaying: false,
+      flythroughProgress: 0,
+      flythroughHud: null,
+    }),
+  floodEnabled: false,
+  setFloodEnabled: (floodEnabled) =>
+    set({ floodEnabled, ...(floodEnabled ? {} : { floodFreeboardStatus: null }) }),
+  floodOffsetM: 2.5,
+  setFloodOffsetM: (floodOffsetM) =>
+    set({
+      floodOffsetM: Math.min(10, Math.max(-1, Number.isFinite(floodOffsetM) ? floodOffsetM : 2.5)),
+    }),
+  floodFreeboardStatus: null,
+  setFloodFreeboardStatus: (floodFreeboardStatus) => set({ floodFreeboardStatus }),
+  gradingPreviewEnabled: false,
+  setGradingPreviewEnabled: (gradingPreviewEnabled) =>
+    set({ gradingPreviewEnabled, ...(gradingPreviewEnabled ? {} : { gradingMetrics: null }) }),
+  targetDatumOffsetM: 0,
+  setTargetDatumOffsetM: (targetDatumOffsetM) =>
+    set({
+      targetDatumOffsetM: Math.min(
+        6,
+        Math.max(-6, Number.isFinite(targetDatumOffsetM) ? targetDatumOffsetM : 0),
+      ),
+    }),
+  showCutFillHeatmap: true,
+  setShowCutFillHeatmap: (showCutFillHeatmap) => set({ showCutFillHeatmap }),
+  gradingMetrics: null,
+  setGradingMetrics: (gradingMetrics) => set({ gradingMetrics }),
+  vectorTilesEnabled: false,
+  setVectorTilesEnabled: (vectorTilesEnabled) => set({ vectorTilesEnabled }),
+  vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true },
+  setVectorLayer: (key, visible) =>
+    set((state) => ({ vectorLayers: { ...state.vectorLayers, [key]: visible } })),
+  spatialHazardsEnabled: false,
+  setSpatialHazardsEnabled: (spatialHazardsEnabled) => set({ spatialHazardsEnabled }),
+  waterwayBufferM: 30,
+  setWaterwayBufferM: (waterwayBufferM) => set({ waterwayBufferM }),
+  hazardLayers: {
+    waterway_catchment: true,
+    steep_slope: true,
+    corridor_clash: true,
+    building_setback: true,
+  },
+  setHazardLayer: (key, visible) =>
+    set((state) => ({ hazardLayers: { ...state.hazardLayers, [key]: visible } })),
+  spatialHazardSummary: null,
+  setSpatialHazardSummary: (spatialHazardSummary) => set({ spatialHazardSummary }),
+  ssaoEnabled: true,
+  setSsaoEnabled: (ssaoEnabled) => set({ ssaoEnabled }),
+  instancedTreesEnabled: false,
+  setInstancedTreesEnabled: (instancedTreesEnabled) => set({ instancedTreesEnabled }),
   viewportClip: DEFAULT_CLIP,
   setViewportClip: (viewportClip) => set({ viewportClip }),
-  resetViewportInspection: () => set({ xrayMode: "off", viewportClip: DEFAULT_CLIP }),
+  resetViewportInspection: () => set({ xrayMode: "off", groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
 }));

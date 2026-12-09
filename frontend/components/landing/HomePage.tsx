@@ -247,8 +247,8 @@ export default function HomePage() {
 
           <nav className="geo-nav-links" aria-label="Homepage">
             <a href="#platform">Platform</a>
-            <a href="#use-cases">Use cases</a>
             <a href="#intelligence">Intelligence</a>
+            <a href="#use-cases">Use cases</a>
             <a href="#faq">FAQ</a>
           </nav>
 
@@ -272,8 +272,8 @@ export default function HomePage() {
         {mobileMenuOpen && (
           <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
             <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
-            <a href="#use-cases" onClick={() => setMobileMenuOpen(false)}>Use cases</a>
             <a href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</a>
+            <a href="#use-cases" onClick={() => setMobileMenuOpen(false)}>Use cases</a>
             <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
             <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
           </nav>
@@ -401,22 +401,6 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section id="use-cases" className="geo-usecases-section">
-            <div className="geo-section-header">
-              <h2>Built for civil infrastructure teams.</h2>
-              <p>Fast, transparent pre-design feasibility without replacing detailed engineering software.</p>
-            </div>
-
-            <div className="geo-usecases-grid">
-              {USE_CASES.map((item) => (
-                <article key={item.role} className="geo-usecase-card">
-                  <h3>{item.role}</h3>
-                  <p>{item.body}</p>
-                </article>
-              ))}
-            </div>
-          </section>
-
           <section
             id="intelligence"
             className="geo-spotlight-section"
@@ -453,6 +437,22 @@ export default function HomePage() {
                   unoptimized
                 />
               </div>
+            </div>
+          </section>
+
+          <section id="use-cases" className="geo-usecases-section">
+            <div className="geo-section-header">
+              <h2>Built for civil infrastructure teams.</h2>
+              <p>Fast, transparent pre-design feasibility without replacing detailed engineering software.</p>
+            </div>
+
+            <div className="geo-usecases-grid">
+              {USE_CASES.map((item) => (
+                <article key={item.role} className="geo-usecase-card">
+                  <h3>{item.role}</h3>
+                  <p>{item.body}</p>
+                </article>
+              ))}
             </div>
           </section>
 

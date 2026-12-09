@@ -52,14 +52,17 @@ describe("DashboardShell header actions", () => {
     vi.clearAllMocks();
   });
 
-  it("shows Save site geometry only on workspace/map routes and hides it on report and estimate", () => {
+  it("hides Save site geometry and 3D Sandbox editor, and shows New project only outside workspace routes", () => {
     currentPathname = "/projects/9/workspace";
     const view = render(<DashboardShell><div>Body</div></DashboardShell>);
-    expect(screen.getByRole("button", { name: "Save site geometry" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save site geometry" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "3D Sandbox editor" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "New project" })).toBeNull();
 
     currentPathname = "/projects/9/report";
     view.rerender(<DashboardShell><div>Body</div></DashboardShell>);
     expect(screen.queryByRole("button", { name: "Save site geometry" })).toBeNull();
+    expect(screen.getByRole("link", { name: "New project" })).toBeInTheDocument();
 
     currentPathname = "/projects/9/estimate";
     view.rerender(<DashboardShell><div>Body</div></DashboardShell>);

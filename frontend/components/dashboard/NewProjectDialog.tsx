@@ -19,19 +19,6 @@ const ALLOWED_TEMPLATES = new Set([
   "dam",
 ]);
 
-const PROJECT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "auto", label: "Auto · Detect from assistant prompt" },
-  { value: "bridge", label: "Bridge / River Crossing" },
-  { value: "flyover", label: "Flyover / Viaduct" },
-  { value: "building", label: "Multi-Story Building / Industrial Shed" },
-  { value: "culvert", label: "Box Culvert" },
-  { value: "retaining_wall", label: "Retaining Wall" },
-  { value: "wastewater", label: "Water Tank / Wastewater" },
-  { value: "road", label: "Road Corridor" },
-  { value: "pipeline", label: "Pipeline / Utility Corridor" },
-  { value: "dam", label: "Dam / Impoundment" },
-];
-
 export default function NewProjectDialog({
   onClose,
   returnFocus,
@@ -47,9 +34,7 @@ export default function NewProjectDialog({
   const submitting = useRef(false);
   const mounted = useRef(false);
   const [name, setName] = useState("");
-  const [projectType, setProjectType] = useState<string>(
-    ALLOWED_TEMPLATES.has(initialTemplate) ? initialTemplate : "auto",
-  );
+  const projectType = ALLOWED_TEMPLATES.has(initialTemplate) ? initialTemplate : "auto";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closeRef = useRef(onClose);
@@ -98,19 +83,7 @@ export default function NewProjectDialog({
       <label className="mt-4 block text-sm font-medium text-[#475569]">Project name
         <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15 focus-visible:outline-none" />
       </label>
-      <label className="mt-4 block text-sm font-medium text-[#475569]">Structure / Project type
-        <select
-          aria-label="Structure / Project type"
-          disabled={busy}
-          value={projectType}
-          onChange={e => setProjectType(e.target.value)}
-          className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15 focus-visible:outline-none"
-        >
-          {PROJECT_TYPE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-      </label>
+      <p className="mt-2.5 text-xs text-[#64748b]">Structure type is detected automatically from your workspace prompt.</p>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       <div className="mt-6 flex justify-end gap-3">
         <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#475569] transition hover:bg-[#f8fafc]">Cancel</button>

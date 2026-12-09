@@ -78,7 +78,7 @@ async def run_site_analysis(
     # Sample elevations at bbox corners + center
     s, w, n, e = bbox
     sample_points = [(s, w), (s, e), (n, w), (n, e), ((s + n) / 2, (w + e) / 2)]
-    elev = await terrain.sample_elevations(sample_points)
+    elev = await terrain.sample_elevations(sample_points, project_id=project_id)
     elevations = [value for value in elev["elevations_m"] if value is not None]
     diag_m = spatial_analysis.line_length_m(
         {"type": "LineString", "coordinates": [[w, s], [e, n]]}
@@ -140,7 +140,7 @@ async def elevation_profile(
     coords = alignment["coordinates"]
     total_m = spatial_analysis.line_length_m(alignment)
     sample_pts = spatial_analysis.sample_line_points(alignment, num_samples=30)
-    elev = await terrain.sample_elevations(sample_pts)
+    elev = await terrain.sample_elevations(sample_pts, project_id=project_id)
     elevations = elev["elevations_m"]
     distances = [total_m * i / max(1, len(elevations) - 1) for i in range(len(elevations))]
 

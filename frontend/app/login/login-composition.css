@@ -59,7 +59,7 @@
 .auth-page input.auth-glass-input:disabled { cursor: not-allowed; background: #edf0ed; color: var(--auth-muted); }
 .auth-page form .relative>input.auth-glass-input { padding-right: 55px; }
 .auth-page form .relative>button { width: 44px; height: 44px; right: 6px; border-radius: 8px; transition: background 180ms var(--auth-ease),color 180ms var(--auth-ease); }
-.auth-page button[type="submit"] { width: 100%; min-height: 55px; border-radius: 13px; padding: 13px 21px; margin-top: 34px; font-size: 14px; font-weight: 600; letter-spacing: 0; box-shadow: 0 8px 21px -8px #26687a4d,inset 0 1px 0 #ffffff30; transition: background 180ms var(--auth-ease),box-shadow 180ms var(--auth-ease),transform 180ms var(--auth-ease); }
+.auth-page button[type="submit"] { width: 100%; min-height: 55px; border-radius: var(--radius-button, 8px); padding: 13px 21px; margin-top: 34px; font-size: 14px; font-weight: 600; letter-spacing: 0; box-shadow: 0 8px 21px -8px #26687a4d,inset 0 1px 0 #ffffff30; transition: background 180ms var(--auth-ease),box-shadow 180ms var(--auth-ease),transform 180ms var(--auth-ease); }
 .auth-page button[type="submit"]:hover:not(:disabled) { box-shadow: 0 13px 34px -13px #26687a80; transform: translateY(-1px); }
 .auth-page button[type="submit"]:active:not(:disabled) { transform: scale(.98); }
 .auth-page button:disabled { cursor: not-allowed; }

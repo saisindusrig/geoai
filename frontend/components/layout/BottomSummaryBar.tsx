@@ -99,6 +99,7 @@ export default function BottomSummaryBar({
   variant = "bar",
   onCreditsContainerChange,
   onDockLeftContainerChange,
+  onDockCenterContainerChange,
   onDockRightContainerChange,
   hideMetrics = false,
   editor,
@@ -110,6 +111,7 @@ export default function BottomSummaryBar({
   variant?: "bar" | "sidebar";
   onCreditsContainerChange?: RefCallback<HTMLDivElement>;
   onDockLeftContainerChange?: RefCallback<HTMLDivElement>;
+  onDockCenterContainerChange?: RefCallback<HTMLDivElement>;
   onDockRightContainerChange?: RefCallback<HTMLDivElement>;
   hideMetrics?: boolean;
   editor?: EditableModelEditor;
@@ -190,12 +192,12 @@ export default function BottomSummaryBar({
       role="region"
       aria-label="Engineering dock"
       className={cn(
-        "shrink-0 border-t border-border bg-card px-3 py-2",
+        "relative z-50 shrink-0 border-b border-border bg-card px-3 py-1.5",
         loading && "opacity-60",
       )}
     >
-      <div className="flex flex-wrap items-center gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         <button type="button" onClick={() => setExpanded((value) => !value)} className="flex shrink-0 items-center gap-2 text-left" title={expanded ? "Collapse engineering dock" : "Expand engineering dock"}>
           <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Engineering dock</span>
           <ChevronUp className={cn("size-3.5 text-primary transition-transform", !expanded && "rotate-180")} />
@@ -224,9 +226,12 @@ export default function BottomSummaryBar({
             </div>
           );
         })}
-        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="flex flex-wrap items-center gap-2" />}
+        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="flex min-w-0 flex-1 items-center gap-2" />}
       </div>
-      {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="ml-auto mr-16 flex shrink-0 items-center gap-2" />}
+      <div className="flex shrink-0 items-center justify-end gap-1.5">
+        {onDockCenterContainerChange && <div ref={onDockCenterContainerChange} className="flex shrink-0 items-center gap-1" />}
+        {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="flex shrink-0 items-center gap-1.5" />}
+      </div>
       {onCreditsContainerChange && <div hidden ref={onCreditsContainerChange} aria-label="Map source attribution" className="workspace-map-attribution min-w-0 basis-full text-[9px]" />}
       </div>
       {expanded && editor && project ? <EngineeringDockPanel key={dockTab} initialTab={dockTab} editor={editor} project={project} baselineEstimate={baselineEstimate}/> : expanded && (

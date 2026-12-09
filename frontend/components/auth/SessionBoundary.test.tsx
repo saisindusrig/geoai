@@ -9,8 +9,12 @@ import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 vi.mock('next/navigation',()=>({usePathname:()=>window.location.pathname}));
 
-vi.mock("@/lib/api", () => ({ api: { get: vi.fn().mockResolvedValue({ mode: "local_development", password_login_allowed: true,
-  firebase_project_id: null, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } }) } }));
+vi.mock("@/lib/api", () => ({
+  getAuthToken: vi.fn(() => null),
+  clearAuthToken: vi.fn(),
+  api: { get: vi.fn().mockResolvedValue({ mode: "local_development", password_login_allowed: true,
+    firebase_project_id: null, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } }) },
+}));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllEnvs(); localStorage.clear(); });
 it("remounts private assistant/project state and resets existing global caches on an identity boundary", async () => {
   function PrivateView() {

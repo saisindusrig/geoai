@@ -3,7 +3,7 @@ import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
 import {frameEntities} from "@/lib/visual-framing";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { HelpCircle, X } from "lucide-react";
+import { X } from "lucide-react";
 import type * as Cesium from "cesium";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectStore } from "@/stores/projectStore";
@@ -16,7 +16,7 @@ type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
 export default function WorkspaceMouseControls(props: Props) {
   const latest = useRef(props); useLayoutEffect(() => { latest.current = props; });
-  const [mode, setMode] = useState<"select" | "orbit" | "pan">("select");
+  const [mode, setMode] = useState<"select" | "orbit" | "pan">("orbit");
   const [box, setBox] = useState<Box | null>(null);
   const [menu, setMenu] = useState<(Point & { ids: string[] }) | null>(null);
   const [help, setHelp] = useState(false);
@@ -25,7 +25,7 @@ export default function WorkspaceMouseControls(props: Props) {
   const readPreferences = () => { try { return JSON.parse(localStorage.getItem("geoai:mouse-preferences") ?? "{}"); } catch { return {}; } };
   const [sensitivity, setSensitivity] = useState(() => Math.max(.25,Math.min(2, Number(readPreferences().sensitivity) || 1)));
   const [invert, setInvert] = useState(() => readPreferences().invert === true);
-  const prefs = useRef({ mode, sensitivity, invert }); useLayoutEffect(() => { prefs.current = { mode, sensitivity, invert }; latest.current.viewer.canvas.dataset.navigationMode = mode; }, [mode,sensitivity,invert]);
+  const prefs = useRef({ mode, sensitivity, invert }); useLayoutEffect(() => { prefs.current = { mode, sensitivity, invert }; const v = latest.current.viewer; if (v && !v.isDestroyed?.() && v.canvas) v.canvas.dataset.navigationMode = mode; }, [mode,sensitivity,invert]);
   const savePreference = (value: number, reversed: boolean) => { setSensitivity(value); setInvert(reversed); try { localStorage.setItem("geoai:mouse-preferences", JSON.stringify({ sensitivity: value, invert: reversed })); } catch { /* session preferences still work */ } };
   useEffect(() => {
     const { viewer, C } = latest.current;
@@ -63,9 +63,67 @@ export default function WorkspaceMouseControls(props: Props) {
       if (latest.current.modelView || latest.current.underground) return position;
       const location = C.Cartographic.fromCartesian(position), terrain = viewer.scene.globe.getHeight(location);
       const minimum = (Number.isFinite(terrain) ? terrain! : 0) + .5;
-      return location.height < minimum ? C.Cartesian3.fromRadians(location.longitude, location.latitude, minimum) : position;
+      const clampedHeight = Math.min(Math.max(location.height, minimum), 19_500_000);
+      return clampedHeight !== location.height ? C.Cartesian3.fromRadians(location.longitude, location.latitude, clampedHeight) : position;
+    };
+    let inertiaRaf: number | null = null;
+    let velocity = { vx: 0, vy: 0, kind: "orbit" as "orbit" | "pan", lastAt: 0 };
+    const stopInertia = () => {
+      if (inertiaRaf !== null) {
+        cancelAnimationFrame(inertiaRaf);
+        inertiaRaf = null;
+      }
+    };
+    const applyCameraDelta = (kind: "orbit" | "pan", dx: number, dy: number) => {
+      if (!pivot || viewer.isDestroyed?.()) return;
+      if (kind === "orbit") {
+        if (C.Cartesian3.equals(pivot, C.Cartesian3.ZERO)) {
+          const alt = Math.max(1_000, C.Cartesian3.magnitude(viewer.camera.positionWC) - 6_378_137);
+          const speed = C.Math.clamp(alt / 8_000_000, 0.25, 1.0) * 0.004 * prefs.current.sensitivity;
+          const rotUp = C.Quaternion.fromAxisAngle(viewer.camera.upWC, -dx * speed);
+          const rotRight = C.Quaternion.fromAxisAngle(viewer.camera.rightWC, -dy * speed);
+          const rotation = C.Matrix3.fromQuaternion(C.Quaternion.multiply(rotUp, rotRight, new C.Quaternion()));
+          const rotate = (value: Cesium.Cartesian3) => C.Matrix3.multiplyByVector(rotation, value, new C.Cartesian3());
+          const nextPos = rotate(viewer.camera.positionWC);
+          const lookDir = C.Cartesian3.negate(C.Cartesian3.normalize(nextPos, new C.Cartesian3()), new C.Cartesian3());
+          const nextUp = rotate(viewer.camera.upWC);
+          const right = C.Cartesian3.normalize(C.Cartesian3.cross(lookDir, nextUp, new C.Cartesian3()), new C.Cartesian3());
+          const orthoUp = C.Cartesian3.normalize(C.Cartesian3.cross(right, lookDir, new C.Cartesian3()), new C.Cartesian3());
+          viewer.camera.setView({ destination: cameraDestination(nextPos), orientation: { direction: lookDir, up: orthoUp } });
+        } else {
+          const tilt = C.Math.clamp(viewer.camera.pitch - dy * .005 * prefs.current.sensitivity, -Math.PI / 2 + .01, latest.current.modelView || latest.current.underground ? Math.PI / 2 - .01 : -.02) - viewer.camera.pitch;
+          const heading = C.Quaternion.fromAxisAngle(C.Ellipsoid.WGS84.geodeticSurfaceNormal(pivot, new C.Cartesian3()), -dx * .005 * prefs.current.sensitivity);
+          const pitch = C.Quaternion.fromAxisAngle(viewer.camera.rightWC, tilt);
+          const rotation = C.Matrix3.fromQuaternion(C.Quaternion.multiply(heading, pitch, new C.Quaternion()));
+          const rotate = (value: Cesium.Cartesian3) => C.Matrix3.multiplyByVector(rotation, value, new C.Cartesian3());
+          viewer.camera.setView({ destination: cameraDestination(C.Cartesian3.add(pivot, rotate(C.Cartesian3.subtract(viewer.camera.positionWC, pivot, new C.Cartesian3())), new C.Cartesian3())), orientation: { direction: rotate(viewer.camera.directionWC), up: rotate(viewer.camera.upWC) } });
+        }
+      } else {
+        const distance = C.Cartesian3.distance(viewer.camera.positionWC, pivot), scale = distance * .0015 * prefs.current.sensitivity;
+        const delta = C.Cartesian3.add(C.Cartesian3.multiplyByScalar(viewer.camera.rightWC, -dx * scale, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(viewer.camera.upWC, dy * scale, new C.Cartesian3()), new C.Cartesian3());
+        pivot = C.Cartesian3.add(pivot, delta, new C.Cartesian3());
+        viewer.camera.setView({ destination: cameraDestination(C.Cartesian3.add(viewer.camera.positionWC, delta, new C.Cartesian3())), orientation: { direction: viewer.camera.directionWC, up: viewer.camera.upWC } });
+      }
+      viewer.scene.requestRender();
+    };
+    const startInertia = (kind: "orbit" | "pan", vx0: number, vy0: number) => {
+      stopInertia();
+      let vx = vx0;
+      let vy = vy0;
+      const step = () => {
+        vx *= 0.88;
+        vy *= 0.88;
+        if (viewer.isDestroyed?.() || Math.hypot(vx, vy) < 0.15) {
+          inertiaRaf = null;
+          return;
+        }
+        applyCameraDelta(kind, vx, vy);
+        inertiaRaf = requestAnimationFrame(step);
+      };
+      inertiaRaf = requestAnimationFrame(step);
     };
     const stop = (cancel = false) => {
+      if (cancel) stopInertia();
       const gesture = active; active = null; if (!gesture) return;
       if (!cancel && available() && gesture.kind === "select" && gesture.dragged) {
         const rectangle = { x: Math.min(gesture.start.x, gesture.last.x), y: Math.min(gesture.start.y, gesture.last.y), width: Math.abs(gesture.last.x - gesture.start.x), height: Math.abs(gesture.last.y - gesture.start.y) };
@@ -82,27 +140,32 @@ export default function WorkspaceMouseControls(props: Props) {
           return intersectsRectangle(rectangle, { x:left, y:top, width:right-left, height:bottom-top }) ? [String(data.editableComponentId)] : [];
         });
         latest.current.editor.selectMany(selectionOperation(latest.current.editor.selectedIds, ids, gesture.ctrl ? "remove" : gesture.shift ? "add" : "replace"));
-      } else if (!cancel && gesture.kind === "select" && available()) {
+      } else if (!cancel && (gesture.kind === "select" || !gesture.dragged) && available()) {
         const ids = picked(gesture.last).slice(0, 1);
         if(ids.length && !recentClick(gesture.last))firstClick={point:gesture.last,time:performance.now(),ids};
         if (!ids.length && !latest.current.modelView && !gesture.ctrl && !gesture.shift) latest.current.onSitePick?.(gesture.last);
-        else { useProjectStore.getState().setSelectedObject3d(null); latest.current.editor.selectMany(selectionOperation(latest.current.editor.selectedIds, ids, gesture.shift || gesture.ctrl ? "toggle" : "replace")); }
+        else if (ids.length || gesture.kind === "select") { useProjectStore.getState().setSelectedObject3d(null); latest.current.editor.selectMany(selectionOperation(latest.current.editor.selectedIds, ids, gesture.shift || gesture.ctrl ? "toggle" : "replace")); }
       }
-      if(!cancel && gesture.kind === "select" && latest.current.editor.tool === "select") {
+      if(!cancel && (gesture.kind === "select" || !gesture.dragged) && latest.current.editor.tool === "select") {
         // Wait for the double-click sequence before changing viewport width.
         cancelInspect();inspectTimer=setTimeout(()=>{inspectTimer=undefined;if(latest.current.editor.selectedIds.length)window.dispatchEvent(new Event("geoai:selection-inspect"));},400);
       }
       gesture.release(); delete canvas.dataset.mouseOwner; canvas.style.cursor = ""; setBox(null);
       if (canvas.hasPointerCapture(gesture.pointer)) canvas.releasePointerCapture(gesture.pointer);
+      if (!cancel && gesture.kind !== "select" && pivot && performance.now() - velocity.lastAt < 80 && Math.hypot(velocity.vx, velocity.vy) > 0.75) {
+        startInertia(gesture.kind, velocity.vx, velocity.vy);
+      }
     };
     const down = (e: PointerEvent) => {
       if (e.pointerType === "touch" || active || canvas.dataset.mouseOwner) return;
+      stopInertia();
       const p = point(e); canvas.focus({ preventScroll: true }); setMenu(null);
       const hit = viewer.scene.pick(new C.Cartesian2(p.x, p.y)); if (String(hit?.id?.id ?? "").startsWith("transform:")) return;
       const kind = e.button === 1 ? (e.shiftKey ? "orbit" : "pan") : e.button === 0 && available() ? prefs.current.mode : null;
       if (!kind || kind === "select" && (!available() || latest.current.editor.tool !== "select")) return;
       e.preventDefault(); e.stopImmediatePropagation(); viewer.camera.cancelFlight();
-      pivot = pivotAt(p); if (kind !== "select" && !pivot) return;
+      const globeOrbit = !latest.current.modelView && viewer.camera.positionCartographic.height > 250_000;
+      pivot = globeOrbit ? C.Cartesian3.ZERO : (pivotAt(p) ?? (!latest.current.modelView ? C.Cartesian3.ZERO : null)); if (kind !== "select" && !pivot) return;
       active = { pointer: e.pointerId, start: p, last: p, kind, dragged: false, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, release: cameraLease(controller) };
       canvas.dataset.mouseOwner = kind; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = kind === "select" ? "crosshair" : "grabbing";
     };
@@ -112,27 +175,32 @@ export default function WorkspaceMouseControls(props: Props) {
       active.last = p; active.dragged ||= dragStarted(p.x, p.y, active.start.x, active.start.y);
       if (active.kind === "select") { if (active.dragged) setBox({ x: Math.min(p.x, active.start.x), y: Math.min(p.y, active.start.y), width: Math.abs(p.x - active.start.x), height: Math.abs(p.y - active.start.y) }); return; }
       if (!pivot) return;
-      if (active.kind === "orbit") {
-        const tilt = C.Math.clamp(viewer.camera.pitch - dy * .005 * prefs.current.sensitivity, -Math.PI / 2 + .01, latest.current.modelView || latest.current.underground ? Math.PI / 2 - .01 : -.02) - viewer.camera.pitch;
-        const heading = C.Quaternion.fromAxisAngle(C.Ellipsoid.WGS84.geodeticSurfaceNormal(pivot, new C.Cartesian3()), -dx * .005 * prefs.current.sensitivity);
-        const pitch = C.Quaternion.fromAxisAngle(viewer.camera.rightWC, tilt);
-        const rotation = C.Matrix3.fromQuaternion(C.Quaternion.multiply(heading,pitch,new C.Quaternion()));
-        const rotate = (value:Cesium.Cartesian3) => C.Matrix3.multiplyByVector(rotation,value,new C.Cartesian3());
-        viewer.camera.setView({destination:cameraDestination(C.Cartesian3.add(pivot,rotate(C.Cartesian3.subtract(viewer.camera.positionWC,pivot,new C.Cartesian3())),new C.Cartesian3())),orientation:{direction:rotate(viewer.camera.directionWC),up:rotate(viewer.camera.upWC)}});
-      } else {
-        const distance = C.Cartesian3.distance(viewer.camera.positionWC, pivot), scale = distance * .0015 * prefs.current.sensitivity;
-        const delta = C.Cartesian3.add(C.Cartesian3.multiplyByScalar(viewer.camera.rightWC, -dx * scale, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(viewer.camera.upWC, dy * scale, new C.Cartesian3()), new C.Cartesian3());
-        pivot = C.Cartesian3.add(pivot, delta, new C.Cartesian3()); viewer.camera.setView({ destination: cameraDestination(C.Cartesian3.add(viewer.camera.positionWC, delta, new C.Cartesian3())), orientation: { direction: viewer.camera.directionWC, up: viewer.camera.upWC } });
-      } viewer.scene.requestRender();
+      velocity = { vx: dx, vy: dy, kind: active.kind, lastAt: performance.now() };
+      applyCameraDelta(active.kind, dx, dy);
     };
     const wheel = (e: WheelEvent) => {
       if (active || canvas.dataset.mouseOwner === "transform" || !controller.enableInputs) return;
+      stopInertia();
       const p = point(e); let target: Cesium.Cartesian3 | null = null;
       if(latest.current.modelView && viewer.scene.pickPositionSupported) { try { target=viewer.scene.pickPosition(new C.Cartesian2(p.x,p.y)) ?? null; } catch { /* use the last valid pivot when depth is unavailable */ } }
       target ??= pivotAt(p); if (!target) return; e.preventDefault(); e.stopImmediatePropagation(); viewer.camera.cancelFlight();
       const ray = viewer.camera.getPickRay(new C.Cartesian2(p.x, p.y)); if (!ray) return;
       const distance = C.Cartesian3.distance(viewer.camera.positionWC, target), factor = Math.exp(C.Math.clamp(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1) * .001 * prefs.current.sensitivity * (prefs.current.invert ? -1 : 1), -.5, .5));
-      const step = distance - C.Math.clamp(distance * factor, .25, 2e7);
+      if (!latest.current.modelView && viewer.camera.positionCartographic.height > 250_000) {
+        const radial = C.Cartesian3.normalize(viewer.camera.positionWC, new C.Cartesian3());
+        const earthR = 6_378_137;
+        const alt = C.Cartesian3.magnitude(viewer.camera.positionWC) - earthR;
+        const nextAlt = C.Math.clamp(alt * factor, 1_000, 19_500_000);
+        const nextPos = C.Cartesian3.multiplyByScalar(radial, earthR + nextAlt, new C.Cartesian3());
+        const lookDir = C.Cartesian3.negate(radial, new C.Cartesian3());
+        const right = C.Cartesian3.normalize(C.Cartesian3.cross(lookDir, viewer.camera.upWC, new C.Cartesian3()), new C.Cartesian3());
+        const orthoUp = C.Cartesian3.normalize(C.Cartesian3.cross(right, lookDir, new C.Cartesian3()), new C.Cartesian3());
+        viewer.camera.setView({ destination: nextPos, orientation: { direction: lookDir, up: orthoUp } });
+        pivot = C.Cartesian3.ZERO;
+        viewer.scene.requestRender();
+        return;
+      }
+      const step = distance - C.Math.clamp(distance * factor, .25, 19_500_000);
       viewer.camera.setView({ destination: cameraDestination(C.Cartesian3.add(viewer.camera.positionWC, C.Cartesian3.multiplyByScalar(ray.direction, step, new C.Cartesian3()), new C.Cartesian3())), orientation: { direction: viewer.camera.directionWC, up: viewer.camera.upWC } }); pivot = target; viewer.scene.requestRender();
     };
     const context = (e: MouseEvent) => { e.preventDefault(); if (!available() || active || canvas.dataset.mouseOwner === "transform") return; const p = point(e); setMenu({ x: Math.min(p.x, canvas.clientWidth - 245), y: Math.min(p.y, canvas.clientHeight - 380), ids: picked(p) }); };
@@ -163,24 +231,24 @@ export default function WorkspaceMouseControls(props: Props) {
       window.removeEventListener("geoai:workspace-camera",assistantFocus); window.removeEventListener("geoai:fit-selection",fitSelection); window.removeEventListener("geoai:orient-view",orient); delete canvas.dataset.navigationMode;
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); canvas.removeEventListener("wheel", wheel, true); canvas.removeEventListener("contextmenu", context); canvas.removeEventListener("dblclick", double, true); canvas.removeEventListener("click", suppressClick, true); canvas.removeEventListener("pointercancel", cancel); canvas.removeEventListener("lostpointercapture", cancel); window.removeEventListener("blur", cancel); canvas.removeEventListener("keydown", key, true); window.removeEventListener("geoai:cancel-gesture", modeChange); };
   }, [props.viewer, props.C]);
+  useEffect(() => {
+    const onOpenHelp = () => setHelp(true);
+    const onNavMode = (event: Event) => {
+      const next = (event as CustomEvent<"select" | "orbit" | "pan">).detail;
+      if (next === "select" || next === "orbit" || next === "pan") setMode(next);
+    };
+    window.addEventListener("geoai:open-workspace-help", onOpenHelp);
+    window.addEventListener("geoai:navigation-mode", onNavMode);
+    return () => {
+      window.removeEventListener("geoai:open-workspace-help", onOpenHelp);
+      window.removeEventListener("geoai:navigation-mode", onNavMode);
+    };
+  }, []);
   useEffect(() => { window.dispatchEvent(new Event("geoai:cancel-gesture")); }, [props.editor.tool, props.modelView, mode, drawingTool, measurementTool]);
   const act = (action: "inspect" | "fit" | "translate" | "rotate" | "scale") => { const ids = menu?.ids[0] ? [menu.ids[0]] : props.editor.selectedIds; props.editor.selectMany(ids); if (action === "inspect") window.dispatchEvent(new Event("geoai:inspect-component")); else if (action === "fit") window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: ids[0] })); else props.editor.setTool(action); setMenu(null); };
   const target = props.editor.document?.components.find(c => c.id === (menu?.ids[0] ?? props.editor.selectedIds[0]));
   const overlapName=(id:string)=>{const c=props.editor.document?.components.find(c=>c.id===id);return c?componentDisplayName(c):"Unavailable component";};
   const editable = !!target && !target.locked && target.geometry.kind !== "asset_instance" && !props.editor.comparison && !props.editor.platformPreview;
-  const helpButton = (
-    <button
-      type="button"
-      onClick={() => setHelp(v => !v)}
-      aria-expanded={help}
-      aria-label="Workspace help"
-      title="Workspace tools & controls guide"
-      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/60 hover:text-primary"
-    >
-      <HelpCircle className="size-3.5" aria-hidden="true" />
-      <span>Help</span>
-    </button>
-  );
   const helpModal = help ? (
     <div role="dialog" aria-label="Workspace tools and controls guide" className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs" onClick={() => setHelp(false)}>
       <div className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-background p-5 text-xs leading-relaxed text-foreground shadow-2xl" onClick={e => e.stopPropagation()}>
@@ -230,12 +298,6 @@ export default function WorkspaceMouseControls(props: Props) {
   ) : null;
   return <>
     {box && <div className="pointer-events-none absolute z-40 border border-sky-300 bg-sky-400/15" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} />}
-    <div className="pointer-events-auto relative">
-      <div className="flex items-center gap-1 rounded-xl border border-border bg-background/95 px-2 py-1.5 text-xs shadow-lg backdrop-blur-md" aria-label="Mouse navigation">
-        {(["select", "orbit"] as const).map(value => <button key={value} aria-pressed={mode === value} className={mode === value ? "rounded-md bg-primary/10 px-2 py-0.5 font-semibold text-primary" : "rounded-md px-2 py-0.5 text-muted-foreground hover:text-foreground"} onClick={() => setMode(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}
-      </div>
-    </div>
-    {props.helpContainer ? createPortal(helpButton, props.helpContainer) : <div className="pointer-events-auto fixed bottom-3 right-20 z-40">{helpButton}</div>}
     {helpModal && typeof document !== "undefined" ? createPortal(helpModal, document.body) : null}
     {menu && <div role="menu" aria-label="Object actions" className="absolute z-50 w-60 overflow-auto rounded border border-white/20 bg-background p-2 text-xs shadow-xl" style={{ left: Math.max(70, menu.x), top: Math.max(0, menu.y), maxHeight: Math.max(120, props.viewer.canvas.clientHeight-8) }}>
       <p className="truncate px-2 py-1 font-semibold">{target ? componentDisplayName(target) : "No object here"}</p>{(["inspect", "fit", "translate", "rotate", "scale"] as const).map(action => <button role="menuitem" key={action} disabled={!target || !["inspect", "fit"].includes(action) && (!editable || action === "scale" && target.geometry.kind === "cad_mesh")} className="block w-full rounded px-2 py-1.5 text-left hover:bg-white/10 disabled:opacity-40" onClick={() => act(action)}>{{ inspect: "Inspect", fit: "Fit selection", translate: "Move", rotate: "Rotate", scale: "Scale" }[action]}</button>)}{menu.ids.length > 1 && <><p className="mt-2 px-2 text-muted-foreground">Choose overlapping object</p><div className="max-h-32 overflow-auto">{menu.ids.map(id => <button key={id} role="menuitem" className="block w-full truncate px-2 py-1.5 text-left hover:bg-white/10" onClick={() => { props.editor.selectMany([id]); setMenu({ ...menu, ids: [id, ...menu.ids.filter(value => value !== id)] }); }}>{overlapName(id)}</button>)}</div></>}<button className="px-2 py-1 text-muted-foreground" onClick={() => setMenu(null)}>Close</button>

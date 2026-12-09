@@ -5,7 +5,12 @@ import type { EditableModelComponent, EditableModelDocument } from "@/lib/types"
 import type { XrayMode } from "@/stores/projectStore";
 import { componentObject, releaseComponentObject } from "@/lib/sandbox-geometry";
 import { clipGeometry, clipPlanes, type AnalysisClip } from "./editor-clipping";
-import { componentRole, componentDisplayName } from "./component-presentation";
+import {
+  componentRole,
+  componentDisplayName,
+  classifyComponentTier,
+  ENGINEERING_TIER_ORDER,
+} from "./component-presentation";
 import { displayMaterial } from "./display-material";
 
 const INTERNAL_LAYERS = new Set(["rebar_cages", "pt_ducts", "gusset_plates"]);
@@ -42,6 +47,144 @@ export function resolveComponentDisplayAlpha(
   return 1.0;
 }
 
+function createComponentShaderAppearance(
+  Cesium: typeof CesiumTypes,
+  translucent: boolean,
+  visualMetal: boolean,
+  visualGlazed: boolean,
+) {
+  const f0 = visualMetal ? "0.72" : visualGlazed ? "0.28" : "0.04";
+  const iblWeight = visualMetal ? "0.42" : visualGlazed ? "0.48" : "0.08";
+  const shininess = Math.max(4, 48 * (1 - (visualMetal ? 0.38 : visualGlazed ? 0.25 : 0.92))).toFixed(1);
+  const specWeight = (visualMetal ? 0.22 : visualGlazed ? 0.26 : 0.015).toFixed(3);
+  const grainScale = visualMetal || visualGlazed ? "0.008*grain" : "0.022*grain";
+
+  return new Cesium.PerInstanceColorAppearance({
+    translucent,
+    closed: true,
+    vertexShaderSource: `in vec3 position3DHigh; in vec3 position3DLow; in vec3 normal; in vec4 color; in float batchId; in vec3 surfacePosition;
+      out vec3 v_positionEC; out vec3 v_normalEC; out vec4 v_color; out vec3 v_surface;
+      void main(){vec4 p=czm_computePosition();v_positionEC=(czm_modelViewRelativeToEye*p).xyz;v_normalEC=czm_normal*normal;v_color=color;v_surface=surfacePosition;gl_Position=czm_modelViewProjectionRelativeToEye*p;}`,
+    // Display finish + sky-dome / warm ground-bounce IBL only; no engineering material properties are inferred.
+    fragmentShaderSource: `in vec3 v_positionEC; in vec3 v_normalEC; in vec4 v_color; in vec3 v_surface;
+      void main() {
+        vec3 n = normalize(v_normalEC); vec3 eye = normalize(-v_positionEC);
+        vec4 c = czm_gammaCorrect(v_color);
+        float diffuse = 0.32 + 0.56 * max(dot(n, normalize(vec3(-0.4, 0.6, 0.8))), 0.0) + 0.20 * max(dot(n, normalize(vec3(0.7, -0.2, 0.4))), 0.0);
+        vec3 refl = reflect(-eye, n);
+        float skyFactor = clamp(refl.z * 0.5 + 0.5, 0.0, 1.0);
+        vec3 iblSkyBounce = mix(vec3(0.32, 0.26, 0.21), vec3(0.58, 0.76, 0.96), skyFactor);
+        float fresnel = ${f0} + (1.0 - ${f0}) * pow(1.0 - max(dot(n, eye), 0.0), 4.0);
+        float shine = pow(max(dot(reflect(-normalize(vec3(-0.4, 0.6, 0.8)), n), eye), 0.0), ${shininess});
+        float grain = fract(sin(dot(floor(v_surface*240.0),vec3(12.9898,78.233,45.164)))*43758.5453)-0.5;
+        vec3 lit = mix(c.rgb * (diffuse + ${grainScale}), iblSkyBounce * mix(vec3(1.0), c.rgb, ${visualMetal ? "0.75" : "0.25"}), fresnel * ${iblWeight});
+        out_FragColor = vec4(lit + vec3(shine * ${specWeight}), c.a);
+      }`,
+  });
+}
+
+function componentInstanceSignature(component: EditableModelComponent): string | null {
+  const g = component.geometry;
+  const layerGroup = component.layer_group || component.category;
+  const mat = component.material_family || "concrete";
+  if (g.kind === "box") {
+    const sx = g.size[0], sy = g.size[1], sz = g.height_m ?? g.size[2];
+    return `${layerGroup}|box|${sx.toFixed(3)}x${sy.toFixed(3)}x${sz.toFixed(3)}|${mat}`;
+  }
+  if (g.kind === "cylinder" || g.kind === "sweep") {
+    const dx = g.end[0] - g.start[0], dy = g.end[1] - g.start[1], dz = g.end[2] - g.start[2];
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    return `${layerGroup}|cyl|${len.toFixed(3)}x${g.radius_m.toFixed(3)}|${mat}`;
+  }
+  return null;
+}
+
+function buildLocalCesiumGeometry(
+  Cesium: typeof CesiumTypes,
+  mesh: THREE.Mesh<THREE.BufferGeometry>,
+) {
+  const sourcePositions = mesh.geometry.getAttribute("position");
+  const sourceNormals = mesh.geometry.getAttribute("normal");
+  const positions = new Float64Array(sourcePositions.count * 3);
+  const normals = new Float32Array(sourceNormals.count * 3);
+  const surfacePositions = new Float32Array(sourcePositions.count * 3);
+  for (let i = 0; i < sourcePositions.count; i++) {
+    const x = sourcePositions.getX(i);
+    const y = sourcePositions.getY(i);
+    const z = sourcePositions.getZ(i);
+    positions.set([x, y, z], i * 3);
+    surfacePositions.set([x, y, z], i * 3);
+    normals.set([sourceNormals.getX(i), sourceNormals.getY(i), sourceNormals.getZ(i)], i * 3);
+  }
+  const sphere = Cesium.BoundingSphere.fromVertices(positions);
+  return new Cesium.Geometry({
+    attributes: Object.assign(new Cesium.GeometryAttributes(), {
+      position: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions }),
+      surfacePosition: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.FLOAT, componentsPerAttribute: 3, values: surfacePositions }),
+      normal: new Cesium.GeometryAttribute({ componentDatatype: Cesium.ComponentDatatype.FLOAT, componentsPerAttribute: 3, values: normals }),
+    }),
+    indices: new Uint32Array(mesh.geometry.index?.array ?? Array.from({ length: sourcePositions.count }, (_, i) => i)),
+    primitiveType: Cesium.PrimitiveType.TRIANGLES,
+    boundingSphere: sphere,
+  });
+}
+
+function toCesiumMatrix4(Cesium: typeof CesiumTypes, m: THREE.Matrix4) {
+  const e = m.elements;
+  return new Cesium.Matrix4(
+    e[0], e[4], e[8], e[12],
+    e[1], e[5], e[9], e[13],
+    e[2], e[6], e[10], e[14],
+    e[3], e[7], e[11], e[15],
+  );
+}
+
+/** Single-draw-call instanced contextual site trees along road/bridge embankments. */
+export function buildInstancedSiteTrees(
+  Cesium: typeof CesiumTypes,
+  originLng: number,
+  originLat: number,
+  elevationM: number,
+  radiusM = 55,
+  count = 16,
+) {
+  const enu = Cesium.Transforms.eastNorthUpToFixedFrame(
+    Cesium.Cartesian3.fromDegrees(originLng, originLat, elevationM),
+  );
+  const cone = new THREE.ConeGeometry(2.2, 6.5, 8);
+  cone.rotateX(Math.PI / 2);
+  cone.translate(0, 0, 5.2);
+  const dummyMesh = new THREE.Mesh(cone);
+  const unitGeometry = buildLocalCesiumGeometry(Cesium, dummyMesh);
+  cone.dispose();
+
+  const instances: CesiumTypes.GeometryInstance[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const dist = radiusM + (i % 3) * 6;
+    const lx = Math.cos(angle) * dist;
+    const ly = Math.sin(angle) * dist;
+    const scale = 0.85 + (i % 4) * 0.12;
+    const localMat = new THREE.Matrix4().makeTranslation(lx, ly, 0).scale(new THREE.Vector3(scale, scale, scale));
+    const worldMat = Cesium.Matrix4.multiply(enu, toCesiumMatrix4(Cesium, localMat), new Cesium.Matrix4());
+    const shade = Cesium.Color.fromCssColorString(i % 2 === 0 ? "#2d6a4f" : "#40916c");
+    instances.push(
+      new Cesium.GeometryInstance({
+        geometry: unitGeometry,
+        modelMatrix: worldMat,
+        attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(shade) },
+      }),
+    );
+  }
+
+  return new Cesium.Primitive({
+    geometryInstances: instances,
+    appearance: createComponentShaderAppearance(Cesium, false, false, false),
+    shadows: Cesium.ShadowMode.ENABLED,
+    asynchronous: false,
+  });
+}
+
 /** Use the same primitive meshes as the grid, including tilted/scaled cylinders. */
 export function buildSandboxMapPrimitives(
   Cesium: typeof CesiumTypes,
@@ -53,17 +196,113 @@ export function buildSandboxMapPrimitives(
   ghost = false,
   displayOpacity: Record<string, number> = {},
   xrayMode: XrayMode = "off",
+  sim4dPhase: number | null = null,
 ) {
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(doc.origin.lng, doc.origin.lat, ground + doc.origin.elevation_m));
   const heading = new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(doc.origin.heading_deg));
   const collection = new Cesium.PrimitiveCollection();
   const spheres: CesiumTypes.BoundingSphere[] = [];
+  const planes = clip ? clipPlanes(clip) : [];
+
+  // Identify repeated identical-geometry groups (count >= 4) for single-draw-call GPU instancing
+  const signatureCounts = new Map<string, number>();
+  if (!ghost && planes.length === 0) {
+    for (const component of doc.components) {
+      if (!component.visible || component.geometry.kind === "asset_instance") continue;
+      const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
+      if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
+      const sig = componentInstanceSignature(component);
+      if (sig) signatureCounts.set(sig, (signatureCounts.get(sig) ?? 0) + 1);
+    }
+  }
+
+  type InstancedGroupBucket = {
+    unitGeometry: CesiumTypes.Geometry;
+    instances: CesiumTypes.GeometryInstance[];
+    visualMetal: boolean;
+    visualGlazed: boolean;
+    translucent: boolean;
+  };
+  const instancedBuckets = new Map<string, InstancedGroupBucket>();
+
   for (const component of doc.components) {
     if (!component.visible || component.geometry.kind === "asset_instance") continue;
+    const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
+    if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
+    const isActive4dFront = typeof sim4dPhase === "number" && tierIndex === sim4dPhase;
     const object = componentObject(component);
     object.updateMatrixWorld(true);
     const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
-    const planes = clip ? clipPlanes(clip) : [];
+    const finish = displayMaterial(component);
+    const catLower = component.category.toLowerCase();
+    const visualMetal = /Steel|Connection|Stair/.test(finish.finish) || /truss|cable|steel|bearing|railing|lighting/.test(catLower);
+    const visualGlazed = /glaz|cladding|curtain|glass/.test(catLower) || component.material_family === "glass";
+    const base = Cesium.Color.fromCssColorString(ghost ? "#8ca79f" : component.metadata?.source==='assistant_supervised_primitive' ? '#E879F9' : finish.color);
+    const rawAlpha = resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
+    const alpha = isActive4dFront ? Math.min(rawAlpha, 0.92) : rawAlpha;
+    const activeBase = isActive4dFront
+      ? Cesium.Color.lerp(base, Cesium.Color.fromCssColorString("#f59e0b"), 0.28, new Cesium.Color())
+      : base;
+    const color = (selected.includes(component.id) && !ghost ? Cesium.Color.lerp(activeBase,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : activeBase).withAlpha(alpha);
+
+    const sig = !ghost && planes.length === 0 && !selected.includes(component.id)
+      ? componentInstanceSignature(component)
+      : null;
+    if (sig && (signatureCounts.get(sig) ?? 0) >= 4) {
+      const local = heading.clone().multiply(mesh.matrixWorld);
+      const localCesiumMat = toCesiumMatrix4(Cesium, local);
+      const modelMatrix = Cesium.Matrix4.multiply(enu, localCesiumMat, new Cesium.Matrix4());
+      const sourcePositions = mesh.geometry.getAttribute("position");
+      const localExtents = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      const pt = new THREE.Vector3();
+      for (let i = 0; i < sourcePositions.count; i++) {
+        pt.fromBufferAttribute(sourcePositions, i).applyMatrix4(local);
+        localExtents[0] = Math.min(localExtents[0], pt.x); localExtents[3] = Math.max(localExtents[3], pt.x);
+        localExtents[1] = Math.min(localExtents[1], pt.y); localExtents[4] = Math.max(localExtents[4], pt.y);
+        localExtents[2] = Math.min(localExtents[2], pt.z); localExtents[5] = Math.max(localExtents[5], pt.z);
+      }
+      const previewCorners = Array.from({ length: 8 }, (_, index) => {
+        const p = [0, 1, 2].map((a) => localExtents[a + ((index >> a) & 1) * 3]);
+        const v = Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(...(p as [number, number, number])), new Cesium.Cartesian3());
+        return [v.x, v.y, v.z];
+      });
+      const center = Cesium.Matrix4.getTranslation(modelMatrix, new Cesium.Cartesian3());
+      const radius = Math.max(0.5, Math.hypot(localExtents[3] - localExtents[0], localExtents[4] - localExtents[1], localExtents[5] - localExtents[2]) * 0.5);
+      const sphere = new Cesium.BoundingSphere(center, radius);
+      spheres.push(sphere);
+
+      const entity = entities.add({
+        show: true,
+        id: `editable:${component.id}`,
+        name: componentDisplayName(component),
+        position: sphere.center,
+        properties: { editableComponentId: component.id, previewRadiusM: sphere.radius, previewCorners, structuralPresentation: /column|beam|slab|foundation|footing|stair|brac|brace|plate|connection/.test(componentRole(component)), layer: component.category, objectType: component.geometry.kind, instancedGroup: sig },
+      });
+
+      const bucketKey = `${sig}|alpha:${alpha < 1 ? "t" : "o"}`;
+      let bucket = instancedBuckets.get(bucketKey);
+      if (!bucket) {
+        bucket = {
+          unitGeometry: buildLocalCesiumGeometry(Cesium, mesh),
+          instances: [],
+          visualMetal,
+          visualGlazed,
+          translucent: alpha < 1,
+        };
+        instancedBuckets.set(bucketKey, bucket);
+      }
+      bucket.instances.push(
+        new Cesium.GeometryInstance({
+          geometry: bucket.unitGeometry,
+          modelMatrix,
+          id: entity,
+          attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+        }),
+      );
+      releaseComponentObject(object);
+      continue;
+    }
+
     let fullyClipped = false;
     if (planes.length) {
       const original = mesh.geometry;
@@ -110,33 +349,10 @@ export function buildSandboxMapPrimitives(
       indices: new Uint32Array(mesh.geometry.index?.array ?? Array.from({ length: sourcePositions.count }, (_, i) => i)),
       primitiveType: Cesium.PrimitiveType.TRIANGLES, boundingSphere: sphere,
     });
-    const finish=displayMaterial(component);
-    const visualMetal=/Steel|Connection|Stair/.test(finish.finish);
-    const base = Cesium.Color.fromCssColorString(ghost ? "#8ca79f" : component.metadata?.source==='assistant_supervised_primitive' ? '#E879F9' : finish.color);
-    // Temporary display state, never copied into the saved material/document.
-    const alpha = resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
-    const color = (selected.includes(component.id) && !ghost ? Cesium.Color.lerp(base,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : base).withAlpha(alpha);
     const solid = collection.add(new Cesium.Primitive({
       show: !fullyClipped,
       geometryInstances: new Cesium.GeometryInstance({ geometry, id: entity, attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) } }),
-      appearance: new Cesium.PerInstanceColorAppearance({ translucent: alpha<1, closed: true,
-        vertexShaderSource: `in vec3 position3DHigh; in vec3 position3DLow; in vec3 normal; in vec4 color; in float batchId; in vec3 surfacePosition;
-          out vec3 v_positionEC; out vec3 v_normalEC; out vec4 v_color; out vec3 v_surface;
-          void main(){vec4 p=czm_computePosition();v_positionEC=(czm_modelViewRelativeToEye*p).xyz;v_normalEC=czm_normal*normal;v_color=color;v_surface=surfacePosition;gl_Position=czm_modelViewProjectionRelativeToEye*p;}`,
-
-        // Display finish only; no engineering material properties are inferred.
-        fragmentShaderSource: `in vec3 v_positionEC; in vec3 v_normalEC; in vec4 v_color; in vec3 v_surface;
-          void main() {
-            vec3 n = normalize(v_normalEC); vec3 eye = normalize(-v_positionEC);
-            vec4 c = czm_gammaCorrect(v_color);
-            float diffuse = 0.32 + 0.56 * max(dot(n, normalize(vec3(-0.4, 0.6, 0.8))), 0.0) + 0.20 * max(dot(n, normalize(vec3(0.7, -0.2, 0.4))), 0.0);
-            float rim = 0.045 * pow(1.0 - abs(dot(n, eye)), 2.0);
-            float shine = pow(max(dot(reflect(-normalize(vec3(-0.4, 0.6, 0.8)), n), eye), 0.0), ${Math.max(4, 48 * (1 - (visualMetal ? .38 : .92))).toFixed(1)});
-            float grain = fract(sin(dot(floor(v_surface*240.0),vec3(12.9898,78.233,45.164)))*43758.5453)-0.5;
-            float detail = ${visualMetal ? '0.008*grain' : '0.022*grain'};
-            out_FragColor = vec4(c.rgb * (diffuse+detail) + vec3(rim + shine * ${(visualMetal ? 0.16 : 0.015).toFixed(3)}), c.a);
-          }`,
-      }),
+      appearance: createComponentShaderAppearance(Cesium, alpha < 1, visualMetal, visualGlazed),
       shadows: ghost ? Cesium.ShadowMode.DISABLED : Cesium.ShadowMode.ENABLED,
       asynchronous: false,
     }));
@@ -159,6 +375,27 @@ export function buildSandboxMapPrimitives(
     }
     releaseComponentObject(object);
   }
+
+  let instancedDrawCalls = 0;
+  let instancedElementCount = 0;
+  for (const bucket of instancedBuckets.values()) {
+    collection.add(
+      new Cesium.Primitive({
+        geometryInstances: bucket.instances,
+        appearance: createComponentShaderAppearance(
+          Cesium,
+          bucket.translucent,
+          bucket.visualMetal,
+          bucket.visualGlazed,
+        ),
+        shadows: Cesium.ShadowMode.ENABLED,
+        asynchronous: false,
+      }),
+    );
+    instancedDrawCalls += 1;
+    instancedElementCount += bucket.instances.length;
+  }
+
   const platform = !ghost && readPlatform(doc), members = platformMembers(doc);
   if (platform && members) {
     const deck=members[0], column=members[5];
@@ -178,5 +415,10 @@ export function buildSandboxMapPrimitives(
       polyline:{positions:[world(...a),world(...b)],width:2,material:Cesium.Color.fromCssColorString("#a9dcff"),depthFailMaterial:Cesium.Color.fromCssColorString("#a9dcff")},
       label:{text:`${name} ${Number(value.toFixed(3))} m`,font:"500 12px sans-serif",fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.BLACK.withAlpha(0.8),pixelOffset:new Cesium.Cartesian2(name === "Width" ? 40 : name === "Deck height" ? -45 : 0,name === "Deck height" ? 12 : -16),distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,Math.max(l,w,h)*16),disableDepthTestDistance:Infinity}});
   }
-  return { collection, bounds: spheres.length ? Cesium.BoundingSphere.fromBoundingSpheres(spheres) : null };
+  return {
+    collection,
+    bounds: spheres.length ? Cesium.BoundingSphere.fromBoundingSpheres(spheres) : null,
+    instancedDrawCalls,
+    instancedElementCount,
+  };
 }

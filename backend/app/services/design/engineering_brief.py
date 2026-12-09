@@ -203,9 +203,15 @@ def build_engineering_brief(
     )
     depth_m = float(overrides.get("depth_m") or (max(16.0, round(area_sqm / max(width_m, 12.0), 1)) if "building" in resolved_archetype or resolved_archetype == "industrial_truss_shed" else width_m))
     if "building" in resolved_archetype and not overrides.get("width_m") and not overrides.get("deck_width_m"):
-        side = round(max(16.0, min(60.0, math.sqrt(max(area_sqm * 0.65, 400.0)))), 1)
-        width_m = side
-        depth_m = side
+        from app.services.assistant.site_intelligence import parcel_metrics_from_geojson
+        parcel = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
+        if parcel:
+            width_m = round(max(12.0, min(80.0, parcel["widthM"] * 0.78)), 1)
+            depth_m = round(max(12.0, min(80.0, parcel["depthM"] * 0.78)), 1)
+        else:
+            side = round(max(16.0, min(60.0, math.sqrt(max(area_sqm * 0.65, 400.0)))), 1)
+            width_m = side
+            depth_m = side
 
     clearance_m = float(
         overrides.get("clearance_m")
@@ -253,6 +259,23 @@ def build_engineering_brief(
     include_lighting = bool(overrides.get("include_lighting", True))
     include_shear_core = "shear core" in prompt_notes.lower() or (is_building and floors >= 3)
 
+    parcel_bearing = 0.0
+    if getattr(project, "boundary_geojson", None) and "building" in resolved_archetype:
+        from app.services.assistant.site_intelligence import parcel_metrics_from_geojson
+        parcel_bearing = float((parcel_metrics_from_geojson(project.boundary_geojson) or {}).get("parcelBearingDeg") or 0.0)
+    site_bearing_deg = float(overrides.get("site_bearing_deg") if overrides.get("site_bearing_deg") is not None else parcel_bearing)
+    notes_lc = (prompt_notes or "").lower()
+    inferred_massing = "rectangular"
+    if "podium" in notes_lc or "tower" in notes_lc:
+        inferred_massing = "podium_tower"
+    elif "l-shape" in notes_lc or "l shape" in notes_lc:
+        inferred_massing = "l_shape"
+    elif "courtyard" in notes_lc or "u-shape" in notes_lc:
+        inferred_massing = "courtyard"
+    elif "pavilion" in notes_lc:
+        inferred_massing = "pavilion"
+    massing_style = str(overrides.get("massing_style") or inferred_massing)
+
     spec = UniversalStructuralSpec(
         archetype=resolved_archetype,
         project_type=resolved_project_type,
@@ -277,6 +300,8 @@ def build_engineering_brief(
             foundation_depth_m=foundation_depth_m,
             pile_diameter_m=1.1 if "bridge" in resolved_archetype else 0.75,
             piles_per_cap=4 if "bridge" in resolved_archetype else 4,
+            site_bearing_deg=site_bearing_deg,
+            massing_style=massing_style,
         ),
         materials=MaterialGradeSpec(
             concrete_grade=concrete_grade,

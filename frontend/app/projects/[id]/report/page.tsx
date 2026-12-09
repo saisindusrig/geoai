@@ -8,6 +8,7 @@ import {
   Calendar,
   FileJson,
   FileSpreadsheet,
+  FileText,
   Layers,
   Mountain,
   Ruler,
@@ -174,6 +175,36 @@ export default function ReportPage() {
           href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.glb`) : undefined}
           available={!!modelFile}
           unavailableReason="Generate a design to export the 3D model."
+        />
+
+        <ExportCard
+          title="Download BIM (.ifc)"
+          description={modelFile ? "5-tier georeferenced IFC4 STEP model" : "Generate a design first"}
+          fileType="IFC4"
+          icon={Layers}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.ifc`) : undefined}
+          available={!!modelFile}
+          unavailableReason="Generate a design to export the IFC4 BIM model."
+        />
+
+        <ExportCard
+          title="Download AutoCAD DXF"
+          description={modelFile ? "3D layered DXF for AutoCAD & Civil 3D" : "Generate a design first"}
+          fileType="DXF"
+          icon={Box}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.dxf`) : undefined}
+          available={!!modelFile}
+          unavailableReason="Generate a design to export the 3D DXF."
+        />
+
+        <ExportCard
+          title="2D Longitudinal Profile"
+          description={modelFile ? "Elevation profile SVG with spans & grades" : "Generate a design first"}
+          fileType="SVG"
+          icon={FileText}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/profile.svg`) : undefined}
+          available={!!modelFile}
+          unavailableReason="Generate a design to export the 2D profile."
         />
 
         <Link href={`/projects/${projectId}/timeline`} className="block h-full">

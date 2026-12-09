@@ -61,17 +61,30 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
 
 export type WorkflowRailPhase = "site" | "model" | "edit" | "analysis" | "review" | "all";
 
-export default function WorkspaceToolRail({ editor, workflowPhase = "all" }: { editor: EditableModelEditor; workflowPhase?: WorkflowRailPhase }) {
+export default function WorkspaceToolRail({ editor }: { editor: EditableModelEditor; workflowPhase?: WorkflowRailPhase }) {
   const [measureOpen, setMeasureOpen] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(false);
-  const [expandedPhase, setExpandedPhase] = useState<string | null>(null);
-  const showAllTools = workflowPhase === "all" || expandedPhase === workflowPhase;
-  const phase = showAllTools ? "all" : workflowPhase;
+  const [coordInput, setCoordInput] = useState("");
+  const [distInput, setDistInput] = useState("");
+  const [bearingInput, setBearingInput] = useState("0");
+  const [coordError, setCoordError] = useState<string | null>(null);
+  const [navMode, setNavMode] = useState<"select" | "orbit">("orbit");
+  useEffect(() => {
+    const onNavMode = (event: Event) => {
+      const next = (event as CustomEvent<"select" | "orbit" | "pan">).detail;
+      if (next === "select" || next === "orbit") setNavMode(next);
+    };
+    window.addEventListener("geoai:navigation-mode", onNavMode);
+    return () => window.removeEventListener("geoai:navigation-mode", onNavMode);
+  }, []);
+  const phase = "all";
   const activeTool = useProjectStore(state => state.activeTool);
   const activateTool = useProjectStore(state => state.activateTool);
   const measureMode = useProjectStore(state => state.scene3dMeasureTool);
   const vertices = useProjectStore(state => state.drawVertices);
   const smoothAlignment = useProjectStore(state => state.smoothAlignment);
+  const drawOrthoSnap = useProjectStore(state => state.drawOrthoSnap);
+  const toggleDrawOrthoSnap = useProjectStore(state => state.toggleDrawOrthoSnap);
   const unit = useProjectStore(state => state.measureUnit);
   const boundary = useProjectStore(state => state.drawnBoundary ?? state.project?.boundary_geojson);
   const alignment = useProjectStore(state => state.drawnAlignment ?? state.project?.alignment_geojson);
@@ -146,9 +159,21 @@ export default function WorkspaceToolRail({ editor, workflowPhase = "all" }: { e
   });
 
   const activate = (item: RailItem) => {
+    if (item.id === "select") {
+      const selectActive = measureMode === "none" && activeTool === "select" && editor.tool === "select" && navMode === "select";
+      resetTools();
+      const nextMode = selectActive ? "orbit" : "select";
+      setNavMode(nextMode);
+      window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: nextMode }));
+      return;
+    }
     resetTools();
     if (item.mapTool) { if (item.mapTool !== "select") window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" })); activateTool(item.mapTool); setSurveyOpen(item.mapTool !== "select"); }
-    else if (item.editorTool) editor.setTool(item.editorTool);
+    else if (item.editorTool) {
+      setNavMode("select");
+      window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: "select" }));
+      editor.setTool(item.editorTool);
+    }
   };
 
   useEffect(() => {
@@ -174,7 +199,7 @@ export default function WorkspaceToolRail({ editor, workflowPhase = "all" }: { e
       <aside className="workspace-toolrail grid max-h-[calc(100%-68px)] w-[78px] grid-cols-2 content-start justify-items-center gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 shadow-sm backdrop-blur-md" aria-label="Workspace tools" data-workflow-phase={phase}>
         <div role="group" aria-label="Object editing" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">{showEditTransforms ? "Edit" : "Mode"}</span>
           {visibleEditTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)}
-            active={measureMode === "none" && activeTool === "select" && item.editorTool === editor.tool}
+            active={measureMode === "none" && activeTool === "select" && item.editorTool === editor.tool && (item.id !== "select" || navMode === "select")}
             disabled={item.id !== "select" && !hasEditableSelection || item.id === "scale" && cadScaleBlocked} disabledReason={item.id === "scale" && cadScaleBlocked ? "CAD scaling requires reviewed parametric regeneration" : selectionHint} />)}
         </div>
         {showSiteGroup && <>
@@ -199,24 +224,89 @@ export default function WorkspaceToolRail({ editor, workflowPhase = "all" }: { e
           <RailButton item={{ id: "undo", label: "Undo", hint: "Undo edit · Ctrl / Cmd + Z", icon: Undo2 }} onClick={handleUndo} disabled={!canUndoAction} disabledReason={drawing ? "Place a vertex first" : "No edits to undo"} />
           <RailButton item={{ id: "redo", label: "Redo", hint: "Redo edit · Ctrl / Cmd + Shift + Z", icon: Redo2 }} onClick={handleRedo} disabled={!canRedoAction} disabledReason={drawing ? "Finish drawing before redoing edits" : "No edits to redo"} />
         </>}
-        {workflowPhase !== "all" && (
-          <button
-            type="button"
-            title={expandedPhase === workflowPhase ? "Show tools for active workflow step only" : "Show all workspace tools"}
-            aria-expanded={expandedPhase === workflowPhase}
-            onClick={() => setExpandedPhase(cur => cur === workflowPhase ? null : workflowPhase)}
-            className="col-span-2 mt-1 w-full whitespace-nowrap rounded-md border border-border bg-background-secondary px-1 py-1 text-[9px] font-medium leading-none text-foreground-secondary hover:border-primary/30 hover:text-primary"
-          >
-            {expandedPhase === workflowPhase ? "Phase only" : "All tools"}
-          </button>
-        )}
       </aside>
       {surveyOpen && drawing && <div aria-label="Drawing tool options" className="absolute left-[88px] top-0 z-40 w-56 space-y-2 rounded-xl border border-border bg-card/95 p-3 shadow-lg backdrop-blur-md">
         <p className="text-xs font-semibold text-foreground">{surveyTools.find(item => item.mapTool === activeTool)?.label}</p>
         <p className="text-[11px] leading-snug text-foreground-secondary">{activeTool.startsWith("edit-") ? "Drag the white handles. Pan/zoom elsewhere. Enter finishes; Save boundary confirms." : activeTool === "draw-polygon" ? "Click corners, then click the blue first point to close. Enter also finishes; Save boundary confirms. Esc cancels." : activeTool === "draw-rectangle" ? "Click two opposite corners to complete the rectangle; then confirm Save boundary. Esc cancels." : "Click path points. Enter or Finish drawing completes the path. Esc cancels."}</p>
         <p className="text-[10px] text-muted-foreground">Approximate map positions · ground elevation unknown.</p>
         {activeTool === "draw-line" && <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background-secondary px-2.5 py-1.5 text-[11px] text-foreground-secondary"><input type="checkbox" checked={smoothAlignment} onChange={event => useProjectStore.getState().setSmoothAlignment(event.target.checked)} />Smooth curve through points</label>}
+        {!activeTool.startsWith("edit-") && activeTool !== "draw-rectangle" && <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background-secondary px-2.5 py-1.5 text-[11px] text-foreground-secondary"><input type="checkbox" checked={drawOrthoSnap} onChange={toggleDrawOrthoSnap} />Snap 45° / 90° &amp; vertices</label>}
         {!activeTool.startsWith("edit-") && <div className="flex items-center justify-between text-[11px]"><span className="text-foreground-secondary">{vertices.length} vertices</span><button type="button" disabled={!vertices.length} className="font-medium text-primary disabled:opacity-35" onClick={() => useProjectStore.getState().popDrawVertex()}>Undo vertex</button></div>}
+        {!activeTool.startsWith("edit-") && activeTool !== "draw-rectangle" && (
+          <div className="space-y-1.5 rounded-lg border border-border bg-background-secondary/70 p-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Exact vertex input</p>
+            <form
+              className="flex gap-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parts = coordInput.split(/[,\s]+/).map((s) => Number(s.trim()));
+                if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1]) || Math.abs(parts[0]) > 90 || Math.abs(parts[1]) > 180) {
+                  setCoordError("Enter lat, lng");
+                  return;
+                }
+                setCoordError(null);
+                useProjectStore.getState().pushDrawVertex([parts[1], parts[0]]);
+                setCoordInput("");
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Exact latitude and longitude"
+                placeholder="lat, lng"
+                value={coordInput}
+                onChange={(e) => { setCoordInput(e.target.value); setCoordError(null); }}
+                className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-[11px] text-foreground"
+              />
+              <button type="submit" className="rounded border border-border bg-card px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10">Add</button>
+            </form>
+            {vertices.length > 0 && (
+              <form
+                className="flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const distanceM = Number(distInput);
+                  const bearingDeg = Number(bearingInput);
+                  if (!Number.isFinite(distanceM) || distanceM <= 0 || !Number.isFinite(bearingDeg)) {
+                    setCoordError("Enter distance > 0 m");
+                    return;
+                  }
+                  const last = vertices[vertices.length - 1];
+                  const R = 6_378_137;
+                  const lat1 = (last[1] * Math.PI) / 180;
+                  const lng1 = (last[0] * Math.PI) / 180;
+                  const brng = (bearingDeg * Math.PI) / 180;
+                  const d = distanceM / R;
+                  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng));
+                  const lng2 = lng1 + Math.atan2(Math.sin(brng) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+                  setCoordError(null);
+                  useProjectStore.getState().pushDrawVertex([(lng2 * 180) / Math.PI, (lat2 * 180) / Math.PI]);
+                  setDistInput("");
+                }}
+              >
+                <input
+                  type="number"
+                  step="any"
+                  aria-label="Distance in meters"
+                  placeholder="Dist (m)"
+                  value={distInput}
+                  onChange={(e) => { setDistInput(e.target.value); setCoordError(null); }}
+                  className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-[11px] text-foreground"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  aria-label="Bearing in degrees"
+                  placeholder="Brg°"
+                  value={bearingInput}
+                  onChange={(e) => { setBearingInput(e.target.value); setCoordError(null); }}
+                  className="w-12 rounded border border-border bg-background px-1.5 py-1 text-[11px] text-foreground"
+                />
+                <button type="submit" className="rounded border border-border bg-card px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10">+Seg</button>
+              </form>
+            )}
+            {coordError && <p className="text-[10px] text-destructive">{coordError}</p>}
+          </div>
+        )}
         <button type="button" disabled={vertices.length < (activeTool === "draw-polygon" || activeTool === "edit-boundary" ? 3 : 2)} className="block w-full rounded-lg border border-primary/30 bg-info-muted px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 disabled:opacity-35" onClick={() => window.dispatchEvent(new CustomEvent("geoai:finish-drawing"))}>Finish drawing</button>
         <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => { useProjectStore.getState().cancelDrawing(); resetTools(); }}>Cancel drawing · Esc</button>
       </div>}

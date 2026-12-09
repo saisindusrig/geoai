@@ -1,14 +1,39 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import "./login.css";
-import { ArrowRight, ArrowUpRight, Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import BrandWordmark from "@/components/landing/BrandWordmark";
+import type { TerrainState } from "@/components/landing/EngineeringTerrain";
+
+const Terrain = dynamic(() => import("@/components/landing/EngineeringTerrain"), {
+  ssr: false,
+  loading: () => <div className="auth-bg-fallback" aria-hidden="true" />,
+});
+
+const LOGIN_TERRAIN_STATE: TerrainState = {
+  stage: 5,
+  progress: 1,
+  storytelling: false,
+  system: 1,
+  structuralView: true,
+  topDown: false,
+  terrain: true,
+  contours: true,
+  structure: true,
+  alignment: true,
+  hydrology: true,
+  paused: false,
+  reduced: false,
+  palette: "natural",
+  finish: "concrete",
+};
 import { api, authRequired, clearAuthToken, formatApiErrorMessage, setAuthToken } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { safeAuthReturnPath } from "@/lib/auth-routes";
@@ -38,6 +63,7 @@ export default function LoginPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const pointer = useRef({ x: 0, y: 0 });
   const formErrorId = "login-form-error";
   const [configuration, setConfiguration] = useState<AuthConfiguration | null>(null);
   const [configurationError, setConfigurationError] = useState(false);
@@ -111,46 +137,65 @@ export default function LoginPageInner() {
   }
 
   return (
-    <div className="auth-page">
-      <header className="auth-header">
-        <div className="auth-header-inner">
-          <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="nav" tone="light" /></Link>
-          <Link href="/" className="auth-back-link">Back to homepage <ArrowUpRight size={15} /></Link>
-        </div>
-      </header>
-      <div className="auth-layout">
-        <section className="auth-intro">
-          <span className="auth-pill">Engineering workspace</span>
-          <h2>Real terrain, <em>considered</em> infrastructure.</h2>
-          <p className="auth-description">From the first site decision to your next design iteration. Model corridors, inspect clearances, and estimate preliminary BOQs in one place.</p>
-          <div className="auth-terrain" aria-hidden="true">
-            <svg viewBox="0 0 600 180" fill="none">
-              {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M-20 ${64+i*17} C100 ${-50+i*20} 220 ${190+i*4} 350 ${80+i*10} S520 ${0+i*18} 640 ${48+i*14}`} stroke="currentColor" />)}
-              <path d="M0 142C150 52 270 160 380 92S530 78 600 32" stroke="#0f766e" strokeWidth="2" />
-              <circle cx="380" cy="92" r="4.5" fill="#0f766e" />
-            </svg>
-          </div>
-          <div className="auth-disclaimer" role="note">
-            <ShieldCheck size={15} aria-hidden="true" />
-            <span>Preliminary Planning &amp; BOQ Estimation Only — licensed engineer verification required before construction.</span>
-          </div>
-        </section>
+    <div
+      className="auth-page"
+      onMouseMove={(e) => {
+        if (!reducedMotion && typeof window !== "undefined") {
+          pointer.current = {
+            x: (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1,
+            y: -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1,
+          };
+        }
+      }}
+    >
+      <div className="auth-3d-backdrop" aria-hidden="true">
+        <Terrain state={LOGIN_TERRAIN_STATE} pointer={pointer} />
+        <div className="auth-3d-scrim" />
+      </div>
 
+      <main className="auth-center-stage">
         <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 280, damping: 28, mass: 0.9 }}
           className="auth-form-panel"
         >
+          <div className="auth-card-brand">
+            <BrandWordmark size="nav" tone="light" />
+          </div>
+
+          {passwordAllowed && registrationAllowed && (
+            <div className="auth-segmented" role="tablist" aria-label="Authentication mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveMode === "login"}
+                className={effectiveMode === "login" ? "is-active" : ""}
+                onClick={() => { setMode("login"); setError(null); }}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveMode === "register"}
+                className={effectiveMode === "register" ? "is-active" : ""}
+                onClick={() => { setMode("register"); setError(null); }}
+              >
+                Create account
+              </button>
+            </div>
+          )}
+
           <div className="auth-form-heading">
             <h1 className="auth-title">
-              {effectiveMode === "login" ? "Sign in" : "Create account"}
+              {effectiveMode === "login" ? "Welcome back" : "Create your account"}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-[#475569]">
+            <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
               {effectiveMode === "register"
-                ? "Create your workspace and start exploring site-aware infrastructure concepts."
+                ? "Start designing site-aware 3D infrastructure and BOQs."
                 : authRequired()
-                  ? "Sign in to access your projects and workspace."
+                  ? "Sign in to access your projects and 3D workspace."
                   : "Sign in to return to your saved workspaces."}
             </p>
           </div>
@@ -205,9 +250,8 @@ export default function LoginPageInner() {
             <FormField label="Password" htmlFor="password" hint={firebasePasswordAllowed ? "Use your administrator-approved account password" : "Minimum 8 characters"}>
               <div className="relative"><input id="password" type={showPassword ? "text" : "password"} required minLength={8} className="auth-glass-input w-full rounded-lg border px-4 py-3 pr-12 text-base" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={effectiveMode === "login" ? "current-password" : "new-password"}/><button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground" aria-label={showPassword ? "Hide password" : "Show password"} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
             </FormField>
-            <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={loading}>
+            <Button type="submit" size="lg" className="h-12 w-full justify-center text-base" disabled={loading}>
               {loading ? "Please wait…" : effectiveMode === "login" ? "Sign in" : "Register"}
-              {!loading && <ArrowRight className="size-4" aria-hidden="true" />}
             </Button>
           </form>}
           {firebaseAllowed && browserFirebaseConfiguration().recovery && <button type="button" className="mt-4 text-sm text-primary underline" onClick={async () => {
@@ -215,45 +259,16 @@ export default function LoginPageInner() {
             catch { setError("Account recovery is unavailable."); }
           }}>Request password recovery</button>}
 
-          {passwordAllowed && registrationAllowed && <p className="auth-mode-switch mt-5 text-center text-base text-muted-foreground">
-            {effectiveMode === "login" ? (
-              <>
-                No account?{" "}
-                <button
-                  type="button"
-                  className="font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() => { setMode("register"); setError(null); }}
-                >
-                  Register
-                </button>
-              </>
-            ) : (
-              <>
-                Already registered?{" "}
-                <button
-                  type="button"
-                  className="font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() => { setMode("login"); setError(null); }}
-                >
-                  Sign in
-                </button>
-              </>
-            )}
-          </p>}
           {!authRequired() && configuration?.mode === 'local_development' && (
-            <p className="mt-3 text-center text-sm text-muted-foreground">
-              <Link href="/dashboard" onClick={() => clearAuthToken()} className="hover:text-foreground">
+            <p className="mt-4 text-center text-sm text-muted-foreground">
+              <Link href="/dashboard" onClick={() => clearAuthToken()} className="font-medium text-primary hover:underline">
                 Continue to dashboard
               </Link>
             </p>
           )}
-          {(passwordAllowed || firebaseAllowed) && !configurationError && <details className="auth-session-details">
-            <summary>Sign-in information</summary>
-            <p>{firebaseAllowed ? "Firebase sign-in · in-memory session. Access requires a verified, linked backend identity." : signInPreparation(configuration)}</p>
-          </details>}
         </motion.div>
-      </div>
-      <footer className="auth-footer"><span>Preliminary Planning &amp; BOQ Estimation Only · StruvoCivil</span><Link href="/privacy">Privacy &amp; data use <ArrowUpRight size={12} /></Link></footer>
+      </main>
+      <footer className="auth-footer"><span>StruvoCivil</span><Link href="/privacy">Privacy &amp; data use <ArrowUpRight size={12} /></Link></footer>
     </div>
   );
 }

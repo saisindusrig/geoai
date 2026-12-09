@@ -17,25 +17,46 @@ def _overpass_query(bbox: tuple[float, float, float, float]) -> str:
     # bbox = (south, west, north, east)
     s, w, n, e = bbox
     return f"""
-    [out:json][timeout:25];
+    [out:json][timeout:15];
     (
       way["highway"]({s},{w},{n},{e});
       way["building"]({s},{w},{n},{e});
       way["waterway"]({s},{w},{n},{e});
+      node["natural"="tree"]({s},{w},{n},{e});
+      way["natural"~"wood|tree_row|water"]({s},{w},{n},{e});
+      way["landuse"~"forest|park|grass|meadow|residential|commercial|industrial|retail"]({s},{w},{n},{e});
+      way["leisure"~"park|garden|pitch|stadium"]({s},{w},{n},{e});
     );
     out geom;
     """
 
 
 def _ways_to_geojson(elements: list[dict]) -> dict:
-    """Convert Overpass `out geom` ways into a GeoJSON FeatureCollection."""
+    """Convert Overpass `out geom` ways and tree nodes into a GeoJSON FeatureCollection."""
     features = []
     for el in elements:
+        tags = el.get("tags", {})
+        if el.get("type") == "node" and tags.get("natural") == "tree" and "lon" in el and "lat" in el:
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [el["lon"], el["lat"]]},
+                    "properties": {
+                        "category": "tree",
+                        "name": tags.get("name", ""),
+                        "natural": "tree",
+                        "osm_id": el.get("id"),
+                    },
+                }
+            )
+            continue
         if el.get("type") != "way" or "geometry" not in el:
             continue
         coords = [[pt["lon"], pt["lat"]] for pt in el["geometry"]]
-        tags = el.get("tags", {})
-        if "building" in tags and len(coords) >= 4 and coords[0] == coords[-1]:
+        if len(coords) < 2:
+            continue
+        is_closed = len(coords) >= 4 and coords[0] == coords[-1]
+        if "building" in tags and is_closed:
             geometry = {"type": "Polygon", "coordinates": [coords]}
             category = "building"
         elif "highway" in tags:
@@ -44,6 +65,14 @@ def _ways_to_geojson(elements: list[dict]) -> dict:
         elif "waterway" in tags:
             geometry = {"type": "LineString", "coordinates": coords}
             category = "waterway"
+        elif tags.get("natural") in ("wood", "tree_row", "water") or "landuse" in tags or "leisure" in tags:
+            geometry = {"type": "Polygon", "coordinates": [coords]} if is_closed else {"type": "LineString", "coordinates": coords}
+            if tags.get("natural") == "water":
+                category = "waterway"
+            elif tags.get("natural") in ("wood", "tree_row") or tags.get("landuse") in ("forest", "park", "grass", "meadow") or tags.get("leisure") in ("park", "garden", "pitch", "stadium"):
+                category = "green_cover"
+            else:
+                category = "landuse"
         else:
             continue
         features.append(
@@ -55,7 +84,12 @@ def _ways_to_geojson(elements: list[dict]) -> dict:
                     "name": tags.get("name", ""),
                     "highway": tags.get("highway", ""),
                     "building": tags.get("building", ""),
+                    "building_levels": tags.get("building:levels", ""),
+                    "height": tags.get("height", ""),
                     "waterway": tags.get("waterway", ""),
+                    "natural": tags.get("natural", ""),
+                    "landuse": tags.get("landuse", ""),
+                    "leisure": tags.get("leisure", ""),
                     "osm_id": el.get("id"),
                 },
             }
@@ -95,7 +129,7 @@ def _mock_osm_data(bbox: tuple[float, float, float, float]) -> dict:
 
 async def fetch_osm_features(bbox: tuple[float, float, float, float]) -> dict:
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=18) as client:
             resp = await client.post(OVERPASS_URL, data={"data": _overpass_query(bbox)})
             resp.raise_for_status()
             return _ways_to_geojson(resp.json().get("elements", []))

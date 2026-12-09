@@ -248,3 +248,59 @@ def test_curved_corridors_smooth_subdivision_and_slopes():
         else:
             stems = [o for o in objs if o["name"].startswith("ret_stem_wall_")]
             assert len(stems) >= 6
+
+    multi_modules = default_custom_modules_for_prompt("curved 200m road corridor with box culvert, retaining wall, and 600mm pipeline", 200.0, 10.0)
+    multi_spec = UniversalStructuralSpec(archetype="custom_parametric", dimensions=SpecDimensions(length_m=200.0, width_m=10.0), custom_modules=multi_modules)
+    multi_out = compile_universal_design(multi_spec, alignment_ctx=ctx)
+    multi_names = [o["name"] for o in multi_out["geometry_spec"]["objects"]]
+    assert any(n.startswith("civil-road_road_asphalt_") for n in multi_names)
+    assert any(n.startswith("civil-culvert_culvert_top_slab_") for n in multi_names)
+    assert any(n.startswith("civil-retaining_ret_stem_wall_") for n in multi_names)
+    assert any(n.startswith("civil-pipeline_main_pipe_") for n in multi_names)
+
+    from app.services.exports.dxf_export import generate_dxf
+    from app.services.exports.profile_svg import generate_profile_svg
+
+    dxf_bytes = generate_dxf(bridge_out["geometry_spec"])
+    assert b"AC1015" in dxf_bytes and b"3DFACE" in dxf_bytes and b"EOF" in dxf_bytes
+    svg_bytes = generate_profile_svg(bridge_out["geometry_spec"], project_name="Test Bridge")
+    assert b"<svg" in svg_bytes and b"Longitudinal Elevation Profile" in svg_bytes
+
+
+def test_real_world_site_context_and_site_aligned_building_massing():
+    from app.services.geospatial.osm_overpass import _ways_to_geojson
+    from app.services.assistant.site_intelligence import _classify_features, parcel_metrics_from_geojson
+
+    elements = [
+        {"type": "node", "id": 1, "lon": 77.5941, "lat": 12.9753, "tags": {"natural": "tree"}},
+        {"type": "way", "id": 2, "geometry": [{"lon": 77.5935, "lat": 12.9750}, {"lon": 77.5948, "lat": 12.9750}], "tags": {"highway": "secondary", "name": "Kasturba Road"}},
+        {"type": "way", "id": 3, "geometry": [{"lon": 77.5945, "lat": 12.9755}, {"lon": 77.5947, "lat": 12.9755}, {"lon": 77.5947, "lat": 12.9757}, {"lon": 77.5945, "lat": 12.9757}, {"lon": 77.5945, "lat": 12.9755}], "tags": {"building": "commercial", "building:levels": "4", "name": "Adjacent Block"}},
+    ]
+    fc = _ways_to_geojson(elements)
+    cats = {f["properties"]["category"] for f in fc["features"]}
+    assert {"tree", "road", "building"} <= cats
+
+    parcel_poly = {
+        "type": "Polygon",
+        "coordinates": [[[77.5940, 12.9752], [77.5943, 12.9753], [77.5942, 12.9755], [77.5939, 12.9754], [77.5940, 12.9752]]],
+    }
+    pm = parcel_metrics_from_geojson(parcel_poly)
+    assert pm["areaSqm"] > 200.0
+    assert abs(pm["parcelBearingDeg"]) > 1.0
+
+    classified = _classify_features(parcel_poly, fc["features"])
+    sc = classified["surroundingContext"]
+    assert sc["treesInsideParcel"] == 1
+    assert sc["nearestRoads"][0]["name"] == "Kasturba Road"
+    assert sc["nearestBuildings"][0]["levels"] == "4"
+
+    for style in ("podium_tower", "l_shape", "courtyard", "pavilion"):
+        spec = UniversalStructuralSpec(
+            archetype="building_rcc_frame",
+            foundation_type="raft",
+            dimensions=SpecDimensions(width_m=28.0, depth_m=22.0, floors=6, site_bearing_deg=pm["parcelBearingDeg"], massing_style=style),
+        )
+        out = compile_universal_design(spec)
+        assert out["derived"]["massing_style"] == style
+        assert any(abs(o.get("rotation_z_deg", 0.0) - pm["parcelBearingDeg"]) < 0.1 for o in out["geometry_spec"]["objects"] if o["kind"] == "box")
+        assert len(generate_glb(out["geometry_spec"], quality="preview")) > 400

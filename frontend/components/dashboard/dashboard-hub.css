@@ -276,24 +276,25 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: min(44%, 420px);
+  width: min(46%, 440px);
   height: 40px;
-  padding: 0 12px;
-  background: var(--hub-subtle);
-  border: 1px solid var(--hub-line);
-  border-radius: 10px;
+  padding: 0 14px;
+  background: var(--hub-stage);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
   color: var(--hub-muted);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 
 .hub-search:focus-within {
   background: var(--hub-bg);
-  border-color: var(--hub-teal);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+  border-color: rgba(15, 118, 110, 0.35);
+  box-shadow: 0 4px 16px -4px rgba(15, 118, 110, 0.14);
 }
 
 .geo-dashboard-hub .hub-search input:focus-visible {
-  outline: none;
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .hub-search input {
@@ -304,16 +305,6 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   background: transparent;
   color: var(--hub-ink);
   font-size: 13.5px;
-}
-
-.hub-search kbd {
-  white-space: nowrap;
-  border: 1px solid var(--hub-line);
-  background: var(--hub-bg);
-  padding: 2px 6px;
-  border-radius: 5px;
-  font: 500 10.5px var(--font-mono, monospace);
-  color: var(--hub-muted);
 }
 
 .hub-toolbar-actions {
@@ -329,7 +320,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   min-height: 38px;
   padding: 8px 13px;
   border: 1px solid var(--hub-line);
-  border-radius: 9px;
+  border-radius: var(--radius-button, 8px);
   background: var(--hub-bg);
   font-size: 13px;
   font-weight: 500;
@@ -349,7 +340,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   gap: 7px;
   min-height: 38px;
   padding: 8px 16px;
-  border-radius: 9px;
+  border-radius: var(--radius-button, 8px);
   background: var(--hub-teal);
   color: #ffffff;
   font-size: 13.5px;
@@ -368,7 +359,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-button, 8px);
   color: var(--hub-ink-2);
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -664,13 +655,13 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--hub-line);
-  border-radius: 10px;
+  border-radius: var(--radius-button, 8px);
   background: var(--hub-stage);
 }
 
 .hub-filter-tabs button {
   padding: 5px 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-button, 8px);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--hub-ink-2);
@@ -696,23 +687,87 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   color: var(--hub-teal);
 }
 
-.hub-sort {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--hub-muted);
+.hub-sort-wrap {
+  position: relative;
 }
 
-.hub-filters select {
-  min-height: 36px;
-  padding: 6px 10px;
+.hub-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
   border: 1px solid var(--hub-line);
-  border-radius: 9px;
+  border-radius: var(--radius-button, 8px);
   background: var(--hub-bg);
   font-size: 13px;
   color: var(--hub-ink);
+  box-shadow: var(--hub-shadow-sm);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hub-sort-btn:hover {
+  border-color: #cbd5e1;
+  background: var(--hub-subtle);
+}
+
+.hub-sort-prefix {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hub-muted);
+}
+
+.hub-sort-value {
+  font-weight: 600;
+  color: var(--hub-ink);
+}
+
+.hub-sort-chevron {
+  color: var(--hub-muted);
+  transition: transform 0.15s ease;
+}
+
+.hub-sort-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.hub-sort-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  background: var(--hub-bg);
+  box-shadow: 0 14px 32px -8px rgba(15, 23, 42, 0.16), 0 4px 10px rgba(15, 23, 42, 0.05);
+}
+
+.hub-sort-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hub-ink-2);
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.hub-sort-option:hover {
+  background: var(--hub-stage);
+  color: var(--hub-ink);
+}
+
+.hub-sort-option.is-selected {
+  background: var(--hub-teal-soft);
+  color: var(--hub-teal);
+  font-weight: 600;
 }
 
 /* Project Cards Grid */

@@ -1,11 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, Minimize2, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { WorkspaceMapProvider } from "@/components/layout/WorkspaceMapContext";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
-import { Button } from "@/components/ui/button";
 import { useHorizontalPanelResize } from "@/hooks/usePointerResize";
 import type { DesignOutput } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -45,8 +44,10 @@ interface WorkspaceLayoutProps {
   toolRail?: ReactNode;
   mapToolbar?: ReactNode;
   mapBottomControls?: ReactNode;
+  bottomBar?: ReactNode;
   mapCreditsContainer?: HTMLDivElement | null;
   dockLeftContainer?: HTMLDivElement | null;
+  dockCenterContainer?: HTMLDivElement | null;
   dockRightContainer?: HTMLDivElement | null;
   rightPanel?: ReactNode;
   compactInspector?: boolean;
@@ -62,8 +63,10 @@ export default function WorkspaceLayout({
   toolRail,
   mapToolbar,
   mapBottomControls,
+  bottomBar,
   mapCreditsContainer,
   dockLeftContainer,
+  dockCenterContainer,
   dockRightContainer,
   rightPanel,
   compactInspector = false,
@@ -75,6 +78,7 @@ export default function WorkspaceLayout({
   const [analysisMode,setAnalysisMode] = useState(false);
   useEffect(()=>{const handler=(event:Event)=>setAnalysisMode(!!(event as CustomEvent<{active:boolean}>).detail?.active);window.addEventListener("geoai:analysis-workspace",handler);return()=>window.removeEventListener("geoai:analysis-workspace",handler);},[]);
   const [leftOpen, setLeftOpen] = useState(false);
+  const [focusToolsOpen, setFocusToolsOpen] = useState(false);
   const [leftControlsContainer, setLeftControlsContainer] = useState<HTMLDivElement | null>(null);
   const [rightControlsContainer, setRightControlsContainer] = useState<HTMLDivElement | null>(null);
   const setWorkspaceFullscreen = useProjectStore((s) => s.setWorkspaceFullscreen);
@@ -153,7 +157,7 @@ export default function WorkspaceLayout({
     <div
       className={cn(
         "flex flex-1 flex-col min-h-0 bg-background",
-        focusMode && "fixed inset-0 z-[35] bg-background",
+        focusMode && "fixed inset-0 z-[50] bg-background",
       )}
     >
       {toolbar && !focusMode && (
@@ -167,7 +171,6 @@ export default function WorkspaceLayout({
       )}
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
-        <div id="workspace-assistant-slot" className="hidden md:flex relative shrink-0 min-h-0" />
         {showInlineLeft && (
           <aside aria-label="Engineering tools sidebar" className={cn("hidden lg:flex shrink-0 min-h-0 flex-col border-r border-border bg-sidebar overflow-hidden", "w-[304px]")}>
             {leftPanel}
@@ -180,60 +183,43 @@ export default function WorkspaceLayout({
             rightControlsContainer,
             creditsContainer: mapCreditsContainer,
             dockLeftContainer,
+            dockCenterContainer,
             dockRightContainer,
             focusMode,
-            toolsOpen: hasLeftPanel && leftOpen,
+            toolsOpen: hasLeftPanel ? leftOpen : focusToolsOpen,
             copilotOpen: false,
             copilotPanelVisible: false,
             onOpenTools: () => {
               if (hasLeftPanel) setLeftOpen(true);
+              else setFocusToolsOpen((open) => !open);
             },
             onOpenCopilot: () => window.dispatchEvent(new Event("geoai:open-site-assistant")),
             onToggleCopilotPanel: () => window.dispatchEvent(new Event("geoai:open-site-assistant")),
           }}
         >
-          <div className="workspace-map-viewport flex-1 min-w-0 min-h-0 relative overflow-hidden">
-            {focusMode && (
-              <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5 pointer-events-auto">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-8 gap-1.5 panel-glass shadow-md text-xs"
-                  onClick={() => window.dispatchEvent(new CustomEvent("geoai:open-nav"))}
-                >
-                  <Menu className="h-3.5 w-3.5" />
-                  Menu
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-8 gap-1.5 panel-glass shadow-md text-xs"
-                  onClick={toggleFocus}
-                  title="Exit full screen (Esc)"
-                >
-                  <Minimize2 className="h-3.5 w-3.5" />
-                  Exit
-                </Button>
-              </div>
-            )}
-            <div className="absolute inset-0">{map}</div>
+          <div className="flex flex-1 flex-col min-w-0 min-h-0">
+            {!focusMode && bottomBar}
+            <div className="workspace-map-viewport flex-1 min-w-0 min-h-0 relative overflow-hidden">
+              <div className="absolute inset-0">{map}</div>
 
-            {!focusMode && (
-              <div id="workspace-mouse-nav-slot" className="pointer-events-auto absolute left-3 top-3 z-40 flex items-center" />
-            )}
-            {!focusMode && toolRail && (
-              <div className="absolute left-3 top-[64px] z-30 pointer-events-auto">
-                {toolRail}
-              </div>
-            )}
-            {mapToolbar && (
-              <div className="workspace-map-commandrow absolute left-16 right-3 top-3 z-40 min-w-0 pointer-events-none">
-                <div ref={setLeftControlsContainer} className="absolute left-0 top-0 flex items-center gap-2 pointer-events-auto" />
-                <div className="workspace-main-tools pointer-events-none absolute top-0 flex w-max items-center gap-2.5">{!focusMode && mapToolbar}</div>
-                <div ref={setRightControlsContainer} className="absolute right-0 top-0 flex items-center gap-2 pointer-events-auto" />
-              </div>
-            )}
-            {!focusMode && mapBottomControls && <div className="workspace-bottom-controls absolute bottom-10 right-3 z-40">{mapBottomControls}</div>}
+              {toolRail && (
+                <div className="absolute left-3 top-3 z-30 pointer-events-auto">
+                  {toolRail}
+                </div>
+              )}
+              {mapToolbar && (
+                <div className="workspace-map-commandrow absolute left-16 right-3 top-3 z-40 min-w-0 pointer-events-none">
+                  <div ref={setLeftControlsContainer} className="absolute left-0 top-0 flex items-center gap-2 pointer-events-auto" />
+                  <div className="workspace-main-tools pointer-events-none absolute top-0 flex w-max items-center gap-2">
+                    <div id="workspace-mouse-nav-slot" className="pointer-events-auto flex items-center" />
+                    {mapToolbar}
+                  </div>
+                  <div ref={setRightControlsContainer} className="absolute right-0 top-0 flex items-center gap-2 pointer-events-auto" />
+                </div>
+              )}
+              {!focusMode && mapBottomControls && <div className="workspace-bottom-controls absolute bottom-10 right-3 z-40">{mapBottomControls}</div>}
+              <div id="workspace-dock-card-slot" className="pointer-events-none absolute bottom-3 left-3 z-50 flex items-end" />
+            </div>
           </div>
         </WorkspaceMapProvider>
 
@@ -252,6 +238,7 @@ export default function WorkspaceLayout({
             </aside>
           </div>
         )}
+        <div id="workspace-assistant-slot" className="hidden md:flex relative shrink-0 min-h-0" />
       </div>
 
       <AnimatePresence>

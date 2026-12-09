@@ -11,59 +11,55 @@
   --primary-foreground: #ffffff;
   --surface-hover: #f8fafc;
 
+  position: relative;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  overflow-x: hidden;
+  background: #eef4f5;
   color: #0f172a;
   font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
-.auth-page .auth-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid #e2e8f0;
-  backdrop-filter: blur(12px);
+.auth-page .auth-3d-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
-.auth-page .auth-header-inner {
-  max-width: 1240px;
-  height: 64px;
-  margin: 0 auto;
-  padding: 0 clamp(16px, 4vw, 48px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+.auth-page .auth-3d-backdrop > canvas,
+.auth-page .auth-3d-backdrop > div:first-child {
+  width: 100%;
+  height: 100%;
+  filter: blur(4px) saturate(1.06);
+  transform: scale(1.03);
 }
 
-.auth-page .auth-back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: #475569;
-  transition: color 0.16s ease;
+.auth-page .auth-bg-fallback {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 25% 20%, rgba(20, 184, 166, 0.14), transparent 55%),
+    radial-gradient(circle at 80% 75%, rgba(15, 118, 110, 0.12), transparent 50%),
+    linear-gradient(160deg, #f8fbfc 0%, #e7f0f2 100%);
 }
 
-.auth-page .auth-back-link:hover {
-  color: #0f766e;
+.auth-page .auth-3d-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.32) 0%, rgba(241, 247, 248, 0.56) 100%);
 }
 
-.auth-page .auth-layout {
+.auth-page .auth-center-stage {
+  position: relative;
+  z-index: 10;
   flex: 1;
   width: 100%;
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: clamp(32px, 5vw, 64px) clamp(16px, 4vw, 48px);
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 440px);
-  gap: clamp(32px, 5vw, 72px);
+  display: flex;
   align-items: center;
+  justify-content: center;
+  padding: clamp(24px, 4vw, 48px) 16px;
 }
 
 .auth-page .auth-intro {
@@ -164,11 +160,68 @@
   color: #0f172a;
 }
 
+.auth-page .auth-form-panel {
+  width: 100%;
+  max-width: 432px;
+  padding: clamp(28px, 4vw, 38px);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.auth-page .auth-card-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.auth-page .auth-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 22px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.auth-page .auth-segmented button {
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #475569;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.auth-page .auth-segmented button.is-active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.auth-page .auth-form-heading {
+  text-align: center;
+  margin-bottom: 22px;
+}
+
+.auth-page .auth-title {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
 .auth-page input.auth-glass-input {
   min-height: 44px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.72);
   font-size: 14.5px;
   color: #0f172a;
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
@@ -211,7 +264,7 @@
 .auth-page button[type="submit"] {
   min-height: 46px;
   margin-top: 22px;
-  border-radius: 10px;
+  border-radius: var(--radius-button, 8px);
   background: #0f766e;
   color: #ffffff;
   font-size: 14px;
@@ -226,7 +279,7 @@
 }
 
 .auth-page .auth-provider-button {
-  border-radius: 10px;
+  border-radius: var(--radius-button, 8px);
   border-color: #e2e8f0;
   background: #ffffff;
   color: #0f172a;
@@ -267,16 +320,20 @@
 }
 
 .auth-page .auth-footer {
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
-  padding: 16px 76px 16px clamp(16px, 4vw, 48px);
+  position: relative;
+  z-index: 10;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 14px clamp(16px, 4vw, 48px);
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #64748b;
+  color: #475569;
 }
 
 .auth-page .auth-footer a {

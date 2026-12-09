@@ -14,10 +14,13 @@ from app.core.security import get_current_user, get_current_user_id
 from app.db.models import DesignScenario, GeneratedFile, ModelRevision, SiteAnalysis, User
 from app.db.session import get_db
 from app.services.exports.csv_export import build_boq_csv
+from app.services.exports.dxf_export import generate_dxf
 from app.services.exports.geojson_export import build_geojson
 from app.services.exports.pdf_report import build_pdf, build_revision_pdf, revision_report_snapshot
+from app.services.exports.profile_svg import generate_profile_svg
 from app.services.design.editable_model import document_to_geometry_spec
 from app.services.exports.gltf_export import generate_glb
+from app.services.exports.ifc_export import generate_ifc
 from app.services.storage import normalize_file_url
 from app.services.usage import enforce_usage_limit, record_usage_event
 
@@ -100,6 +103,99 @@ def export_model_glb(
             "Content-Disposition": (
                 f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.glb"
             )
+        },
+    )
+
+
+@router.get("/model.ifc")
+def export_model_ifc(
+    project_id: int,
+    request: Request,
+    revision_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export an immutable editable-model revision as a 5-tier georeferenced IFC4 STEP file."""
+    project = get_owned_project(project_id, db, user.id)
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    if revision_id is not None:
+        revision = query.filter(ModelRevision.id == revision_id).first()
+    else:
+        revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404, "No editable model revision is available")
+    from app.services.private_publication import document_digest
+
+    digest = document_digest(revision)
+    captured = deepcopy(revision.document_json)
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    data = generate_ifc(captured, project_name=project.name or f"Project {project_id}", revision_id=revision.id)
+    return Response(
+        data,
+        media_type="application/x-step",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Struvo-Document-SHA256": digest,
+            "X-Struvo-Revision-Id": str(revision.id),
+            "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
+            "X-Struvo-Project-Id": str(project_id),
+            "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
+            "Content-Disposition": (
+                f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.ifc"
+            ),
+        },
+    )
+
+
+@router.get("/model.dxf")
+def export_model_dxf(
+    project_id: int,
+    request: Request,
+    revision_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export an immutable editable-model revision as an AutoCAD-compatible 3D DXF."""
+    get_owned_project(project_id, db, user.id)
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    revision = query.filter(ModelRevision.id == revision_id).first() if revision_id is not None else query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404, "No editable model revision is available")
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    data = generate_dxf(document_to_geometry_spec(deepcopy(revision.document_json)))
+    return Response(
+        data,
+        media_type="application/dxf",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.dxf",
+        },
+    )
+
+
+@router.get("/profile.svg")
+def export_profile_svg(
+    project_id: int,
+    request: Request,
+    revision_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export a 2D longitudinal elevation profile SVG drawing for the active revision."""
+    project = get_owned_project(project_id, db, user.id)
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    revision = query.filter(ModelRevision.id == revision_id).first() if revision_id is not None else query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404, "No editable model revision is available")
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    data = generate_profile_svg(document_to_geometry_spec(deepcopy(revision.document_json)), project_name=project.name or f"Project {project_id}")
+    return Response(
+        data,
+        media_type="image/svg+xml",
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f"attachment; filename=project_{project_id}_profile_rev_{revision.revision_number}.svg",
         },
     )
 

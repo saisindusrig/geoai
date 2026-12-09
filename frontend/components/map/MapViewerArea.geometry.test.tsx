@@ -17,12 +17,13 @@ const boundary = verticesToPolygon([[77,12],[77.001,12],[77.001,12.001]]);
 const project = { id: 7, status: "local", boundary_geojson: boundary } as Project;
 beforeEach(() => { vi.clearAllMocks(); useProjectStore.setState({ project, activeTool: "select", pendingSave: {kind:"boundary",geometry:boundary}, drawnBoundary:boundary, drawnAlignment:null, geometrySaving:false, drawingError:null }); });
 afterEach(cleanup);
-it("preserves unsaved model edits when a site boundary is confirmed", async () => {
-  const save=vi.fn();
+it("saves site boundary cleanly even when unsaved model edits exist", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
   render(<MapViewerArea project={project} showToolbar={false} editor={{dirty:true} as EditableModelEditor} onBoundaryDrawn={save} />);
   fireEvent.click(screen.getByRole("button",{name:"Save boundary"}));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Both drafts are retained");
-  expect(save).not.toHaveBeenCalled(); expect(useProjectStore.getState().pendingSave).not.toBeNull();
+  await waitFor(() => expect(useProjectStore.getState().pendingSave).toBeNull());
+  expect(save).toHaveBeenCalledWith(boundary);
+  expect(useProjectStore.getState().drawingError).toBeNull();
 });
 it("retains failed boundary saves for retry and persists once through the refresh callback", async () => {
   const save = vi.fn().mockRejectedValueOnce(new Error("Network unavailable")).mockResolvedValueOnce(undefined);

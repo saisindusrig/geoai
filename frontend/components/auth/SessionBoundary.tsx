@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { api } from "@/lib/api";
-import { firebaseMode, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
+import { api, clearAuthToken, getAuthToken } from "@/lib/api";
+import { safeAuthReturnPath } from "@/lib/auth-routes";
+import { firebaseMode, firebaseSignedIn, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 
@@ -46,12 +47,43 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     return () => { mounted.current = false; stop(); };
   }, [loadConfig]);
 
+  const [redirectingAuthed, setRedirectingAuthed] = useState(false);
+
+  useEffect(() => {
+    if (state !== "ready" || (pathname !== "/" && pathname !== "/login")) {
+      setRedirectingAuthed(false);
+      return;
+    }
+    const hasSession = firebaseMode() ? firebaseSignedIn() : Boolean(getAuthToken());
+    if (!hasSession) {
+      setRedirectingAuthed(false);
+      return;
+    }
+    let active = true;
+    setRedirectingAuthed(true);
+    void api.get("/api/auth/me").then(() => {
+      if (!active) return;
+      const target = pathname === "/login"
+        ? safeAuthReturnPath(new URLSearchParams(window.location.search).get("next"))
+        : "/dashboard";
+      window.location.replace(target);
+    }).catch(() => {
+      if (!active) return;
+      if (!firebaseMode()) clearAuthToken();
+      setRedirectingAuthed(false);
+    });
+    return () => { active = false; };
+  }, [state, pathname, epoch]);
+
   useEffect(() => {
     if (!isPublicRoute && state === "unavailable" && pathname && retriedPath.current !== pathname) {
       retriedPath.current = pathname;
       loadConfig();
     }
   }, [isPublicRoute, state, pathname, loadConfig]);
+  if (redirectingAuthed && (pathname === "/" || pathname === "/login")) {
+    return <div className="p-6 text-sm text-muted-foreground" role="status">Opening your workspace…</div>;
+  }
   if (state !== "ready" && !isPublicRoute) {
     if (state === "checking") {
       return <div className="p-6 text-sm text-muted-foreground" role="status">Checking authentication configuration…</div>;

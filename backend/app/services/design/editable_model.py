@@ -58,7 +58,7 @@ def geometry_spec_to_document(project: Any, scenario: Any, geometry_spec: dict[s
         if kind == "box":
             geometry = {"kind": "box", "size": _vec3(obj.get("size"), [1, 1, 1])}
             position = _vec3(obj.get("center"), [0, 0, 0])
-            rotation = [0.0, 0.0, float(obj.get("rotation_z_deg") or 0)]
+            rotation = _vec3(obj.get("rotation_deg"), [0.0, 0.0, float(obj.get("rotation_z_deg") or 0)])
         elif kind == "extrusion":
             size = _vec3(obj.get("size"), [1, 1, 1])
             geometry = {"kind": "extrusion", "size": size}

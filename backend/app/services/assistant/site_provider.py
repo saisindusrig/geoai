@@ -11,7 +11,7 @@ from app.services.ai.nebius_config import resolve
 from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
 MAX_INPUT_BYTES = 450000
-MAX_OUTPUT = 4096
+MAX_OUTPUT = 8192
 
 
 class ProviderFailure(ValueError):
@@ -24,7 +24,7 @@ def request_body(messages, model, tools):
     if model not in MODELS:
         raise ValueError('Unsupported Nebius model')
     body = {'model':model,'messages':messages,'max_tokens':MAX_OUTPUT,'stream':True,
-            'stream_options':{'include_usage':True},'temperature':.1,'reasoning_effort':'high'}
+            'stream_options':{'include_usage':True},'temperature':.1,'frequency_penalty':0.35,'presence_penalty':0.15,'reasoning_effort':'medium'}
     if tools:
         body.update(tools=tools,tool_choice='auto')
     encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
@@ -126,7 +126,7 @@ async def stream(messages, model, tools):
                                 yield {'type':'delta','text':content}
                             for part in delta.get('tool_calls') or []:
                                 index = part['index']
-                                if not isinstance(index,int) or index<0 or index>3:
+                                if not isinstance(index,int) or index<0 or index>5:
                                     raise ValueError('Tool count limit exceeded')
                                 call = calls.setdefault(index,{'id':'','type':'function','function':{'name':'','arguments':''}})
                                 if part.get('type','function') != 'function':
@@ -175,6 +175,9 @@ async def stream(messages, model, tools):
                                 finish = choice['finish_reason']
     if done and returned_model is None:
         raise ProviderFailure('MODEL_UNCONFIRMED','Nebius did not identify the returned model. Inference blocked pending provider/accounting review.')
+    if done and finish == 'length' and text.strip() and not calls:
+        text = text.rstrip() + '\n\n*(Response reached output token limit.)*'
+        finish = 'stop'
     if not done or finish not in ('stop','tool_calls') or (not text.strip() and not calls):
         raise ValueError('Nebius response incomplete or empty. Retry manually.')
     ordered = [calls[i] for i in sorted(calls)]

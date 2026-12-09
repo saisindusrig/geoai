@@ -7,16 +7,18 @@ import CameraGizmo from "./CameraGizmo";
 import { createPortal } from "react-dom";
 import { useWorkspaceMap } from "@/components/layout/WorkspaceMapContext";
 
-import { Sun, X, Layers3, Activity, Globe2, Play, Pause, RotateCcw } from "lucide-react";
+import { Sun, X, Layers3, Activity, Globe2, Play, Pause, RotateCcw, Wrench } from "lucide-react";
 
 import type { Viewer } from "cesium";
 
 import { api, formatApiErrorMessage } from "@/lib/api";
 
 import { useProjectStore } from "@/stores/projectStore";
+import { computeCutFill } from "@/lib/geo/earthwork";
+import { parseSurveyCsv } from "@/lib/geo/surveyCsv";
 import { cameraSurfaceFloor } from "@/lib/camera-surface";
 import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
-import styles from "./WorkspacePanels.module.css";
+import { cn } from "@/lib/utils";
 import WorkspaceMapControl from "@/components/layout/WorkspaceMapControl";
 
 import { localDateTimeToUtc, localDateTimeValue, sunAnglesFromEnu, scenePresetPreferences, type ScenePreset, type EngineeringMapPreferences } from "@/lib/sun-study";
@@ -56,8 +58,39 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
     return viewer.scene.postUpdate.addEventListener(protectSurface);
   }, [viewer, Cesium, underground]);
   const toggleLayer = useProjectStore((state) => state.toggleLayer);
+  const terrainAnalysisMode = useProjectStore((state) => state.terrainAnalysisMode);
+  const contourSpacingM = useProjectStore((state) => state.contourSpacingM);
+  const setTerrainAnalysisMode = useProjectStore((state) => state.setTerrainAnalysisMode);
+  const setContourSpacing = useProjectStore((state) => state.setContourSpacing);
+  const excavateSiteBoundary = useProjectStore((state) => state.excavateSiteBoundary);
+  const toggleExcavateSiteBoundary = useProjectStore((state) => state.toggleExcavateSiteBoundary);
+  const hasBoundary = useProjectStore((state) => Boolean(state.drawnBoundary ?? state.project?.boundary_geojson));
+  const hasAlignment = useProjectStore((state) => Boolean(state.drawnAlignment ?? state.project?.alignment_geojson));
+  const showElevationProfile = useProjectStore((state) => state.showElevationProfile);
+  const toggleElevationProfile = useProjectStore((state) => state.toggleElevationProfile);
+  const earthworkSamples = useProjectStore((state) => state.earthworkSamples);
+  const targetPadElevationM = useProjectStore((state) => state.targetPadElevationM);
+  const setTargetPadElevationM = useProjectStore((state) => state.setTargetPadElevationM);
+  const waterLevelEnabled = useProjectStore((state) => state.waterLevelEnabled);
+  const toggleWaterLevel = useProjectStore((state) => state.toggleWaterLevel);
+  const waterLevelM = useProjectStore((state) => state.waterLevelM);
+  const setWaterLevelM = useProjectStore((state) => state.setWaterLevelM);
+  const surveyBenchmarks = useProjectStore((state) => state.surveyBenchmarks);
+  const setSurveyBenchmarks = useProjectStore((state) => state.setSurveyBenchmarks);
+  const cutFill = earthworkSamples && targetPadElevationM !== null
+    ? computeCutFill(earthworkSamples.elevationsM, earthworkSamples.cellAreaM2, targetPadElevationM)
+    : null;
   const { open, close, toggle } = useWorkspacePanel("scene");
   const [tab, setTab] = useState("Scene");
+  useEffect(() => {
+    const onOtherOpen = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (detail !== "scene") close();
+    };
+    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
+    return () => window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
+  }, [close]);
+
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -68,9 +101,17 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   }, [open, close]);
   useEffect(() => {
     const openControls = () => { setTab("Scene"); toggle(); };
+    const onOtherOpen = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (detail !== "scene") close();
+    };
     window.addEventListener("geoai:open-scene-controls", openControls);
-    return () => window.removeEventListener("geoai:open-scene-controls", openControls);
-  }, [toggle]);
+    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
+    return () => {
+      window.removeEventListener("geoai:open-scene-controls", openControls);
+      window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
+    };
+  }, [toggle, close]);
 
   const [preferences, setPreferences] = useState<EngineeringMapPreferences>(() => ({ preset: "ENGINEERING", quality: "BALANCED", shadows: "OFF", utc: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
 
@@ -160,7 +201,8 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
     viewer.shadowMap.softShadows = preferences.shadows !== "OFF";
 
-    viewer.shadowMap.size = preferences.shadows === "HIGH" ? 4096 : 2048;
+    viewer.shadowMap.size = preferences.shadows === "HIGH" ? 2048 : 1024;
+    viewer.shadowMap.darkness = 0.38;
 
     // The editor graphics controller owns drawing-buffer size and idle rendering.
     if (!viewer.canvas.dataset.graphicsQuality) {
@@ -247,29 +289,420 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   }
   const displayTime = localDateTimeValue(playing && readout ? readout.utc : preferences.utc, preferences.timeZone);
   const minute = Number(displayTime.slice(11, 13)) * 60 + Number(displayTime.slice(14, 16));
+  const dockCardSlot = typeof document !== "undefined" ? document.getElementById("workspace-dock-card-slot") : null;
   return <WorkspaceMapControl side="right" fallbackClassName="absolute right-3 top-3 z-30 w-max text-xs">
     {panelContainer && createPortal(<CameraGizmo viewer={viewer} Cesium={Cesium} longitude={longitude} latitude={latitude} />, panelContainer)}
     {!projectId && <button className="flex items-center gap-2 rounded-full border border-white/15 bg-background/90 px-4 py-2.5 font-medium shadow-lg" onClick={toggle} aria-expanded={open}><Sun className="size-4 text-primary" />Scene / Sun study</button>}
-    {open && createPortal(<section data-workspace-popup="scene" aria-label="Sun study" className={`${styles.panel} ${styles.scenePanel}`}>
-      <header className={styles.header}><div><h2 className={styles.title}>Scene & sunlight</h2></div><button aria-label="Close sun study" className={styles.button} onClick={close}><X size={15} /></button></header>
-      <div role="tablist" aria-label="Environment controls" className={styles.tabs}>{[["Scene", Layers3], ["Sun", Sun]].map(([name, Icon]) => { const LabelIcon = Icon as typeof Sun; return <button key={String(name)} role="tab" aria-selected={tab === name} onClick={() => setTab(String(name))}><LabelIcon size={14} />{String(name)}</button>; })}</div>
-      <div className={styles.body}>
-        {error && <div role="alert" className={styles.notice}>{error} <button className={styles.link} onClick={() => { setError(null); setRetry((n) => n + 1); }}>Retry settings</button></div>}
+    {open && createPortal(<section data-workspace-popup="scene" aria-label="Sun study" className={`pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs text-foreground shadow-xl backdrop-blur-md ${dockCardSlot ? "" : "fixed bottom-3 left-3 z-50"}`}>
+      <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
+        <div className="flex items-center gap-1.5">
+          <Sun className="size-3.5 text-primary" />
+          <h2 className="text-xs font-semibold text-foreground">Scene &amp; sunlight</h2>
+        </div>
+        <button
+          type="button"
+          aria-label="Close sun study"
+          onClick={close}
+          className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+
+      <div role="tablist" aria-label="Environment controls" className="mb-2 grid grid-cols-3 gap-1 rounded-lg bg-muted/70 p-0.5">
+        {([["Scene", Layers3], ["Sun", Sun], ["Tools", Wrench]] as const).map(([name, Icon]) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={tab === name}
+            onClick={() => setTab(name)}
+            className={cn(
+              "flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
+              tab === name ? "bg-white text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-3" />
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        {error && (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+            <span className="truncate">{error}</span>
+            <button type="button" className="shrink-0 font-semibold underline" onClick={() => { setError(null); setRetry((n) => n + 1); }}>Retry settings</button>
+          </div>
+        )}
+
         {tab === "Scene" && <>
-          <div><p className={`${styles.eyebrow} mb-2`}>Look &amp; feel</p><div className={styles.grid}>{([["ENGINEERING", "Engineering", Activity], ["REALISTIC", "Realistic", Globe2]] as const).map(([value, title, Icon]) => <button key={value} aria-pressed={preferences.preset === value} onClick={() => selectPreset(value)} className={styles.preset}><Icon size={16} className="text-primary" /><span className="font-semibold">{title}</span></button>)}</div></div><div className={styles.card}><p className={styles.eyebrow}>Map layers</p>{([['terrain', 'Terrain elevation'], ['tiles3d', 'Global 3D buildings']] as const).map(([key, label]) => <label className={styles.row} key={key}><span>{label}{key === 'terrain' && <span className={`block ${styles.muted}`}>{!layers.terrain ? 'Off · flat globe' : terrainAvailable ? 'Elevation loaded' : 'Unavailable or loading'}</span>}{key === 'tiles3d' && <span className={`block ${styles.muted}`}>{!layers.tiles3d ? 'Off' : !layers.terrain ? 'Paused · enable terrain' : buildingsAvailable ? 'Buildings loaded' : 'Unavailable or loading'}</span>}</span><input type="checkbox" aria-label={label} checked={layers[key]} onChange={() => { if (key === "tiles3d" && !layers.tiles3d) useProjectStore.getState().setLayers({ terrain: true }); toggleLayer(key); }} /></label>)}</div>
-          <a href="/settings/api-keys" className={styles.link}>Manage world data connection</a>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([["ENGINEERING", "Engineering", Activity], ["REALISTIC", "Realistic", Globe2]] as const).map(([value, title, Icon]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={preferences.preset === value}
+                onClick={() => selectPreset(value)}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors",
+                  preferences.preset === value
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border bg-white text-foreground hover:bg-muted/50",
+                )}
+              >
+                <Icon className="size-3.5 shrink-0" />
+                <span>{title}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Map layers</p>
+            {([['terrain', 'Terrain elevation'], ['tiles3d', 'Global 3D buildings']] as const).map(([key, label]) => {
+              const statusText = key === 'terrain'
+                ? (!layers.terrain ? 'Off' : terrainAvailable ? 'Loaded' : 'Loading')
+                : (!layers.tiles3d ? 'Off' : !layers.terrain ? 'No terrain' : buildingsAvailable ? 'Loaded' : 'Loading');
+              return (
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px]" key={key}>
+                  <span className="font-medium text-foreground">{label}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-[10px] text-muted-foreground">{statusText}</span>
+                    <input
+                      type="checkbox"
+                      aria-label={label}
+                      checked={layers[key]}
+                      onChange={() => { if (key === "tiles3d" && !layers.tiles3d) useProjectStore.getState().setLayers({ terrain: true }); toggleLayer(key); }}
+                      className="accent-primary"
+                    />
+                  </span>
+                </label>
+              );
+            })}
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px]">
+              <span className="font-medium text-foreground">Excavate site boundary</span>
+              <span className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">{!hasBoundary ? 'No boundary' : excavateSiteBoundary ? 'Active' : 'Off'}</span>
+                <input type="checkbox" aria-label="Excavate site boundary" disabled={!hasBoundary} checked={excavateSiteBoundary && hasBoundary} onChange={toggleExcavateSiteBoundary} className="accent-primary" />
+              </span>
+            </label>
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Terrain analysis</p>
+            <div className="grid grid-cols-4 gap-1">
+              {([["none", "Off"], ["contours", "Contours"], ["slope", "Slope"], ["aspect", "Aspect"]] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={terrainAnalysisMode === mode}
+                  onClick={() => {
+                    if (mode !== "none" && !layers.terrain) useProjectStore.getState().setLayers({ terrain: true });
+                    setTerrainAnalysisMode(mode);
+                  }}
+                  className={cn(
+                    "rounded-lg border px-1.5 py-1 text-[10px] font-medium transition-colors",
+                    terrainAnalysisMode === mode ? "border-primary bg-primary/15 text-primary" : "border-border bg-white text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {terrainAnalysisMode === "contours" && (
+              <div className="flex items-center gap-1">
+                {([1, 5, 10] as const).map((spacing) => (
+                  <button
+                    key={spacing}
+                    type="button"
+                    aria-pressed={contourSpacingM === spacing}
+                    onClick={() => setContourSpacing(spacing)}
+                    className={cn(
+                      "flex-1 rounded-lg border px-2 py-0.5 text-[10px] font-medium transition-colors",
+                      contourSpacingM === spacing ? "border-primary bg-primary/15 text-primary" : "border-border bg-white text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {spacing} m
+                  </button>
+                ))}
+              </div>
+            )}
+            {terrainAnalysisMode === "slope" && (
+              <div className="flex items-center gap-2 text-[9px] text-muted-foreground">
+                <span>0° Flat</span>
+                <div className="h-1.5 flex-1 rounded-full bg-gradient-to-r from-[#10b981] via-[#f59e0b] to-[#ef4444]" />
+                <span>45°+ Steep</span>
+              </div>
+            )}
+            {terrainAnalysisMode === "aspect" && (
+              <div className="flex items-center justify-between text-[9px] text-muted-foreground">
+                <span className="flex items-center gap-1"><span className="inline-block size-2 rounded-full bg-[#3b82f6]" />N</span>
+                <span className="flex items-center gap-1"><span className="inline-block size-2 rounded-full bg-[#10b981]" />E</span>
+                <span className="flex items-center gap-1"><span className="inline-block size-2 rounded-full bg-[#f59e0b]" />S</span>
+                <span className="flex items-center gap-1"><span className="inline-block size-2 rounded-full bg-[#8b5cf6]" />W</span>
+              </div>
+            )}
+          </div>
         </>}
+
         {tab === "Sun" && <>
-          <div className={styles.hero}><div className="mb-3 flex justify-between"><p className={styles.eyebrow}>Solar position</p><span className={`${styles.badge} ${styles.good}`}>{!readout ? "Calculating" : readout.elevation > 0 ? "Daylight" : "Below horizon"}</span></div><div className={styles.metrics}><div><strong>{readout ? `${readout.elevation.toFixed(1)}°` : "—"}</strong><span className={styles.muted}>Elevation</span></div><div><strong>{readout ? `${readout.azimuth.toFixed(1)}°` : "—"}</strong><span className={styles.muted}>Azimuth · from north</span></div></div><p className={`mt-3 ${styles.muted}`}>{readout?.local ?? "Calculating sun position…"}</p></div>
-          {preferences.shadows === "OFF" && <button className={styles.button} onClick={() => selectPreset("SUN_STUDY")}>Enable sun lighting & shadows</button>}
-          <label className={styles.field}>Local date & time<input aria-label="Sun local date and time" type="datetime-local" className={styles.input} value={displayTime} onChange={(e) => setTime(e.target.value)} /></label>
-          <label className={styles.field}>UTC reference time<input aria-label="Sun UTC time" type="text" readOnly className={styles.input} value={playing && readout ? readout.utc : preferences.utc} /></label>
-          <label className={styles.field}><span className="flex justify-between"><span>Time of day</span><span>{displayTime.slice(11)}</span></span><input aria-label="Sun time of day" type="range" min={0} max={1439} value={minute} onChange={(e) => { const n = Number(e.target.value); setTime(`${displayTime.slice(0, 10)}T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`); }} className="w-full accent-primary" /><span className={`flex justify-between ${styles.muted}`}><span>00:00</span><span>12:00</span><span>23:59</span></span></label>
-          <div className="flex gap-2"><button className={styles.primary} onClick={() => { if (playing) { change("utc", Cesium.JulianDate.toIso8601(viewer.clock.currentTime)); setPlaying(false); } else { selectPreset("SUN_STUDY"); setPlaying(true); } }}>{playing ? <Pause size={14} /> : <Play size={14} />}{playing ? "Pause" : "Play day"}</button><button className={styles.button} onClick={() => { change("utc", new Date().toISOString()); setPlaying(false); }}><RotateCcw size={13} />Now</button><select aria-label="Sun playback speed" className={`${styles.input} flex-1`} value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>{[1, 60, 600, 3600].map((s) => <option key={s} value={s}>{s}× speed</option>)}</select></div>
-          <label className={styles.field}>Timezone<input aria-label="Sun timezone" className={styles.input} value={zoneDraft} onChange={(e) => setZoneDraft(e.target.value)} onBlur={() => { try { new Intl.DateTimeFormat("en", { timeZone: zoneDraft }); change("timeZone", zoneDraft); setError(null); } catch { setError("Enter a timezone such as Asia/Kolkata or Europe/London."); } }} /></label>
+          <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2.5 font-mono text-xs">
+                <span><span className="text-[10px] font-sans text-muted-foreground">Elev </span><strong className="text-foreground">{readout ? `${readout.elevation.toFixed(1)}°` : "—"}</strong></span>
+                <span><span className="text-[10px] font-sans text-muted-foreground">Az </span><strong className="text-foreground">{readout ? `${readout.azimuth.toFixed(1)}°` : "—"}</strong></span>
+              </div>
+              <span className={cn(
+                "rounded-full px-1.5 py-0.5 text-[9px] font-semibold",
+                !readout
+                  ? "bg-muted text-muted-foreground"
+                  : readout.elevation > 0
+                    ? "bg-emerald-500/15 text-emerald-700"
+                    : "bg-slate-500/15 text-slate-600",
+              )}>
+                {!readout ? "…" : readout.elevation > 0 ? "Daylight" : "Below horizon"}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] text-muted-foreground">{readout?.local ?? "Calculating sun position…"}</div>
+          </div>
+
+          {preferences.shadows === "OFF" ? (
+            <button
+              type="button"
+              onClick={() => selectPreset("SUN_STUDY")}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
+            >
+              <Sun className="size-3.5" />
+              <span>Enable sun lighting &amp; shadows</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                selectPreset("ENGINEERING");
+                setTab("Sun");
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <Sun className="size-3 text-primary" />
+              <span>Sun shadows: On · Turn off</span>
+            </button>
+          )}
+
+          <div className="grid grid-cols-4 gap-1">
+            {([["06:30", "Dawn"], ["09:00", "9 AM"], ["12:00", "Noon"], ["17:00", "Golden"]] as const).map(([hhmm, label]) => (
+              <button
+                key={hhmm}
+                type="button"
+                onClick={() => setTime(`${displayTime.slice(0, 10)}T${hhmm}`)}
+                className={cn(
+                  "rounded-lg border px-1.5 py-1 text-[10px] font-medium transition-colors",
+                  displayTime.slice(11, 16) === hhmm
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-white text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <label className="block space-y-0.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-foreground">Time of day</span>
+              <span className="font-mono font-semibold text-primary">{displayTime.slice(11)}</span>
+            </div>
+            <input
+              aria-label="Sun time of day"
+              type="range"
+              min={0}
+              max={1439}
+              value={minute}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                setTime(`${displayTime.slice(0, 10)}T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`);
+              }}
+              className="h-1.5 w-full cursor-pointer accent-primary"
+            />
+            <div className="flex justify-between text-[9px] text-muted-foreground">
+              <span>00:00</span>
+              <span>12:00</span>
+              <span>23:59</span>
+            </div>
+          </label>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (playing) {
+                  change("utc", Cesium.JulianDate.toIso8601(viewer.clock.currentTime));
+                  setPlaying(false);
+                } else {
+                  selectPreset("SUN_STUDY");
+                  setPlaying(true);
+                }
+              }}
+              className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              {playing ? <Pause className="size-3" /> : <Play className="size-3" />}
+              <span>{playing ? "Pause" : "Play day"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { change("utc", new Date().toISOString()); setPlaying(false); }}
+              className="flex h-7 items-center gap-1 rounded-lg border border-border bg-white px-2.5 text-[11px] font-medium text-foreground hover:bg-muted"
+            >
+              <RotateCcw className="size-3" />
+              <span>Now</span>
+            </button>
+            <select
+              aria-label="Sun playback speed"
+              className="h-7 rounded-lg border border-border bg-white px-2 py-0 text-[11px] leading-none font-medium text-foreground"
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+            >
+              {[1, 60, 600, 3600].map((s) => <option key={s} value={s}>{s}×</option>)}
+            </select>
+          </div>
+
+          <details className="rounded-lg border border-border bg-muted/20 px-2.5 py-1">
+            <summary className="cursor-pointer list-none text-[10px] font-medium text-muted-foreground hover:text-foreground">
+              Date &amp; timezone ({preferences.timeZone})
+            </summary>
+            <div className="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
+              <label className="block space-y-0.5">
+                <span className="text-[10px] text-muted-foreground">Local date &amp; time</span>
+                <input
+                  aria-label="Sun local date and time"
+                  type="datetime-local"
+                  className="w-full rounded-lg border border-border bg-white px-2 py-1 text-[11px] text-foreground"
+                  value={displayTime}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              </label>
+              <label className="block space-y-0.5">
+                <span className="text-[10px] text-muted-foreground">Timezone</span>
+                <input
+                  aria-label="Sun timezone"
+                  className="w-full rounded-lg border border-border bg-white px-2 py-1 text-[11px] text-foreground"
+                  value={zoneDraft}
+                  onChange={(e) => setZoneDraft(e.target.value)}
+                  onBlur={() => {
+                    try {
+                      new Intl.DateTimeFormat("en", { timeZone: zoneDraft });
+                      change("timeZone", zoneDraft);
+                      setError(null);
+                    } catch {
+                      setError("Enter a timezone such as Asia/Kolkata or Europe/London.");
+                    }
+                  }}
+                />
+              </label>
+              <label className="block space-y-0.5">
+                <span className="text-[10px] text-muted-foreground">UTC reference time</span>
+                <input
+                  aria-label="Sun UTC time"
+                  type="text"
+                  readOnly
+                  className="w-full rounded-lg border border-border bg-muted/40 px-2 py-1 font-mono text-[10px] text-muted-foreground"
+                  value={playing && readout ? readout.utc : preferences.utc}
+                />
+              </label>
+            </div>
+          </details>
+        </>}
+
+        {tab === "Tools" && <>
+          <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Engineering tools</p>
+              <a href="/settings/api-keys" className="text-[10px] font-medium text-primary hover:underline">World data</a>
+            </div>
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px]">
+              <span className="font-medium text-foreground">Alignment elevation profile</span>
+              <span className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">{hasAlignment ? (showElevationProfile ? "On" : "Off") : "No alignment"}</span>
+                <input type="checkbox" aria-label="Alignment elevation profile" disabled={!hasAlignment} checked={showElevationProfile && hasAlignment} onChange={toggleElevationProfile} className="accent-primary" />
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px]">
+              <span className="font-medium text-foreground">Flood / water level</span>
+              <span className="flex items-center gap-2">
+                <span className="text-[10px] text-muted-foreground">{waterLevelEnabled ? `${waterLevelM.toFixed(1)} m` : "Off"}</span>
+                <input type="checkbox" aria-label="Flood water level" checked={waterLevelEnabled} onChange={toggleWaterLevel} className="accent-primary" />
+              </span>
+            </label>
+            {waterLevelEnabled && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <input
+                  type="range"
+                  min={-10}
+                  max={2000}
+                  step={0.5}
+                  aria-label="Water level slider"
+                  value={waterLevelM}
+                  onChange={(e) => setWaterLevelM(Number(e.target.value))}
+                  className="min-w-0 flex-1 accent-primary"
+                />
+                <input
+                  type="number"
+                  step={0.5}
+                  aria-label="Water level meters"
+                  value={waterLevelM}
+                  onChange={(e) => setWaterLevelM(Number(e.target.value) || 0)}
+                  className="w-16 rounded-lg border border-border bg-background px-1.5 py-0.5 text-[11px]"
+                />
+              </div>
+            )}
+            {cutFill && targetPadElevationM !== null && (
+              <div className="space-y-1.5 border-t border-border/60 pt-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">Cut &amp; Fill · Pad (m)</span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    aria-label="Target pad elevation"
+                    value={targetPadElevationM}
+                    onChange={(e) => setTargetPadElevationM(Number(e.target.value))}
+                    className="w-20 rounded-lg border border-border bg-background px-1.5 py-0.5 text-[11px]"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-1 text-[10px]">
+                  <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Cut</span><strong className="block font-data">{Math.round(cutFill.cutM3).toLocaleString()} m³</strong></div>
+                  <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Fill</span><strong className="block font-data">{Math.round(cutFill.fillM3).toLocaleString()} m³</strong></div>
+                  <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Net</span><strong className="block font-data">{Math.round(cutFill.netM3).toLocaleString()} m³</strong></div>
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px]">
+              <label className="cursor-pointer font-medium text-primary hover:underline">
+                Import Survey CSV
+                <input
+                  type="file"
+                  accept=".csv,.txt"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void file.text().then((txt) => {
+                      setSurveyBenchmarks(parseSurveyCsv(txt));
+                    });
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {surveyBenchmarks.length > 0 && (
+                <button type="button" onClick={() => setSurveyBenchmarks([])} className="text-[10px] text-muted-foreground hover:text-foreground">
+                  Clear {surveyBenchmarks.length} pts
+                </button>
+              )}
+            </div>
+          </div>
         </>}
       </div>
-    </section>, panelContainer ?? document.body)}
+    </section>, dockCardSlot ?? panelContainer ?? document.body)}
   </WorkspaceMapControl>;
 }
 

@@ -1,4 +1,5 @@
 import { authRequired, getAuthToken } from "@/lib/api";
+import { firebaseSignedIn } from "@/lib/firebase-auth";
 
 /** Accept only same-origin absolute paths after authentication. */
 export function safeAuthReturnPath(value: string | null): string {
@@ -26,8 +27,11 @@ export function redirectDemoGuestToRegistration(next: string): boolean {
   return true;
 }
 
-/** Entry path for protected app areas — login when JWT is required. */
+/** Entry path for protected app areas — login when JWT is required and user is signed out. */
 export function appEntryPath(next = "/dashboard"): string {
+  if (typeof window !== "undefined" && (Boolean(getAuthToken()) || firebaseSignedIn())) {
+    return next;
+  }
   return authRequired() ? loginPath(next) : next;
 }
 

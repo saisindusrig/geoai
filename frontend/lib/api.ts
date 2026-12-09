@@ -35,7 +35,7 @@ export function authRequired(): boolean {
 function handleUnauthorized() {
   if (typeof window === "undefined" || !authRequired()) return;
   clearAuthToken();
-  if (!window.location.pathname.startsWith("/login")) {
+  if (window.location.pathname !== "/" && !window.location.pathname.startsWith("/login")) {
     const destination = new URL(`/login?next=${encodeURIComponent(window.location.pathname)}`, window.location.origin);
     window.location.assign(destination.href);
   }
@@ -294,6 +294,82 @@ export async function uploadDrawingReference<T>(projectId:number,file:File,field
   const form=new FormData();form.append('file',file);
   for(const [key,value] of Object.entries(fields))form.append(key,value);
   return uploadForm<T>(`/api/projects/${projectId}/engineering/study/drawings/import`, form);
+}
+
+export interface SurveyDemData {
+  filename: string;
+  source_format: string;
+  uploaded_at: string;
+  bounds: { south: number; west: number; north: number; east: number };
+  rows: number;
+  cols: number;
+  min_elevation_m: number;
+  max_elevation_m: number;
+  grid: Array<Array<number | null>>;
+}
+
+export async function uploadSurveyDem(projectId: number, file: File): Promise<SurveyDemData> {
+  const form = new FormData();
+  form.append("file", file);
+  return uploadForm<SurveyDemData>(`/api/projects/${projectId}/survey-dem`, form);
+}
+
+export async function getSurveyDem(projectId: number): Promise<{ available: boolean; dem: SurveyDemData | null }> {
+  return api.get<{ available: boolean; dem: SurveyDemData | null }>(`/api/projects/${projectId}/survey-dem`);
+}
+
+export async function deleteSurveyDem(projectId: number): Promise<{ deleted: boolean }> {
+  return api.delete<{ deleted: boolean }>(`/api/projects/${projectId}/survey-dem`);
+}
+
+export interface IfcElementMeta {
+  id: number;
+  nodeName: string;
+  ifcType: string;
+  name: string;
+  globalId: string;
+  properties: Record<string, string | number | boolean>;
+}
+
+export interface IfcImportResult {
+  filename: string;
+  element_count: number;
+  elements: IfcElementMeta[];
+  glb_data_url: string;
+}
+
+export async function importProjectIfc(projectId: number, file: File): Promise<IfcImportResult> {
+  const form = new FormData();
+  form.append("file", file);
+  return uploadForm<IfcImportResult>(`/api/projects/${projectId}/import-ifc`, form);
+}
+
+export interface SpatialHazardProperties {
+  hazard_type: "waterway_catchment" | "steep_slope" | "corridor_clash" | "building_setback";
+  severity: "critical" | "warning" | "info";
+  title: string;
+  station_or_area: string;
+  rule_or_threshold: string;
+  mitigation: string;
+}
+
+export interface SpatialHazardsCollection {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature";
+    geometry: Record<string, unknown>;
+    properties: SpatialHazardProperties;
+  }>;
+  summary: Record<string, number>;
+}
+
+export async function fetchSpatialHazards(
+  projectId: number,
+  waterwayBufferM = 30,
+): Promise<SpatialHazardsCollection> {
+  return api.get<SpatialHazardsCollection>(
+    `/api/projects/${projectId}/spatial-hazards?waterway_buffer_m=${waterwayBufferM}`,
+  );
 }
 
 /** Shared multipart transport keeps authentication and error recovery consistent. */

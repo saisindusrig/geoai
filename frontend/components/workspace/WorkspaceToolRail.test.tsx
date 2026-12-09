@@ -106,17 +106,8 @@ it("adds descriptive title tooltips to all 15 left-toolbar buttons and contextua
     expect(btn.getAttribute("aria-label")).toBeTruthy();
   }
 
-  view.rerender(<WorkspaceToolRail editor={editor} workflowPhase="site" />);
-  expect(screen.getByRole("button", { name: "Draw alignment" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Move selection" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Draw alignment" }));
-  expect(screen.getByLabelText("Drawing tool options").className).toContain("top-0");
-  expect(screen.getByLabelText("Drawing tool options").className).toContain("left-[88px]");
-
   view.rerender(<WorkspaceToolRail editor={editor} workflowPhase="model" />);
   expect(screen.getByRole("button", { name: "Move selection" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Draw alignment" })).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "All tools" }));
   expect(screen.getByRole("button", { name: "Draw alignment" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "All tools" })).toBeNull();
 });

@@ -8,10 +8,8 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronRight,
   Building2,
-  Box,
   Download,
   Plus,
-  Save,
   Search,
   Settings,
 } from "lucide-react";
@@ -20,7 +18,6 @@ import { useRequireAuth } from "@/components/auth/RequireAuth";
 import BrandWordmark from "@/components/landing/BrandWordmark";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
-import DisclaimerBanner from "@/components/DisclaimerBanner";
 import PageTransition from "@/components/motion/PageTransition";
 import { ProjectHeaderContent } from "@/components/layout/ProjectHeader";
 import { useDemoProjectId } from "@/lib/useDemoProjectId";
@@ -35,7 +32,6 @@ import { cn } from "@/lib/utils";
 import { type MapTool, useProjectStore } from "@/stores/projectStore";
 import { getAuthToken } from "@/lib/api";
 import { loginPath, registrationPath } from "@/lib/auth-routes";
-import { LOCAL_SANDBOX_PATH } from "@/lib/local-sandbox";
 
 function NavLink({
   href,
@@ -222,12 +218,6 @@ export function LegacySidebarContent({
           />
         </CollapsibleSection>
       </nav>
-
-      <div className="border-t border-border p-3 shrink-0">
-        <p className="text-center text-[10px] text-muted-foreground leading-relaxed">
-          Preliminary planning only
-        </p>
-      </div>
     </>
   );
 }
@@ -261,11 +251,7 @@ export default function DashboardShell({
     clientReady &&
     new URLSearchParams(window.location.search).get("demo") === "1";
   const isGuestDemo = isDemoWorkspace && !getAuthToken();
-  const isLocalSandbox =
-    !!pathname &&
-    /^\/projects\/\d+\/workspace$/.test(pathname) &&
-    clientReady &&
-    new URLSearchParams(window.location.search).get("local") === "1";
+  const isWorkspaceRoute = Boolean(pathname && /^\/projects\/\d+\/workspace$/.test(pathname));
   const returnPath =
     clientReady && typeof window !== "undefined"
       ? `${pathname ?? "/"}${window.location.search}`
@@ -296,27 +282,50 @@ export default function DashboardShell({
     <DesktopWorkspaceGate key={pathname} required={requiresDesktopWorkspace(pathname)} projectId={projectId} projectName={project?.id === projectId ? project.name : undefined} returnPath={returnPath}>
     <div className={cn("app-canvas responsive-page flex h-screen min-w-0 overflow-hidden bg-background", requiresDesktopWorkspace(pathname) && "min-w-[1280px]")}>
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
-        {!workspaceFullscreen && !isDashboard && (
-          <header className={cn("app-header sticky top-0 z-30 flex min-h-12 items-center gap-3 border-b border-border px-4 py-1.5", pathname?.endsWith("/workspace") && "h-12 shrink-0")}>
-            {inProject && (
-              <Link href="/" aria-label="StruvoCivil home" className="mr-1 shrink-0 border-r border-border pr-4">
-                <BrandWordmark size="sm" />
-              </Link>
-            )}
-            {project && inProject ? (
-              <ProjectHeaderContent
-                project={project}
-                subtitle={projectPageSubtitle(pathname) ?? undefined}
-                compact
-                hideSubtitle={pathname?.endsWith("/workspace")}
-              />
-            ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : (
-              <div className="min-w-0">
-                <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" /></Link>
-                <p className="hidden truncate text-[10px] text-muted-foreground sm:block">
-                  AI-powered, site-aware construction concept visualization
-                </p>
-              </div>
+        {!isDashboard && (
+          <header className={cn("app-header sticky top-0 z-[150] flex min-h-12 items-center gap-3 border-b border-border px-4 py-1.5", isWorkspaceRoute && "h-12 shrink-0 !py-0 px-3 gap-2", workspaceFullscreen && "hidden")}>
+            {isWorkspaceRoute ? (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <div id="workspace-header-menu-slot" className="hidden items-center lg:flex border-r border-border pr-2" />
+                  {project && inProject ? (
+                    <ProjectHeaderContent
+                      project={project}
+                      subtitle={projectPageSubtitle(pathname) ?? undefined}
+                      compact
+                      hideSubtitle
+                    />
+                  ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : null}
+                </div>
+                {inProject && (
+                  <Link href="/" aria-label="StruvoCivil home" className="shrink-0 px-2">
+                    <BrandWordmark size="sm" />
+                  </Link>
+                )}
+              </>
+            ) : (
+              <>
+                {inProject && (
+                  <Link href="/" aria-label="StruvoCivil home" className="mr-2 shrink-0 border-r border-border pr-3">
+                    <BrandWordmark size="sm" />
+                  </Link>
+                )}
+                {project && inProject ? (
+                  <ProjectHeaderContent
+                    project={project}
+                    subtitle={projectPageSubtitle(pathname) ?? undefined}
+                    compact
+                    hideSubtitle={pathname?.endsWith("/workspace")}
+                  />
+                ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : (
+                  <div className="min-w-0">
+                    <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" /></Link>
+                    <p className="hidden truncate text-[10px] text-muted-foreground sm:block">
+                      AI-powered, site-aware construction concept visualization
+                    </p>
+                  </div>
+                )}
+              </>
             )}
 
             {isDashboard && (
@@ -338,11 +347,15 @@ export default function DashboardShell({
               </label>
             )}
 
-            <div className={cn("ml-auto flex shrink-0 items-center gap-2", pathname?.endsWith("/workspace") && "w-[604px] justify-end")}>
-              {projectId && pathname?.endsWith("/workspace") && !isLocalSandbox && <Link href={LOCAL_SANDBOX_PATH} className="flex h-8 items-center gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 text-[11px] font-semibold text-primary transition hover:bg-primary/15"><Box className="size-3.5" />3D Sandbox editor</Link>}
-              <Link href="/dashboard" className="mr-2 inline-flex items-center border-r border-border pr-4 text-xs font-medium text-muted-foreground hover:text-primary">
-                ← Projects
-              </Link>
+            <div className={cn("ml-auto flex shrink-0 items-center gap-2", isWorkspaceRoute && "h-full min-w-0 flex-1 justify-end gap-2")}>
+              {isWorkspaceRoute && (
+                <div id="workspace-header-workflow-slot" className="hidden items-center gap-1 md:flex" />
+              )}
+              {!isWorkspaceRoute && (
+                <Link href="/dashboard" className="mr-1 inline-flex items-center border-r border-border pr-3 text-xs font-medium text-muted-foreground hover:text-primary">
+                  ← Projects
+                </Link>
+              )}
               {isGuestDemo ? (
                 <>
                   <Link href={loginPath(returnPath)}>
@@ -360,78 +373,48 @@ export default function DashboardShell({
                     </Button>
                   </Link>
                 </>
-              ) : isLocalSandbox ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 gap-1.5 text-xs"
-                    onClick={() =>
-                      window.dispatchEvent(
-                        new CustomEvent("geoai:save-project"),
-                      )
-                    }
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Save locally
-                  </Button>
-                  <Link href="/dashboard">
-                    <Button size="sm" variant="default" className="h-8 text-xs">
-                      Exit sandbox
-                    </Button>
-                  </Link>
-                </>
               ) : (
                 <>
-                  {project && projectId && (
+                  {!isWorkspaceRoute && project && projectId && (
                     <div className="flex items-center gap-1">
-                      {/^\/projects\/\d+\/(workspace|map)$/.test(pathname ?? "") && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 gap-1.5 px-2 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                          data-engineering-edit
-                          disabled={device !== "desktop"}
-                          title={device === "desktop" ? "Saves site boundary and alignment only. Save 3D component edits with Save model in the workspace." : "Site geometry editing requires desktop."}
-                          onClick={() =>
-                            window.dispatchEvent(
-                              new CustomEvent("geoai:save-project"),
-                            )
-                          }
-                        >
-                          <Save className="h-3.5 w-3.5" />
-                          Save site geometry
-                        </Button>
-                      )}
                       <Link
                         href={`/projects/${projectId}/report`}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                       >
                         <Download className="h-3.5 w-3.5" />
                         Export
                       </Link>
                     </div>
                   )}
-                  <Link href="/projects/new">
-                    <Button
-                      size="sm"
-                      variant="default"
-                      className="h-8 gap-1.5 text-xs"
+                  {isWorkspaceRoute ? (
+                    <div id="workspace-header-save-slot" className="flex items-center" />
+                  ) : (
+                    <Link href="/projects/new">
+                      <Button
+                        size="sm"
+                        variant="default"
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        New project
+                      </Button>
+                    </Link>
+                  )}
+                  {!pathname?.startsWith("/settings") && (
+                    <Link
+                      href="/settings"
+                      aria-label="Open settings"
+                      title="Settings"
+                      className={cn(
+                        "grid place-items-center text-muted-foreground transition hover:bg-surface-hover hover:text-foreground",
+                        isWorkspaceRoute
+                          ? "ml-1 h-full w-11 shrink-0 !rounded-none border-l border-border"
+                          : "size-8 rounded-lg",
+                      )}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      New project
-                    </Button>
-                  </Link>
-                  <Link
-                    href="/settings"
-                    aria-label="Open settings"
-                    title="Settings"
-                    className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-hover hover:text-foreground"
-                  >
-                    <Settings className="size-4" />
-                  </Link>
+                      <Settings className="size-4" />
+                    </Link>
+                  )}
                 </>
               )}
             </div>
@@ -444,15 +427,6 @@ export default function DashboardShell({
         >
           <PageTransition>{children}</PageTransition>
         </main>
-
-        {!pathname?.includes("/workspace") &&
-          !pathname?.includes("/map") &&
-          !pathname?.includes("/projects/new") &&
-          pathname !== "/dashboard" && (
-            <div className="border-t border-border bg-background-secondary px-4 py-2 pr-16 sm:pr-20">
-              <DisclaimerBanner compact />
-            </div>
-          )}
       </div>
     </div>
     </DesktopWorkspaceGate>

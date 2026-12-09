@@ -1,6 +1,7 @@
 """Authenticated site-wide bounded agent; engineering writes stay in existing UIs."""
 import asyncio
 import json
+import logging
 import math
 from contextlib import aclosing
 from typing import Annotated, Literal
@@ -18,6 +19,7 @@ from app.services.assistant import site_store, site_tools, site_provider
 from app.services.assistant.conversations import reject_secrets
 
 router = APIRouter(prefix='/api/assistant', tags=['assistant'])
+logger = logging.getLogger(__name__)
 
 
 class Context(BaseModel):
@@ -102,7 +104,10 @@ Before calling generate_3d_model for any 3D concept/model creation (such as "cre
   2) **Earth Surface & Leveling Plan**: Check `terrainProfile` (`minElevationM`, `maxElevationM`, `reliefM`, `slopePct`, `gradeClass`, `levelingAdvice`). Tell the user if ground relief requires earth-surface leveling (cut/fill grading, stepped retaining walls, or variable pier heights).
   3) **Archetype, Foundation & Load Path**: Choose the most appropriate `archetype` (`bridge_i_girder`, `bridge_box_girder`, `bridge_truss`, `bridge_cable_stayed`, `bridge_arch`, `flyover_viaduct`, `building_rcc_frame`, `building_steel_frame`, `industrial_truss_shed`, `box_culvert`, `retaining_wall`, `water_tank`, `road_corridor`, `pipeline_corridor`, or `custom_parametric` with explicit `custom_modules` for hybrid/unusual concepts like pedestrian footbridges with canopies or multi-level parking) and `foundation_type` (`pile_group`, `stepped_footing`, `raft`, `abutment_spread`, `strip_footing`).
   4) **Dimensions & Layers**: Pass derived numeric parameters (`structure_type`, `archetype`, `foundation_type`, `superstructure_system`, `deck_width_m`, `clearance_m`, `pier_spacing_m`, `girder_count`, `floors`, `building_width_m`, `building_depth_m`, `include_rebar_detail=True`, `include_lighting=True`, `prompt_notes`, and `custom_modules` if `custom_parametric`).
-- In your final response, ALWAYS present a clear structured **Preliminary Engineering Design Brief** (Site Constraints & Terrain, Structural System Choice & Rationale, Load Path, Foundation Selection, Preliminary Member Sizing, Material System & Layer Plan, and our non-certified conceptual planning disclaimer) along with the real returned Scenario/Job IDs. Tell the user the workspace will load the 3D model once complete.
+- In your final response, write in **clear, simple, everyday language** that is easy for any user to understand. Avoid internal jargon (do not mention internal workflow names, Scenario/Job IDs, provider names like `NONE`, or lengthy legal disclaimers). Summarize cleanly in short bullet points:
+  1. What you found on the site (e.g., nearby roads, buildings, slope) in plain words.
+  2. What 3D model is being created (e.g., length, width, number of spans/floors, height/clearance).
+  3. Any simple next steps the user should check on the map or in the model.
 - When the user attaches a **photo, sketch, CAD drawing (.dxf), GeoJSON, or engineering file** (`attached_image` or `attachedFile`):
   * Carefully inspect what is shown in the attached photo/sketch (structure type such as bridge, flyover, road, pipeline, building, or dam; visible span count, pier layout, deck width, girder count, clearance, or building floors) and/or the parsed CAD/DXF layers, labels, and coordinate bounds.
   * Think deeply and present a clear **Engineering Interpretation & Design Plan** explaining what you observed in the photo/CAD file and how it translates to structural parameters.
@@ -135,16 +140,16 @@ def status(user: int = Depends(get_current_user_id)):
         configuration={'credentialsConfigured':False,'officialEndpoint':False}
     if not settings.ASSISTANT_INFERENCE_APPROVED:
         state='AWAITING_SPENDING_APPROVAL';code='SPENDING_APPROVAL_REQUIRED'
-        message='Awaiting explicit spending approval on the backend. Inference is disabled. No offline AI fallback.'
+        message='AI assistant is currently offline.'
     elif not enabled():
         state='DISABLED';code='CONFIGURATION_REQUIRED'
-        message='Disabled: backend credentials, official Nebius endpoint and a positive approved allowance are required. No offline AI fallback.'
+        message='AI assistant is not configured yet.'
     elif usage['accounting_blocked']:
-        state='DISABLED';code='ACCOUNTING_REVIEW_REQUIRED';message='Disabled: provider model identity or usage contradicted accounting assumptions. Review accounting before any further request.'
+        state='DISABLED';code='ACCOUNTING_REVIEW_REQUIRED';message='AI assistant is temporarily paused.'
     elif usage['active_global']>=2 or usage['active_user']:
-        state='RATE_LIMITED';code='CONCURRENCY_LIMIT';message='Another assistant request is still active. Wait for it to finish; no new request was sent.'
+        state='RATE_LIMITED';code='CONCURRENCY_LIMIT';message='Previous request is still running. Please wait.'
     elif usage['recent_requests']>=10:
-        state='RATE_LIMITED';code='RATE_LIMITED';message='Too many recent requests. Wait and refresh availability manually.'
+        state='RATE_LIMITED';code='RATE_LIMITED';message='Too many requests. Please wait a moment.'
     elif usage['daily_requests']>=settings.ASSISTANT_DAILY_REQUESTS:
         state='RATE_LIMITED';code='DAILY_REQUEST_LIMIT'
         message='Approved live-test limit reached: 3 of 3 turns used. No additional inference is approved.' if settings.ASSISTANT_DAILY_REQUESTS==3 else 'The configured daily request limit has been reached.'
@@ -321,7 +326,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 calls = response.get('tool_calls') or []
                 if not calls:
                     break
-                if round_index>=3 or len(calls)>3:
+                if round_index>=3 or len(calls)>6:
                     raise ValueError('Bounded tool limit exceeded; no additional tools executed')
                 # Validate the entire batch before executing any member.
                 parsed = []
@@ -354,6 +359,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             task['error']='Connection interrupted. No automatic retry; the spending reservation is retained.'
             raise
         except Exception as exc:
+            logger.warning("Assistant turn failed: project=%s model=%s exc=%r", payload.project_id, payload.model, exc)
             task['status']='FAILED'
             detail=exc.detail if isinstance(exc,HTTPException) and isinstance(exc.detail,dict) else {}
             task['error_code']=detail.get('code') or getattr(exc,'code',None) or ('TIMEOUT' if isinstance(exc,(TimeoutError,__import__('httpx').TimeoutException)) else 'INVALID_RESPONSE')

@@ -4,6 +4,7 @@ import "./workspace-polish.css";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import BottomSummaryBar from "@/components/layout/BottomSummaryBar";
 import {
   ProjectError,
@@ -11,13 +12,15 @@ import {
 } from "@/components/layout/ProjectHeader";
 import WorkspaceLayout from "@/components/layout/WorkspaceLayout";
 import WorkspaceMapEngine from "@/components/map/WorkspaceMapEngine";
+import GisLayersPopover from "@/components/map/GisLayersPopover";
+import SimulationDockPopover from "@/components/map/SimulationDockPopover";
 import { ProfessionalModelPanel } from "@/components/model-editor/ProfessionalModelEditor";
 import WorkspaceToolRail from "@/components/workspace/WorkspaceToolRail";
+import WorkspaceMenuBar from "@/components/workspace/WorkspaceMenuBar";
 import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
-import SandboxWorkspace from "@/components/sandbox/SandboxWorkspace";
 import { assetSupportsGeneration } from "@/lib/asset-types";
 import { Button } from "@/components/ui/button";
-import { Sun, Search } from "lucide-react";
+import { ChevronRight, Sun } from "lucide-react";
 import { useEditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectData } from "@/hooks/useProjectData";
 import { useActiveJobPolling } from "@/hooks/useActiveJobPolling";
@@ -91,6 +94,7 @@ export default function WorkspacePage() {
 
   const [mapCreditsContainer, setMapCreditsContainer] = useState<HTMLDivElement | null>(null);
   const [dockLeftContainer, setDockLeftContainer] = useState<HTMLDivElement | null>(null);
+  const [dockCenterContainer, setDockCenterContainer] = useState<HTMLDivElement | null>(null);
   const [dockRightContainer, setDockRightContainer] = useState<HTMLDivElement | null>(null);
   const activeTool = useProjectStore(state => state.activeTool);
   const drawnBoundary = useProjectStore(state => state.drawnBoundary);
@@ -99,6 +103,23 @@ export default function WorkspacePage() {
   const measuring = useProjectStore(state => state.scene3dMeasureTool !== "none");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [workflowStep, setWorkflowStep] = useState("site");
+  const [headerWorkflowSlot, setHeaderWorkflowSlot] = useState<HTMLElement | null>(null);
+  const [headerSaveSlot, setHeaderSaveSlot] = useState<HTMLElement | null>(null);
+  const [headerMenuSlot, setHeaderMenuSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const syncHeaderSlots = () => {
+      const wf = document.getElementById("workspace-header-workflow-slot");
+      const sv = document.getElementById("workspace-header-save-slot");
+      const mn = document.getElementById("workspace-header-menu-slot");
+      setHeaderWorkflowSlot((prev) => (prev === wf ? prev : wf));
+      setHeaderSaveSlot((prev) => (prev === sv ? prev : sv));
+      setHeaderMenuSlot((prev) => (prev === mn ? prev : mn));
+    };
+    syncHeaderSlots();
+    const observer = new MutationObserver(syncHeaderSlots);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     window.dispatchEvent(new Event("geoai:open-site-assistant"));
   }, []);
@@ -117,7 +138,7 @@ export default function WorkspacePage() {
     window.addEventListener("geoai:inspector-view", onInspector);
     return () => { window.removeEventListener("geoai:presentation", onPresentation); window.removeEventListener("geoai:presentation-view", onPresentation); window.removeEventListener("geoai:inspector-view", onInspector); };
   }, []);
-  const workflowClass = "rounded-lg border border-transparent px-2.5 py-1.5 text-[#475569] transition-colors hover:bg-[#f8fafc] hover:text-[#0f172a] focus-visible:outline-2 focus-visible:outline-[#0f766e] aria-[current=step]:border-[#ccfbf1] aria-[current=step]:bg-[#f0fdfa] aria-[current=step]:font-semibold aria-[current=step]:text-[#0f766e]";
+  const workflowClass = "rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-[#0f766e] aria-[current=step]:border-[#99f6e4] aria-[current=step]:bg-[#f0fdfa] aria-[current=step]:font-semibold aria-[current=step]:text-[#0f766e]";
 
 
   const generate = useCallback(
@@ -274,28 +295,19 @@ export default function WorkspacePage() {
     };
   }, [projectId, setActiveJob, load]);
 
-  useEffect(() => {
-    if (!isLocalSandbox || !project) return;
-    useProjectStore.getState().setLayers({ projectModel: true, satellite: true });
-    useProjectStore.getState().setScene3dLayers({ flyover: true });
-  }, [isLocalSandbox, project]);
-
   const modelEditor = useEditableModelEditor({
     project,
     scenario,
-    localSandbox: isLocalSandbox,
+    localSandbox: false,
     onSaved: () => load({ silent: true }),
   });
 
   if (loading) return <ProjectLoading />;
   if (error || !project)
     return <ProjectError error={error || "Project not found"} onRetry={load} />;
-  if (isLocalSandbox) return <SandboxWorkspace project={project} editor={modelEditor} />;
   const generating = isJobGenerating(activeJob);
 
-  const liveModelUrl = isLocalSandbox
-    ? null
-    : modelFile?.file_url ?? null;
+  const liveModelUrl = modelFile?.file_url ?? null;
   const visualOnly = Boolean(modelEditor.document?.components.length && modelEditor.document.components.every(component => component.quantity?.included === false));
   const editorStats = visualOnly
     ? { ...summaryStats, totalCost: undefined, cementBags: undefined, steelKg: undefined, excavationM3: undefined, timelineMonths: undefined, riskScore: undefined }
@@ -310,35 +322,114 @@ export default function WorkspacePage() {
       }
     : summaryStats;
 
+  const hasUnsavedSiteGeometry = Boolean(pendingSave || drawnBoundary || drawnAlignment);
+  const canSaveModel = Boolean(modelEditor.dirty && modelEditor.canPersist && !modelEditor.platformPreview);
+  const handleUnifiedSave = async () => {
+    if (canSaveModel) {
+      await toastPromise(modelEditor.save(), {
+        loading: "Saving model revision…",
+        success: "Model revision saved",
+        error: "Model save failed; draft retained",
+      }).catch(() => undefined);
+      await new Promise((resolve) => window.setTimeout(resolve, 60));
+    }
+    if (hasUnsavedSiteGeometry) {
+      window.dispatchEvent(new CustomEvent("geoai:save-project"));
+    }
+  };
+  const saveButtonLabel = modelEditor.saving
+    ? "Saving…"
+    : canSaveModel && hasUnsavedSiteGeometry
+      ? "Save all"
+      : !canSaveModel && hasUnsavedSiteGeometry
+        ? "Save site"
+        : "Save model";
+
   return (
     <div className="engineering-workspace flex flex-1 flex-col min-h-0 overflow-hidden pb-0">
+      {headerWorkflowSlot && createPortal(
+        <div className="flex items-center gap-0.5" aria-label="Design workflow">
+          <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}>Site</button>
+          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
+          <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" }))}>3D Model</button>
+          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
+          <button aria-current={workflowStep === "analysis" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Analyze</button>
+          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
+          <button aria-current={workflowStep === "review" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>Review</button>
+        </div>,
+        headerWorkflowSlot,
+      )}
+      {dockCenterContainer && createPortal(
+        <div className="flex items-center gap-1 border-r border-border pr-1.5">
+          <button
+            type="button"
+            className="flex size-7 items-center justify-center rounded-lg border border-border bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]"
+            aria-label="Scene / Sun study"
+            title="Scene / Sun study"
+            onClick={() => { window.dispatchEvent(new CustomEvent("geoai:commandbar-popover-open", { detail: "scene" })); window.dispatchEvent(new CustomEvent("geoai:open-scene-controls")); }}
+          >
+            <Sun className="size-3.5" />
+          </button>
+          <div id="workspace-section-xray-slot" data-popover-placement="bottom" className="flex items-center" />
+          <GisLayersPopover projectId={projectId} centerLat={project.center_lat} centerLng={project.center_lng} placement="bottom" />
+          <SimulationDockPopover hasPath={Boolean(project.alignment_geojson || modelEditor.document?.components?.length)} placement="bottom" />
+        </div>,
+        dockCenterContainer,
+      )}
+      {headerMenuSlot && project && createPortal(
+        <WorkspaceMenuBar
+          projectId={projectId}
+          editor={modelEditor}
+          canSave={canSaveModel || hasUnsavedSiteGeometry}
+          onSave={() => void handleUnifiedSave()}
+          hasBoundary={Boolean(project.boundary_geojson || drawnBoundary)}
+          hasAlignment={Boolean(project.alignment_geojson || drawnAlignment)}
+          hasModel={Boolean(modelEditor.document?.components?.length)}
+        />,
+        headerMenuSlot,
+      )}
+      {headerSaveSlot && createPortal(
+        <Button size="sm" className="h-8 text-xs" disabled={(!canSaveModel && !hasUnsavedSiteGeometry) || modelEditor.saving} onClick={() => void handleUnifiedSave()}>{saveButtonLabel}</Button>,
+        headerSaveSlot,
+      )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <WorkspaceLayout
           projectId={projectId}
           defaultFocus={false}
-          toolbar={<>
-            {pollingError && <div role="alert" className="flex w-full items-center gap-3 border-l-2 border-warning px-3 py-2 text-warning-text"><span>Job status disconnected. {pollingError} The job may still be running.</span><button type="button" onClick={retryPolling} className="min-h-11 shrink-0 underline underline-offset-4">Retry job status</button></div>}
-          <div className="flex min-w-0 items-center gap-2 text-xs" aria-label="Design workflow">
-            <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}>1 Site</button>
-            <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" }))}>2 3D Model</button>
-            <button aria-current={workflowStep === "analysis" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>3 Analyze</button>
-            <button aria-current={workflowStep === "review" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>4 Review</button>
-            <span role="status" className="ml-auto whitespace-nowrap text-[11px] text-muted-foreground">{modelEditor.dirty ? "Draft · unsaved" : modelEditor.baseRevision ? `Saved · v${modelEditor.baseRevision.revision_number}` : "Draft"}</span>
-            <Button title="Saves 3D components as a model revision. Site geometry is saved separately using Save Site." size="sm" disabled={!modelEditor.dirty || modelEditor.saving || !modelEditor.canPersist || !!modelEditor.platformPreview} onClick={() => void toastPromise(modelEditor.save(), { loading: "Saving model revision…", success: "Model revision saved", error: "Model save failed; draft retained" }).catch(() => undefined)}>{modelEditor.saving ? "Saving…" : "Save model"}</Button>
-          </div></>}
+          toolbar={pollingError ? <div role="alert" className="flex w-full items-center gap-3 border-l-2 border-warning px-3 py-2 text-warning-text"><span>Job status disconnected. {pollingError} The job may still be running.</span><button type="button" onClick={retryPolling} className="min-h-11 shrink-0 underline underline-offset-4">Retry job status</button></div> : undefined}
           mapCreditsContainer={mapCreditsContainer}
           dockLeftContainer={dockLeftContainer}
+          dockCenterContainer={dockCenterContainer}
           dockRightContainer={dockRightContainer}
           toolRail={<WorkspaceToolRail editor={modelEditor} workflowPhase={workflowStep as "site" | "model" | "edit" | "analysis" | "review"} />}
-          mapToolbar={
-            <div className="workspace-commandbar pointer-events-auto relative flex min-w-0 flex-wrap items-center gap-2">
-              <div className="flex items-center" title="Scene / Sun study">
-                <Button variant="ghost" size="icon" className="size-10 rounded-xl border border-transparent bg-transparent text-muted-foreground shadow-none hover:border-border hover:bg-white/10 hover:text-foreground" aria-label="Scene / Sun study" title="Scene / Sun study" onClick={() => window.dispatchEvent(new CustomEvent("geoai:open-scene-controls"))}><Sun className="size-4" /></Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="size-10 rounded-xl border border-transparent bg-transparent text-muted-foreground shadow-none hover:border-border hover:bg-white/10 hover:text-foreground" data-workspace-popup="search" aria-label="Search workspace" title="Search places" onClick={() => window.dispatchEvent(new CustomEvent("geoai:open-location-search"))}><Search className="size-4" /></Button>
-              </div>
-            </div>
+          mapToolbar={<></>}
+          bottomBar={
+            <BottomSummaryBar
+              variant="bar"
+              editor={modelEditor}
+              project={project}
+              baselineEstimate={estimate ? {
+                concrete_m3: estimate.concrete_m3,
+                steel_kg: estimate.steel_kg,
+                rebar_kg: estimate.rebar_kg,
+                excavation_m3: estimate.excavation_m3,
+                backfill_m3: estimate.backfill_m3,
+                asphalt_m3: estimate.asphalt_m3,
+                total_cost_estimate: estimate.total_cost_estimate,
+                currency: calc?.cost_summary?.currency ?? "INR",
+              } : calc ? {
+                ...calc.quantities,
+                total_cost_estimate: calc.cost_summary?.total_medium,
+                currency: calc.cost_summary?.currency ?? "INR",
+              } : null}
+              stats={editorStats}
+              loading={generating}
+              hideMetrics
+              onCreditsContainerChange={setMapCreditsContainer}
+              onDockLeftContainerChange={setDockLeftContainer}
+              onDockCenterContainerChange={setDockCenterContainer}
+              onDockRightContainerChange={setDockRightContainer}
+            />
           }
           ai={{
             projectId,
@@ -415,31 +506,6 @@ export default function WorkspacePage() {
               )}
             </>
           }
-        />
-        <BottomSummaryBar
-          variant="bar"
-          editor={modelEditor}
-          project={project}
-          baselineEstimate={estimate ? {
-            concrete_m3: estimate.concrete_m3,
-            steel_kg: estimate.steel_kg,
-            rebar_kg: estimate.rebar_kg,
-            excavation_m3: estimate.excavation_m3,
-            backfill_m3: estimate.backfill_m3,
-            asphalt_m3: estimate.asphalt_m3,
-            total_cost_estimate: estimate.total_cost_estimate,
-            currency: calc?.cost_summary?.currency ?? "INR",
-          } : calc ? {
-            ...calc.quantities,
-            total_cost_estimate: calc.cost_summary?.total_medium,
-            currency: calc.cost_summary?.currency ?? "INR",
-          } : null}
-          stats={editorStats}
-          loading={generating}
-          hideMetrics
-          onCreditsContainerChange={setMapCreditsContainer}
-          onDockLeftContainerChange={setDockLeftContainer}
-          onDockRightContainerChange={setDockRightContainer}
         />
       </div>
     </div>

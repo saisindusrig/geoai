@@ -80,9 +80,12 @@ function glbFromFiles(
   fileType: "glb" | "glb-excavation",
 ): string | null {
   if (!files?.length) return null;
-  const match =
-    files.find((f) => f.file_type === fileType && (scenarioId == null || f.scenario_id === scenarioId)) ??
-    files.find((f) => f.file_type === fileType);
+  if (scenarioId != null) {
+    const exact = files.find((f) => f.file_type === fileType && f.scenario_id === scenarioId);
+    if (exact) return exact.file_url ?? null;
+    if (fileType === "glb-excavation") return null;
+  }
+  const match = files.find((f) => f.file_type === fileType);
   return match?.file_url ?? null;
 }
 

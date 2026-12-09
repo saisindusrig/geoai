@@ -1,7 +1,8 @@
+import json
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -322,3 +323,157 @@ def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int 
         site_store.delete_project_history(user_id, project_id)
     except Exception:
         pass
+
+
+@router.post("/{project_id}/survey-dem")
+async def upload_project_survey_dem(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    get_owned_project(project_id, db, user_id)
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "Empty survey DEM file")
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(413, "Survey DEM exceeds 50 MB limit")
+
+    filename = file.filename or "survey"
+    lower = filename.lower()
+    from app.services.geospatial.terrain import (
+        parse_csv_dem,
+        parse_geojson_dem,
+        parse_geotiff_dem,
+        save_project_dem,
+    )
+
+    try:
+        if lower.endswith((".tif", ".tiff")):
+            dem = parse_geotiff_dem(raw, filename=filename)
+        elif lower.endswith(".csv"):
+            dem = parse_csv_dem(raw.decode("utf-8-sig"), filename=filename)
+        elif lower.endswith((".geojson", ".json")):
+            dem = parse_geojson_dem(json.loads(raw.decode("utf-8-sig")), filename=filename)
+        else:
+            raise HTTPException(
+                400,
+                "Unsupported DEM format. Upload a GeoTIFF (.tif/.tiff), CSV (.csv), or GeoJSON (.geojson).",
+            )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(400, f"Could not parse survey DEM: {exc}") from exc
+
+    save_project_dem(project_id, dem)
+    return dem
+
+
+@router.get("/{project_id}/survey-dem")
+def get_project_survey_dem(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    get_owned_project(project_id, db, user_id)
+    from app.services.geospatial.terrain import load_project_dem
+
+    dem = load_project_dem(project_id)
+    if dem is None:
+        return {"available": False, "dem": None}
+    return {"available": True, "dem": dem}
+
+
+@router.delete("/{project_id}/survey-dem")
+def remove_project_survey_dem(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    get_owned_project(project_id, db, user_id)
+    from app.services.geospatial.terrain import delete_project_dem
+
+    deleted = delete_project_dem(project_id)
+    return {"deleted": deleted}
+
+
+@router.post("/{project_id}/import-ifc")
+async def import_project_ifc(
+    project_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    get_owned_project(project_id, db, user_id)
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "Empty IFC file")
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(413, "IFC file exceeds 50 MB limit")
+
+    filename = file.filename or "reference.ifc"
+    from app.services.exports.ifc_import import parse_ifc_to_glb
+
+    try:
+        return parse_ifc_to_glb(raw, filename=filename)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(400, f"Could not parse IFC file: {exc}") from exc
+
+
+@router.get("/{project_id}/spatial-hazards")
+async def get_project_spatial_hazards(
+    project_id: int,
+    waterway_buffer_m: float = 30.0,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    project = get_owned_project(project_id, db, user_id)
+    site_geojson = project.boundary_geojson or project.alignment_geojson
+    if site_geojson is None and project.center_lat is not None and project.center_lng is not None:
+        pad = 0.0012
+        lng, lat = float(project.center_lng), float(project.center_lat)
+        site_geojson = {
+            "type": "Polygon",
+            "coordinates": [[[lng - pad, lat - pad], [lng + pad, lat - pad], [lng + pad, lat + pad], [lng - pad, lat + pad], [lng - pad, lat - pad]]],
+        }
+    if site_geojson is None:
+        return {"type": "FeatureCollection", "features": [], "summary": {}}
+
+    from app.services.geospatial.osm_overpass import fetch_osm_features
+    from app.services.geospatial.spatial_analysis import bbox_with_buffer, build_spatial_hazards
+    from app.services.geospatial.terrain import load_project_dem
+
+    bbox = bbox_with_buffer(site_geojson)
+    osm_features: list[dict[str, Any]] = []
+    try:
+        osm_data = await fetch_osm_features(bbox)
+        osm_features = osm_data.get("features") or []
+    except Exception:
+        osm_features = []
+
+    dem = load_project_dem(project_id)
+    elev_grid = dem.get("grid") if dem else None
+    grid_bounds = (
+        (
+            float(dem["bounds"]["south"]),
+            float(dem["bounds"]["west"]),
+            float(dem["bounds"]["north"]),
+            float(dem["bounds"]["east"]),
+        )
+        if dem and dem.get("bounds")
+        else None
+    )
+
+    return build_spatial_hazards(
+        site_geojson=site_geojson,
+        context_features=osm_features,
+        elevation_grid=elev_grid,
+        grid_bounds=grid_bounds,
+        waterway_buffer_m=max(10.0, min(150.0, float(waterway_buffer_m))),
+        db=db,
+        use_postgis=IS_POSTGRES,
+    )

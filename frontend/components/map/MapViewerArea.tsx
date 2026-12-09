@@ -3,11 +3,11 @@ import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import DrawHud from "./DrawHud";
 import { boundaryError } from "@/lib/boundary-validation";
 import WorkspaceSearch from "@/components/map/WorkspaceSearch";
-import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
+import { createPortal } from "react-dom";
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Compass, Crosshair, Globe, LocateFixed, PanelLeft, ScanEye, SlidersHorizontal } from "lucide-react";
+import { Compass, Crosshair, Globe, LocateFixed, ScanEye, SlidersHorizontal } from "lucide-react";
 import SiteSuggestionsPanel from "@/components/map/SiteSuggestionsPanel";
 import MapToolbarExtended from "@/components/map/MapToolbarExtended";
 import Scene3DOverlay from "@/components/map/Scene3DOverlay";
@@ -23,6 +23,7 @@ import type { EditableModelDocument, GeoJSONFeature, GeoJSONGeometry, GeocodeRes
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { generateSiteSuggestions } from "@/lib/site-suggestions";
 import { useProjectStore } from "@/stores/projectStore";
+import { computeScaleBar, toUtm } from "@/lib/geo/utm";
 import { basemapFor3d, type MapBasemap } from "@/lib/map-imagery";
 import MapStyleToggle from "@/components/ui/map-style-toggle";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,6 @@ export default function MapViewerArea({
   const [satelliteBrightness, setSatelliteBrightness] = useState(100);
   const [overlayOpacity, setOverlayOpacity] = useState(85);
   const [terrainExaggeration, setTerrainExaggeration] = useState(1);
-  const { open: locationSearchOpen, close: closeLocationSearch, toggle: toggleLocationSearch } = useWorkspacePanel("search");
   const {
     setSiteSuggestions,
     layers,
@@ -95,8 +95,11 @@ export default function MapViewerArea({
     toggleUndergroundView,
     mapRef,
     mapCursor,
+    coordinateFormat,
+    toggleCoordinateFormat,
+    showElevationProfile,
   } = useProjectStore();
-  const { focusMode, toolsOpen, onOpenTools } = useWorkspaceMap();
+  const { focusMode, dockLeftContainer } = useWorkspaceMap();
 
   if (projectLocationKey !== locationSyncKey) {
     setLocationSyncKey(projectLocationKey);
@@ -165,10 +168,6 @@ export default function MapViewerArea({
       const { pendingSave, drawnBoundary, drawnAlignment } = useProjectStore.getState();
       const boundaryDraft = drawnBoundary ?? (pendingSave?.kind === "boundary" ? pendingSave.geometry : null);
       const alignmentDraft = drawnAlignment ?? (pendingSave?.kind === "alignment" ? pendingSave.geometry : null);
-      if ((boundaryDraft || alignmentDraft) && editor?.dirty) {
-        useProjectStore.setState({ drawingError: "Save the 3D model revision or undo its edits before saving site geometry. Both drafts are retained." });
-        return;
-      }
       try {
         if (boundaryDraft) {
           const error = boundaryError(boundaryDraft);
@@ -273,11 +272,6 @@ export default function MapViewerArea({
     useProjectStore.getState().setLayers({ satellite: mode === "satellite" });
   };
 
-  useEffect(() => {
-    const onLocationSearch = () => toggleLocationSearch();
-    window.addEventListener("geoai:open-location-search", onLocationSearch);
-    return () => { window.removeEventListener("geoai:open-location-search", onLocationSearch); };
-  }, [toggleLocationSearch]);
 
   const handleUseMapCenter = async () => {
     const viewport = mapRef?.getViewport?.();
@@ -455,8 +449,9 @@ export default function MapViewerArea({
         </div>
       )}
 
-      {!showToolbar && locationSearchOpen && (
-        <WorkspaceSearch onClose={closeLocationSearch} onNavigate={(lng, lat) => setMapCenterOverride([lng, lat])} />
+      {!showToolbar && dockLeftContainer && createPortal(
+        <WorkspaceSearch variant="dock" onClose={() => {}} onNavigate={(lng, lat) => setMapCenterOverride([lng, lat])} />,
+        dockLeftContainer,
       )}
 
       {showSuggestionsPanel && false && (
@@ -475,29 +470,44 @@ export default function MapViewerArea({
         </div>
       )}
 
-      {focusMode && !toolsOpen && (
-        <div className="absolute bottom-20 left-3 z-20 pointer-events-auto">
-          <Button
-            variant="default"
-            size="sm"
-            className="h-auto min-w-[2.75rem] flex-col gap-0.5 py-2 px-1.5 panel-glass border-primary/30 shadow-md"
-            title="Engineering Tools"
-            onClick={onOpenTools}
-            aria-label="Open Engineering Tools"
-          >
-            <PanelLeft className="h-4 w-4" />
-            <span className="text-[8px] font-semibold leading-none">Tools</span>
-          </Button>
-        </div>
-      )}
-
-      {false && <ElevationProfileChart project={project} />}
+      {showElevationProfile && <ElevationProfileChart project={project} />}
       {view === "3d" && <Scene3DOverlay />}
       <DrawHud onConfirmSave={() => window.dispatchEvent(new CustomEvent("geoai:save-project"))} />
 
-      <div style={{ left: 100, bottom: 12 }} className="workspace-coordinate-readout pointer-events-none absolute z-20 flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-[10px] text-foreground-secondary shadow-sm backdrop-blur-md">
-        <LocateFixed className="size-3 text-primary" />
-        <span className="font-data">{(mapCursor?.lngLat?.[1] ?? mapCenter[1]).toFixed(5)}° N · {(mapCursor?.lngLat?.[0] ?? mapCenter[0]).toFixed(5)}° E</span>
+      <div style={{ left: 10, bottom: 8 }} className="workspace-coordinate-readout absolute z-20 flex items-center gap-2.5 text-[11px] font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+        <button
+          type="button"
+          onClick={toggleCoordinateFormat}
+          title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
+          className="flex cursor-pointer items-center gap-1.5 rounded bg-black/35 px-1.5 py-0.5 backdrop-blur-xs transition-colors hover:bg-black/55"
+        >
+          <LocateFixed className="size-3.5 text-[#5eead4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
+          <span className="font-data tracking-tight">
+            {(() => {
+              const lat = mapCursor?.lngLat?.[1] ?? mapCenter[1];
+              const lng = mapCursor?.lngLat?.[0] ?? mapCenter[0];
+              if (coordinateFormat === "utm") {
+                const u = toUtm(lat, lng);
+                return `${u.zone}${u.hemisphere} ${Math.round(u.eastingM)} E · ${Math.round(u.northingM)} N`;
+              }
+              return `${lat.toFixed(5)}° N · ${lng.toFixed(5)}° E`;
+            })()}
+            {typeof mapCursor?.elevationM === "number" && Number.isFinite(mapCursor.elevationM) ? ` · Elev ${mapCursor.elevationM.toFixed(1)} m` : ""}
+          </span>
+        </button>
+        {(() => {
+          const scale = computeScaleBar(mapCursor?.metersPerPixel ?? 0);
+          if (!scale) return null;
+          return (
+            <div aria-label={`Map scale ${scale.label}`} className="pointer-events-none flex items-center gap-1.5">
+              <div
+                style={{ width: scale.widthPx }}
+                className="h-1.5 border-x-2 border-b-2 border-white/90 shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+              />
+              <span className="font-data text-[10px] tracking-tight text-white/95">{scale.label}</span>
+            </div>
+          );
+        })()}
       </div>
 
       <div

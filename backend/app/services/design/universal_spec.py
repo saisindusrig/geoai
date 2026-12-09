@@ -46,6 +46,9 @@ CustomModuleRole = Literal[
     "foundation_pad",
     "tank_shell",
     "culvert_cell",
+    "road_corridor",
+    "box_culvert",
+    "pipeline_corridor",
     "custom_box",
     "custom_cylinder",
 ]
@@ -70,6 +73,8 @@ class SpecDimensions(BaseModel):
     wall_thickness_m: float = Field(default=0.35, ge=0.1, le=4.0)
     pile_diameter_m: float = Field(default=1.0, ge=0.3, le=3.5)
     piles_per_cap: int = Field(default=4, ge=1, le=24)
+    site_bearing_deg: float = Field(default=0.0, ge=-360.0, le=360.0)
+    massing_style: Literal["rectangular", "podium_tower", "l_shape", "courtyard", "pavilion"] = "rectangular"
 
 
 class MaterialGradeSpec(BaseModel):
@@ -340,6 +345,18 @@ def default_custom_modules_for_prompt(prompt_notes: str, length_m: float, width_
                 material="concrete",
             ),
         ]
+    if sum(1 for k in ("road", "culvert", "retaining", "pipeline", "drain") if k in text) >= 2:
+        modules: list[CustomModuleSpec] = []
+        if "road" in text or "corridor" in text:
+            modules.append(CustomModuleSpec(module_id="civil-road", role="road_corridor", name="Curved asphalt road corridor", length_m=length_m, width_m=max(7.0, width_m), height_m=0.6, material="asphalt"))
+        if "culvert" in text:
+            modules.append(CustomModuleSpec(module_id="civil-culvert", role="box_culvert", name="Reinforced concrete box culvert crossing", length_m=min(40.0, length_m), width_m=max(4.0, min(12.0, width_m)), height_m=3.5, material="concrete"))
+        if "retaining" in text:
+            modules.append(CustomModuleSpec(module_id="civil-retaining", role="retaining_wall", name="Cantilever RC retaining wall", length_m=length_m, width_m=3.4, height_m=4.5, offset_y_m=max(5.5, width_m / 2 + 2.5), material="concrete"))
+        if "pipeline" in text or "drain" in text:
+            modules.append(CustomModuleSpec(module_id="civil-pipeline", role="pipeline_corridor", name="600mm stormwater drainage pipeline", length_m=length_m, width_m=1.4, height_m=2.2, offset_y_m=-max(4.5, width_m / 2 + 1.8), material="concrete"))
+        if modules:
+            return modules
     return [
         CustomModuleSpec(
             module_id="hybrid-primary-span",
