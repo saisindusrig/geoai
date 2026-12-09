@@ -3,11 +3,18 @@
 .env.*
 .env.local
 .env.*.local
+*.env.review
+local.env
+synthetic.env
+diagnostic.env
 frontend/.env.local
 *.pem
 *.key
+*.p12
+*.pfx
 *credentials*.json
 *service-account*.json
+*adminsdk*.json
 
 # python
 __pycache__/
