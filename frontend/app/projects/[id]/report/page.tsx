@@ -101,12 +101,34 @@ export default function ReportPage() {
   const timeline = calc?.timeline;
 
   return (
-    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-none px-4 sm:px-6 lg:px-8">
+    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-5xl">
       <ResultPageHeader
         title="Reports & Export Center"
-        subtitle="Download preliminary reports, BOQ, 3D/BIM models, and project data."
+        subtitle="Export engineering reports, BOQ spreadsheets, and 3D/BIM files."
         actions={
           <>
+            {!!scenarioSummaries?.length && (
+              <select
+                aria-label="Report source scenario"
+                className="h-9 rounded-lg border border-border bg-card px-3 py-1.5 leading-normal text-xs font-medium text-foreground focus:border-primary focus:outline-none"
+                value={scenario?.id ?? ""}
+                onChange={(event) => {
+                  const selected = scenarioSummaries.find((s) => s.scenario_id === Number(event.target.value));
+                  if (selected) {
+                    void selectScenario(selected).catch(() =>
+                      toast("Scenario could not be opened. Current report source retained.", { variant: "error" }),
+                    );
+                  }
+                }}
+              >
+                <option value="" disabled>Select scenario</option>
+                {scenarioSummaries.map((s) => (
+                  <option key={s.scenario_id} value={s.scenario_id}>
+                    {s.name} (ID {s.scenario_id})
+                  </option>
+                ))}
+              </select>
+            )}
             <Link
               href={`/projects/${projectId}/estimate`}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
@@ -125,34 +147,19 @@ export default function ReportPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-5">
-          <ProjectValidationPanel projectId={projectId} readOnly={!desktopEditing} />
-          <section aria-label="Export scope" className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground space-y-2 shadow-sm">
-            <p className="font-medium text-foreground">Project {project.id} · selected scenario {scenario?.id ?? "none"} <span className="font-normal text-muted-foreground">(viewing context only)</span></p>
-            {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground"><span>Report source scenario</span><select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 py-1.5 leading-normal text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
-            <p>The PDF control selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest. Unsaved edits and previews are excluded.</p>
-            <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
-          </section>
-        </div>
-
-        <div className="lg:col-span-7">
-          <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null}/>
-        </div>
-      </div>
+      <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null} />
 
       <section aria-label="Export downloads" className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">Engineering &amp; BIM Exports</h2>
-          <span className="text-xs text-muted-foreground">8 deliverables</span>
+          <h2 className="text-sm font-semibold text-foreground">Deliverables &amp; Model Files</h2>
+          <span className="text-xs text-muted-foreground">8 exports</span>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {EXPORTS.map(({ id, label, desc, icon, preview, fileType }) => (
+        {EXPORTS.map(({ id, label, desc, icon, fileType }) => (
           <ExportCard
             key={id}
             title={label}
             description={desc}
-            preview={preview}
             fileType={fileType}
             icon={icon}
             href={apiUrl(`/api/projects/${projectId}/exports/${id}`)}
@@ -380,6 +387,18 @@ export default function ReportPage() {
           />
         </GlassCard>
       )}
+
+      <details className="rounded-xl border border-border bg-card/60 px-4 py-3 text-xs text-muted-foreground">
+        <summary className="cursor-pointer font-medium text-foreground">
+          Readiness checks &amp; engineering scope disclaimer
+        </summary>
+        <div className="mt-3 space-y-3">
+          <ProjectValidationPanel projectId={projectId} readOnly={!desktopEditing} />
+          <p className="text-[11px] leading-relaxed">
+            Preliminary planning outputs only. Check units, inputs, assumptions, and source evidence in each exported file. Final structural drawings, quantities, and approvals must be verified by licensed engineers and survey data.
+          </p>
+        </div>
+      </details>
     </ProjectResultShell>
   );
 }

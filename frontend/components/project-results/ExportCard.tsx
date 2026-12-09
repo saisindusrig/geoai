@@ -51,11 +51,7 @@ export default function ExportCard({
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
             <div className="flex shrink-0 items-center gap-1.5">
               <StatusPill label={fileType} variant="muted" />
-              {available ? (
-                <StatusPill label="Available" variant="success" />
-              ) : (
-                <StatusPill label="Unavailable" variant="muted" />
-              )}
+              {!available && <StatusPill label="Unavailable" variant="muted" />}
             </div>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
