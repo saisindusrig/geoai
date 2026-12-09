@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, FileText } from "lucide-react";
 import { fetchBinary } from "@/lib/api";
 import { verifyReportResponse, type ReportIdentity } from "@/lib/report-export";
 
 export default function ProtectedPdfPreview({ path, identity }: { path: string; identity?: ReportIdentity }) {
   const [version, setVersion] = useState(0);
-  const [resource, setResource] = useState<{ path: string; url: string } | null>(null);
+  const [resource, setResource] = useState<{ path: string; url: string; sizeBytes: number } | null>(null);
   const [error, setError] = useState("");
   const identityKey = identity ? `${identity.projectId}:${identity.scenarioId}:${identity.revisionId}` : "";
   const stableIdentity = useMemo(() => identity, [identityKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -27,7 +27,7 @@ export default function ProtectedPdfPreview({ path, identity }: { path: string; 
         }
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
-        setResource({ path, url: objectUrl });
+        setResource({ path, url: objectUrl, sizeBytes: blob.size });
         setError("");
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "PDF preview unavailable.");
@@ -55,26 +55,47 @@ export default function ProtectedPdfPreview({ path, identity }: { path: string; 
   }
   if (!resource || resource.path !== path) {
     return (
-      <p role="status" className="flex h-[520px] items-center justify-center rounded-xl border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
+      <p role="status" className="flex h-28 items-center justify-center rounded-xl border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
         Preparing PDF preview…
       </p>
     );
   }
+  const sizeKb = Math.max(1, Math.round(resource.sizeBytes / 1024));
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs">
-        <span className="font-medium text-foreground">PDF Document Preview</span>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 p-4">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+          <FileText className="size-5" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <span>PDF Document Ready</span>
+            <CheckCircle2 className="size-3.5 text-success shrink-0" />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Verified %PDF- stream · {sizeKb.toLocaleString()} KB · {identity ? `Revision #${identity.revisionId}` : "Latest saved planning state"}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <a
           href={resource.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
-          Open in new tab
-          <ExternalLink className="h-3.5 w-3.5" />
+          <ExternalLink className="size-3.5" />
+          Open PDF in new tab
+        </a>
+        <a
+          href={resource.url}
+          download={identity ? `report-revision-${identity.revisionId}.pdf` : "project-report.pdf"}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+        >
+          <Download className="size-3.5" />
+          Save file
         </a>
       </div>
-      <iframe title="PDF preview" src={resource.url} className="h-[520px] w-full border-0 bg-white" />
     </div>
   );
 }

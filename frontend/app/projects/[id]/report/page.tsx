@@ -1,9 +1,12 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Box,
+  Calculator,
   Calendar,
   FileJson,
   FileSpreadsheet,
@@ -32,9 +35,9 @@ import { formatCurrency } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 
 const EXPORTS = [
-  { id: "csv", label: "Download Excel BOQ", desc: "Bill of quantities spreadsheet (CSV)", icon: FileSpreadsheet, preview: "Line items, rates, quantities", fileType: "CSV" },
-  { id: "json", label: "Download Project Data", desc: "Complete structured JSON export", icon: FileJson, preview: "Parameters, geometry, estimates", fileType: "JSON" },
-  { id: "geojson", label: "Download GeoJSON", desc: "Boundary, alignment & site layers", icon: FileJson, preview: "GIS-compatible site data", fileType: "GeoJSON" },
+  { id: "csv", label: "Excel BOQ", desc: "Bill of quantities spreadsheet (CSV)", icon: FileSpreadsheet, preview: "Line items, rates, quantities", fileType: "CSV" },
+  { id: "json", label: "Project Data", desc: "Complete structured JSON export", icon: FileJson, preview: "Parameters, geometry, estimates", fileType: "JSON" },
+  { id: "geojson", label: "Site GeoJSON", desc: "Boundary, alignment & site layers", icon: FileJson, preview: "GIS-compatible site data", fileType: "GeoJSON" },
 ] as const;
 
 export default function ReportPage() {
@@ -98,22 +101,52 @@ export default function ReportPage() {
   const timeline = calc?.timeline;
 
   return (
-    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-6xl">
+    <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-none px-4 sm:px-6 lg:px-8">
       <ResultPageHeader
         title="Reports & Export Center"
-        subtitle="Download preliminary reports, BOQ, models, and project data."
+        subtitle="Download preliminary reports, BOQ, 3D/BIM models, and project data."
+        actions={
+          <>
+            <Link
+              href={`/projects/${projectId}/estimate`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+            >
+              <Calculator className="size-3.5 text-primary" />
+              <span>BOQ &amp; Estimate</span>
+            </Link>
+            <Link
+              href={`/projects/${projectId}/workspace`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              <span>3D Workspace</span>
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </>
+        }
       />
 
-      <ProjectValidationPanel projectId={projectId} className="mb-1" readOnly={!desktopEditing} />
-      <section aria-label="Export scope" className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground space-y-2 shadow-sm">
-        <p className="font-medium text-foreground">Project {project.id} · selected scenario {scenario?.id ?? "none"} <span className="font-normal text-muted-foreground">(viewing context only)</span></p>
-        {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground"><span>Report source scenario</span><select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 py-1.5 leading-normal text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
-        <p>The PDF control below explicitly selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest and are not exact revision reports. Unsaved edits and previews are excluded.</p>
-        <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
-      </section>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-5">
+          <ProjectValidationPanel projectId={projectId} readOnly={!desktopEditing} />
+          <section aria-label="Export scope" className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground space-y-2 shadow-sm">
+            <p className="font-medium text-foreground">Project {project.id} · selected scenario {scenario?.id ?? "none"} <span className="font-normal text-muted-foreground">(viewing context only)</span></p>
+            {!!scenarioSummaries?.length&&<label className="flex flex-wrap items-center gap-2 font-medium text-foreground"><span>Report source scenario</span><select aria-label="Report source scenario" className="h-9 rounded-lg border border-border bg-card px-3 py-1.5 leading-normal text-xs font-normal text-foreground focus:border-primary focus:outline-none" value={scenario?.id??""} onChange={event=>{const selected=scenarioSummaries.find(s=>s.scenario_id===Number(event.target.value));if(selected)void selectScenario(selected).catch(()=>toast("Scenario could not be opened. Current report source retained.",{variant:"error"}));}}><option value="" disabled>Select a saved scenario</option>{scenarioSummaries.map(s=><option key={s.scenario_id} value={s.scenario_id}>{s.name} · ID {s.scenario_id}</option>)}</select></label>}
+            <p>The PDF control selects latest saved planning state or an exact saved model revision. Other project exports remain project-latest. Unsaved edits and previews are excluded.</p>
+            <p>Preliminary outputs: check units, inputs, assumptions, source evidence and validation warnings in each file. Exporting does not certify calculations or Indian Standards compliance.</p>
+          </section>
+        </div>
 
-      <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null}/>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="lg:col-span-7">
+          <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null}/>
+        </div>
+      </div>
+
+      <section aria-label="Export downloads" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">Engineering &amp; BIM Exports</h2>
+          <span className="text-xs text-muted-foreground">8 deliverables</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {EXPORTS.map(({ id, label, desc, icon, preview, fileType }) => (
           <ExportCard
             key={id}
@@ -161,7 +194,7 @@ export default function ReportPage() {
         )}
 
         <ExportCard
-          title="Download 3D Model"
+          title="3D Model"
           description={modelFile ? "Conceptual GLB for BIM review" : "Generate a design first"}
           fileType="GLB"
           icon={Box}
@@ -171,7 +204,7 @@ export default function ReportPage() {
         />
 
         <ExportCard
-          title="Download BIM (.ifc)"
+          title="BIM Model"
           description={modelFile ? "5-tier georeferenced IFC4 STEP model" : "Generate a design first"}
           fileType="IFC4"
           icon={Layers}
@@ -181,7 +214,7 @@ export default function ReportPage() {
         />
 
         <ExportCard
-          title="Download AutoCAD DXF"
+          title="AutoCAD DXF"
           description={modelFile ? "3D layered DXF for AutoCAD & Civil 3D" : "Generate a design first"}
           fileType="DXF"
           icon={Box}
@@ -191,7 +224,7 @@ export default function ReportPage() {
         />
 
         <ExportCard
-          title="2D Longitudinal Profile"
+          title="2D Profile"
           description={modelFile ? "Elevation profile SVG with spans & grades" : "Generate a design first"}
           fileType="SVG"
           icon={FileText}
@@ -201,7 +234,7 @@ export default function ReportPage() {
         />
 
         <ExportCard
-          title="Construction Timeline"
+          title="Timeline"
           description="View sequence and export from Timeline page"
           fileType="PAGE"
           icon={Calendar}
@@ -210,7 +243,8 @@ export default function ReportPage() {
           available={!!design}
           unavailableReason="Generate a design to view timeline."
         />
-      </div>
+        </div>
+      </section>
 
       {design ? (
         <GlassCard className="p-4 sm:p-6 space-y-5">
@@ -247,9 +281,10 @@ export default function ReportPage() {
             />
           </div>
 
-          <section>
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-sm font-semibold text-foreground">Assumptions</h4>
+          <div className="grid gap-5 lg:grid-cols-12">
+            <section className="lg:col-span-7">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-sm font-semibold text-foreground">Assumptions</h4>
               {scenario && desktopEditing && (
                 <div className="flex items-center gap-3">
                   {editing && (
@@ -325,12 +360,13 @@ export default function ReportPage() {
                 ))}
               </ul>
             )}
-          </section>
+            </section>
 
-          <section>
-            <h4 className="text-sm font-semibold text-foreground mb-2">Risk checklist</h4>
-            <RiskList items={design.risks} />
-          </section>
+            <section className="lg:col-span-5">
+              <h4 className="text-sm font-semibold text-foreground mb-2">Risk checklist</h4>
+              <RiskList items={design.risks} />
+            </section>
+          </div>
 
           <p className="text-[10px] text-muted-foreground border-t border-border pt-3">
             Preliminary AI planning only. Final construction drawings, quantities, and approvals must be verified by licensed engineers and survey data.
