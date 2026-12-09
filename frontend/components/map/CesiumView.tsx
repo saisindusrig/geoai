@@ -2,6 +2,8 @@
 import { createPortal } from "react-dom";
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
 import { bindWorkspaceGraphics, terrainLodSettings, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
+import { createTerrainReliefImageryProvider } from "@/lib/terrain-relief-provider";
+import { sunAnglesFromEnu } from "@/lib/sun-study";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
 import {structuralFitRange,layoutEngineeringLabels,engineeringLabelText} from "@/lib/structural-display";
 import {deformationPhase} from "@/lib/deformation-animation";
@@ -1488,7 +1490,7 @@ export default function CesiumView({
     viewer.scene.requestRender();
   }, [loaded, satelliteOpacity]);
 
-  // Zero-API-key Real-World Terrain Relief Overlay (AWS Terrain Normals).
+  // Zero-API-key Real-World Terrain Relief Overlay (AWS Terrain Normals -> directional hillshade).
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -1505,61 +1507,53 @@ export default function CesiumView({
       return;
     }
 
-    let provider: unknown = null;
-    try {
-      provider = new Cesium.UrlTemplateImageryProvider({
-        url: "https://s3.amazonaws.com/elevation-tiles-prod/normal/{z}/{x}/{y}.png",
-        tilingScheme: new Cesium.WebMercatorTilingScheme(),
-        maximumLevel: 15,
-        credit: "Mapzen / AWS Terrain Tiles",
-      });
-    } catch {
-      window.dispatchEvent(
-        new CustomEvent("geoai:gis-layer-status", {
-          detail: {
-            source: "satellite",
-            level: "warning",
-            message: "Real-World Terrain Relief tiles could not be initialized.",
-          },
-        }),
-      );
-      return;
-    }
-
-    const typedProvider = provider as {
-      errorEvent?: { addEventListener?: (cb: () => void) => () => void };
+    const getSunAngles = () => {
+      try {
+        const sunInertial = Cesium.Simon1994PlanetaryPositions?.computeSunPositionInEarthInertialFrame?.(viewer.clock.currentTime);
+        const icrfToFixed = Cesium.Transforms?.computeIcrfToCentralBodyFixedMatrix?.(viewer.clock.currentTime);
+        if (sunInertial && icrfToFixed) {
+          const sunFixed = Cesium.Matrix3.multiplyByVector(icrfToFixed, sunInertial, new Cesium.Cartesian3());
+          const enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(previewLng, previewLat, 0));
+          const fixedToEnu = Cesium.Matrix4.inverse(enuMatrix, new Cesium.Matrix4());
+          const sunEnu = Cesium.Matrix4.multiplyByPointAsVector(fixedToEnu, Cesium.Cartesian3.normalize(sunFixed, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+          const angles = sunAnglesFromEnu(sunEnu.x, sunEnu.y, sunEnu.z);
+          if (angles.elevation > 5) {
+            return { azimuthDeg: angles.azimuth, elevationDeg: angles.elevation };
+          }
+        }
+      } catch {
+        /* fallback to crisp NW architectural sun angle */
+      }
+      return { azimuthDeg: 315, elevationDeg: 38 };
     };
-    let errorNotified = false;
-    const removeErrorListener = typedProvider.errorEvent?.addEventListener?.(() => {
-      if (errorNotified) return;
-      errorNotified = true;
-      window.dispatchEvent(
-        new CustomEvent("geoai:gis-layer-status", {
-          detail: {
-            source: "satellite",
-            level: "warning",
-            message: "Real-World Terrain Relief tiles temporarily unreachable.",
-          },
-        }),
-      );
+
+    const provider = createTerrainReliefImageryProvider(Cesium, {
+      getSunAngles,
+      onTileError: () => {
+        window.dispatchEvent(
+          new CustomEvent("geoai:gis-layer-status", {
+            detail: {
+              source: "satellite",
+              level: "warning",
+              message: "Real-World Terrain Relief tiles temporarily unreachable.",
+            },
+          }),
+        );
+      },
     });
 
     const layer = viewer.imageryLayers.addImageryProvider(provider);
-    layer.alpha = useProjectStore.getState().terrainReliefOpacity;
-    layer.saturation = 0.2;
-    layer.contrast = 1.15;
-    layer.brightness = 1.05;
+    layer.alpha = 1.0;
     terrainReliefLayerRef.current = layer;
     viewer.scene.requestRender();
 
     return () => {
-      removeErrorListener?.();
       if (terrainReliefLayerRef.current === layer && !viewer.isDestroyed?.()) {
         viewer.imageryLayers.remove(layer, true);
         terrainReliefLayerRef.current = null;
       }
     };
-  }, [loaded, terrainReliefEnabled, basemap]);
+  }, [loaded, terrainReliefEnabled, basemap, previewLat, previewLng]);
 
   useEffect(() => {
     const viewer = viewerRef.current;

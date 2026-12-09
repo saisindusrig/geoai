@@ -416,7 +416,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
     selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
-    xrayMode: "off", groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 0.25, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
+    xrayMode: "off", groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
     siteHistoryUndo: [], siteHistoryRedo: [],
   }),
   activeTool: "select",
@@ -688,9 +688,9 @@ export const useProjectStore = create<ProjectState>((set) => ({
     set({ satelliteOpacity: Math.min(1, Math.max(0, Number.isFinite(satelliteOpacity) ? satelliteOpacity : 0.75)) }),
   terrainReliefEnabled: false,
   setTerrainReliefEnabled: (terrainReliefEnabled) => set({ terrainReliefEnabled }),
-  terrainReliefOpacity: 0.25,
+  terrainReliefOpacity: 1.0,
   setTerrainReliefOpacity: (terrainReliefOpacity) =>
-    set({ terrainReliefOpacity: Math.min(0.65, Math.max(0.05, Number.isFinite(terrainReliefOpacity) ? terrainReliefOpacity : 0.25)) }),
+    set({ terrainReliefOpacity: Math.min(1, Math.max(0.1, Number.isFinite(terrainReliefOpacity) ? terrainReliefOpacity : 1.0)) }),
   realityCapture: DEFAULT_REALITY_CAPTURE,
   setRealityCapture: (patch) =>
     set((state) => ({
