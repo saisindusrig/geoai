@@ -54,10 +54,6 @@ export default function GisLayersPopover({
   const surveyDemVisible = useProjectStore((s) => s.surveyDemVisible);
   const setSurveyDemVisible = useProjectStore((s) => s.setSurveyDemVisible);
   const bumpSurveyDemVersion = useProjectStore((s) => s.bumpSurveyDemVersion);
-  const terrainReliefEnabled = useProjectStore((s) => s.terrainReliefEnabled);
-  const setTerrainReliefEnabled = useProjectStore((s) => s.setTerrainReliefEnabled);
-  const terrainReliefOpacity = useProjectStore((s) => s.terrainReliefOpacity);
-  const setTerrainReliefOpacity = useProjectStore((s) => s.setTerrainReliefOpacity);
 
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<GisTabId>("scan");
@@ -75,7 +71,6 @@ export default function GisLayersPopover({
 
   const activeCount =
     (realityCapture.enabled ? 1 : 0) +
-    (terrainReliefEnabled ? 1 : 0) +
     (demMeta && surveyDemVisible ? 1 : 0);
 
   const visibleStatusNotice =
@@ -275,7 +270,7 @@ export default function GisLayersPopover({
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              Terrain &amp; DEM
+              Drone DEM
             </button>
           </div>
 
@@ -556,54 +551,9 @@ export default function GisLayersPopover({
             </div>
           )}
 
-          {/* TAB 3: Real-World Terrain Relief & Custom Drone DEM */}
+          {/* TAB 3: Custom Drone DEM / Survey Elevation Grid */}
           {activeTab === "dem" && (
             <div className="space-y-2.5">
-              <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-semibold text-foreground">
-                      Real-World Terrain Relief
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">
-                      AWS Terrain Normals (no API key)
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Toggle Real-World Terrain Relief"
-                    aria-pressed={terrainReliefEnabled}
-                    onClick={() => setTerrainReliefEnabled(!terrainReliefEnabled)}
-                    className={cn(
-                      "rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      terrainReliefEnabled
-                        ? "bg-primary/15 text-primary ring-1 ring-primary/40"
-                        : "bg-muted text-muted-foreground"
-                    )}
-                  >
-                    {terrainReliefEnabled ? "On" : "Off"}
-                  </button>
-                </div>
-                {terrainReliefEnabled && (
-                  <label className="flex items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                    <span>Relief Opacity</span>
-                    <input
-                      type="range"
-                      aria-label="Real-World Terrain Relief Opacity"
-                      min={0.05}
-                      max={0.65}
-                      step={0.05}
-                      value={terrainReliefOpacity}
-                      onChange={(e) => setTerrainReliefOpacity(Number(e.target.value))}
-                      className="h-1.5 w-24 accent-[#0f766e]"
-                    />
-                    <span className="w-8 text-right font-mono text-foreground">
-                      {Math.round(terrainReliefOpacity * 100)}%
-                    </span>
-                  </label>
-                )}
-              </div>
-
               <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <Mountain className="size-3" />
                 <span>Custom Drone DEM / Survey Grid</span>

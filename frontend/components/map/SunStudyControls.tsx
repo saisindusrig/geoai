@@ -35,6 +35,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   const panelContainer = rightControlsContainer?.closest(".workspace-map-viewport");
   const layers = useProjectStore((state) => state.layers);
   const underground = useProjectStore((state) => state.undergroundView);
+  const setTerrainReliefEnabled = useProjectStore((state) => state.setTerrainReliefEnabled);
   useEffect(() => {
     const controller = viewer.scene.screenSpaceCameraController;
     controller.minimumZoomDistance = underground ? 1 : 2;
@@ -181,6 +182,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
     if (viewer.isDestroyed()) return;
 
     viewer.scene.globe.enableLighting = preferences.preset !== "SURVEY_QA";
+    setTerrainReliefEnabled(preferences.preset === "SUN_STUDY" || preferences.preset === "REALISTIC");
 
     const applyImageryStyle = () => {
       for (let index = 0; index < viewer.imageryLayers.length; index++) {
@@ -216,7 +218,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
     viewer.scene.requestRender();
     return () => removeImageryListener();
 
-  }, [preferences.preset, preferences.shadows, preferences.quality, viewer, Cesium]);
+  }, [preferences.preset, preferences.shadows, preferences.quality, viewer, Cesium, setTerrainReliefEnabled]);
 
   useEffect(() => {
 
