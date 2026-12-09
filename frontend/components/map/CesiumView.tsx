@@ -1,7 +1,7 @@
 "use client";
 import { createPortal } from "react-dom";
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
-import { bindWorkspaceGraphics, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
+import { bindWorkspaceGraphics, terrainLodSettings, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
 import {structuralFitRange,layoutEngineeringLabels,engineeringLabelText} from "@/lib/structural-display";
 import {deformationPhase} from "@/lib/deformation-animation";
@@ -34,6 +34,7 @@ import {
   type Scene3DLayerKey,
 } from "@/lib/cesium-scene";
 import {
+  applyPhotorealisticTilesQuality,
   createPhotorealisticTileState,
   destroyPhotorealisticTiles,
   setPhotorealisticTilesVisible,
@@ -240,6 +241,8 @@ export default function CesiumView({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const satelliteOverlayLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const terrainReliefLayerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const realityCapturePrimitiveRef = useRef<{ kind: "tileset" | "glb"; key: string; primitive: any } | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const surveyDemLayerRef = useRef<any>(null);
@@ -331,6 +334,8 @@ export default function CesiumView({
   const setSpatialHazardSummary = useProjectStore((s) => s.setSpatialHazardSummary);
   const ssaoEnabled = useProjectStore((s) => s.ssaoEnabled);
   const setSsaoEnabled = useProjectStore((s) => s.setSsaoEnabled);
+  const terrainReliefEnabled = useProjectStore((s) => s.terrainReliefEnabled);
+  const terrainReliefOpacity = useProjectStore((s) => s.terrainReliefOpacity);
   const viewportClip = useProjectStore((s) => s.viewportClip);
   const effectiveClip = viewportClip.mode !== "off" ? viewportClip : analysisClip;
   const editableBounds = useMemo(() => {
@@ -1072,7 +1077,7 @@ export default function CesiumView({
         viewer.scene.requestRenderMode = graphicsEditor;
         viewer.scene.maximumRenderTimeChange = Infinity;
         viewer.scene.globe.depthTestAgainstTerrain = true;
-        viewer.scene.globe.enableLighting = false;
+        viewer.scene.globe.enableLighting = true;
         viewer.scene.globe.showGroundAtmosphere = true;
         viewer.scene.globe.atmosphereBrightnessShift = 0.08;
         viewer.scene.globe.atmosphereSaturationShift = 0.15;
@@ -1159,6 +1164,7 @@ export default function CesiumView({
         // Resolve the replacement before removing the currently visible basemap.
         viewer.imageryLayers.removeAll();
         satelliteOverlayLayerRef.current = null;
+        terrainReliefLayerRef.current = null;
         surveyDemLayerRef.current = null;
         vectorTileLayerRef.current = null;
         viewer.imageryLayers.addImageryProvider(provider);
@@ -1201,7 +1207,20 @@ export default function CesiumView({
           project: projectTerrain,
           longitude: previewLng,
           latitude: previewLat,
-          load: (assetId) => Cesium.CesiumTerrainProvider.fromIonAssetId(assetId, { accessToken: token, requestVertexNormals: true }),
+          load: (assetId) => {
+            if (token && Cesium.Ion) Cesium.Ion.defaultAccessToken = token;
+            if (assetId === 1 && typeof Cesium.createWorldTerrainAsync === "function") {
+              return Cesium.createWorldTerrainAsync({
+                requestVertexNormals: true,
+                requestWaterMask: true,
+              });
+            }
+            return Cesium.CesiumTerrainProvider.fromIonAssetId(assetId, {
+              accessToken: token,
+              requestVertexNormals: true,
+              requestWaterMask: true,
+            });
+          },
         });
         if (cancelled || viewer.isDestroyed()) return;
         viewer.terrainProvider = result.provider;
@@ -1240,6 +1259,7 @@ export default function CesiumView({
     const subsurfaceActive = groundOpacity < 0.999;
     const transparentOn = undergroundView || subsurfaceActive;
     viewer.scene.globe.depthTestAgainstTerrain = !transparentOn;
+    viewer.scene.globe.enableLighting = !transparentOn;
     viewer.scene.screenSpaceCameraController.enableCollisionDetection = !transparentOn && !modelViewRef.current;
     cesiumDevLog(
       "transparent",
@@ -1467,6 +1487,87 @@ export default function CesiumView({
     layer.alpha = satelliteOpacity;
     viewer.scene.requestRender();
   }, [loaded, satelliteOpacity]);
+
+  // Zero-API-key Real-World Terrain Relief Overlay (AWS Terrain Normals).
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium || !loaded) return;
+
+    const prev = terrainReliefLayerRef.current;
+    if (prev && !viewer.isDestroyed?.()) {
+      viewer.imageryLayers.remove(prev, true);
+      terrainReliefLayerRef.current = null;
+    }
+
+    if (!terrainReliefEnabled) {
+      viewer.scene.requestRender();
+      return;
+    }
+
+    let provider: unknown = null;
+    try {
+      provider = new Cesium.UrlTemplateImageryProvider({
+        url: "https://s3.amazonaws.com/elevation-tiles-prod/normal/{z}/{x}/{y}.png",
+        tilingScheme: new Cesium.WebMercatorTilingScheme(),
+        maximumLevel: 15,
+        credit: "Mapzen / AWS Terrain Tiles",
+      });
+    } catch {
+      window.dispatchEvent(
+        new CustomEvent("geoai:gis-layer-status", {
+          detail: {
+            source: "satellite",
+            level: "warning",
+            message: "Real-World Terrain Relief tiles could not be initialized.",
+          },
+        }),
+      );
+      return;
+    }
+
+    const typedProvider = provider as {
+      errorEvent?: { addEventListener?: (cb: () => void) => () => void };
+    };
+    let errorNotified = false;
+    const removeErrorListener = typedProvider.errorEvent?.addEventListener?.(() => {
+      if (errorNotified) return;
+      errorNotified = true;
+      window.dispatchEvent(
+        new CustomEvent("geoai:gis-layer-status", {
+          detail: {
+            source: "satellite",
+            level: "warning",
+            message: "Real-World Terrain Relief tiles temporarily unreachable.",
+          },
+        }),
+      );
+    });
+
+    const layer = viewer.imageryLayers.addImageryProvider(provider);
+    layer.alpha = useProjectStore.getState().terrainReliefOpacity;
+    layer.saturation = 0.2;
+    layer.contrast = 1.15;
+    layer.brightness = 1.05;
+    terrainReliefLayerRef.current = layer;
+    viewer.scene.requestRender();
+
+    return () => {
+      removeErrorListener?.();
+      if (terrainReliefLayerRef.current === layer && !viewer.isDestroyed?.()) {
+        viewer.imageryLayers.remove(layer, true);
+        terrainReliefLayerRef.current = null;
+      }
+    };
+  }, [loaded, terrainReliefEnabled, basemap]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const layer = terrainReliefLayerRef.current;
+    if (!viewer || !layer || viewer.isDestroyed?.()) return;
+    layer.alpha = terrainReliefOpacity;
+    viewer.scene.requestRender();
+  }, [loaded, terrainReliefOpacity]);
 
   // Reality Capture & Scan Loader (3D Gaussian Splatting / LiDAR 3D Tiles 1.1 & local .glb/.gltf)
   useEffect(() => {
@@ -2704,6 +2805,16 @@ export default function CesiumView({
         realityCapturePrimitiveRef.current.primitive.imageBasedLighting = ibl;
       }
     }
+
+    // 4. World Map Terrain & Photorealistic 3D Tileset LOD
+    const lod = terrainLodSettings(graphicsQuality);
+    if (viewer.scene.globe) {
+      const { undergroundView: ug, groundOpacity: go } = useProjectStore.getState();
+      viewer.scene.globe.maximumScreenSpaceError = lod.globeMaxScreenSpaceError;
+      viewer.scene.globe.tileCacheSize = lod.globeTileCacheSize;
+      viewer.scene.globe.enableLighting = !(ug || go < 0.999);
+    }
+    applyPhotorealisticTilesQuality(photorealisticTilesRef.current, lod.tilesetMaxScreenSpaceError);
 
     viewer.scene.requestRender();
   }, [loaded, graphicsQuality, ssaoEnabled, realityCapture.enabled]);

@@ -180,7 +180,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
     if (viewer.isDestroyed()) return;
 
-    viewer.scene.globe.enableLighting = preferences.preset !== "ENGINEERING" && preferences.preset !== "SURVEY_QA";
+    viewer.scene.globe.enableLighting = preferences.preset !== "SURVEY_QA";
 
     const applyImageryStyle = () => {
       for (let index = 0; index < viewer.imageryLayers.length; index++) {
@@ -195,22 +195,23 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
 
 
-    viewer.shadows = preferences.shadows !== "OFF";
+    if (!viewer.canvas?.dataset?.graphicsQuality || preferences.shadows !== "OFF") {
+      viewer.shadows = preferences.shadows !== "OFF";
 
-    viewer.terrainShadows = preferences.shadows === "OFF" ? Cesium.ShadowMode.DISABLED : Cesium.ShadowMode.ENABLED;
+      viewer.terrainShadows = preferences.shadows === "OFF" ? Cesium.ShadowMode.DISABLED : Cesium.ShadowMode.ENABLED;
 
-    viewer.shadowMap.softShadows = preferences.shadows !== "OFF";
+      viewer.shadowMap.softShadows = preferences.shadows !== "OFF";
 
-    viewer.shadowMap.size = preferences.shadows === "HIGH" ? 2048 : 1024;
-    viewer.shadowMap.darkness = 0.38;
-
-    // The editor graphics controller owns drawing-buffer size and idle rendering.
-    if (!viewer.canvas.dataset.graphicsQuality) {
-      viewer.resolutionScale = preferences.quality === "PERFORMANCE" ? .75 : preferences.quality === "HIGH_DETAIL" ? 1.25 : 1;
-      viewer.scene.requestRenderMode = preferences.quality === "PERFORMANCE";
+      viewer.shadowMap.size = preferences.shadows === "HIGH" ? 2048 : 1024;
+      viewer.shadowMap.darkness = 0.38;
     }
 
-    viewer.scene.globe.maximumScreenSpaceError = preferences.quality === "PERFORMANCE" ? 4 : preferences.quality === "HIGH_DETAIL" ? 1 : 2;
+    // The editor graphics controller owns drawing-buffer size, globe LOD, and idle rendering.
+    if (!viewer.canvas?.dataset?.graphicsQuality) {
+      viewer.resolutionScale = preferences.quality === "PERFORMANCE" ? .75 : preferences.quality === "HIGH_DETAIL" ? 1.25 : 1;
+      viewer.scene.requestRenderMode = preferences.quality === "PERFORMANCE";
+      viewer.scene.globe.maximumScreenSpaceError = preferences.quality === "PERFORMANCE" ? 4 : preferences.quality === "HIGH_DETAIL" ? 1 : 2;
+    }
 
     viewer.scene.requestRender();
     return () => removeImageryListener();
