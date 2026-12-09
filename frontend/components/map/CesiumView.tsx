@@ -753,22 +753,73 @@ export default function CesiumView({
     viewer.scene.globe.show = !modelView;
     if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = !modelView;
     if (viewer.scene.skyBox) viewer.scene.skyBox.show = !modelView;
-    viewer.scene.backgroundColor = C.Color.fromCssColorString(getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim());
+    viewer.scene.backgroundColor = modelView
+      ? C.Color.fromCssColorString("#0f172a")
+      : C.Color.fromCssColorString(getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim() || "#0f172a");
     if (viewer.scene.sun) viewer.scene.sun.show = !modelView;
     if (viewer.scene.moon) viewer.scene.moon.show = !modelView;
+    if (modelView && typeof C.DirectionalLight === "function") {
+      viewer.scene.light = new C.DirectionalLight({
+        direction: C.Cartesian3.normalize(new C.Cartesian3(-0.45, -0.35, -0.82), new C.Cartesian3()),
+        color: C.Color.WHITE,
+        intensity: 2.1,
+      });
+    } else if (!modelView && typeof C.SunLight === "function") {
+      viewer.scene.light = new C.SunLight();
+    }
     viewer.scene.screenSpaceCameraController.enableCollisionDetection = !modelView && !undergroundView;
     viewer.shadows = modelView || qualityRef.current !== "performance";
     viewer.shadowMap.softShadows = true;
+    setPhotorealisticTilesVisible(photorealisticTilesRef.current, !modelView);
+    if (context3dTilesetRef.current) context3dTilesetRef.current.show = !modelView;
     for (const [key, source] of dataSourcesRef.current) {
-      if (["roads", "buildings", "water", "pipeline", "construction", "project", "labels"].includes(key)) source.show = !modelView;
+      if (["roads", "buildings", "water", "pipeline", "construction", "project", "labels", "spatial-hazards", "boundary", "alignment", "grading", "flood"].includes(key)) {
+        source.show = !modelView;
+      }
     }
+
+    // Studio ground reference grid for Isolated 3D Model View
+    const gridKey = "model-studio-grid";
+    const existingGrid = dataSourcesRef.current.get(gridKey);
+    if (modelView) {
+      const ds = existingGrid ?? new C.CustomDataSource(gridKey);
+      if (!existingGrid) {
+        dataSourcesRef.current.set(gridKey, ds);
+        void viewer.dataSources.add(ds);
+      }
+      ds.entities.removeAll();
+      const sphere = sandboxBounds.current;
+      const centerCarto = sphere ? C.Cartographic.fromCartesian(sphere.center) : null;
+      const lng = centerCarto ? C.Math.toDegrees(centerCarto.longitude) : previewLng;
+      const lat = centerCarto ? C.Math.toDegrees(centerCarto.latitude) : previewLat;
+      const baseAlt = centerCarto ? Math.max(0, centerCarto.height - (sphere?.radius ?? 10) * 0.45) : (contextGround?.height ?? 0);
+      const halfSpanM = Math.max(24, Math.min(240, Math.ceil(((sphere?.radius ?? 20) * 2.2) / 10) * 10));
+      const stepM = halfSpanM <= 40 ? 4 : halfSpanM <= 100 ? 10 : 20;
+      const origin = C.Cartesian3.fromDegrees(lng, lat, baseAlt);
+      const enuToFixed = C.Transforms.eastNorthUpToFixedFrame(origin);
+      const toFixed = (e: number, n: number) =>
+        C.Matrix4.multiplyByPoint(enuToFixed, new C.Cartesian3(e, n, -0.04), new C.Cartesian3());
+      const minorColor = C.Color.fromCssColorString("#334155").withAlpha(0.55);
+      const majorColor = C.Color.fromCssColorString("#14b8a6").withAlpha(0.42);
+      for (let v = -halfSpanM; v <= halfSpanM; v += stepM) {
+        const isAxis = v === 0;
+        const mat = isAxis ? majorColor : minorColor;
+        const width = isAxis ? 1.5 : 1;
+        ds.entities.add({ polyline: { positions: [toFixed(-halfSpanM, v), toFixed(halfSpanM, v)], width, material: mat } });
+        ds.entities.add({ polyline: { positions: [toFixed(v, -halfSpanM), toFixed(v, halfSpanM)], width, material: mat } });
+      }
+      ds.show = true;
+    } else if (existingGrid) {
+      existingGrid.show = false;
+    }
+
     viewer.scene.requestRender();
     if (sandboxBounds.current) fitProject();
-  }, [loaded, modelView, undergroundView, fitProject]);
+  }, [loaded, modelView, undergroundView, fitProject, previewLat, previewLng, contextGround]);
 
   useEffect(() => {
     const onFit = () => fitProject();
-    const presentation = (event: Event) => { setModelView((event as CustomEvent<string>).detail === "model"); fitProject(); };
+    const presentation = (event: Event) => { setModelView((event as CustomEvent<string>).detail === "model"); };
     window.addEventListener("geoai:fit-project", onFit);
     window.addEventListener("geoai:presentation", presentation);
     return () => { window.removeEventListener("geoai:fit-project", onFit); window.removeEventListener("geoai:presentation", presentation); };
@@ -781,7 +832,7 @@ export default function CesiumView({
       const command=(event as CustomEvent<WorkspaceCommand>).detail;
       if(command.operation!=='switch_workspace_view')return;
       if(command.projectId!==editableModel?.project_id||command.revisionId!==modelRevisionId||!['model','site'].includes(command.view||'')){outcome(command,false,'Viewer source does not match.');return;}
-      const desired=command.view==='model';setModelView(desired);fitProject();
+      const desired=command.view==='model';setModelView(desired);
       const remove=viewer.scene.postRender.addEventListener(()=>{if(modelViewRef.current===desired){remove();clearTimeout(timer);outcome(command,true,`Switched to ${command.view} view.`);}});
       const timer=window.setTimeout(()=>{remove();outcome(command,false,'The viewer did not confirm the presentation.');},7000);viewer.scene.requestRender();
     };

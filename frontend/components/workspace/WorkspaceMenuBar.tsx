@@ -81,6 +81,15 @@ export default function WorkspaceMenuBar({
     };
   }, [openMenu]);
 
+  const [presentationView, setPresentationView] = useState<"site" | "model">("site");
+  useEffect(() => {
+    const onPresentation = (event: Event) => {
+      setPresentationView((event as CustomEvent<string>).detail === "model" ? "model" : "site");
+    };
+    window.addEventListener("geoai:presentation-view", onPresentation);
+    return () => window.removeEventListener("geoai:presentation-view", onPresentation);
+  }, []);
+
   const hasSelection = editor.selectedIds.length > 0;
   const canUndo = editor.canUndo || siteHistoryUndo.length > 0;
   const canRedo = editor.canRedo || siteHistoryRedo.length > 0;
@@ -283,6 +292,7 @@ export default function WorkspaceMenuBar({
         {
           id: "site-view",
           label: "Site & Earth View",
+          checked: presentationView === "site",
           separatorBefore: true,
           onSelect: () =>
             window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" })),
@@ -290,6 +300,7 @@ export default function WorkspaceMenuBar({
         {
           id: "model-view",
           label: "Isolated 3D Model View",
+          checked: presentationView === "model",
           disabled: !hasModel,
           onSelect: () =>
             window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" })),

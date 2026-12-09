@@ -69,13 +69,23 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
   const [bearingInput, setBearingInput] = useState("0");
   const [coordError, setCoordError] = useState<string | null>(null);
   const [navMode, setNavMode] = useState<"select" | "orbit">("orbit");
+  const [presentationView, setPresentationView] = useState<"site" | "model">("site");
   useEffect(() => {
     const onNavMode = (event: Event) => {
       const next = (event as CustomEvent<"select" | "orbit" | "pan">).detail;
       if (next === "select" || next === "orbit") setNavMode(next);
     };
+    const onPresentation = (event: Event) => {
+      const next = (event as CustomEvent<string>).detail === "model" ? "model" : "site";
+      setPresentationView(next);
+      if (next === "model") setSurveyOpen(false);
+    };
     window.addEventListener("geoai:navigation-mode", onNavMode);
-    return () => window.removeEventListener("geoai:navigation-mode", onNavMode);
+    window.addEventListener("geoai:presentation-view", onPresentation);
+    return () => {
+      window.removeEventListener("geoai:navigation-mode", onNavMode);
+      window.removeEventListener("geoai:presentation-view", onPresentation);
+    };
   }, []);
   const phase = "all";
   const activeTool = useProjectStore(state => state.activeTool);
@@ -189,7 +199,7 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
   }, [activateTool, editor]);
 
   const showEditTransforms = phase === "all" || phase === "model" || phase === "edit";
-  const showSiteGroup = phase === "all" || phase === "site";
+  const showSiteGroup = (phase === "all" || phase === "site") && presentationView !== "model";
   const showActionsGroup = phase === "all" || phase === "model" || phase === "edit";
   const showHistoryGroup = phase === "all" || phase === "site" || phase === "model" || phase === "edit" || phase === "review";
   const visibleEditTools = showEditTransforms ? editTools : [editTools[0]];

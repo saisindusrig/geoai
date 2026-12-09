@@ -57,7 +57,9 @@ export default function WorkspaceMouseControls(props: Props) {
     const pivotAt = (p: Point) => {
       if (!latest.current.modelView) { const ray = viewer.camera.getPickRay(new C.Cartesian2(p.x, p.y)); const ground = ray && viewer.scene.globe.pick(ray, viewer.scene); if (ground) return ground; }
       const selected = spheres(latest.current.editor.selectedIds);
-      return selected.length ? C.BoundingSphere.fromBoundingSpheres(selected).center : pivot ?? latest.current.bounds()?.center ?? viewer.camera.pickEllipsoid(new C.Cartesian2(p.x, p.y)) ?? null;
+      if (selected.length) return C.BoundingSphere.fromBoundingSpheres(selected).center;
+      if (latest.current.modelView) return pivot ?? latest.current.bounds()?.center ?? null;
+      return pivot ?? latest.current.bounds()?.center ?? viewer.camera.pickEllipsoid(new C.Cartesian2(p.x, p.y)) ?? null;
     };
     const cameraDestination = (position: Cesium.Cartesian3) => {
       if (latest.current.modelView || latest.current.underground) return position;
@@ -182,7 +184,17 @@ export default function WorkspaceMouseControls(props: Props) {
       if (active || canvas.dataset.mouseOwner === "transform" || !controller.enableInputs) return;
       stopInertia();
       const p = point(e); let target: Cesium.Cartesian3 | null = null;
-      if(latest.current.modelView && viewer.scene.pickPositionSupported) { try { target=viewer.scene.pickPosition(new C.Cartesian2(p.x,p.y)) ?? null; } catch { /* use the last valid pivot when depth is unavailable */ } }
+      if (latest.current.modelView && viewer.scene.pickPositionSupported) {
+        try {
+          const pickedPos = viewer.scene.pickPosition(new C.Cartesian2(p.x, p.y)) ?? null;
+          const b = latest.current.bounds();
+          if (pickedPos && b && C.Cartesian3.distance(pickedPos, b.center) <= Math.max(b.radius * 6, 500)) {
+            target = pickedPos;
+          }
+        } catch {
+          /* use the last valid pivot when depth is unavailable */
+        }
+      }
       target ??= pivotAt(p); if (!target) return; e.preventDefault(); e.stopImmediatePropagation(); viewer.camera.cancelFlight();
       const ray = viewer.camera.getPickRay(new C.Cartesian2(p.x, p.y)); if (!ray) return;
       const distance = C.Cartesian3.distance(viewer.camera.positionWC, target), factor = Math.exp(C.Math.clamp(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1) * .001 * prefs.current.sensitivity * (prefs.current.invert ? -1 : 1), -.5, .5));

@@ -75,6 +75,14 @@ export default function MapViewerArea({
   const drawnBoundary = useProjectStore(state => state.drawnBoundary);
   const drawnAlignment = useProjectStore(state => state.drawnAlignment);
   const [basemap, setBasemap] = useState<MapBasemap>("satellite");
+  const [presentationView, setPresentationView] = useState<"site" | "model">("site");
+  useEffect(() => {
+    const onPresentation = (event: Event) => {
+      setPresentationView((event as CustomEvent<string>).detail === "model" ? "model" : "site");
+    };
+    window.addEventListener("geoai:presentation-view", onPresentation);
+    return () => window.removeEventListener("geoai:presentation-view", onPresentation);
+  }, []);
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<GeocodeResult[]>([]);
@@ -475,26 +483,40 @@ export default function MapViewerArea({
       <DrawHud onConfirmSave={() => window.dispatchEvent(new CustomEvent("geoai:save-project"))} />
 
       <div style={{ left: 10, bottom: 8 }} className="workspace-coordinate-readout absolute z-20 flex items-center gap-2.5 text-[11px] font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-        <button
-          type="button"
-          onClick={toggleCoordinateFormat}
-          title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
-          className="flex cursor-pointer items-center gap-1.5 rounded bg-black/35 px-1.5 py-0.5 backdrop-blur-xs transition-colors hover:bg-black/55"
-        >
-          <LocateFixed className="size-3.5 text-[#5eead4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
-          <span className="font-data tracking-tight">
-            {(() => {
-              const lat = mapCursor?.lngLat?.[1] ?? mapCenter[1];
-              const lng = mapCursor?.lngLat?.[0] ?? mapCenter[0];
-              if (coordinateFormat === "utm") {
-                const u = toUtm(lat, lng);
-                return `${u.zone}${u.hemisphere} ${Math.round(u.eastingM)} E · ${Math.round(u.northingM)} N`;
-              }
-              return `${lat.toFixed(5)}° N · ${lng.toFixed(5)}° E`;
-            })()}
-            {typeof mapCursor?.elevationM === "number" && Number.isFinite(mapCursor.elevationM) ? ` · Elev ${mapCursor.elevationM.toFixed(1)} m` : ""}
-          </span>
-        </button>
+        {presentationView === "model" ? (
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-900/80 px-2 py-1 backdrop-blur-xs">
+            <span className="size-1.5 rounded-full bg-[#5eead4]" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-white">3D Model View</span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}
+              className="ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#5eead4] transition-colors hover:bg-white/25"
+            >
+              Site View
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={toggleCoordinateFormat}
+            title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
+            className="flex cursor-pointer items-center gap-1.5 rounded bg-black/35 px-1.5 py-0.5 backdrop-blur-xs transition-colors hover:bg-black/55"
+          >
+            <LocateFixed className="size-3.5 text-[#5eead4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
+            <span className="font-data tracking-tight">
+              {(() => {
+                const lat = mapCursor?.lngLat?.[1] ?? mapCenter[1];
+                const lng = mapCursor?.lngLat?.[0] ?? mapCenter[0];
+                if (coordinateFormat === "utm") {
+                  const u = toUtm(lat, lng);
+                  return `${u.zone}${u.hemisphere} ${Math.round(u.eastingM)} E · ${Math.round(u.northingM)} N`;
+                }
+                return `${lat.toFixed(5)}° N · ${lng.toFixed(5)}° E`;
+              })()}
+              {typeof mapCursor?.elevationM === "number" && Number.isFinite(mapCursor.elevationM) ? ` · Elev ${mapCursor.elevationM.toFixed(1)} m` : ""}
+            </span>
+          </button>
+        )}
         {(() => {
           const scale = computeScaleBar(mapCursor?.metersPerPixel ?? 0);
           if (!scale) return null;
