@@ -353,7 +353,11 @@ export default function SiteAssistant() {
     el.style.height = "auto";
     el.style.height = `${Math.min(140, Math.max(40, el.scrollHeight))}px`;
   }, [input]);
-  if (!path || !/^\/projects\/\d+\/workspace(\/|$)/.test(path)) return null;
+  const isWorkspaceRoute = Boolean(path && /^\/projects\/\d+\/workspace(\/|$)/.test(path));
+  useEffect(() => {
+    if (!isWorkspaceRoute) setOpen(false);
+  }, [isWorkspaceRoute]);
+  if (!isWorkspaceRoute) return null;
   const dockSlot = typeof document !== "undefined" ? document.getElementById("workspace-assistant-slot") : null;
   const docked = !!dockSlot;
   const content = <>

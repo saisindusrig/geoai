@@ -146,7 +146,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 .hub-folders {
   flex: 1;
   min-height: 0;
-  margin-top: 18px;
+  margin-top: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--hub-line);
   overflow-y: auto;
@@ -785,11 +785,50 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   flex-direction: column;
   min-width: 0;
   padding: 18px 20px;
+  overflow: visible;
   background: var(--hub-bg);
   border: 1px solid var(--hub-line);
   border-radius: 16px;
   box-shadow: var(--hub-shadow-sm);
   transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.hub-concept-card.is-menu-open {
+  z-index: 30;
+}
+
+.hub-card-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.hub-card-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+  transform: scale(1.02);
+  transition: opacity 0.2s ease, transform 0.25s ease;
+}
+
+.hub-concept-card:hover .hub-card-bg-img {
+  opacity: 0.56;
+  transform: scale(1.06);
+}
+
+.hub-card-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.58) 52%,
+    rgba(255, 255, 255, 0.88) 100%
+  );
 }
 
 .hub-concept-card:hover {
@@ -799,6 +838,8 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-card-top {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -821,7 +862,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: var(--hub-teal-soft);
+  background: rgba(240, 253, 250, 0.92);
   border: 1px solid var(--hub-teal-border);
   color: var(--hub-teal);
 }
@@ -832,6 +873,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   width: 32px;
   height: 32px;
   border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
   color: var(--hub-muted);
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -842,6 +884,8 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-concept-link {
+  position: relative;
+  z-index: 1;
   flex: 1;
   display: flex;
   flex-direction: column;

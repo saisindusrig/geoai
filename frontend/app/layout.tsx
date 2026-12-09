@@ -5,7 +5,6 @@ import ThemeProvider from "@/components/ThemeProvider";
 import DashboardShell from "@/components/layout/DashboardShell";
 import Toaster from "@/components/ui/toaster";
 import SiteUtilities from "@/components/layout/SiteUtilities";
-import SiteAssistant from "@/components/ai/SiteAssistant";
 import { dmSans, geistMono, ibmPlexSans } from "@/lib/fonts";
 import SessionBoundary from "@/components/auth/SessionBoundary";
 
@@ -43,7 +42,6 @@ export default function RootLayout({
           <DashboardShell>{children}</DashboardShell>
           <Toaster />
           <SiteUtilities />
-          <SiteAssistant />
           </SessionBoundary>
         </ThemeProvider>
       </body>

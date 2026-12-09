@@ -8,13 +8,16 @@ import {
   Building2,
   Calculator,
   Check,
-  ChevronDown,
+  Compass,
+  Construction,
+  Columns3,
   Droplets,
   ExternalLink,
   FileDown,
   Folder,
   GitBranch,
-  MapPinned,
+  Landmark,
+  Layers,
   MoreHorizontal,
   Pencil,
   Route,
@@ -22,7 +25,7 @@ import {
   Search,
   Plus,
   Trash2,
-  Waypoints,
+  Waves,
   X,
 } from "lucide-react";
 import { ContentSkeleton, InlineSpinner } from "@/components/ui/loading-feedback";
@@ -40,7 +43,6 @@ import { assetDefinition } from "@/lib/asset-types";
 import type { Project, ProjectFolder } from "@/lib/types";
 
 type FolderFilter = "all" | "unfiled" | number;
-type SortOption = "recent" | "name";
 
 function projectLocation(project: Project) {
   if (project.location_name) return project.location_name;
@@ -63,29 +65,45 @@ function typeLabel(type: ConstructionType) {
 }
 
 function TypeIcon({ type }: { type: string }) {
-  if (type === "road") return <Route size={17} />;
-  if (type === "pipeline") return <GitBranch size={17} />;
-  if (type === "dam") return <Droplets size={17} />;
-  if (type === "building") return <Building2 size={17} />;
-  return <Waypoints size={17} />;
+  const normalized = type.toLowerCase();
+  if (normalized.includes("bridge") || normalized.includes("flyover") || normalized.includes("viaduct")) {
+    return <Landmark size={17} />;
+  }
+  if (normalized.includes("road") || normalized.includes("highway")) return <Route size={17} />;
+  if (normalized.includes("pipeline") || normalized.includes("utility")) return <GitBranch size={17} />;
+  if (normalized.includes("dam") || normalized.includes("reservoir")) return <Droplets size={17} />;
+  if (normalized.includes("canal") || normalized.includes("culvert") || normalized.includes("drain")) {
+    return <Waves size={17} />;
+  }
+  if (normalized.includes("building") || normalized.includes("tower")) return <Building2 size={17} />;
+  if (normalized.includes("tunnel")) return <Columns3 size={17} />;
+  if (normalized.includes("foundation") || normalized.includes("pile")) return <Layers size={17} />;
+  if (normalized.includes("retaining") || normalized.includes("earth")) return <Construction size={17} />;
+  return <Compass size={17} />;
+}
+
+function projectCardImage(type: string): string {
+  const normalized = type.toLowerCase();
+  if (normalized.includes("building") || normalized.includes("foundation") || normalized.includes("retaining")) {
+    return "/media/cards/building-map-3d.jpg";
+  }
+  if (normalized.includes("road") || normalized.includes("highway") || normalized.includes("tunnel") || normalized.includes("culvert")) {
+    return "/media/cards/road-map-3d.jpg";
+  }
+  return "/media/cards/bridge-map-3d.jpg";
 }
 
 export default function CreativeDashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
-  const sortMenuRef = useRef<HTMLDivElement>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
-  const [collapsed,setCollapsed] = useState(false);
-  const [section,setSection] = useState<"overview"|"concepts">("overview");
-  const [recentOnly,setRecentOnly] = useState(false);
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [recentOnly,setRecentOnly] = useState(true);
 
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
   const [query, setQuery] = useState("");
   const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
-  const [sort, setSort] = useState<SortOption>("recent");
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const loadingRef = useRef(false);
@@ -106,11 +124,11 @@ export default function CreativeDashboard() {
   const folderSubmitting = useRef(false);
   const folderReturnFocus = useRef<HTMLElement | null>(null);
 
-  const navigate = (target:"overview"|"concepts") => { setSection(target); setActiveMenu(null); setSortMenuOpen(false); if(target === "overview") { setQuery(""); setFolderFilter("all"); setRecentOnly(false); setSort("recent"); } };
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
-      if (sortMenuRef.current && !sortMenuRef.current.contains(event.target as Node)) {
-        setSortMenuOpen(false);
+      const target = event.target as HTMLElement | null;
+      if (target && !target.closest("[data-card-menu]") && !target.closest("[data-card-menu-btn]")) {
+        setActiveMenu(null);
       }
     };
     window.addEventListener("mousedown", onPointerDown);
@@ -130,7 +148,7 @@ export default function CreativeDashboard() {
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); searchRef.current?.focus(); }
-      if (event.key === "Escape") { setActiveMenu(null); setSortMenuOpen(false); setFolderDialog(null); setRenameDialog(null); }
+      if (event.key === "Escape") { setActiveMenu(null); setFolderDialog(null); setRenameDialog(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -211,12 +229,16 @@ export default function CreativeDashboard() {
               .includes(search)
           : true,
       )
-      .sort((a, b) =>
-        sort === "name"
-          ? a.name.localeCompare(b.name)
-          : new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+      .sort(
+        (a, b) =>
+          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
       );
-  }, [constructionProjects, folderFilter, query, sort]);
+  }, [constructionProjects, folderFilter, query]);
+
+  const displayedProjects = useMemo(
+    () => (recentOnly ? visibleProjects.slice(0, 6) : visibleProjects),
+    [recentOnly, visibleProjects],
+  );
 
   const hasActiveFilter =
     Boolean(query.trim()) || folderFilter !== "all";
@@ -352,32 +374,21 @@ export default function CreativeDashboard() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const requested = params.get("newProject");
-    if (requested !== "1") return;
-    queueMicrotask(() => {
-      setNewProjectOpen(true);
-    });
+    if (!params.has("newProject") && !params.has("template")) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("newProject");
     url.searchParams.delete("template");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
   return (
-    <div className={`geo-dashboard-hub ${collapsed?"hub-collapsed":""}`}>
-      <DashboardSidebar folders={folders} selected={folderFilter} collapsed={collapsed} onCollapse={()=>setCollapsed(!collapsed)} onFolder={id=>{setFolderFilter(id);setRecentOnly(false);navigate("concepts");}} onManage={openFolderDialog} onNavigate={navigate} section={section}/>
+    <div className="geo-dashboard-hub">
+      <DashboardSidebar folders={folders} selected={folderFilter} onFolder={id=>{setFolderFilter(id);setRecentOnly(false);}} onManage={openFolderDialog}/>
       <div className="hub-main">
-        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) navigate("concepts");}}/></label><div className="hub-toolbar-actions"><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New project</button></div></header>
-        <div className={`hub-content ${section === "overview" ? "hub-command-center" : "hub-library-view"}`}>
+        <header className="hub-toolbar"><label className="hub-search"><Search size={16}/><input ref={searchRef} type="search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={event=>{setQuery(event.target.value); if(event.target.value) setRecentOnly(false);}}/></label><div className="hub-toolbar-actions"><button ref={newProjectButton} className="hub-primary" onClick={() => setNewProjectOpen(true)}><Plus size={16}/>New project</button></div></header>
+        <div className="hub-content hub-command-center">
           <ProjectReturnLink projects={projects} />
-          {section !== "overview" && (
-            <section className="hub-studio-header">
-              <div className="hub-studio-title">
-                <h1>Projects</h1>
-              </div>
-            </section>
-          )}
-          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{section === "overview" ? "Recent projects" : "Saved projects"}</h2></div>
-          <div className="hub-filters">{(section !== "overview" || visibleProjects.length <= 6) && <span className="hub-collection-count">{projects===null?"—":`${visibleProjects.length} ${visibleProjects.length===1?"project":"projects"}`}</span>}<div className="hub-filter-tabs"><button aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setSort("recent");setFolderFilter("all");}}>Recent</button><button aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}<div className="hub-filter-right"><div ref={sortMenuRef} className="hub-sort-wrap"><button type="button" className="hub-sort-btn" aria-label="Sort projects" aria-haspopup="listbox" aria-expanded={sortMenuOpen} onClick={() => setSortMenuOpen(open => !open)}><span className="hub-sort-prefix">Sort</span><span className="hub-sort-value">{sort === "recent" ? "Recently updated" : "Name A–Z"}</span><ChevronDown size={14} className={`hub-sort-chevron ${sortMenuOpen ? "is-open" : ""}`} /></button>{sortMenuOpen && (<div role="listbox" aria-label="Sort order" className="hub-sort-menu">{([["recent", "Recently updated"], ["name", "Name A–Z"]] as const).map(([value, label]) => (<button key={value} type="button" role="option" aria-selected={sort === value} className={`hub-sort-option ${sort === value ? "is-selected" : ""}`} onClick={() => { setSort(value); setSortMenuOpen(false); }}><span>{label}</span>{sort === value && <Check size={14} />}</button>))}</div>)}</div></div></div>
+          <section id="hub-concepts" className="hub-all-concepts" aria-label="Saved projects"><div className="hub-collection-heading"><h2>{recentOnly ? "Recent projects" : folderFilter === "unfiled" ? "Unfiled projects" : "Saved projects"}</h2></div>
+          <div className="hub-filters"><span className="hub-collection-count">{projects===null?"—":`${displayedProjects.length} ${displayedProjects.length===1?"project":"projects"}`}</span><div className="hub-filter-tabs"><button type="button" aria-pressed={recentOnly} onClick={()=>{setRecentOnly(true);setFolderFilter("all");}}>Recent</button><button type="button" aria-pressed={folderFilter==="all"&&!recentOnly} onClick={()=>{setFolderFilter("all");setRecentOnly(false);}}>All</button><button type="button" aria-pressed={folderFilter==="unfiled"} onClick={()=>{setFolderFilter("unfiled");setRecentOnly(false);}}>Unfiled</button></div>{typeof folderFilter==="number"&&<button type="button" className="hub-folder-chip" onClick={()=>setFolderFilter("all")}>{folders.find(f=>f.id===folderFilter)?.name}<X size={12}/></button>}</div>
           {error && (
             <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning-text">
               <span>{error}</span>
@@ -429,19 +440,25 @@ export default function CreativeDashboard() {
             </div>
           )}
 
-          {visibleProjects.length > 0 && (
+          {displayedProjects.length > 0 && (
             <div className="hub-concept-grid">
-              {(recentOnly || section === "overview" ? visibleProjects.slice(0,6) : visibleProjects).map((project) => {
+              {displayedProjects.map((project) => {
                 const type = project.project_type as ConstructionType;
                 const folder = folders.find(
                   (item) => item.id === project.folder_id,
                 );
+                const cardImage = projectCardImage(type);
                 return (
                   <article
                     key={project.id}
                     aria-busy={pendingProjects.has(project.id)}
-                    className="hub-concept-card group"
+                    className={`hub-concept-card group ${activeMenu === project.id ? "is-menu-open" : ""}`}
                   >
+                    <div className="hub-card-bg" aria-hidden="true">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={cardImage} alt="" className="hub-card-bg-img" />
+                      <div className="hub-card-bg-scrim" />
+                    </div>
                     <div className="hub-card-top">
                       <span className="hub-card-badge">
                         <span className="hub-card-icon" aria-hidden="true">
@@ -451,6 +468,7 @@ export default function CreativeDashboard() {
                       </span>
                       <button
                         type="button"
+                        data-card-menu-btn
                         onClick={() =>
                           setActiveMenu((current) =>
                             current === project.id ? null : project.id,
@@ -472,10 +490,6 @@ export default function CreativeDashboard() {
                       <h3 className="line-clamp-2 font-semibold leading-snug text-foreground">
                         {project.name}
                       </h3>
-                      <p className="mt-1.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                        <MapPinned className="size-3.5 shrink-0 text-[#0f766e]" />
-                        {projectLocation(project)}
-                      </p>
                       <div className="hub-card-foot">
                         <span className="hub-card-meta">
                           {project.status && (
@@ -493,7 +507,10 @@ export default function CreativeDashboard() {
                       </div>
                     </Link>
                     {activeMenu === project.id && (
-                      <div className="hub-card-menu absolute top-12 right-4 z-20 w-56 rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-lg)]">
+                      <div
+                        data-card-menu
+                        className="hub-card-menu absolute top-12 right-3 z-40 w-52 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-lg)]"
+                      >
                         <Link
                           href={`/projects/${project.id}/workspace`}
                           onClick={() => setActiveMenu(null)}
@@ -530,6 +547,7 @@ export default function CreativeDashboard() {
                         <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Move to folder
                         </p>
+                        <div className="max-h-28 overflow-y-auto">
                         <button
                           type="button"
                           onClick={() => void moveProject(project, null)}
@@ -549,6 +567,7 @@ export default function CreativeDashboard() {
                             {project.folder_id === item.id && <Check className="size-3.5 shrink-0 text-[#0f766e]" />}
                           </button>
                         ))}
+                        </div>
                         <div className="my-1 border-t border-border" />
                         <button
                           type="button"
@@ -566,11 +585,14 @@ export default function CreativeDashboard() {
             </div>
           )}
 
-          {visibleProjects.length > 0 && section === "overview" && visibleProjects.length > 6 && (
+          {displayedProjects.length > 0 && recentOnly && visibleProjects.length > 6 && (
             <div className="mt-4 flex justify-end">
               <button
                 type="button"
-                onClick={() => navigate("concepts")}
+                onClick={() => {
+                  setRecentOnly(false);
+                  setFolderFilter("all");
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-[#0f766e] hover:underline"
               >
                 View all {visibleProjects.length} projects <ArrowRight size={14} />

@@ -18,6 +18,7 @@ import { ProfessionalModelPanel } from "@/components/model-editor/ProfessionalMo
 import WorkspaceToolRail from "@/components/workspace/WorkspaceToolRail";
 import WorkspaceMenuBar from "@/components/workspace/WorkspaceMenuBar";
 import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
+import SiteAssistant from "@/components/ai/SiteAssistant";
 import { assetSupportsGeneration } from "@/lib/asset-types";
 import { Button } from "@/components/ui/button";
 import { ChevronRight, Sun } from "lucide-react";
@@ -508,6 +509,7 @@ export default function WorkspacePage() {
           }
         />
       </div>
+      <SiteAssistant />
     </div>
   );
 }
