@@ -2,6 +2,30 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
+test("browser history restores the homepage section after opening sign-in", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+
+  await page.getByRole("navigation", { name: "Homepage" }).getByRole("link", { name: "Platform" }).click();
+  await expect(page).toHaveURL(/\/#platform$/);
+  const platformHeading = page.getByRole("heading", { name: "From terrain context to preliminary BOQ." });
+  await expect(platformHeading).toBeInViewport();
+
+  const signInHeading = page.getByRole("heading", { name: "Welcome back" });
+  await page.locator(".geo-nav-signin").click();
+  await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+  await expect(signInHeading).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/#platform$/);
+  await expect(platformHeading).toBeInViewport();
+  await expect.poll(async () => (await platformHeading.boundingBox())?.y ?? Infinity).toBeLessThan(200);
+
+  await page.goForward();
+  await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+  await expect(signInHeading).toBeVisible();
+});
+
 test("white SaaS homepage studio controls and FAQ work cleanly", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");

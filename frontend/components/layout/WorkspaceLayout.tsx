@@ -121,17 +121,25 @@ export default function WorkspaceLayout({
 
   useEffect(() => {
     if (!focusMode) return;
+    let exitTimer: number | undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key !== "Escape" || e.repeat) return;
+      // Let an open menu or an active tool consume Escape first.
+      window.clearTimeout(exitTimer);
+      exitTimer = window.setTimeout(() => {
+        if (e.defaultPrevented) return;
         if (leftOpen) {
           setLeftOpen(false);
         } else {
           toggleFocus();
         }
-      }
+      }, 0);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(exitTimer);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [focusMode, leftOpen, toggleFocus]);
 
   useEffect(() => {
@@ -203,7 +211,7 @@ export default function WorkspaceLayout({
               <div className="absolute inset-0">{map}</div>
 
               {toolRail && (
-                <div className="absolute left-3 top-3 z-30 pointer-events-auto">
+                <div className="workspace-map-tools absolute left-3 top-3 z-30 pointer-events-none">
                   {toolRail}
                 </div>
               )}
@@ -226,6 +234,7 @@ export default function WorkspaceLayout({
         {showInlineRight && (
           <div
             className={cn("hidden md:flex relative shrink-0 min-h-0", compactInspector && "workspace-inspector-slot")}
+            data-open={compactInspector && inspectorOpen}
             style={{ width: compactInspector ? (inspectorOpen ? (analysisMode ? "min(484px, calc(42vw + 44px))" : `min(${inspectorWidth}px, 45vw)`) : 44) : rightWidth }}
           >
             {(!compactInspector || inspectorOpen && !analysisMode) && <PanelResizeHandle

@@ -1,8 +1,6 @@
 "use client";
-import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
-
 import dynamic from "next/dynamic";
-import type { EditableModelDocument, GeoJSONGeometry, Project } from "@/lib/types";
+import type { MapViewerAreaProps } from "@/components/map/MapViewerArea";
 import { type ResolvedModelUrls } from "@/lib/model-url-resolution";
 import { getMapEngine } from "@/lib/map/providers";
 
@@ -15,24 +13,11 @@ const LiveGenerationPreview = dynamic(
   { ssr: false },
 );
 
-interface WorkspaceMapEngineProps {
-  project: Project;
-  modelUrl?: string | null;
-  excavationUrl?: string | null;
+interface WorkspaceMapEngineProps extends Omit<MapViewerAreaProps, "defaultView" | "showToolbar" | "showSuggestionsPanel"> {
   resolvedModels?: ResolvedModelUrls | null;
-  onBoundaryDrawn?: (g: GeoJSONGeometry) => void;
-  onAlignmentDrawn?: (g: GeoJSONGeometry) => void;
-  onLocationChange?: (lng: number, lat: number, name: string) => void | Promise<void>;
-  onGenerate?: () => void;
-  onAnalyze?: () => void;
   onGenerationCompleted?: () => void;
   onCancelJob?: () => void;
   cancellingJob?: boolean;
-  editor?: EditableModelEditor;
-  editableModel?: EditableModelDocument | null;
-  modelRevisionId?: number;
-  selectedComponentIds?: string[];
-  onSelectComponent?: (id: string | null, additive?: boolean) => void;
 }
 
 export default function WorkspaceMapEngine(props: WorkspaceMapEngineProps) {

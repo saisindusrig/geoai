@@ -8,6 +8,7 @@ import type { AnalysisClip } from "@/lib/editor-clipping";
 import type { Scene3DObjectInfo, Scene3DLayerKey } from "@/lib/cesium-scene";
 import { defaultScene3DLayers } from "@/lib/cesium-scene";
 import { defaultCorridorWidth, geometryToVertices, type ToolHint } from "@/lib/map-draw";
+import type { MeasurementMode, MeasurementReadout } from "@/lib/engineering-measurement";
 
 export type MapTool =
   | "select"
@@ -22,6 +23,14 @@ export type MapTool =
   | "edit-alignment";
 
 export type PendingSave = { kind: "boundary" | "alignment"; geometry: GeoJSONGeometry };
+type SiteHistoryEntry = {
+  order: number;
+  drawnBoundary: GeoJSONGeometry | null;
+  drawnAlignment: GeoJSONGeometry | null;
+  pendingSave: PendingSave | null;
+};
+let workspaceEditOrder = 0;
+export const nextWorkspaceEditOrder = () => ++workspaceEditOrder;
 
 export type MeasureEntry = {
   id: string;
@@ -30,7 +39,7 @@ export type MeasureEntry = {
   at: number;
 };
 
-export type Scene3DMeasureTool = "none" | "distance" | "area" | "height" | "slope" | "depth" | "clearance";
+export type Scene3DMeasureTool = "none" | MeasurementMode;
 
 export type Scene3DLayerVisibility = Record<Scene3DLayerKey, boolean>;
 
@@ -223,7 +232,7 @@ interface ProjectState {
   setProject: (p: Project | null) => void;
   activeTool: MapTool;
   setActiveTool: (t: MapTool) => void;
-  activateTool: (t: MapTool, hint?: ToolHint) => void;
+  activateTool: (t: MapTool, hint?: ToolHint) => boolean;
   toolHint: ToolHint;
   setToolHint: (h: ToolHint) => void;
   drawnBoundary: GeoJSONGeometry | null;
@@ -231,9 +240,8 @@ interface ProjectState {
   setDrawnBoundary: (g: GeoJSONGeometry | null) => void;
   setDrawnAlignment: (g: GeoJSONGeometry | null) => void;
   drawVertices: [number, number][];
+  drawingReadyFor: MapTool | null;
   setDrawVertices: (v: [number, number][]) => void;
-  smoothAlignment: boolean;
-  setSmoothAlignment: (enabled: boolean) => void;
   pushDrawVertex: (v: [number, number]) => void;
   popDrawVertex: () => void;
   clearDrawVertices: () => void;
@@ -241,8 +249,10 @@ interface ProjectState {
   setPendingSave: (p: PendingSave | null) => void;
   finishDrawing: (p: PendingSave) => void;
   cancelDrawing: () => void;
-  siteHistoryUndo: { drawnBoundary: GeoJSONGeometry | null; drawnAlignment: GeoJSONGeometry | null; pendingSave: PendingSave | null }[];
-  siteHistoryRedo: { drawnBoundary: GeoJSONGeometry | null; drawnAlignment: GeoJSONGeometry | null; pendingSave: PendingSave | null }[];
+  discardSiteDraft: () => void;
+  siteEditOrder: number;
+  siteHistoryUndo: SiteHistoryEntry[];
+  siteHistoryRedo: SiteHistoryEntry[];
   undoSiteGeometry: () => void;
   redoSiteGeometry: () => void;
   drawingError: string | null;
@@ -318,8 +328,8 @@ interface ProjectState {
   setSelectedObject3d: (o: Scene3DObjectInfo | null) => void;
   scene3dMeasureTool: Scene3DMeasureTool;
   setScene3dMeasureTool: (t: Scene3DMeasureTool) => void;
-  scene3dMeasureReadout: string | null;
-  setScene3dMeasureReadout: (s: string | null) => void;
+  scene3dMeasureReadout: MeasurementReadout | null;
+  setScene3dMeasureReadout: (s: MeasurementReadout | null) => void;
   surveyModeEnabled: boolean;
   setSurveyModeEnabled: (v: boolean) => void;
   surveyAccuracyTier: AccuracyTier;
@@ -407,12 +417,12 @@ interface ProjectState {
 
 const DEFAULT_CLIP: AnalysisClip = { mode: "off", value: 0, size: 50 };
 
-export const useProjectStore = create<ProjectState>((set) => ({
+export const useProjectStore = create<ProjectState>((set, get) => ({
   project: null,
   setProject: (project) => set((state) => state.project?.id === project?.id ? { project } : {
     project, drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawingError: null,
-    activeTool: "select", toolHint: null, drawVertices: [], editVertices: [], editSnapshot: [],
-    geometrySaving: false, scene3dMeasureTool: "none", scene3dMeasureReadout: null,
+    activeTool: "select", toolHint: null, drawVertices: [], drawingReadyFor: null, editVertices: [], editSnapshot: [],
+    geometrySaving: false, scene3dMeasureTool: "none", scene3dMeasureReadout: null, siteEditOrder: 0,
     selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
@@ -426,7 +436,17 @@ export const useProjectStore = create<ProjectState>((set) => ({
       drawVertices: activeTool === s.activeTool ? s.drawVertices : [],
       toolHint: activeTool === s.activeTool ? s.toolHint : null,
     })),
-  activateTool: (activeTool, hint) =>
+  activateTool: (activeTool, hint) => {
+    const current = get();
+    if (current.geometrySaving) return false;
+    if (activeTool === current.activeTool && (activeTool.startsWith("draw-") || activeTool.startsWith("edit-"))) return true;
+    const original = current.activeTool === "edit-alignment"
+      ? current.drawnAlignment ?? current.project?.alignment_geojson
+      : current.activeTool === "edit-boundary" ? current.drawnBoundary ?? current.project?.boundary_geojson : null;
+    const editing = current.activeTool.startsWith("edit-");
+    const hasUnfinishedSketch = current.drawVertices.length > 0 &&
+      (current.activeTool.startsWith("draw-") || editing && JSON.stringify(current.drawVertices) !== JSON.stringify(original ? geometryToVertices(original) : []));
+    if (hasUnfinishedSketch && !window.confirm("Discard the unfinished sketch and switch tools?")) return false;
     set((s) => {
       const projectType = s.project?.project_type ?? "flyover";
       const nextHint = hint ?? null;
@@ -440,10 +460,12 @@ export const useProjectStore = create<ProjectState>((set) => ({
         drawVertices: [],
         drawingError: null,
         selectedObject3d: null,
-        pendingSave: activeTool.startsWith("draw-") ? null : s.pendingSave,
+        scene3dMeasureTool: activeTool === "select" ? s.scene3dMeasureTool : "none",
         corridorWidthM,
       };
-    }),
+    });
+    return true;
+  },
   toolHint: null,
   setToolHint: (toolHint) => set({ toolHint }),
   drawnBoundary: null,
@@ -451,24 +473,38 @@ export const useProjectStore = create<ProjectState>((set) => ({
   setDrawnBoundary: (drawnBoundary) => set({ drawnBoundary }),
   setDrawnAlignment: (drawnAlignment) => set({ drawnAlignment }),
   drawVertices: [],
+  drawingReadyFor: null,
   setDrawVertices: (drawVertices) => set({ drawVertices }),
-  smoothAlignment: false,
-  setSmoothAlignment: (smoothAlignment) => set({ smoothAlignment }),
   pushDrawVertex: (v) => set((s) => ({ drawVertices: [...s.drawVertices, v] })),
   popDrawVertex: () => set((s) => ({ drawVertices: s.drawVertices.slice(0, -1) })),
   clearDrawVertices: () => set({ drawVertices: [] }),
   pendingSave: null,
   drawingError: null,
   geometrySaving: false,
-  cancelDrawing: () => set((s) => ({ activeTool: "select", drawVertices: [], pendingSave: null, drawingError: null,
-    ...(s.pendingSave?.kind === "alignment" || s.activeTool === "edit-alignment" || s.activeTool === "draw-line"
-      ? { drawnAlignment: null } : { drawnBoundary: null }) })),
+  cancelDrawing: () => set((s) => s.geometrySaving ? s : ({ activeTool: "select", drawVertices: [], drawingError: null, toolHint: null })),
+  discardSiteDraft: () => set((s) => {
+    if (s.geometrySaving || !s.pendingSave) return s;
+    const order = nextWorkspaceEditOrder();
+    const discardingBoundary = s.pendingSave.kind === "boundary";
+    return {
+      drawnBoundary: discardingBoundary ? null : s.drawnBoundary,
+      drawnAlignment: discardingBoundary ? s.drawnAlignment : null,
+      pendingSave: discardingBoundary
+        ? s.drawnAlignment && { kind: "alignment", geometry: s.drawnAlignment }
+        : s.drawnBoundary && { kind: "boundary", geometry: s.drawnBoundary },
+      drawingError: null,
+      siteEditOrder: order,
+      siteHistoryUndo: [...s.siteHistoryUndo.slice(-19), { order, drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave }],
+      siteHistoryRedo: [],
+    };
+  }),
+  siteEditOrder: 0,
   siteHistoryUndo: [],
   siteHistoryRedo: [],
   undoSiteGeometry: () => set((s) => {
     const prev = s.siteHistoryUndo.at(-1);
-    if (!prev) return s;
-    const current = { drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave };
+    if (!prev || s.geometrySaving) return s;
+    const current = { order: prev.order, drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave };
     return {
       siteHistoryUndo: s.siteHistoryUndo.slice(0, -1),
       siteHistoryRedo: [...s.siteHistoryRedo, current],
@@ -479,8 +515,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
   }),
   redoSiteGeometry: () => set((s) => {
     const next = s.siteHistoryRedo.at(-1);
-    if (!next) return s;
-    const current = { drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave };
+    if (!next || s.geometrySaving) return s;
+    const current = { order: next.order, drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave };
     return {
       siteHistoryUndo: [...s.siteHistoryUndo, current],
       siteHistoryRedo: s.siteHistoryRedo.slice(0, -1),
@@ -490,12 +526,17 @@ export const useProjectStore = create<ProjectState>((set) => ({
     };
   }),
   setPendingSave: (pendingSave) => set({ pendingSave }),
-  finishDrawing: (pendingSave) => set((s) => ({
-    siteHistoryUndo: [...s.siteHistoryUndo.slice(-19), { drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave }],
-    siteHistoryRedo: [],
-    pendingSave, activeTool: "select", drawVertices: [], toolHint: null,
-    ...(pendingSave.kind === "boundary" ? { drawnBoundary: pendingSave.geometry } : { drawnAlignment: pendingSave.geometry }),
-  })),
+  finishDrawing: (pendingSave) => set((s) => {
+    if (s.geometrySaving) return s;
+    const order = nextWorkspaceEditOrder();
+    return {
+      siteEditOrder: order,
+      siteHistoryUndo: [...s.siteHistoryUndo.slice(-19), { order, drawnBoundary: s.drawnBoundary, drawnAlignment: s.drawnAlignment, pendingSave: s.pendingSave }],
+      siteHistoryRedo: [],
+      pendingSave, activeTool: "select", drawVertices: [], toolHint: null,
+      ...(pendingSave.kind === "boundary" ? { drawnBoundary: pendingSave.geometry } : { drawnAlignment: pendingSave.geometry }),
+    };
+  }),
   editVertices: [],
   editSnapshot: [],
   setEditVertices: (editVertices) => set({ editVertices }),

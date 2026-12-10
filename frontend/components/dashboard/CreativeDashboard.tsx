@@ -375,6 +375,7 @@ export default function CreativeDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("newProject") && !params.has("template")) return;
+    if (params.get("newProject") === "1") setNewProjectOpen(true);
     const url = new URL(window.location.href);
     url.searchParams.delete("newProject");
     url.searchParams.delete("template");

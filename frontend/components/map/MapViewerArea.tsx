@@ -1,7 +1,7 @@
 "use client";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import DrawHud from "./DrawHud";
-import { boundaryError } from "@/lib/boundary-validation";
+import { alignmentError, boundaryError } from "@/lib/boundary-validation";
 import WorkspaceSearch from "@/components/map/WorkspaceSearch";
 import { createPortal } from "react-dom";
 
@@ -30,12 +30,13 @@ import { cn } from "@/lib/utils";
 
 const CesiumView = dynamic(() => import("@/components/map/CesiumView"), { ssr: false });
 
-interface Props {
+export interface MapViewerAreaProps {
   project: Project;
   modelUrl?: string | null;
   excavationUrl?: string | null;
   onBoundaryDrawn?: (g: GeoJSONGeometry) => void;
   onAlignmentDrawn?: (g: GeoJSONGeometry) => void;
+  onSaveSiteGeometry?: (patch: { boundary_geojson?: GeoJSONGeometry; alignment_geojson?: GeoJSONGeometry }) => Promise<void>;
   onLocationChange?: (lng: number, lat: number, name: string) => void | Promise<void>;
   onGenerate?: () => void;
   onAnalyze?: () => void;
@@ -55,6 +56,7 @@ export default function MapViewerArea({
   excavationUrl,
   onBoundaryDrawn,
   onAlignmentDrawn,
+  onSaveSiteGeometry,
   onLocationChange,
   onGenerate,
   onAnalyze,
@@ -65,7 +67,7 @@ export default function MapViewerArea({
   modelRevisionId,
   selectedComponentIds = [],
   onSelectComponent,
-}: Props) {
+}: MapViewerAreaProps) {
   const projectLng = project.center_lng ?? 77.5946;
   const projectLat = project.center_lat ?? 12.9716;
   const projectLocationKey = `${project.id}:${projectLng}:${projectLat}:${project.location_name ?? ""}`;
@@ -167,18 +169,25 @@ export default function MapViewerArea({
   }, [analysis]);
 
   useEffect(() => {
-    const onSaveProject = async () => {
+    const onSaveProject = async (event: Event) => {
       if (useProjectStore.getState().geometrySaving) return;
       if (/^(draw|edit)-/.test(useProjectStore.getState().activeTool)) {
         useProjectStore.setState({ drawingError: "Finish drawing first, then confirm Save boundary or Save alignment." });
         return;
       }
       const { pendingSave, drawnBoundary, drawnAlignment } = useProjectStore.getState();
-      const boundaryDraft = drawnBoundary ?? (pendingSave?.kind === "boundary" ? pendingSave.geometry : null);
-      const alignmentDraft = drawnAlignment ?? (pendingSave?.kind === "alignment" ? pendingSave.geometry : null);
+      const all = (event as CustomEvent<{ scope?: string }>).detail?.scope === "all";
+      const boundaryDraft = all || pendingSave?.kind !== "alignment"
+        ? drawnBoundary ?? (pendingSave?.kind === "boundary" ? pendingSave.geometry : null) : null;
+      const alignmentDraft = all || pendingSave?.kind !== "boundary"
+        ? drawnAlignment ?? (pendingSave?.kind === "alignment" ? pendingSave.geometry : null) : null;
       try {
         if (boundaryDraft) {
           const error = boundaryError(boundaryDraft);
+          if (error) { useProjectStore.setState({ drawingError: error }); return; }
+        }
+        if (alignmentDraft) {
+          const error = alignmentError(alignmentDraft);
           if (error) { useProjectStore.setState({ drawingError: error }); return; }
         }
         useProjectStore.setState({ geometrySaving: true, drawingError: null });
@@ -187,15 +196,29 @@ export default function MapViewerArea({
             ...(boundaryDraft ? { boundary_geojson: boundaryDraft } : {}),
             ...(alignmentDraft ? { alignment_geojson: alignmentDraft } : {}),
           };
-          // The callbacks own persistence and refresh the workspace/assistant context.
-          if (boundaryDraft && onBoundaryDrawn) await onBoundaryDrawn(boundaryDraft);
-          if (alignmentDraft && onAlignmentDrawn) await onAlignmentDrawn(alignmentDraft);
-          if (boundaryDraft && !onBoundaryDrawn || alignmentDraft && !onAlignmentDrawn) await api.put(`/api/projects/${project.id}`, body);
-          useProjectStore.setState(state => ({
-            pendingSave: state.pendingSave === pendingSave ? null : state.pendingSave,
-            drawnBoundary: state.drawnBoundary === drawnBoundary ? null : state.drawnBoundary,
-            drawnAlignment: state.drawnAlignment === drawnAlignment ? null : state.drawnAlignment,
-          }));
+          if (onSaveSiteGeometry) await onSaveSiteGeometry(body);
+          else if (boundaryDraft && !alignmentDraft && onBoundaryDrawn) await onBoundaryDrawn(boundaryDraft);
+          else if (alignmentDraft && !boundaryDraft && onAlignmentDrawn) await onAlignmentDrawn(alignmentDraft);
+          else await api.put(`/api/projects/${project.id}`, body);
+          useProjectStore.setState(state => {
+            if (state.project?.id !== project.id) return state;
+            const remainingBoundary = boundaryDraft && state.drawnBoundary === drawnBoundary ? null : state.drawnBoundary;
+            const remainingAlignment = alignmentDraft && state.drawnAlignment === drawnAlignment ? null : state.drawnAlignment;
+            return {
+              pendingSave: state.pendingSave !== pendingSave ? state.pendingSave :
+                remainingBoundary ? { kind: "boundary", geometry: remainingBoundary } :
+                  remainingAlignment ? { kind: "alignment", geometry: remainingAlignment } : null,
+              drawnBoundary: remainingBoundary,
+              drawnAlignment: remainingAlignment,
+              siteHistoryUndo: [],
+              siteHistoryRedo: [],
+              project: {
+                ...state.project,
+                ...(boundaryDraft ? { boundary_geojson: boundaryDraft } : {}),
+                ...(alignmentDraft ? { alignment_geojson: alignmentDraft } : {}),
+              },
+            };
+          });
           toast("Project geometry saved", { variant: "success" });
           return;
         }
@@ -214,15 +237,19 @@ export default function MapViewerArea({
         await api.put(`/api/projects/${project.id}`, body);
         toast("Project saved", { variant: "success" });
       } catch (e) {
-        useProjectStore.setState({ drawingError: `Could not save geometry: ${formatApiErrorMessage(e)}. Your draft is retained. Retry Save or continue editing.` });
-        toast("Save failed", { variant: "error", description: formatApiErrorMessage(e) });
+        const currentProject = useProjectStore.getState().project;
+        if (!currentProject || currentProject.id === project.id) {
+          const message = formatApiErrorMessage(e);
+          useProjectStore.setState({ drawingError: `Could not save geometry: ${message}. Your draft is retained. Retry Save or continue editing.` });
+          toast("Save failed", { variant: "error", description: message });
+        }
       } finally {
-        useProjectStore.setState({ geometrySaving: false });
+        useProjectStore.setState(state => !state.project || state.project.id === project.id ? { geometrySaving: false } : state);
       }
     };
     window.addEventListener("geoai:save-project", onSaveProject);
     return () => window.removeEventListener("geoai:save-project", onSaveProject);
-  }, [project, onBoundaryDrawn, onAlignmentDrawn, editor?.dirty]);
+  }, [project, onBoundaryDrawn, onAlignmentDrawn, onSaveSiteGeometry]);
 
   useEffect(() => {
     if (!project.boundary_geojson && project.center_lng != null && project.center_lat != null) {
@@ -300,16 +327,18 @@ export default function MapViewerArea({
 
   const applyBoundary = useCallback(
     async (s: SiteSuggestion) => {
-      await onBoundaryDrawn?.(s.geometry);
+      if (onSaveSiteGeometry) await onSaveSiteGeometry({ boundary_geojson: s.geometry });
+      else await onBoundaryDrawn?.(s.geometry);
     },
-    [onBoundaryDrawn],
+    [onBoundaryDrawn, onSaveSiteGeometry],
   );
 
   const applyAlignment = useCallback(
     async (s: SiteSuggestion) => {
-      await onAlignmentDrawn?.(s.geometry);
+      if (onSaveSiteGeometry) await onSaveSiteGeometry({ alignment_geojson: s.geometry });
+      else await onAlignmentDrawn?.(s.geometry);
     },
-    [onAlignmentDrawn],
+    [onAlignmentDrawn, onSaveSiteGeometry],
   );
 
   return (
@@ -482,9 +511,9 @@ export default function MapViewerArea({
       {view === "3d" && <Scene3DOverlay />}
       <DrawHud onConfirmSave={() => window.dispatchEvent(new CustomEvent("geoai:save-project"))} />
 
-      <div style={{ left: 10, bottom: 8 }} className="workspace-coordinate-readout absolute z-20 flex items-center gap-2.5 text-[11px] font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+      <div className="workspace-coordinate-readout pointer-events-none absolute z-20 flex items-center gap-2 text-xs font-semibold text-white">
         {presentationView === "model" ? (
-          <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-slate-900/80 px-2 py-1 backdrop-blur-xs">
+          <div className="workspace-coordinate-chip pointer-events-auto flex items-center gap-1.5 px-2">
             <span className="size-1.5 rounded-full bg-[#5eead4]" aria-hidden="true" />
             <span className="text-[11px] font-medium text-white">3D Model View</span>
             <button
@@ -500,7 +529,7 @@ export default function MapViewerArea({
             type="button"
             onClick={toggleCoordinateFormat}
             title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
-            className="flex cursor-pointer items-center gap-1.5 rounded bg-black/35 px-1.5 py-0.5 backdrop-blur-xs transition-colors hover:bg-black/55"
+            className="workspace-coordinate-chip pointer-events-auto flex cursor-pointer items-center gap-1.5 px-2 transition-colors"
           >
             <LocateFixed className="size-3.5 text-[#5eead4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
             <span className="font-data tracking-tight">
@@ -511,7 +540,7 @@ export default function MapViewerArea({
                   const u = toUtm(lat, lng);
                   return `${u.zone}${u.hemisphere} ${Math.round(u.eastingM)} E · ${Math.round(u.northingM)} N`;
                 }
-                return `${lat.toFixed(5)}° N · ${lng.toFixed(5)}° E`;
+                return `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? "S" : "N"} · ${Math.abs(lng).toFixed(5)}° ${lng < 0 ? "W" : "E"}`;
               })()}
               {typeof mapCursor?.elevationM === "number" && Number.isFinite(mapCursor.elevationM) ? ` · Elev ${mapCursor.elevationM.toFixed(1)} m` : ""}
             </span>
@@ -521,7 +550,7 @@ export default function MapViewerArea({
           const scale = computeScaleBar(mapCursor?.metersPerPixel ?? 0);
           if (!scale) return null;
           return (
-            <div aria-label={`Map scale ${scale.label}`} className="pointer-events-none flex items-center gap-1.5">
+            <div aria-label={`Map scale ${scale.label}`} className="workspace-coordinate-chip pointer-events-none flex items-center gap-1.5 px-2">
               <div
                 style={{ width: scale.widthPx }}
                 className="h-1.5 border-x-2 border-b-2 border-white/90 shadow-[0_1px_2px_rgba(0,0,0,0.9)]"

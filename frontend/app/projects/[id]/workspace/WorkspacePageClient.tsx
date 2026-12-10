@@ -16,6 +16,7 @@ import GisLayersPopover from "@/components/map/GisLayersPopover";
 import SimulationDockPopover from "@/components/map/SimulationDockPopover";
 import { ProfessionalModelPanel } from "@/components/model-editor/ProfessionalModelEditor";
 import WorkspaceToolRail from "@/components/workspace/WorkspaceToolRail";
+import { requestWorkspacePresentation } from "@/lib/workspace-edit-actions";
 import WorkspaceMenuBar from "@/components/workspace/WorkspaceMenuBar";
 import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
 import SiteAssistant from "@/components/ai/SiteAssistant";
@@ -101,6 +102,7 @@ export default function WorkspacePage() {
   const drawnBoundary = useProjectStore(state => state.drawnBoundary);
   const drawnAlignment = useProjectStore(state => state.drawnAlignment);
   const pendingSave = useProjectStore(state => state.pendingSave);
+  const savingSiteGeometry = useProjectStore(state => state.geometrySaving);
   const measuring = useProjectStore(state => state.scene3dMeasureTool !== "none");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [workflowStep, setWorkflowStep] = useState("site");
@@ -208,25 +210,8 @@ export default function WorkspacePage() {
     [projectId, setActiveJob, generationMode, project],
   );
 
-  const saveBoundary = async (g: GeoJSONGeometry) => {
-    await toastPromise(
-      api.put(`/api/projects/${projectId}`, { boundary_geojson: g }),
-      {
-        loading: "Saving boundary…",
-        success: "Boundary saved",
-      },
-    );
-    void load({ silent: true });
-  };
-
-  const saveAlignment = async (g: GeoJSONGeometry) => {
-    await toastPromise(
-      api.put(`/api/projects/${projectId}`, { alignment_geojson: g }),
-      {
-        loading: "Saving alignment…",
-        success: "Alignment saved",
-      },
-    );
+  const saveSiteGeometry = async (patch: { boundary_geojson?: GeoJSONGeometry; alignment_geojson?: GeoJSONGeometry }) => {
+    await api.put(`/api/projects/${projectId}`, patch);
     void load({ silent: true });
   };
 
@@ -326,19 +311,26 @@ export default function WorkspacePage() {
   const hasUnsavedSiteGeometry = Boolean(pendingSave || drawnBoundary || drawnAlignment);
   const canSaveModel = Boolean(modelEditor.dirty && modelEditor.canPersist && !modelEditor.platformPreview);
   const handleUnifiedSave = async () => {
-    if (canSaveModel) {
-      await toastPromise(modelEditor.save(), {
+    const store = useProjectStore.getState();
+    if (store.geometrySaving) return;
+    if (hasUnsavedSiteGeometry && /^(draw|edit)-/.test(store.activeTool)) {
+      useProjectStore.setState({ drawingError: "Finish the current sketch before saving your drafts." });
+      return;
+    }
+    try {
+      if (canSaveModel) await toastPromise(modelEditor.save(), {
         loading: "Saving model revision…",
         success: "Model revision saved",
         error: "Model save failed; draft retained",
-      }).catch(() => undefined);
-      await new Promise((resolve) => window.setTimeout(resolve, 60));
+      });
+    } catch {
+      return; // Preserve the remaining drafts after a failed model save.
     }
-    if (hasUnsavedSiteGeometry) {
-      window.dispatchEvent(new CustomEvent("geoai:save-project"));
+    if (hasUnsavedSiteGeometry && useProjectStore.getState().project?.id === projectId) {
+      window.dispatchEvent(new CustomEvent("geoai:save-project", { detail: { scope: "all" } }));
     }
   };
-  const saveButtonLabel = modelEditor.saving
+  const saveButtonLabel = modelEditor.saving || savingSiteGeometry
     ? "Saving…"
     : canSaveModel && hasUnsavedSiteGeometry
       ? "Save all"
@@ -350,9 +342,9 @@ export default function WorkspacePage() {
     <div className="engineering-workspace flex flex-1 flex-col min-h-0 overflow-hidden pb-0">
       {headerWorkflowSlot && createPortal(
         <div className="flex items-center gap-0.5" aria-label="Design workflow">
-          <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}>Site</button>
+          <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => requestWorkspacePresentation("site")}>Site</button>
           <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
-          <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" }))}>3D Model</button>
+          <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => requestWorkspacePresentation("model")}>3D Model</button>
           <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
           <button aria-current={workflowStep === "analysis" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Analyze</button>
           <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
@@ -390,7 +382,7 @@ export default function WorkspacePage() {
         headerMenuSlot,
       )}
       {headerSaveSlot && createPortal(
-        <Button size="sm" className="h-8 text-xs" disabled={(!canSaveModel && !hasUnsavedSiteGeometry) || modelEditor.saving} onClick={() => void handleUnifiedSave()}>{saveButtonLabel}</Button>,
+        <Button size="sm" className="h-8 text-xs" disabled={(!canSaveModel && !hasUnsavedSiteGeometry) || modelEditor.saving || savingSiteGeometry} onClick={() => void handleUnifiedSave()}>{saveButtonLabel}</Button>,
         headerSaveSlot,
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -454,8 +446,7 @@ export default function WorkspacePage() {
                 modelUrl={liveModelUrl}
                 excavationUrl={excavationFile?.file_url}
                 resolvedModels={resolvedModels}
-                onBoundaryDrawn={saveBoundary}
-                onAlignmentDrawn={saveAlignment}
+                onSaveSiteGeometry={saveSiteGeometry}
                 onLocationChange={saveLocation}
                 onGenerate={() =>
                   generate(

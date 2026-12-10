@@ -20,6 +20,7 @@ export function ProjectHeaderContent({
   return (
     <div className="min-w-0 flex-1">
       <h1
+        title={compact ? title ?? project.name : undefined}
         className={
           compact
             ? "min-w-0 font-semibold text-sm tracking-tight text-foreground truncate"

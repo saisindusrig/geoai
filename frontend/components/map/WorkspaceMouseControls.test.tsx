@@ -26,8 +26,9 @@ describe("workspace gesture ownership",()=>{
   it("waits to open the inspector until a double click has fitted the original target",()=>{
     vi.useFakeTimers();const s=setup();const inspect=vi.fn(()=>expect(s.camera.flyToBoundingSphere).toHaveBeenCalledOnce());
     window.addEventListener("geoai:selection-inspect",inspect);
-    s.pointer("pointerdown",30,30);s.pointer("pointerup",30,30);expect(inspect).not.toHaveBeenCalled();
-    s.editor.selectedIds=["a"];s.scene.drillPick.mockReturnValue([]);s.pointer("pointerdown",30,30);s.pointer("pointerup",30,30);fireEvent.doubleClick(s.canvas,{clientX:30,clientY:30});expect(inspect).toHaveBeenCalledOnce();
+    s.pointer("pointerdown",30,30);s.pointer("pointerup",30,30);s.editor.selectedIds=["a"];
+    act(()=>vi.advanceTimersByTime(500));expect(inspect).not.toHaveBeenCalled();
+    s.scene.drillPick.mockReturnValue([]);s.pointer("pointerdown",30,30);s.pointer("pointerup",30,30);fireEvent.doubleClick(s.canvas,{clientX:30,clientY:30});expect(inspect).toHaveBeenCalledOnce();
     act(()=>vi.advanceTimersByTime(500));expect(inspect).toHaveBeenCalledOnce();
     window.removeEventListener("geoai:selection-inspect",inspect);vi.useRealTimers();
   });
@@ -43,8 +44,59 @@ describe("workspace gesture ownership",()=>{
     const s=setup();s.scene.pick.mockReturnValue({id:{id:"transform:X"}} as never);s.pointer("pointerdown",10,10);expect(s.controls.enableInputs).toBe(true);expect(s.editor.selectMany).not.toHaveBeenCalled();
     s.scene.pick.mockReturnValue({id:{id:"editable:a"}} as never);act(()=>useProjectStore.setState({activeTool:"draw-polygon"}));s.pointer("pointerdown",10,10);s.pointer("pointerup",10,10);expect(s.editor.selectMany).not.toHaveBeenCalled();
   });
+  it.each(["translate", "rotate", "scale"] as const)("orbits off the gizmo without changing the %s tool", tool => {
+    const s = setup();
+    s.editor.tool = tool;
+    s.editor.selectedIds = ["a"];
+    act(() => window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: "select" })));
+    s.scene.pick.mockReturnValue({id:{id:"transform:X"}} as never);
+    s.pointer("pointerdown",30,30);
+    expect(s.controls.enableInputs).toBe(true);
+    expect(s.camera.setView).not.toHaveBeenCalled();
+    s.scene.pick.mockReturnValue(undefined as never);
+    s.pointer("pointerdown",70,70);
+    expect(s.canvas.dataset.mouseOwner).toBe("orbit");
+    s.pointer("pointermove",96,82);
+    s.pointer("pointerup",96,82);
+    expect(s.camera.setView).toHaveBeenCalled();
+    expect(s.controls.enableInputs).toBe(true);
+    expect(s.editor.selectMany).not.toHaveBeenCalled();
+    expect(s.editor.setTool).not.toHaveBeenCalled();
+  });
   it("cancels a rectangle on blur without selection and restores prior disabled controls",()=>{
-    const s=setup();s.controls.enableInputs=false;s.pointer("pointerdown",10,10);s.pointer("pointermove",80,80);fireEvent(window,new Event("blur"));expect(s.editor.selectMany).not.toHaveBeenCalled();expect(s.controls.enableInputs).toBe(false);
+    const s=setup();act(() => window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: "select" })));
+    s.controls.enableInputs=false;s.pointer("pointerdown",10,10,0,true);s.pointer("pointermove",80,80,0,true);fireEvent(window,new Event("blur"));expect(s.editor.selectMany).not.toHaveBeenCalled();expect(s.controls.enableInputs).toBe(false);
+  });
+  it("orbits on a plain drag in Select and ignores click jitter and middle clicks", () => {
+    const s = setup();
+    act(() => window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: "select" })));
+    s.pointer("pointerdown", 30, 30);
+    s.pointer("pointermove", 31, 31);
+    s.pointer("pointerup", 31, 31);
+    expect(s.camera.setView).not.toHaveBeenCalled();
+    expect(s.editor.selectMany).toHaveBeenCalledExactlyOnceWith(["a"]);
+    vi.mocked(s.editor.selectMany).mockClear();
+    s.pointer("pointerdown", 40, 40, 1);
+    s.pointer("pointerup", 40, 40, 1);
+    s.pointer("pointerdown", 40, 40);
+    s.pointer("pointermove", 90, 75);
+    expect(s.canvas.dataset.mouseOwner).toBe("orbit");
+    expect(document.querySelector(".workspace-selection-box")).toBeNull();
+    s.pointer("pointerup", 90, 75);
+    expect(s.camera.setView).toHaveBeenCalled();
+    expect(s.editor.selectMany).not.toHaveBeenCalled();
+  });
+  it("still selects and orbits while a site draft is awaiting review", () => {
+    const s = setup();
+    act(() => useProjectStore.setState({ pendingSave: { kind: "alignment", geometry: { type: "LineString", coordinates: [[0, 0], [1, 0]] } } }));
+    s.pointer("pointerdown", 30, 30);
+    s.pointer("pointerup", 30, 30);
+    expect(s.editor.selectMany).toHaveBeenCalledExactlyOnceWith(["a"]);
+    s.pointer("pointerdown", 40, 40);
+    s.pointer("pointermove", 90, 75);
+    s.pointer("pointerup", 90, 75);
+    expect(s.camera.setView).toHaveBeenCalled();
+    expect(useProjectStore.getState().pendingSave?.kind).toBe("alignment");
   });
   it("ignores focus shortcuts typed outside the viewport",()=>{
     const s=setup();const input=document.createElement("input");document.body.append(input);input.focus();fireEvent.keyDown(s.canvas,{key:"f"});expect(s.camera.flyToBoundingSphere).not.toHaveBeenCalled();input.remove();
@@ -55,6 +107,7 @@ describe("workspace gesture ownership",()=>{
   it("applies rectangle modifiers atomically",()=>{
     vi.spyOn(C.SceneTransforms,"worldToWindowCoordinates").mockReturnValue(new C.Cartesian2(50,50));
     const s=setup();s.editor.selectedIds=["b"];
+    act(() => window.dispatchEvent(new CustomEvent("geoai:navigation-mode", { detail: "select" })));
     s.pointer("pointerdown",20,20,0,true);s.pointer("pointermove",80,80,0,true);s.pointer("pointerup",80,80,0,true);
     expect(s.editor.selectMany).toHaveBeenLastCalledWith(["b","a"]);
     s.editor.selectedIds=["a","b"];

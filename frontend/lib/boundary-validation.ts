@@ -1,6 +1,16 @@
 import type { GeoJSONGeometry } from "./types";
 import { geometryToVertices } from "./map-draw";
 
+export function alignmentError(geometry: GeoJSONGeometry): string | null {
+  const points = geometryToVertices(geometry);
+  if (geometry.type !== "LineString" || points.length < 2) return "Add at least two alignment points.";
+  if (points.some(([lng, lat]) => !Number.isFinite(lng) || Math.abs(lng) > 180 || !Number.isFinite(lat) || Math.abs(lat) > 90))
+    return "Alignment coordinates are invalid. Move or undo the last point.";
+  if (points.some(([lng, lat], index) => index > 0 && lng === points[index - 1][0] && lat === points[index - 1][1]))
+    return "Adjacent alignment points must be distinct.";
+  return null;
+}
+
 /** Plan geometry only; does not assert survey accuracy or elevation. */
 export function boundaryError(geometry: GeoJSONGeometry): string | null {
   if (geometry.type !== "Polygon") return "Draw a polygon boundary.";

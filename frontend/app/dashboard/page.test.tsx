@@ -113,10 +113,14 @@ describe("name-only project entry", () => {
   });
   it("uses the same dialog for the compatibility creation URL", async () => {
     NewProjectPage(); expect(redirect).toHaveBeenCalledWith("/dashboard?newProject=1");
-    window.history.replaceState({}, "", "/dashboard?newProject=1&template=bridge");
+    window.history.replaceState({}, "", "/dashboard?newProject=1&template=bridge&source=home#projects");
     render(<DashboardPage />);
-    expect(await screen.findByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "New project" });
     expect(screen.queryByLabelText(/asset type/i)).not.toBeInTheDocument();
+    expect(window.location.search).toBe("?source=home");
+    expect(window.location.hash).toBe("#projects");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "New project" })).not.toBeInTheDocument();
   });
 });
 

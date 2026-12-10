@@ -1236,14 +1236,21 @@
   }
 
   .geo-hero-left-blur {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.42) 0%,
-      rgba(255, 255, 255, 0.26) 56%,
-      transparent 84%
-    );
-    mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, transparent 86%);
-    -webkit-mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, transparent 86%);
+    display: none;
+  }
+
+  .geo-hero-copy {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .geo-hero-copy::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+    z-index: -1;
+    border-radius: 14px;
+    background: rgba(248, 250, 252, 0.9);
   }
 
   .geo-hero-dock {
@@ -1882,6 +1889,16 @@
   .geo-platform-switches {
     justify-content: flex-start;
     gap: 18px;
+  }
+}
+
+@media (max-width: 760px) {
+  .geo-showcase-section {
+    background: rgba(248, 250, 252, 0.9);
+  }
+
+  .geo-platform-bullet {
+    color: var(--ink-secondary);
   }
 }
 

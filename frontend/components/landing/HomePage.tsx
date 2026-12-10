@@ -140,6 +140,19 @@ export default function HomePage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
+    // Browser history restores the page URL but can miss this nested scroller.
+    const restoreSection = () => {
+      const section = document.getElementById(window.location.hash.slice(1));
+      if (section && root.current?.contains(section)) {
+        section.scrollIntoView({ behavior: "instant" });
+      }
+    };
+    restoreSection();
+    window.addEventListener("popstate", restoreSection);
+    return () => window.removeEventListener("popstate", restoreSection);
+  }, []);
+
+  useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const syncReduced = () => setReduced(media.matches);
     syncReduced();
@@ -241,15 +254,15 @@ export default function HomePage() {
 
       <header className={`geo-nav ${scrolled ? "geo-nav-solid" : ""}`}>
         <div className="geo-nav-inner">
-          <a href="#top" aria-label="StruvoCivil home">
+          <Link href="#top" aria-label="StruvoCivil home">
             <BrandWordmark size="nav" tone="light" />
-          </a>
+          </Link>
 
           <nav className="geo-nav-links" aria-label="Homepage">
-            <a href="#platform">Platform</a>
-            <a href="#intelligence">Intelligence</a>
-            <a href="#use-cases">Use cases</a>
-            <a href="#faq">FAQ</a>
+            <Link href="#platform">Platform</Link>
+            <Link href="#intelligence">Intelligence</Link>
+            <Link href="#use-cases">Use cases</Link>
+            <Link href="#faq">FAQ</Link>
           </nav>
 
           <div className="geo-nav-actions">
@@ -271,10 +284,10 @@ export default function HomePage() {
 
         {mobileMenuOpen && (
           <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
-            <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
-            <a href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</a>
-            <a href="#use-cases" onClick={() => setMobileMenuOpen(false)}>Use cases</a>
-            <a href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</a>
+            <Link href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</Link>
+            <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</Link>
+            <Link href="#use-cases" onClick={() => setMobileMenuOpen(false)}>Use cases</Link>
+            <Link href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</Link>
             <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
           </nav>
         )}
@@ -518,9 +531,9 @@ export default function HomePage() {
       <footer className="geo-footer">
         <div className="geo-footer-grid">
           <div className="geo-footer-brand">
-            <a href="#top" aria-label="Back to StruvoCivil home">
+            <Link href="#top" aria-label="Back to StruvoCivil home">
               <BrandWordmark size="md" tone="light" />
-            </a>
+            </Link>
             <p>{BRAND_TAGLINE}</p>
             <p className="geo-footer-sub">
               Conceptual 3D infrastructure modeling, site relief analysis, and preliminary BOQ estimation on real terrain.
@@ -530,10 +543,10 @@ export default function HomePage() {
           <div className="geo-footer-col">
             <h3>Navigation</h3>
             <nav aria-label="Footer navigation">
-              <a href="#platform">Platform</a>
-              <a href="#use-cases">Use cases</a>
-              <a href="#intelligence">Intelligence</a>
-              <a href="#faq">FAQ</a>
+              <Link href="#platform">Platform</Link>
+              <Link href="#use-cases">Use cases</Link>
+              <Link href="#intelligence">Intelligence</Link>
+              <Link href="#faq">FAQ</Link>
             </nav>
           </div>
 

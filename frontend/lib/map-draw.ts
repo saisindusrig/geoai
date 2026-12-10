@@ -29,28 +29,37 @@ export function verticesToLine(vertices: [number, number][]): GeoJSONGeometry {
   return { type: "LineString", coordinates: vertices };
 }
 
-/** Draw a smooth Catmull–Rom curve through the alignment's placed control points. */
-export function verticesToSmoothLine(vertices: [number, number][], samplesPerSegment = 8): GeoJSONGeometry {
-  if (vertices.length < 3) return verticesToLine(vertices);
-  const points: [number, number][] = [];
-  for (let segment = 0; segment < vertices.length - 1; segment++) {
-    const p0 = vertices[Math.max(0, segment - 1)];
-    const p1 = vertices[segment];
-    const p2 = vertices[segment + 1];
-    const p3 = vertices[Math.min(vertices.length - 1, segment + 2)];
-    for (let sample = 0; sample < samplesPerSegment; sample++) {
-      const t = sample / samplesPerSegment;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      points.push([0, 1].map(axis => 0.5 * (
-        2 * p1[axis] + (-p0[axis] + p2[axis]) * t +
-        (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t2 +
-        (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t3
-      )) as [number, number]);
+type PlanPoint = [number, number];
+
+/** Sample cubic Bézier segments at dragged anchors. Clicked anchors stay sharp. */
+export function sampleAlignmentPen(anchors: PlanPoint[], tangents: ReadonlyMap<PlanPoint, PlanPoint>): PlanPoint[] {
+  if (anchors.length < 2) return anchors;
+  const points = [anchors[0]];
+  for (let index = 1; index < anchors.length; index++) {
+    const start = anchors[index - 1];
+    const end = anchors[index];
+    const outgoing = tangents.get(start);
+    const incoming = tangents.get(end);
+    if (outgoing || incoming) {
+      const longitude = start[0] + wrapLongitude(end[0] - start[0]);
+      for (let sample = 1; sample < 24; sample++) {
+        const t = sample / 24;
+        const s = 1 - t;
+        const bezier = (a: number, d: number, out: number, into: number) =>
+          s ** 3 * a + 3 * s ** 2 * t * (a + out) + 3 * s * t ** 2 * (d - into) + t ** 3 * d;
+        points.push([
+          wrapLongitude(bezier(start[0], longitude, outgoing?.[0] ?? 0, incoming?.[0] ?? 0)),
+          bezier(start[1], end[1], outgoing?.[1] ?? 0, incoming?.[1] ?? 0),
+        ]);
+      }
     }
+    points.push(end);
   }
-  points.push(vertices.at(-1)!);
-  return verticesToLine(points);
+  return points;
+}
+
+export function wrapLongitude(degrees: number) {
+  return degrees < -180 ? degrees + 360 : degrees > 180 ? degrees - 360 : degrees;
 }
 
 /** Rectangle from two opposite corners. */

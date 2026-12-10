@@ -44,8 +44,8 @@ import {
   type PhotorealisticTileState,
 } from "@/lib/cesium-photorealistic-tiles";
 import { lineLengthM } from "@/lib/geo";
-import { corridorFromLine, geometryToVertices, rectangleFromCorners, verticesToLine, verticesToPolygon, verticesToSmoothLine } from "@/lib/map-draw";
-import { boundaryError } from "@/lib/boundary-validation";
+import { corridorFromLine, geometryToVertices, rectangleFromCorners, sampleAlignmentPen, verticesToLine, verticesToPolygon, wrapLongitude } from "@/lib/map-draw";
+import { alignmentError, boundaryError } from "@/lib/boundary-validation";
 import {
   fetchMapRuntimeConfig,
   loadCesiumBasemapProvider,
@@ -56,11 +56,11 @@ import { designModelAnchor, alignmentBearing, modelLayerVisibility } from "@/lib
 import { applyDesignMeshVisibilityWhenReady } from "@/lib/design-mesh-layers";
 import type { EditableModelComponent, EditableModelDocument, GeoJSONFeature, GeoJSONGeometry } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import SectionXrayPopover from "@/components/map/SectionXrayPopover";
 import { buildSandboxMapPrimitives } from "@/lib/sandbox-cesium";
-import { measurementValues, measurementClassification, type MeasurementPoint } from "@/lib/engineering-measurement";
+import { measurementAreaError, type MeasurementPoint } from "@/lib/engineering-measurement";
 import type { AnalysisClip } from "@/lib/editor-clipping";
 import { installCesiumTransform } from "@/lib/cesium-transform";
 import EngineeringEvidencePanel from "@/components/map/EngineeringEvidencePanel";
@@ -163,11 +163,17 @@ export default function CesiumView({
   }, []);
   useEffect(() => {
     if (!snipState) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSnipState(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setSnipState(null);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [snipState]);
   const drawingTool = useProjectStore(state => state.activeTool);
+  const geometryForEditing = useRef({ boundary, alignment });
+  geometryForEditing.current = { boundary, alignment };
   const onSelectComponentRef = useRef(onSelectComponent);
   useEffect(() => { onSelectComponentRef.current = onSelectComponent; }, [onSelectComponent]);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -193,7 +199,11 @@ export default function CesiumView({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setGraphicsMenuOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setGraphicsMenuOpen(false);
+        graphicsMenuRef.current?.querySelector("button")?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -276,16 +286,16 @@ export default function CesiumView({
     totalMeters: number;
     durationSec: number;
   } | null>(null);
-  const [acceptedPlacement, setAcceptedPlacement] = useState<{ longitude: number; latitude: number; elevation: number | null; offset: number; heading: number; status: string;vertical_reference?:{type?:string};terrain_version_id?:number|null } | null>(null);
+  const [acceptedPlacement, setAcceptedPlacement] = useState<{ longitude: number; latitude: number; elevation: number | null; offset: number; heading: number; status: string;vertical_reference?:{type?:string;datumName?:string};terrain_version_id?:number|null } | null>(null);
   const [terrainStatus, setTerrainStatus] = useState("WORLD TERRAIN · CHECKING");
   const [terrainDetail, setTerrainDetail] = useState("Selecting terrain automatically…");
   const [terrainRetry, setTerrainRetry] = useState(0);
   const [buildingStatus, setBuildingStatus] = useState<string | null>(null);
   const [projectTerrain, setProjectTerrain] = useState<{ id: number; state: string; ion_asset_id: number; coverage: GeoJSONGeometry } | null>(null);
-  const measurePointsRef = useRef<[number, number, number][]>([]);
   const measurementSamples = useRef<MeasurementPoint[]>([]);
   const measurementRequest = useRef(0);
   const measurementQueue = useRef<Promise<void>>(Promise.resolve());
+  const measurementFinished = useRef(false);
   const handlerRef = useRef<CesiumInputHandler | null>(null);
   const sitePickRef = useRef<((event:{position:{x:number;y:number}})=>void) | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -407,8 +417,33 @@ export default function CesiumView({
   const waterLevelM = useProjectStore((s) => s.waterLevelM);
   const surveyBenchmarks = useProjectStore((s) => s.surveyBenchmarks);
   const scene3dMeasureTool = useProjectStore((s) => s.scene3dMeasureTool);
+  const boundaryDraft = useProjectStore((s) => s.drawnBoundary);
+  const alignmentDraft = useProjectStore((s) => s.drawnAlignment);
   const measurementReadout = useProjectStore((s) => s.scene3dMeasureReadout);
   const measureUnit = useProjectStore((s) => s.measureUnit);
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!loaded || !viewer || viewer.isDestroyed()) return;
+    const canvas = viewer.canvas;
+    canvas.dataset.viewportTool = scene3dMeasureTool !== "none" ? "measure"
+      : drawingTool.startsWith("draw-") ? "draw" : drawingTool.startsWith("edit-") ? "site-edit" : editor?.tool ?? "select";
+    setHoveredName(null);
+    return () => { delete canvas.dataset.viewportTool; };
+  }, [loaded, drawingTool, editor?.tool, scene3dMeasureTool]);
+  const resetMeasurement = useCallback(() => {
+    const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) {
+      for (const entity of [...viewer.entities.values]) {
+        if (entity.id.startsWith("measurement-")) viewer.entities.remove(entity);
+      }
+      viewer.scene.requestRender();
+    }
+    measurementSamples.current = [];
+    measurementFinished.current = false;
+    measurementRequest.current++;
+    measurementQueue.current = Promise.resolve();
+    useProjectStore.getState().setScene3dMeasureReadout(null);
+  }, []);
   const designMeshCatalog = useProjectStore((s) => s.designMeshCatalog);
   const designMeshVisibility = useProjectStore((s) => s.designMeshVisibility);
 
@@ -416,6 +451,7 @@ export default function CesiumView({
   const centerLat = center[1];
   const sandboxBounds = useRef<import("cesium").BoundingSphere | null>(null);
   const sandboxWasFitted = useRef(false);
+  const initialSiteFit = useRef<{ viewer: import("cesium").Viewer; scope: string } | null>(null);
   const analysisOverlayActive = useRef(false);
   const foundationInspectionRef = useRef(false);
   const sandboxCameraReady = useRef(false);
@@ -747,6 +783,8 @@ export default function CesiumView({
     });
   }, [alignment, boundary, centerLat, centerLng, loaded, localSandbox, modelUrl, isBuildingModel, undergroundView, modelView, previewLat, previewLng, terrainEpoch]);
 
+  const fitCurrentView = useEffectEvent(() => fitProject());
+
   useEffect(() => {
     const viewer = viewerRef.current, C = cesiumRef.current;
     if (!loaded || !viewer || !C || viewer.isDestroyed()) return;
@@ -814,8 +852,11 @@ export default function CesiumView({
     }
 
     viewer.scene.requestRender();
-    if (sandboxBounds.current) fitProject();
-  }, [loaded, modelView, undergroundView, fitProject, previewLat, previewLng, contextGround]);
+  }, [loaded, modelView, undergroundView, previewLat, previewLng, contextGround]);
+
+  useEffect(() => {
+    if (loaded && sandboxBounds.current) fitCurrentView();
+  }, [loaded, modelView, undergroundView]);
 
   useEffect(() => {
     const onFit = () => fitProject();
@@ -917,6 +958,13 @@ export default function CesiumView({
         viewer.canvas.dataset.instancedDrawCalls = String(preview.instancedDrawCalls);
         viewer.canvas.dataset.instancedElementCount = String(preview.instancedElementCount);
         viewer.scene.primitives.add(sandboxCollection);
+        const scope = `${renderedDocument.project_id}:${renderedDocument.scenario_id}`;
+        if (!localSandbox && !modelViewRef.current && preview.bounds &&
+          (initialSiteFit.current?.viewer !== viewer || initialSiteFit.current?.scope !== scope)) {
+          initialSiteFit.current = { viewer, scope };
+          const store = useProjectStore.getState();
+          if (store.activeTool === "select" && store.scene3dMeasureTool === "none" && !analysisOverlayActive.current) fitProject();
+        }
         if(editor?.comparison){
           preview.collection.show=editor.comparison.mode !== "previous";
           if(editor.comparison.mode !== "current"){
@@ -3178,14 +3226,15 @@ export default function CesiumView({
     pipelineDs.show = scene3dLayers.pipeline || scene3dLayers.drainage;
     constructionDs.show = scene3dLayers.construction;
 
-    if (boundary?.type === "Polygon" && scene3dLayers.construction) {
-      const ring = (boundary.coordinates as number[][][])[0];
+    if (boundary?.type === "Polygon" && scene3dLayers.construction && drawingTool !== "edit-boundary") {
+      const ring = (boundary.coordinates as [number, number][][])[0];
+      const stroke = Cesium.Color.fromCssColorString(boundaryDraft ? "#fcd38a" : "#76c8b9");
       constructionDs.entities.add({
         id: "construction-boundary",
         name: "Construction zone",
         polygon: {
           hierarchy: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
-          material: Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.12),
+          material: stroke.withAlpha(boundaryDraft ? 0.13 : 0.055),
           // Cesium does not support polygon outlines when terrain-clamped.
           // The fill remains visible without producing a renderer warning.
           outline: false,
@@ -3195,8 +3244,9 @@ export default function CesiumView({
         properties: { layer: "construction", objectType: "Construction zone" },
         polyline: {
           positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
-          width: 4,
-          material: new Cesium.PolylineGlowMaterialProperty({ color: Cesium.Color.fromCssColorString("#38bdf8"), glowPower: 0.12 }),
+          width: boundaryDraft ? 4 : 2.5,
+          material: boundaryDraft ? new Cesium.PolylineDashMaterialProperty({ color: stroke, gapColor: Cesium.Color.fromCssColorString("#302a1e").withAlpha(0.65), dashLength: 18 })
+            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#15342f"), outlineWidth: 1 }),
           clampToGround: true,
         },
       });
@@ -3310,22 +3360,23 @@ export default function CesiumView({
       }
     });
 
-    if (alignment?.type === "LineString" && scene3dLayers.flyover) {
+    if (alignment?.type === "LineString" && scene3dLayers.flyover && drawingTool !== "edit-alignment") {
       const coords = alignment.coordinates as [number, number][];
+      const stroke = Cesium.Color.fromCssColorString(alignmentDraft ? "#fcd38a" : "#78ddd1");
       projectDs.entities.add({
         id: "alignment-centerline",
         name: "Alignment / flyover path",
         polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights(
-            coords.flatMap(([lng, lat]) => [lng, lat, 2]),
-          ),
-          width: 3,
-          material: Cesium.Color.fromCssColorString(MAP_COLORS.primary).withAlpha(0.9),
+          positions: Cesium.Cartesian3.fromDegreesArray(coords.flat()),
+          clampToGround: true,
+          width: alignmentDraft ? 4 : 3,
+          material: alignmentDraft ? new Cesium.PolylineDashMaterialProperty({ color: stroke, gapColor: Cesium.Color.fromCssColorString("#302a1e").withAlpha(0.65), dashLength: 18 })
+            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#15342f"), outlineWidth: 1 }),
         },
         properties: { layer: "flyover", objectType: "Alignment" },
       });
 
-      if (scene3dLayers.pipeline) {
+      if (scene3dLayers.pipeline && !alignmentDraft) {
         pipelineDs.entities.add({
           id: "pipeline-under-alignment",
           name: "Pipeline (underground)",
@@ -3348,6 +3399,9 @@ export default function CesiumView({
     loaded,
     boundary,
     alignment,
+    boundaryDraft,
+    alignmentDraft,
+    drawingTool,
     modelUrl,
     excavationUrl,
     centerLng,
@@ -3602,12 +3656,13 @@ export default function CesiumView({
   }, [loaded, scene3dLayers, visibility, layers.projectModel, layers.excavation, layers.tiles3d, useModelLayers, designMeshCatalog, designMeshVisibility, disableVendor3DTiles, photorealisticTilesOn]);
 
   // Camera home
-  const autoFitDocument = localSandbox ? null : editableModel;
+  const autoFitDocument = localSandbox || editor || !editableModel ? null : `${editableModel.project_id}:${editableModel.scenario_id}`;
   useEffect(() => {
+    if (!loaded) return;
     if ((localSandbox || modelViewRef.current || analysisOverlayActive.current) && sandboxFitRequest.current === fitRequest) return;
     sandboxFitRequest.current = fitRequest;
-    fitProject();
-  }, [fitProject, fitRequest, autoFitDocument, modelUrl, excavationUrl, localSandbox, displayElevation]);
+    fitCurrentView();
+  }, [loaded, fitRequest, autoFitDocument, modelUrl, excavationUrl, localSandbox, terrainEpoch, displayElevation]);
 
   // Camera controls
   useEffect(() => {
@@ -3631,7 +3686,10 @@ export default function CesiumView({
     const viewer = viewerRef.current, C = cesiumRef.current;
     if (!viewer || !C) return;
     const editing = drawingTool.startsWith("edit-");
-    let points: [number, number][] = editing ? geometryToVertices(drawingTool === "edit-boundary" ? boundary : alignment) : [];
+    const pen = drawingTool === "draw-line";
+    const existingPoints = useProjectStore.getState().drawVertices;
+    const sourceGeometry = drawingTool === "edit-boundary" ? geometryForEditing.current.boundary : geometryForEditing.current.alignment;
+    let points = existingPoints.length ? existingPoints : editing ? geometryToVertices(sourceGeometry) : [];
     const source = new C.CustomDataSource("project-drawing");
     viewer.dataSources.add(source);
     const handler = new C.ScreenSpaceEventHandler(viewer.canvas);
@@ -3640,10 +3698,23 @@ export default function CesiumView({
     let originalDragPoints: [number,number][] | null = null;
     let cursor: [number, number] | null = null;
     let closeReady = false;
-    const accent = C.Color.fromCssColorString("#38bdf8");
+    const accent = C.Color.fromCssColorString("#5eead4");
+    const ink = C.Color.fromCssColorString("#102d2a");
+    const guide = new C.PolylineDashMaterialProperty({ color: accent, gapColor: ink.withAlpha(0.55), dashLength: 15 });
+    const stroke = new C.PolylineOutlineMaterialProperty({ color: accent, outlineColor: ink, outlineWidth: 1 });
+    const tangents = new Map<[number, number], [number, number]>();
+    let guideAnchor: [number, number] | undefined;
+    let penDrag: { pointer: number; start: import("cesium").Cartesian2; anchor: [number, number]; previous: [number, number][];
+      previousTangent?: [number, number]; direction: number; moved: boolean; release: () => void } | null = null;
+    let hotHandle = -1;
+    const windowPoint = ([lng, lat]: [number, number]) => {
+      const cartographic = C.Cartographic.fromDegrees(lng, lat);
+      const height = viewer.scene.globe.getHeight(cartographic) ?? 0;
+      return C.SceneTransforms.worldToWindowCoordinates(viewer.scene, C.Cartesian3.fromDegrees(lng, lat, height));
+    };
     const nearStart = (position: { x: number; y: number }) => {
       if (drawingTool !== "draw-polygon" || points.length < 3) return false;
-      const start = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, C.Cartesian3.fromDegrees(...points[0]));
+      const start = windowPoint(points[0]);
       return !!start && Math.hypot(position.x - start.x, position.y - start.y) <= 18;
     };
     let lastClick: { x: number; y: number; at: number } | null = null;
@@ -3654,41 +3725,81 @@ export default function CesiumView({
       const cartographic = C.Cartographic.fromCartesian(world);
       return [C.Math.toDegrees(cartographic.longitude), C.Math.toDegrees(cartographic.latitude)];
     };
+    const tangentEnds = (anchor: [number, number], tangent: [number, number]): [number, number][] =>
+      [-1, 1].map(sign => [wrapLongitude(anchor[0] + sign * tangent[0]), anchor[1] + sign * tangent[1]]);
+    const updatePen = (updateStroke = false) => {
+      const line = (id: string, coords: [number, number][], width: number, material: import("cesium").MaterialProperty) => {
+        const entity = source.entities.getById(id);
+        if (coords.length < 2) { if (entity) source.entities.remove(entity); return; }
+        const positions = C.Cartesian3.fromDegreesArray(coords.flat());
+        if (entity?.polyline) entity.polyline.positions = new C.ConstantProperty(positions);
+        else source.entities.add({ id, polyline: { positions, width, material, clampToGround: true } });
+      };
+      if (updateStroke) {
+        line("pen-path", sampleAlignmentPen(points, tangents), 3.5, stroke);
+        const tangent = guideAnchor && tangents.get(guideAnchor);
+        const ends = guideAnchor && tangent ? tangentEnds(guideAnchor, tangent) : [];
+        line("pen-tangent", ends, 2, stroke);
+        for (let index = 0; index < 2; index++) {
+          const id = `pen-control-${index}`;
+          const entity = source.entities.getById(id);
+          if (!ends[index]) { if (entity) source.entities.remove(entity); continue; }
+          const position = C.Cartesian3.fromDegrees(...ends[index]);
+          if (entity) entity.position = new C.ConstantPositionProperty(position);
+          else source.entities.add({ id, position, point: { pixelSize: 7, color: accent, outlineColor: ink, outlineWidth: 1, heightReference: C.HeightReference.CLAMP_TO_GROUND } });
+        }
+      }
+      line("draw-live-edge", cursor && points.length && !penDrag ? sampleAlignmentPen([points.at(-1)!, cursor], tangents) : [], 3, guide);
+      viewer.scene.requestRender();
+    };
     const redraw = () => {
       source.entities.removeAll();
       points.forEach((point, index) => source.entities.add({
         id: `draw-handle-${index}`, position: C.Cartesian3.fromDegrees(...point),
-        point: { pixelSize: index === 0 && closeReady ? 18 : 12, color: index === 0 ? accent : C.Color.WHITE, outlineColor: accent, outlineWidth: 2, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY },
-        ...(index === 0 && drawingTool === "draw-polygon" && points.length >= 3 ? { label: {
-          text: closeReady ? "Click to close boundary" : "Start · click to close", font: "12px sans-serif",
-          fillColor: C.Color.WHITE, showBackground: true, backgroundColor: C.Color.fromCssColorString("#0f172a").withAlpha(0.92),
-          backgroundPadding: new C.Cartesian2(10, 7), pixelOffset: new C.Cartesian2(0, -30),
-          heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        point: { pixelSize: index === dragging || index === hotHandle || index === 0 && closeReady ? 16 : 10,
+          color: index === 0 || index === dragging || index === hotHandle ? accent : C.Color.WHITE,
+          outlineColor: ink, outlineWidth: 2, heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: 0 },
+        ...(!pen && (points.length <= 16 || index === 0 && closeReady) ? { label: {
+          text: index === 0 && closeReady ? "Close boundary" : String(index + 1), font: "600 11px sans-serif",
+          fillColor: C.Color.WHITE, showBackground: true, backgroundColor: ink.withAlpha(0.93),
+          backgroundPadding: new C.Cartesian2(5, 3), pixelOffset: new C.Cartesian2(12, -14),
+          heightReference: C.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: 0,
         } } : {}),
       }));
-      const smooth = drawingTool === "draw-line" && useProjectStore.getState().smoothAlignment;
-      const rectangle = drawingTool === "draw-rectangle" && points.length && cursor ? geometryToVertices(rectangleFromCorners(points[0], cursor)) : null;
-      const preview = rectangle ? [...rectangle, rectangle[0]] : smooth ? geometryToVertices(verticesToSmoothLine(points)) : editing && drawingTool === "edit-boundary" && points.length > 2 ? [...points, points[0]] : points;
-      if (preview.length > 1) source.entities.add({ polyline: { positions: C.Cartesian3.fromDegreesArray(preview.flat()), width: 2.5, material: accent, clampToGround: true } });
+      if (pen) {
+        updatePen(true);
+        useProjectStore.getState().setDrawVertices(points);
+        return;
+      }
+      const opposite = points[1] ?? cursor;
+      const rectangle = drawingTool === "draw-rectangle" && points.length && opposite ? geometryToVertices(rectangleFromCorners(points[0], opposite)) : null;
+      const preview = rectangle ? [...rectangle, rectangle[0]] : editing && drawingTool === "edit-boundary" && points.length > 2 ? [...points, points[0]] : points;
+      if (preview.length > 1) source.entities.add({ polyline: {
+        positions: C.Cartesian3.fromDegreesArray(preview.flat()), width: 3.5,
+        material: rectangle && points.length === 1 ? guide : stroke,
+        clampToGround: true,
+      } });
       // One dashed segment marks the prospective edge; never a second cursor-to-start line.
-      if (!editing && !rectangle && cursor && points.length) source.entities.add({ id: "draw-live-edge", polyline: { positions: C.Cartesian3.fromDegreesArray([points.at(-1)!, closeReady ? points[0] : cursor].flat()), width: 2, material: new C.PolylineDashMaterialProperty({ color: accent.withAlpha(0.8), dashLength: 12 }), clampToGround: true } });
+      if (!editing && !rectangle && cursor && points.length) source.entities.add({ id: "draw-live-edge", polyline: { positions: C.Cartesian3.fromDegreesArray([points.at(-1)!, closeReady ? points[0] : cursor].flat()), width: 3, material: guide, clampToGround: true } });
       const areaPoints = rectangle || (drawingTool === "draw-polygon" || drawingTool === "edit-boundary" ? points : []);
-      if (areaPoints.length >= 3 && !boundaryError(verticesToPolygon(areaPoints))) source.entities.add({ polygon: { hierarchy: C.Cartesian3.fromDegreesArray(areaPoints.flat()), material: accent.withAlpha(0.10), heightReference: C.HeightReference.CLAMP_TO_GROUND } });
+      if (areaPoints.length >= 3 && !boundaryError(verticesToPolygon(areaPoints))) source.entities.add({ polygon: { hierarchy: C.Cartesian3.fromDegreesArray(areaPoints.flat()), material: accent.withAlpha(0.09), heightReference: C.HeightReference.CLAMP_TO_GROUND } });
       viewer.canvas.dataset.boundaryCloseReady = String(closeReady);
       useProjectStore.getState().setDrawVertices(points);
       viewer.scene.requestRender();
     };
     const finish = () => {
-      points = points.filter((point, index) => index === 0 || point[0] !== points[index - 1][0] || point[1] !== points[index - 1][1]);
+      const { activeTool, drawVertices } = useProjectStore.getState();
+      if (penDrag || activeTool !== drawingTool) return;
+      points = drawVertices.filter((point, index) => index === 0 || point[0] !== drawVertices[index - 1][0] || point[1] !== drawVertices[index - 1][1]);
       const polygon = drawingTool === "draw-polygon" || drawingTool === "edit-boundary";
       let geometry: GeoJSONGeometry | null = null;
       if (polygon && points.length >= 3) geometry = verticesToPolygon(points);
       else if (drawingTool === "draw-rectangle" && points.length >= 2) geometry = rectangleFromCorners(points[0], points.at(-1)!);
       else if (drawingTool === "draw-corridor" && points.length >= 2) geometry = corridorFromLine(points, useProjectStore.getState().corridorWidthM);
-      else if (points.length >= 2 && !polygon) geometry = drawingTool === "draw-line" && useProjectStore.getState().smoothAlignment ? verticesToSmoothLine(points) : verticesToLine(points);
+      else if (points.length >= 2 && !polygon) geometry = verticesToLine(pen ? sampleAlignmentPen(points, tangents) : points);
       if (!geometry) { useProjectStore.setState({drawingError: polygon ? "Place at least three distinct vertices before finishing." : "Place at least two points before finishing."}); return; }
       const kind = polygon || drawingTool === "draw-rectangle" || drawingTool === "draw-corridor" ? "boundary" : "alignment";
-      const error = kind === "boundary" ? boundaryError(geometry) : null;
+      const error = kind === "boundary" ? boundaryError(geometry) : alignmentError(geometry);
       useProjectStore.setState({ drawingError: error });
       if (error) return;
       useProjectStore.getState().finishDrawing({ kind, geometry });
@@ -3720,7 +3831,7 @@ export default function CesiumView({
     };
     redraw();
     handler.setInputAction((click: { position: { x: number; y: number } }) => {
-      if (editing) return;
+      if (editing || pen) return;
       if (nearStart(click.position)) { finish(); return; }
       // Cesium dispatches both clicks before a double-click. Ignore the second
       // within the same pixel neighbourhood, rather than relying on geographic equality.
@@ -3732,25 +3843,137 @@ export default function CesiumView({
       if (point) { points = [...points, point]; useProjectStore.setState({ drawingError: null }); redraw(); if (drawingTool === "draw-rectangle" && points.length === 2) finish(); }
     }, C.ScreenSpaceEventType.LEFT_CLICK);
     handler.setInputAction(finish, C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-    handler.setInputAction((click: { position: { x: number; y: number } }) => {
-      if (!editing) return;
-      const entity = viewer.scene.pick(click.position)?.id;
-      let index = entity?.id?.startsWith("draw-handle-") ? Number(entity.id.slice(12)) : -1;
+    const handleAt = (position: { x: number; y: number }) => {
+      const entity = viewer.scene.pick(position)?.id;
+      let index = typeof entity?.id === "string" && entity.id.startsWith("draw-handle-") ? Number(entity.id.slice(12)) : -1;
+      if (index < 0 && entity?.properties?.getValue?.(viewer.clock.currentTime)?.editableComponentId) return -1;
       // Request-render scenes can receive pointer input before the new handle
       // primitives reach the GPU pick buffer. Use the displayed vertex position
       // as a bounded fallback so a drag never turns into an accidental orbit.
       if (index < 0) {
         let nearest = 14;
         points.forEach((point, candidate) => {
-          const position = C.SceneTransforms.worldToWindowCoordinates(viewer.scene, C.Cartesian3.fromDegrees(...point));
-          if (!position) return;
-          const distance = Math.hypot(position.x - click.position.x, position.y - click.position.y);
+          const screen = windowPoint(point);
+          if (!screen) return;
+          const distance = Math.hypot(screen.x - position.x, screen.y - position.y);
           if (distance < nearest) { nearest = distance; index = candidate; }
         });
       }
-      if (index >= 0 && index < points.length && !viewer.canvas.dataset.mouseOwner) { dragging = index; originalDragPoints=points.map(p=>[...p] as [number,number]); releaseDrawingCamera=cameraLease(viewer.scene.screenSpaceCameraController); viewer.canvas.dataset.mouseOwner="drawing"; }
+      return index >= points.length ? -1 : index;
+    };
+    const highlightHandle = (index: number) => {
+      if (index === hotHandle) return;
+      const previous = source.entities.getById(`draw-handle-${hotHandle}`)?.point;
+      if (previous) {
+        previous.pixelSize = new C.ConstantProperty(10);
+        previous.color = new C.ConstantProperty(hotHandle === 0 ? accent : C.Color.WHITE);
+      }
+      hotHandle = index;
+      const handle = source.entities.getById(`draw-handle-${hotHandle}`)?.point;
+      if (handle) {
+        handle.pixelSize = new C.ConstantProperty(16);
+        handle.color = new C.ConstantProperty(accent);
+        viewer.canvas.dataset.siteHandle = "true";
+      } else delete viewer.canvas.dataset.siteHandle;
+      viewer.scene.requestRender();
+    };
+    const penPosition = (event: PointerEvent) => {
+      const rect = viewer.canvas.getBoundingClientRect();
+      return new C.Cartesian2(event.clientX - rect.left, event.clientY - rect.top);
+    };
+    const penDown = (event: PointerEvent) => {
+      if (event.button !== 0 || penDrag || viewer.canvas.dataset.mouseOwner || useProjectStore.getState().activeTool !== drawingTool) return;
+      const position = penPosition(event);
+      const raw = pick(position);
+      if (!raw) return;
+      const activeTangent = guideAnchor && tangents.get(guideAnchor);
+      const control = guideAnchor && activeTangent ? tangentEnds(guideAnchor, activeTangent).findIndex(point => {
+        const screen = windowPoint(point);
+        return screen && C.Cartesian2.distance(position, screen) <= 10;
+      }) : -1;
+      const existing = control === -1 ? points[handleAt(position)] : guideAnchor;
+      const anchor = existing ?? snapPoint(position, raw);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      viewer.canvas.focus({ preventScroll: true });
+      viewer.camera.cancelFlight();
+      viewer.canvas.setPointerCapture(event.pointerId);
+      penDrag = { pointer: event.pointerId, start: position, anchor, previous: points, previousTangent: tangents.get(anchor),
+        direction: control === 0 ? -1 : 1, moved: false, release: cameraLease(viewer.scene.screenSpaceCameraController) };
+      viewer.canvas.dataset.mouseOwner = "drawing";
+      guideAnchor = anchor;
+      cursor = null;
+      if (!existing) points = [...points, anchor];
+      useProjectStore.setState({ drawingError: null });
+      redraw();
+    };
+    const penMove = (event: PointerEvent) => {
+      if (!penDrag || penDrag.pointer !== event.pointerId) return;
+      event.stopImmediatePropagation();
+      const position = penPosition(event);
+      if (!penDrag.moved && C.Cartesian2.distance(position, penDrag.start) < 4) return;
+      const point = pick(position);
+      if (!point) return;
+      penDrag.moved = true;
+      const { anchor, direction } = penDrag;
+      const maxLatitudeDelta = 90 - Math.abs(anchor[1]);
+      const center = windowPoint(anchor);
+      if (center && C.Cartesian2.distance(position, center) < 4) tangents.delete(anchor);
+      else tangents.set(anchor, [
+        wrapLongitude(point[0] - anchor[0]) * direction,
+        C.Math.clamp((point[1] - anchor[1]) * direction, -maxLatitudeDelta, maxLatitudeDelta),
+      ]);
+      updatePen(true);
+    };
+    const endPenDrag = (cancel: boolean) => {
+      const active = penDrag;
+      if (!active) return;
+      penDrag = null;
+      active.release();
+      if (viewer.isDestroyed()) return;
+      delete viewer.canvas.dataset.mouseOwner;
+      if (viewer.canvas.hasPointerCapture(active.pointer)) viewer.canvas.releasePointerCapture(active.pointer);
+      if (cancel) {
+        points = active.previous;
+        if (active.previousTangent) tangents.set(active.anchor, active.previousTangent);
+        else tangents.delete(active.anchor);
+        guideAnchor = points.includes(active.anchor) ? active.anchor : points.at(-1);
+        redraw();
+      }
+    };
+    const penUp = (event: PointerEvent) => {
+      if (penDrag?.pointer !== event.pointerId) return;
+      penMove(event);
+      endPenDrag(false);
+    };
+    const penCancel = () => endPenDrag(true);
+    const penLeave = () => { if (!penDrag) { cursor = null; updatePen(); } };
+    if (pen) {
+      viewer.canvas.addEventListener("pointerdown", penDown, true);
+      viewer.canvas.addEventListener("pointermove", penMove, true);
+      viewer.canvas.addEventListener("pointerup", penUp, true);
+      viewer.canvas.addEventListener("pointercancel", penCancel);
+      viewer.canvas.addEventListener("lostpointercapture", penCancel);
+      viewer.canvas.addEventListener("pointerleave", penLeave);
+      window.addEventListener("blur", penCancel);
+    }
+    handler.setInputAction((click: { position: { x: number; y: number } }) => {
+      if (!editing || viewer.canvas.dataset.mouseOwner) return;
+      const index = handleAt(click.position);
+      if (index >= 0) { dragging = index; highlightHandle(index); originalDragPoints=points.map(p=>[...p] as [number,number]); releaseDrawingCamera=cameraLease(viewer.scene.screenSpaceCameraController); viewer.canvas.dataset.mouseOwner="drawing"; }
     }, C.ScreenSpaceEventType.LEFT_DOWN);
     handler.setInputAction((motion: { endPosition: { x: number; y: number } }) => {
+      if (pen) {
+        if (penDrag || viewer.canvas.dataset.mouseOwner) return;
+        const raw = pick(motion.endPosition);
+        cursor = raw && snapPoint(motion.endPosition, raw);
+        updatePen();
+        return;
+      }
+      if (editing && dragging === null) {
+        highlightHandle(handleAt(motion.endPosition));
+        return;
+      }
       const rawPoint = pick(motion.endPosition);
       if (!rawPoint) return;
       const point = editing ? rawPoint : snapPoint(motion.endPosition, rawPoint);
@@ -3777,18 +4000,39 @@ export default function CesiumView({
     window.addEventListener("pointerup", releaseDrag);
     window.addEventListener("blur", cancelDrag);
     viewer.canvas.addEventListener("pointercancel",cancelDrag);
-    const keyboard = (event: KeyboardEvent) => { if(document.activeElement!==viewer.canvas)return; if(event.key === "Escape")cancelDrag(); if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select")) return; if (event.key === "Enter") finish(); if (event.key === "Backspace" && !editing) { event.preventDefault(); useProjectStore.getState().popDrawVertex(); } };
+    const keyboard = (event: KeyboardEvent) => { if(document.activeElement!==viewer.canvas)return; if(event.key === "Escape"){cancelDrag();penCancel();} if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select")) return; if (event.key === "Enter") finish(); if (event.key === "Backspace" && !editing && !penDrag) { event.preventDefault(); useProjectStore.getState().popDrawVertex(); } };
     window.addEventListener("keydown", keyboard);
     window.addEventListener("geoai:finish-drawing", finish);
     const removeHandles = viewer.scene.postRender.addEventListener(() => {
-      viewer.canvas.dataset.boundaryHandles = JSON.stringify(points.map(p => C.SceneTransforms.worldToWindowCoordinates(viewer.scene, C.Cartesian3.fromDegrees(...p))).map(p => p ? { x:p.x,y:p.y } : null));
+      viewer.canvas.dataset.boundaryHandles = JSON.stringify(points.map(windowPoint).map(p => p ? { x:p.x,y:p.y } : null));
     });
     const unsubscribe = useProjectStore.subscribe((state, previous) => {
-      if (state.drawVertices.length !== previous.drawVertices.length && state.activeTool === drawingTool) points = state.drawVertices;
-      if (state.activeTool === drawingTool && (state.drawVertices.length !== previous.drawVertices.length || state.smoothAlignment !== previous.smoothAlignment)) redraw();
+      if (state.activeTool !== drawingTool) return;
+      const verticesChanged = state.drawVertices !== previous.drawVertices && state.drawVertices !== points;
+      if (verticesChanged) {
+        points = state.drawVertices;
+        if (guideAnchor && !points.includes(guideAnchor)) guideAnchor = points.at(-1);
+        for (const anchor of tangents.keys()) if (!points.includes(anchor)) tangents.delete(anchor);
+        redraw();
+      }
     });
-    return () => { releaseDrag(); viewer.canvas.removeEventListener("pointercancel",cancelDrag); window.removeEventListener("pointerup", releaseDrag); window.removeEventListener("blur", cancelDrag); removeHandles(); if (!viewer.isDestroyed()) { delete viewer.canvas.dataset.boundaryHandles; delete viewer.canvas.dataset.boundaryCloseReady; } unsubscribe(); window.removeEventListener("keydown", keyboard); window.removeEventListener("geoai:finish-drawing", finish); destroyInputHandler(handler); if (!viewer.isDestroyed()) { viewer.dataSources.remove(source, true); } };
-  }, [loaded, drawingTool, boundary, alignment]);
+    useProjectStore.setState({ drawingReadyFor: drawingTool });
+    return () => {
+      if (useProjectStore.getState().drawingReadyFor === drawingTool) useProjectStore.setState({ drawingReadyFor: null });
+      releaseDrag();
+      if (pen) {
+        endPenDrag(false);
+        viewer.canvas.removeEventListener("pointerdown", penDown, true);
+        viewer.canvas.removeEventListener("pointermove", penMove, true);
+        viewer.canvas.removeEventListener("pointerup", penUp, true);
+        viewer.canvas.removeEventListener("pointercancel", penCancel);
+        viewer.canvas.removeEventListener("lostpointercapture", penCancel);
+        viewer.canvas.removeEventListener("pointerleave", penLeave);
+        window.removeEventListener("blur", penCancel);
+      }
+      viewer.canvas.removeEventListener("pointercancel",cancelDrag); window.removeEventListener("pointerup", releaseDrag); window.removeEventListener("blur", cancelDrag); removeHandles(); if (!viewer.isDestroyed()) { delete viewer.canvas.dataset.boundaryHandles; delete viewer.canvas.dataset.boundaryCloseReady; delete viewer.canvas.dataset.siteHandle; } unsubscribe(); window.removeEventListener("keydown", keyboard); window.removeEventListener("geoai:finish-drawing", finish); destroyInputHandler(handler); if (!viewer.isDestroyed()) { viewer.dataSources.remove(source, true); }
+    };
+  }, [loaded, drawingTool]);
 
   // Pick + measure
   useEffect(() => {
@@ -3819,49 +4063,111 @@ export default function CesiumView({
         if(check){viewer.canvas.setAttribute('data-foundation-last-inspected',String(check));window.dispatchEvent(new CustomEvent('geoai:foundation-inspect',{detail:{key:String(check)}}));return;}
       }
 
-      const picked = scene3dMeasureTool !== "none" ? viewer.scene.pick(click.position) : pickSelection(click.position);
+      const hit = scene3dMeasureTool !== "none" ? viewer.scene.pick(click.position, 1, 1) : pickSelection(click.position);
+      const isMeasurementMark = (item: typeof hit) => typeof item?.id?.id === "string" && item.id.id.startsWith("measurement-");
+      const picked = isMeasurementMark(hit) ? viewer.scene.drillPick(click.position, 8, 1, 1).find((item: typeof hit) => !isMeasurementMark(item)) : hit;
       if (String(picked?.id?.id ?? "").startsWith("transform:")) return;
       const store = useProjectStore.getState();
-      if (store.activeTool.startsWith("draw-") || store.activeTool.startsWith("edit-") || store.pendingSave) return;
+      if (store.activeTool.startsWith("draw-") || store.activeTool.startsWith("edit-") || store.pendingSave && scene3dMeasureTool === "none") return;
 
       if (scene3dMeasureTool !== "none") {
+        if (measurementFinished.current) return;
         const measurementSequence = measurementRequest.current;
         const props = picked?.id?.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
         const design = !!props.editableComponentId;
         const ray = viewer.camera.getPickRay(click.position);
-        let depthPoint = null;
-        try { if (viewer.scene.pickPositionSupported) depthPoint = viewer.scene.pickPosition(click.position); } catch { /* Fall back to terrain ray picking. */ }
-        const point = depthPoint
-          ?? (ray ? viewer.scene.globe.pick(ray, viewer.scene) : null)
-          ?? viewer.camera.pickEllipsoid(click.position, Cesium.Ellipsoid.WGS84);
-        if (!point) { store.setScene3dMeasureReadout("UNKNOWN · Surface could not be picked."); return; }
-        viewer.entities.add({ id: `measurement-point-${Date.now()}-${Math.random()}`, position: point, point: { pixelSize: 9, color: Cesium.Color.YELLOW, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
-        viewer.scene.requestRender();
+        let depthPoint: import("cesium").Cartesian3 | undefined;
+        if (picked && viewer.scene.pickPositionSupported) {
+          const previous = viewer.scene.pickTranslucentDepth;
+          try {
+            viewer.scene.pickTranslucentDepth = true;
+            depthPoint = viewer.scene.pickPosition(click.position);
+          } catch { /* Report an unresolved surface hit below. */ }
+          finally { viewer.scene.pickTranslucentDepth = previous; }
+        }
+        const groundPoint = !picked && ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined;
+        const point = picked ? depthPoint : groundPoint ?? viewer.camera.pickEllipsoid(click.position, Cesium.Ellipsoid.WGS84);
+        if (!point) {
+          store.setScene3dMeasureReadout({ points: [...measurementSamples.current], status: "error", message: "Surface could not be resolved. Try another point." });
+          return;
+        }
         const carto = Cesium.Cartographic.fromCartesian(point);
         const longitude = Cesium.Math.toDegrees(carto.longitude), latitude = Cesium.Math.toDegrees(carto.latitude);
-        measurementQueue.current = measurementQueue.current.catch(() => {}).then(async () => {
-          if (measurementSequence !== measurementRequest.current || viewer.isDestroyed()) return;
-          const designResolved=acceptedPlacement?.elevation!=null && acceptedPlacement?.status==="VALID" && acceptedPlacement.vertical_reference?.type==="ELLIPSOIDAL";
-          let sample: MeasurementPoint = { longitude,latitude,elevation:design ? designResolved ? carto.height : null : !(viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider) ? carto.height : null,
-            source:design ? String(picked.id.name ?? "Design geometry") : "World Terrain", dataset:null,version:null,
-            horizontalReference:"EPSG:4326",verticalReference:design && !designResolved ? "UNKNOWN":"ELLIPSOIDAL",status:design ? designResolved ? "DESIGN_GEOMETRY":"UNRESOLVED_PLACEMENT" : "VISUAL_REFERENCE",classification:design ? designResolved ? "ENGINEERING_RESULT":"UNKNOWN" : "VISUAL_REFERENCE" };
-          if (!design && projectTerrain && projectId) {
-            store.setScene3dMeasureReadout("Sampling active survey terrain…");
-            try {
-              const result = await api.post<{ status:string; elevation:number|null; terrain_dataset_id:number|null; terrain_version_id:number|null; source:string; vertical_reference:{type?:string}|null; failure_reason?:string }>(`/api/projects/${projectId}/engineering/ground-samples`,{longitude,latitude});
-              sample = {...sample, elevation:result.status === "VALID" ? result.elevation : null, source:result.source ?? "Project survey",dataset:result.terrain_dataset_id,version:result.terrain_version_id,verticalReference:result.vertical_reference?.type ?? "UNKNOWN",status:result.status,classification:result.status === "VALID" ? "SURVEY_DERIVED" : "UNKNOWN"};
-            } catch (error) { sample = {...sample,elevation:null,status:String(error),classification:"UNKNOWN",source:"Survey sampling failed"}; }
+        const isCurrent = () => measurementSequence === measurementRequest.current && !measurementFinished.current &&
+          useProjectStore.getState().scene3dMeasureTool === scene3dMeasureTool && !viewer.isDestroyed();
+        measurementQueue.current = measurementQueue.current.then(async () => {
+          if (!isCurrent()) return;
+          if (!measurementSamples.current.length) {
+            for (const entity of [...viewer.entities.values]) {
+              if (entity.id.startsWith("measurement-")) viewer.entities.remove(entity);
+            }
           }
-          if (measurementSequence !== measurementRequest.current || viewer.isDestroyed()) return;
-          if (sample.elevation === null) sample.classification = "UNKNOWN";
+          const temporaryModel = Boolean(editor?.comparison || editor?.platformPreview || componentPreview);
+          const currentModel = design && editableModel && !temporaryModel;
+          const designResolved = currentModel && acceptedPlacement?.elevation != null && acceptedPlacement.status === "VALID" &&
+            acceptedPlacement.vertical_reference?.type === "ELLIPSOIDAL";
+          const terrainHeight = !!groundPoint && !(viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider);
+          const elevation = design ? (designResolved ? carto.height : null) : depthPoint || terrainHeight ? carto.height : null;
+          let sample: MeasurementPoint = {
+            longitude, latitude, elevation,
+            source: design ? temporaryModel ? "Model preview" : String(picked.id.name ?? "Design geometry") : picked ? "Rendered context surface" : terrainHeight ? "World terrain" : "Map position",
+            dataset: null, version: null, horizontalReference: "EPSG:4326",
+            verticalReference: elevation == null ? "UNKNOWN" : design && acceptedPlacement?.vertical_reference?.datumName
+              ? `ELLIPSOIDAL · ${acceptedPlacement.vertical_reference.datumName}` : "ELLIPSOIDAL",
+            status: design ? designResolved ? "DESIGN_GEOMETRY" : "UNRESOLVED_PLACEMENT" : "VISUAL_REFERENCE",
+            classification: design ? designResolved ? "ENGINEERING_RESULT" : "UNKNOWN" : "VISUAL_REFERENCE",
+          };
+          if (currentModel && editableModel) {
+            const hasModelLocation = editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0;
+            const lng = acceptedPlacement?.longitude ?? (hasModelLocation ? editableModel.origin.lng : centerLng);
+            const lat = acceptedPlacement?.latitude ?? (hasModelLocation ? editableModel.origin.lat : centerLat);
+            const origin = Cesium.Cartesian3.fromDegrees(lng, lat, localSandbox ? editableModel.origin.elevation_m : displayElevation);
+            const frame = Cesium.Transforms.eastNorthUpToFixedFrame(origin);
+            const local = Cesium.Matrix4.multiplyByPoint(Cesium.Matrix4.inverseTransformation(frame, new Cesium.Matrix4()), point, new Cesium.Cartesian3());
+            sample.modelPosition = [local.x, local.y, local.z];
+          }
+          if (!picked && projectTerrain && projectId) {
+            store.setScene3dMeasureReadout({ points: [...measurementSamples.current], status: "sampling" });
+            try {
+              const result = await api.post<{ status:string; elevation:number|null; terrain_dataset_id:number|null; terrain_version_id:number|null; source:string; vertical_reference:{type?:string;datumName?:string}|null; failure_reason?:string }>(`/api/projects/${projectId}/engineering/ground-samples`,{longitude,latitude});
+              const reference = result.vertical_reference;
+              const verticalReference = reference?.type
+                ? [reference.type, reference.datumName].filter(Boolean).join(" · ") : "UNKNOWN";
+              const valid = result.status === "VALID" && result.elevation != null && verticalReference !== "UNKNOWN";
+              sample = {...sample, elevation:valid ? result.elevation : null, source:result.source === "NONE" ? "Project survey" : result.source,
+                dataset:result.terrain_dataset_id,version:result.terrain_version_id,verticalReference,
+                status:valid ? result.status : result.failure_reason ?? result.status, classification:valid ? "SURVEY_DERIVED" : "UNKNOWN"};
+            } catch { sample = {...sample,elevation:null,verticalReference:"UNKNOWN",status:"SAMPLING_FAILED",classification:"UNKNOWN",source:"Project survey"}; }
+          }
+          if (!isCurrent()) return;
           measurementSamples.current.push(sample);
-          const points = measurementSamples.current;
-          const values = measurementValues(scene3dMeasureTool,points);
-          const format = (value: number | null | undefined, unit: string) => value == null ? "Unknown" : `${value.toFixed(3)} ${unit}`;
-          const rows = Object.entries(values).map(([key,value])=>`${key.replaceAll("_"," ")}: ${format(value,key.endsWith("percent") ? "%" : key.endsWith("deg") ? "°" : key.endsWith("m2") ? "m²" : "m")}`);
-          store.setScene3dMeasureReadout(`${measurementClassification(points)} · ${rows.length ? rows.join(" · ") : "Pick the next point"}\n${points.map(item=>`${item.source} · dataset ${item.dataset ?? "unavailable"} · version ${item.version ?? "unavailable"} · ${item.horizontalReference} / ${item.verticalReference} · ${item.status}`).join("\n")}${scene3dMeasureTool === "area" ? "\nLocal tangent-plane area · click more vertices; Escape to finish/reset" : ""}`);
-          if (scene3dMeasureTool === "height" || scene3dMeasureTool !== "area" && points.length >= 2) measurementSamples.current = [];
-        }).catch(() => { if (measurementSequence === measurementRequest.current) store.setScene3dMeasureReadout("Could not measure this surface. Try another point."); });
+          const marker = Cesium.Color.fromCssColorString("#dbc7ff");
+          const ink = Cesium.Color.fromCssColorString("#2b2140");
+          const count = measurementSamples.current.length;
+          viewer.entities.add({
+            id: `measurement-point-${count}`, position: point,
+            point: { pixelSize: 11, color: marker, outlineColor: ink, outlineWidth: 2, disableDepthTestDistance: Infinity },
+            label: { text: String(count), font: "600 11px sans-serif", pixelOffset: new Cesium.Cartesian2(11, -14),
+              fillColor: Cesium.Color.WHITE, showBackground: true, backgroundColor: ink, backgroundPadding: new Cesium.Cartesian2(5, 3), disableDepthTestDistance: Infinity },
+          });
+          if (count >= 2) {
+            const path = Array.from({ length: count }, (_, index) => viewer.entities.getById(`measurement-point-${index + 1}`).position.getValue(viewer.clock.currentTime));
+            if (scene3dMeasureTool === "area" && path.length >= 3) path.push(path[0]);
+            viewer.entities.removeById("measurement-guide");
+            viewer.entities.add({ id: "measurement-guide", polyline: {
+              positions: path, width: 3, arcType: Cesium.ArcType.NONE,
+              material: new Cesium.PolylineOutlineMaterialProperty({ color: marker, outlineColor: ink, outlineWidth: 1 }),
+              depthFailMaterial: new Cesium.PolylineDashMaterialProperty({ color: marker.withAlpha(0.6), dashLength: 14 }),
+            } });
+          }
+          viewer.scene.requestRender();
+          const points = [...measurementSamples.current];
+          const complete = scene3dMeasureTool === "height" || scene3dMeasureTool !== "area" && points.length >= 2;
+          store.setScene3dMeasureReadout({ points, status: complete ? "complete" : "collecting" });
+          if (complete) measurementSamples.current = [];
+        }).catch(() => {
+          if (isCurrent()) store.setScene3dMeasureReadout({ points: [...measurementSamples.current], status: "error", message: "Could not measure this surface. Try another point." });
+        });
         return;
       }
       if (!picked?.id && selectedComponentIds.length && boundary?.type === "Polygon" && scene3dLayers.construction) {
@@ -3936,7 +4242,7 @@ export default function CesiumView({
     };
     const hoverCanvas = viewer.canvas;
     const leaveHover = () => {
-      clearHover(); setHoveredName(null); hoverCanvas.style.cursor = "default";
+      clearHover(); setHoveredName(null); delete hoverCanvas.dataset.componentHover;
       useProjectStore.getState().setMapCursor(null);
       if (!viewer.isDestroyed()) viewer.scene.requestRender();
     };
@@ -3999,20 +4305,28 @@ export default function CesiumView({
           scaleLabel: prev?.scaleLabel ?? "",
         });
       }
-      if (viewer.canvas.dataset.mouseOwner || viewer.canvas.dataset.navigationMode && viewer.canvas.dataset.navigationMode !== "select") { clearHover(); setHoveredName(null); return; }
+      if (viewer.canvas.dataset.mouseOwner || viewer.canvas.dataset.navigationMode && viewer.canvas.dataset.navigationMode !== "select") {
+        clearHover(); setHoveredName(null); delete hoverCanvas.dataset.componentHover; return;
+      }
       if (store.activeTool !== "select" || scene3dMeasureTool !== "none" || editor?.tool !== "select") return;
+      const viewport = containerRef.current?.parentElement;
+      viewport?.style.setProperty("--workspace-hover-x", `${move.endPosition.x}px`);
+      viewport?.style.setProperty("--workspace-hover-y", `${move.endPosition.y}px`);
       const picked = pickSelection(move.endPosition);
       const id = picked?.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
-      if (hover?.entity === picked?.id) return;
+      if (hover && hover.entity === picked?.id) return;
       clearHover();
       const component = editableModel?.components.find(c => c.id === id);
       setHoveredName(component ? componentDisplayName(component) : null);
-      viewer.canvas.style.cursor = component ? "pointer" : "default";
+      if (component) hoverCanvas.dataset.componentHover = "true";
+      else delete hoverCanvas.dataset.componentHover;
       if (component && picked.primitive?.getGeometryInstanceAttributes) {
         try {
           const attrs = picked.primitive.getGeometryInstanceAttributes(picked.id);
           hover = { primitive: picked.primitive, entity: picked.id, color: new Uint8Array(attrs.color) };
-          attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(Cesium.Color.lerp(Cesium.Color.fromBytes(hover.color[0],hover.color[1],hover.color[2],hover.color[3]),Cesium.Color.fromCssColorString("#93b5c5"),0.12,new Cesium.Color()));
+          const tint = Cesium.Color.fromBytes(hover.color[0], hover.color[1], hover.color[2], hover.color[3]);
+          const highlight = Cesium.Color.fromCssColorString("#83e6d8").withAlpha(tint.alpha);
+          attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(Cesium.Color.lerp(tint, highlight, 0.24, new Cesium.Color()));
         } catch { /* overlays use entity highlighting instead */ }
       }
       viewer.scene.requestRender();
@@ -4021,23 +4335,18 @@ export default function CesiumView({
     return () => {
       removeScaleListener();
       hoverCanvas.removeEventListener("pointerleave", leaveHover);
-      clearHover(); if (!viewer.isDestroyed()) viewer.canvas.style.cursor = "default";
+      clearHover(); if (!viewer.isDestroyed()) delete hoverCanvas.dataset.componentHover;
       if (handlerRef.current === handler) { handlerRef.current = null; sitePickRef.current = null; }
       // This is a request generation counter, not a captured DOM reference.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       measurementRequest.current++;
       destroyInputHandler(handler);
     };
-  }, [loaded, scene3dMeasureTool, measureUnit, alignment, boundary, scene3dLayers.construction, projectTerrain, projectId, terrainEpoch, editableModel, acceptedPlacement, selectedComponentIds, editor?.tool]);
+  }, [loaded, scene3dMeasureTool, alignment, boundary, scene3dLayers.construction, projectTerrain, projectId, terrainEpoch, editableModel, acceptedPlacement, selectedComponentIds, editor?.tool, editor?.comparison, editor?.platformPreview, componentPreview, centerLat, centerLng, displayElevation, localSandbox]);
 
   useEffect(() => {
-    const viewer = viewerRef.current;
-    if (viewer && !viewer.isDestroyed()) viewer.entities.values.filter((entity: import("cesium").Entity) => entity.id.startsWith("measurement-point-")).forEach((entity: import("cesium").Entity) => viewer.entities.remove(entity));
-    measurePointsRef.current = [];
-    measurementSamples.current = [];
-    measurementRequest.current++;
-    useProjectStore.getState().setScene3dMeasureReadout(null);
-  }, [scene3dMeasureTool, terrainEpoch, editableModel, acceptedPlacement]);
+    resetMeasurement();
+  }, [resetMeasurement, scene3dMeasureTool, terrainEpoch, editableModel, acceptedPlacement, editor?.comparison, editor?.platformPreview, componentPreview, displayElevation]);
 
   if (error) {
     return (
@@ -4075,7 +4384,7 @@ export default function CesiumView({
   };
   const graphicsLabel: Record<GraphicsQuality, string> = { auto: "Auto", high: "High quality", balanced: "Balanced", performance: "Performance" };
   const graphicsControl = graphicsEditor && loaded ? (
-    <div className={dockRightContainer ? "flex shrink-0 items-center text-[11px]" : "pointer-events-auto absolute right-11 bottom-2.5 z-30 flex items-center text-[11px]"}>
+    <div className={dockRightContainer ? "flex shrink-0 items-center text-xs" : "workspace-graphics-float pointer-events-auto absolute right-11 top-3 z-30 flex items-center text-xs"}>
       <div ref={graphicsMenuRef} className="relative">
         <button
           type="button"
@@ -4095,7 +4404,7 @@ export default function CesiumView({
           <div
             role="menu"
             aria-label="Graphics quality options"
-            className={dockRightContainer ? "absolute top-full right-0 z-[100] mt-2 w-52 rounded-xl border border-border bg-white/95 p-1.5 text-foreground shadow-xl backdrop-blur-md" : "absolute bottom-full right-0 z-[100] mb-2 w-52 rounded-xl border border-border bg-white/95 p-1.5 text-foreground shadow-xl backdrop-blur-md"}
+            className="absolute top-full right-0 z-[100] mt-2 w-52 rounded-xl border border-border bg-white/95 p-1.5 text-foreground shadow-xl backdrop-blur-md"
           >
             {(["auto", "high", "balanced", "performance"] as const).map((q) => (
               <button
@@ -4130,7 +4439,32 @@ export default function CesiumView({
       </div>
     </div>
   ) : null;
-  return <>{editor&&<SupervisedPrimitiveControls editor={editor}/ >}{graphicsControl && (dockRightContainer ? createPortal(graphicsControl, dockRightContainer) : graphicsControl)}{graphicsEditor&&graphicsContext!=="ready"&&<div role="status" className="absolute left-24 top-16 z-50 max-w-sm rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">{graphicsContext==="lost"?"Graphics context lost. Waiting for browser recovery.":"Restoring the 3D view…"}<button className="ml-2 font-semibold text-primary underline" onClick={()=>{setLoaded(false);setRuntimeRetry(value=>value+1);}}>Retry graphics</button></div>}{loaded&&cameraOutside&&!elasticResults&&<div role="status" className="absolute left-24 top-16 z-40 max-w-sm rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">Model geometry is outside the camera view.<button className="ml-2 font-semibold text-primary underline" onClick={()=>fitProject('all')}>Fit saved model</button></div>}{editor?.loadError&&<div role="alert" className="absolute left-24 top-16 z-50 max-w-sm rounded-lg border border-destructive/30 bg-card/95 px-3 py-1.5 text-xs font-medium text-destructive shadow-md backdrop-blur-md">Saved model could not load: {editor.loadError}<button className="ml-2 font-semibold text-primary underline" onClick={editor.retryModelLoad}>Retry saved model</button></div>}{(!loaded||editor?.loading)&&<p role="status" className="absolute left-24 top-16 z-40 rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">Loading the 3D workspace…</p>}{loaded&&editableModel&&editableModel.components.length>0&&!editableModel.components.some(c=>c.visible)&&<p role="status" className="pointer-events-none absolute left-24 top-16 z-40 max-w-xs rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">All model components are hidden. Review visibility in Layers; the saved model is not empty.</p>}{loaded&&elasticResults&&(elasticResults.hideModel||analysisFocusKey)&&<div role="status" className="absolute left-24 top-16 z-40 max-w-xs rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md">Saved-result isolation is active. Other geometry is preserved.<button className="ml-2 font-semibold text-primary underline" onClick={()=>{setElasticResults(null);window.dispatchEvent(new Event('geoai:guided-restore-model'));fitProject();}}>Restore full model</button></div>}{hoveredName && <p className="pointer-events-none absolute bottom-32 right-4 z-20 rounded-lg border border-border bg-card/95 px-3 py-2 text-xs text-foreground shadow-md">{hoveredName} · click to select</p>}{snipState && (
+  return <>
+    {editor && <SupervisedPrimitiveControls editor={editor} />}
+    {graphicsControl && (dockRightContainer ? createPortal(graphicsControl, dockRightContainer) : graphicsControl)}
+    <div className="workspace-viewport-notices pointer-events-none absolute z-40 flex flex-col items-end gap-2">
+      {graphicsEditor && graphicsContext !== "ready" && <div role="status">
+        <span>{graphicsContext === "lost" ? "Graphics context lost. Waiting for browser recovery." : "Restoring the 3D view…"}</span>
+        <button type="button" onClick={() => { setLoaded(false); setRuntimeRetry(value => value + 1); }}>Retry graphics</button>
+      </div>}
+      {editor?.loadError && <div role="alert">
+        <span>Saved model could not load. {editor.loadError}</span>
+        <button type="button" onClick={editor.retryModelLoad}>Retry saved model</button>
+      </div>}
+      {(!loaded || editor?.loading) && !editor?.loadError && <p role="status">Loading the 3D workspace…</p>}
+      {loaded && cameraOutside && !elasticResults && drawingTool === "select" && scene3dMeasureTool === "none" && <div role="status">
+        <span>Model is outside the current view.</span>
+        <button type="button" onClick={() => fitProject("all")}>Fit saved model</button>
+      </div>}
+      {loaded && editableModel?.components.length && !editableModel.components.some(component => component.visible)
+        ? <p role="status">All model components are hidden. Restore visibility in Layers.</p> : null}
+      {loaded && elasticResults && (elasticResults.hideModel || analysisFocusKey) && <div role="status">
+        <span>Showing isolated analysis results.</span>
+        <button type="button" onClick={() => { setElasticResults(null); window.dispatchEvent(new Event("geoai:guided-restore-model")); fitProject(); }}>Restore full model</button>
+      </div>}
+    </div>
+    {hoveredName && drawingTool === "select" && scene3dMeasureTool === "none" && editor?.tool === "select" && <p className="workspace-viewport-readout workspace-hover-label pointer-events-none absolute z-30 truncate px-3 py-2 text-xs font-medium">{hoveredName}</p>}
+    {snipState && (
       <div
         role="application"
         aria-label="Viewport snipping overlay"
@@ -4194,7 +4528,7 @@ export default function CesiumView({
         </button>
       );
       return dockRightContainer ? createPortal(fsButton, dockRightContainer) : <div className="pointer-events-auto absolute bottom-2.5 right-2.5 z-30">{fsButton}</div>;
-    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} onClear={() => useProjectStore.getState().setScene3dMeasureReadout(null)} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="pointer-events-none absolute z-40 rounded-sm border border-white/10 bg-background/95 px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && !layers.terrain && layers.tiles3d && <div role="status" className="absolute left-16 top-14 z-20 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs"><span>Global buildings paused on flat ground.</span><button className="ml-3 text-primary underline" onClick={() => useProjectStore.getState().setLayers({ terrain: true })}>Restore terrain & buildings</button></div>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"))} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}</>;
+    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && !layers.terrain && layers.tiles3d && <div role="status" className="absolute left-16 top-14 z-20 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs"><span>Global buildings paused on flat ground.</span><button className="ml-3 text-primary underline" onClick={() => useProjectStore.getState().setLayers({ terrain: true })}>Restore terrain & buildings</button></div>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"))} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}</>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

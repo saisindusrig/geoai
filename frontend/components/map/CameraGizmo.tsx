@@ -116,7 +116,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
   };
 
   const cardinalBtn =
-    "absolute grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[9px] font-bold tracking-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary";
+    "absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[10px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary";
 
   const isTopView = pitchDeg <= -65;
   const isBottomView = pitchDeg >= 65;
@@ -190,35 +190,37 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
       </div>
 
       {/* Slim TOP / BTM Segmented Control */}
-      <div className="grid w-[84px] grid-cols-2 gap-0.5 rounded-lg border border-border/90 bg-white/90 p-0.5 shadow-md backdrop-blur-md">
+      <div className="grid w-24 grid-cols-2 gap-0.5 rounded-lg border border-border/90 bg-white/95 p-0.5 shadow-md backdrop-blur-md">
         <button
           type="button"
           title={`Top (+Z) view · Pitch ${pitchDeg}°`}
           aria-label="Positive Z axis view"
+          aria-pressed={isTopView}
           onClick={() => orient(2, true)}
           className={cn(
-            "min-h-7 rounded-md text-[9.5px] font-semibold tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+            "min-h-7 rounded-md text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
             isTopView
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-foreground hover:bg-primary/10 hover:text-primary",
           )}
         >
-          TOP
+          Top
         </button>
         <button
           type="button"
           disabled={!canInspectBottom}
           title={canInspectBottom ? "Bottom (−Z) view" : "Lower Ground Opacity or enable Underground View to inspect from below"}
           aria-label="Negative Z axis view"
+          aria-pressed={isBottomView}
           onClick={() => orient(2, false)}
           className={cn(
-            "min-h-7 rounded-md text-[9.5px] font-semibold tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
+            "min-h-7 rounded-md text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
             isBottomView
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
-          BTM
+          Bottom
         </button>
       </div>
     </div>

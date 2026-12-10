@@ -65,14 +65,15 @@ export default function WorkspaceSearch({
   const count = places.length;
   const isDock = variant === "dock";
   return <section data-workspace-popup="search" aria-label="Workspace search" className={isDock ? "relative w-full max-w-[380px]" : "absolute left-1/2 top-[72px] z-50 w-[480px] max-w-[calc(100%-5rem)] -translate-x-1/2"}>
-    <div className={isDock ? "flex h-8 items-center gap-2 border-b border-border/70 px-1 text-foreground transition-colors focus-within:border-primary" : "flex items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3.5 text-foreground shadow-xl backdrop-blur-md"}>
+    <div className={isDock ? "workspace-dock-search flex h-8 items-center gap-2 px-2 text-foreground transition-colors" : "flex items-center gap-2.5 rounded-xl border border-border bg-background/95 px-3.5 text-foreground shadow-xl backdrop-blur-md"}>
       <Search className="size-3.5 shrink-0 text-muted-foreground" />
       <input
         ref={inputRef}
         autoFocus={!isDock}
         aria-label="Search workspace query"
         className={isDock ? "h-7 min-w-0 flex-1 !border-0 !bg-transparent !shadow-none text-xs text-foreground placeholder:text-muted-foreground outline-none !ring-0 !outline-none" : "h-11 min-w-0 flex-1 !border-0 !bg-transparent !shadow-none text-sm text-foreground placeholder:text-muted-foreground outline-none !ring-0 !outline-none"}
-        placeholder="City, address or latitude, longitude…"
+        placeholder="Search map"
+        title="Search by city, address or coordinates"
         value={query}
         onChange={event => { request.current++; setBusy(false); setQuery(event.target.value); setActive(0); setPlaces([]); setError(""); }}
         onKeyDown={event => {

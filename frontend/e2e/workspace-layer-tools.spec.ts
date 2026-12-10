@@ -29,11 +29,7 @@ test("layer isolation restores hidden state and bulk selection works", async ({ 
   await expect(page.locator(".cesium-widget canvas")).toBeVisible();
   await expect(page.locator(".maplibregl-map")).toHaveCount(0);
   await expect(page.getByLabel("Drawing tool options")).toBeVisible();
-  const smoothing = page.getByLabel("Smooth curve through points", { exact: true });
-  await smoothing.check();
-  await expect(smoothing).toBeChecked();
-  await smoothing.uncheck();
-  await expect(smoothing).not.toBeChecked();
+  await expect(page.getByLabel("Drawing tool options")).toContainText("Drag from an anchor to shape the curve.");
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("Drawing tool options")).toHaveCount(0);
 });

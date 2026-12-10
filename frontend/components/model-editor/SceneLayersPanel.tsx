@@ -137,7 +137,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
     <div className="sticky top-0 z-10 space-y-1.5 border-b border-border bg-card px-2.5 py-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-xs font-semibold">Layers</h3>
+          <h2 className="text-sm font-semibold">Layers</h2>
           <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{visibleCount}/{doc.components.length}</span>
         </div>
         <div className="flex items-center gap-1">
@@ -147,7 +147,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
             title="Toggle X-Ray Concrete without editing saved geometry"
             onClick={() => setXrayMode(xrayMode === "concrete" ? "off" : "concrete")}
             className={cn(
-              "flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors",
+              "flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
               xrayMode === "concrete"
                 ? "border-primary bg-primary/15 text-primary"
                 : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -162,7 +162,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
       <div className="flex items-center gap-1.5">
         <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-border bg-background pl-8 pr-7 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground"><X className="size-3" /></button>}</div>
         <details ref={filterRef} className="relative">
-          <summary aria-label="Component filter" className="flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/70">
+          <summary aria-label="Component filter" className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/70">
             <span className="capitalize">{filter}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
           </summary>

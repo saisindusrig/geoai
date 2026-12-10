@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import EngineeringDockPanel from "./EngineeringDockPanel";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
@@ -49,6 +49,6 @@ describe("engineering dock",()=>{
     } as unknown as EditableModelEditor;
     render(<EngineeringDockPanel project={project} editor={rccEditor} baselineEstimate={{concrete_m3:420,steel_kg:0,rebar_kg:46200,excavation_m3:90,total_cost_estimate:1200000,currency:"INR"}}/>);
     expect(screen.getByText("46,200 kg")).toBeVisible();
-    expect(screen.getByText("2 objects")).toBeVisible();
+    expect(within(screen.getByText("Foundations", { selector: "dt" }).parentElement!).getByText("2 objects")).toBeVisible();
   });
 });

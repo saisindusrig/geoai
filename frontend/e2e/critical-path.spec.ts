@@ -59,7 +59,7 @@ test.describe(`Critical path ${viewport.width}px`, () => {
     const bounds = (await canvas.boundingBox())!;
     // Pick an unobstructed point in the 3D canvas; the existing drawing tool records it.
     await page.mouse.click(bounds.x + bounds.width * .8, bounds.y + bounds.height * .7);
-    await expect(drawing.getByText("1 vertices", {exact:true})).toBeVisible();
+    await expect(drawing.getByText("1 vertex", {exact:true})).toBeVisible();
     await page.screenshot({path:`.cache/site-tools-${viewport.width}.png`});
     await page.keyboard.press("Escape");
     await expect(drawing).toHaveCount(0);

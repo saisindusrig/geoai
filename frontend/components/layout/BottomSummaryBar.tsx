@@ -192,14 +192,14 @@ export default function BottomSummaryBar({
       role="region"
       aria-label="Engineering dock"
       className={cn(
-        "relative z-50 shrink-0 border-b border-border bg-card px-3 py-1.5",
+        "workspace-dock relative z-50 shrink-0 border-b border-border bg-card px-3 py-1.5",
         loading && "opacity-60",
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="workspace-dock-bar flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-        <button type="button" onClick={() => setExpanded((value) => !value)} className="flex shrink-0 items-center gap-2 text-left" title={expanded ? "Collapse engineering dock" : "Expand engineering dock"}>
-          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Engineering dock</span>
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="workspace-dock-toggle flex shrink-0 items-center gap-2 rounded-lg text-left font-semibold text-foreground hover:bg-muted" title={expanded ? "Collapse engineering dock" : "Expand engineering dock"}>
+          <span>Engineering dock</span>
           <ChevronUp className={cn("size-3.5 text-primary transition-transform", !expanded && "rotate-180")} />
         </button>
         {!hideMetrics && ITEMS.map((item) => {

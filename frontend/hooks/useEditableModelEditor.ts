@@ -12,6 +12,7 @@ import {boxComponent,primitiveDocument} from '@/lib/supervised-primitive';
 import type {WorkspaceCommand} from '@/lib/workspace-assistant';
 import { documentFromGeometrySpec, estimateDocument } from "@/lib/editable-model";
 import { defaultTransformSettings, type TransformSettings } from "@/lib/editor-transform";
+import { nextWorkspaceEditOrder, useProjectStore } from "@/stores/projectStore";
 import { COMPONENT_SIZES, emptySandboxDocument, readSandboxLayout, sandboxPayload, writeSandboxLayout, type SandboxView, type LocalSandboxDraft } from "@/lib/local-sandbox";
 import type {
   DesignScenario,
@@ -27,6 +28,7 @@ import type {
 } from "@/lib/types";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
+type HistoryEntry = { order: number; document: EditableModelDocument };
 type RevisionList = { revisions: ModelRevision[] };
 type SaveResult = ModelRevision & { document: EditableModelDocument; impact: ModelImpact; model_url: string };
 type AiPreview = {
@@ -88,8 +90,10 @@ export function useEditableModelEditor({
   const aiApproval = useRef<{sequence:number; source:EditableModelDocument; preview:AiPreview} | null>(null);
   const consumedPrimitiveActions = useRef(new Set<string>());
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
-  const undoRef = useRef<EditableModelDocument[]>([]);
-  const redoRef = useRef<EditableModelDocument[]>([]);
+  const undoRef = useRef<HistoryEntry[]>([]);
+  const redoRef = useRef<HistoryEntry[]>([]);
+  const siteEditOrder = useProjectStore(state => state.siteEditOrder);
+  const redoSiteEditOrder = useRef(siteEditOrder);
   const localInitialized = useRef(false);
   const saveBlocked = useRef(false);
   const [sandboxView, setSandboxViewState] = useState<SandboxView>("grid");
@@ -295,7 +299,10 @@ export function useEditableModelEditor({
       next = clone(next);
       delete next.structural_layout!.approval;
     }
-    if (document) undoRef.current.push(clone(document));
+    if (document) {
+      undoRef.current.push({ order: nextWorkspaceEditOrder(), document: clone(document) });
+      if (useProjectStore.getState().siteHistoryRedo.length) useProjectStore.setState({ siteHistoryRedo: [] });
+    }
     if (undoRef.current.length > 60) undoRef.current.shift();
     setDocument(next);
     setSelectedIds(ids => ids.filter(id => next.components.some(component => component.id === id && component.visible)));
@@ -402,15 +409,21 @@ export function useEditableModelEditor({
     setLayoutValidation(null);
     setLastImpact(null);
     setAiPreview(null);
-    if (document) redoRef.current.push(clone(document));
-    setDocument(previous);
-    setSelectedIds((ids) => ids.filter((id) => previous.components.some((c) => c.id === id)));
-    setDirty(!baseRevision?.document || JSON.stringify(previous) !== JSON.stringify(baseRevision.document));
+    const currentSiteOrder = useProjectStore.getState().siteEditOrder;
+    if (redoSiteEditOrder.current !== currentSiteOrder) {
+      redoRef.current = [];
+      redoSiteEditOrder.current = currentSiteOrder;
+    }
+    if (document) redoRef.current.push({ order: previous.order, document: clone(document) });
+    setDocument(previous.document);
+    setSelectedIds((ids) => ids.filter((id) => previous.document.components.some((c) => c.id === id && c.visible)));
+    setDirty(!baseRevision?.document || JSON.stringify(previous.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
   }, [document, localSandbox, baseRevision,setPlatformPreview]);
 
   const redo = useCallback(() => {
+    if (redoSiteEditOrder.current !== useProjectStore.getState().siteEditOrder) return;
     setAiStatus(null);
     aiSequence.current += 1;
     const next = redoRef.current.pop();
@@ -420,9 +433,10 @@ export function useEditableModelEditor({
     setLayoutValidation(null);
     setLastImpact(null);
     setAiPreview(null);
-    if (document) undoRef.current.push(clone(document));
-    setDocument(next);
-    setDirty(!baseRevision?.document || JSON.stringify(next) !== JSON.stringify(baseRevision.document));
+    if (document) undoRef.current.push({ order: next.order, document: clone(document) });
+    setDocument(next.document);
+    setSelectedIds((ids) => ids.filter((id) => next.document.components.some((c) => c.id === id && c.visible)));
+    setDirty(!baseRevision?.document || JSON.stringify(next.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
   }, [document, localSandbox, baseRevision,setPlatformPreview]);
@@ -440,8 +454,7 @@ export function useEditableModelEditor({
     }));
     if (!copies.length) return;
     next.components.push(...copies);
-    commit(next);
-    setSelectedIds(copies.map((item) => item.id));
+    if (commit(next)) setSelectedIds(copies.map((item) => item.id));
   }, [commit, document, selectedIds, snapMeters]);
 
   const deleteSelected = useCallback(() => {
@@ -461,8 +474,7 @@ export function useEditableModelEditor({
     const next = clone(document);
     next.components = next.components.filter((item) => !selectedIds.includes(item.id) || item.locked);
     if (next.components.length === document.components.length) return;
-    commit(next);
-    setSelectedIds([]);
+    if (commit(next)) setSelectedIds([]);
   }, [commit, document, selectedIds,setPlatformPreview]);
 
   const save = useCallback(async () => {
@@ -770,7 +782,9 @@ export function useEditableModelEditor({
     retryModelLoad:()=>{if(saving)return; if((dirty||inspectorPending||platformPreview||aiPreview)&&!window.confirm("Discard the current draft and previews and load the latest saved revision?"))return; setModelReadVersion(v=>v+1);}, aiPreview, aiStatus, impact,
     updateComponent, nudgeSelected, transformSelected, duplicateSelected, deleteSelected,
     commitTransforms, replaceDocument, commit, sandboxView, setSandboxView, localSaveStatus, localSaveError, restoreError, localDraft,
-    undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo,
+    undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo && redoSiteEditOrder.current === siteEditOrder,
+    undoOrder: undoRef.current.at(-1)?.order,
+    redoOrder: redoSiteEditOrder.current === siteEditOrder ? redoRef.current.at(-1)?.order : undefined,
     save, previewAiEdit, acceptAiPreview, rejectAiPreview: () => { aiSequence.current++; aiApproval.current=null; setAiPreview(null);setAiStatus("Proposal canceled · existing draft unchanged"); },
     layoutValidation, alternatives, loadLayoutIntelligence, approveLayout,
     addStructuralComponent,

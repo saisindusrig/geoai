@@ -4,7 +4,7 @@ import type { GeoJSONGeometry, Project } from "@/lib/types";
 
 const line: GeoJSONGeometry = { type: "LineString", coordinates: [[77, 12], [77.001, 12.001]] };
 const polygon: GeoJSONGeometry = { type: "Polygon", coordinates: [[[77, 12], [77.001, 12], [77.001, 12.001], [77, 12]]] };
-beforeEach(() => useProjectStore.setState({ project: null, activeTool: "select", drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawVertices: [] }));
+beforeEach(() => useProjectStore.setState({ project: null, activeTool: "select", drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawVertices: [], siteHistoryUndo: [], siteHistoryRedo: [], siteEditOrder: 0 }));
 
 it("finishes alignment drawing atomically, keeping the draft available for editing and saving", () => {
   const store = useProjectStore.getState();
@@ -33,17 +33,22 @@ it("clears draft geometry when opening a different project", () => {
   expect(useProjectStore.getState()).toMatchObject({ pendingSave: null, drawnAlignment: null, drawnBoundary: null, activeTool: "select" });
 });
 
-it("cancels edited boundary drafts without changing saved site data", () => {
+it("cancels editing without discarding the finished draft, and can undo an explicit discard", () => {
   const store=useProjectStore.getState();
   store.setProject({id:5,boundary_geojson:polygon} as Project);
   store.finishDrawing({kind:"boundary",geometry:{...polygon,coordinates:[[[0,0],[1,0],[1,1],[0,0]]]}});
+  const draft = useProjectStore.getState().pendingSave;
   store.activateTool("edit-boundary"); store.cancelDrawing();
+  expect(useProjectStore.getState()).toMatchObject({pendingSave:draft, drawnBoundary:draft?.geometry, activeTool:"select"});
+  store.discardSiteDraft();
   expect(useProjectStore.getState()).toMatchObject({pendingSave:null,drawnBoundary:null,activeTool:"select"});
   expect(useProjectStore.getState().project?.boundary_geojson).toEqual(polygon);
+  store.undoSiteGeometry();
+  expect(useProjectStore.getState().pendingSave).toEqual(draft);
 });
 it("clears project-specific selections, jobs and evidence layers on project switch",()=>{
   const store=useProjectStore.getState();store.setProject({id:5} as Project);
-  useProjectStore.setState({selectedObject3d:{name:"SYNTHETIC prior selection"} as never,activeJob:{job_id:"synthetic-old"} as never,editVertices:[[0,0]],editSnapshot:[[1,1]],designMeshCatalog:[{layer:"old",name:"SYNTHETIC"}],designMeshVisibility:{old:true},scene3dMeasureReadout:"old"});
+  useProjectStore.setState({selectedObject3d:{name:"SYNTHETIC prior selection"} as never,activeJob:{job_id:"synthetic-old"} as never,editVertices:[[0,0]],editSnapshot:[[1,1]],designMeshCatalog:[{layer:"old",name:"SYNTHETIC"}],designMeshVisibility:{old:true},scene3dMeasureReadout:{status:"error",points:[],message:"old"}});
   store.setProject({id:6} as Project);
   expect(useProjectStore.getState()).toMatchObject({selectedObject3d:null,activeJob:null,editVertices:[],editSnapshot:[],designMeshCatalog:[],designMeshVisibility:{},scene3dMeasureReadout:null});
 });

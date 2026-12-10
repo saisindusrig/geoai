@@ -7,6 +7,8 @@ import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { downloadFile } from "@/lib/download";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@/stores/projectStore";
+import { useWorkspaceHistory } from "@/hooks/useWorkspaceHistory";
+import { deleteWorkspaceSelection, requestWorkspacePresentation, selectWorkspaceDrawingTool, selectWorkspaceTool, workspaceEditActions } from "@/lib/workspace-edit-actions";
 
 interface WorkspaceMenuBarProps {
   projectId: number;
@@ -44,7 +46,6 @@ export default function WorkspaceMenuBar({
   const barRef = useRef<HTMLDivElement | null>(null);
 
   const activeTool = useProjectStore((s) => s.activeTool);
-  const activateTool = useProjectStore((s) => s.activateTool);
   const groundOpacity = useProjectStore((s) => s.groundOpacity);
   const setGroundOpacity = useProjectStore((s) => s.setGroundOpacity);
   const simMode = useProjectStore((s) => s.simMode);
@@ -58,10 +59,8 @@ export default function WorkspaceMenuBar({
   const setSpatialHazardsEnabled = useProjectStore((s) => s.setSpatialHazardsEnabled);
   const vectorTilesEnabled = useProjectStore((s) => s.vectorTilesEnabled);
   const setVectorTilesEnabled = useProjectStore((s) => s.setVectorTilesEnabled);
-  const siteHistoryUndo = useProjectStore((s) => s.siteHistoryUndo);
-  const siteHistoryRedo = useProjectStore((s) => s.siteHistoryRedo);
-  const undoSiteGeometry = useProjectStore((s) => s.undoSiteGeometry);
-  const redoSiteGeometry = useProjectStore((s) => s.redoSiteGeometry);
+  const history = useWorkspaceHistory(editor);
+  const eligibility = workspaceEditActions(editor);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -91,8 +90,6 @@ export default function WorkspaceMenuBar({
   }, []);
 
   const hasSelection = editor.selectedIds.length > 0;
-  const canUndo = editor.canUndo || siteHistoryUndo.length > 0;
-  const canRedo = editor.canRedo || siteHistoryRedo.length > 0;
 
   const menus: Array<{ id: MenuId; label: string; items: MenuItem[] }> = [
     {
@@ -152,21 +149,15 @@ export default function WorkspaceMenuBar({
           id: "undo",
           label: "Undo",
           shortcut: "Ctrl+Z",
-          disabled: !canUndo,
-          onSelect: () => {
-            if (editor.canUndo) editor.undo();
-            else if (siteHistoryUndo.length > 0) undoSiteGeometry();
-          },
+          disabled: !history.undoTarget,
+          onSelect: history.undo,
         },
         {
           id: "redo",
           label: "Redo",
           shortcut: "Ctrl+Y",
-          disabled: !canRedo,
-          onSelect: () => {
-            if (editor.canRedo) editor.redo();
-            else if (siteHistoryRedo.length > 0) redoSiteGeometry();
-          },
+          disabled: !history.redoTarget,
+          onSelect: history.redo,
         },
         {
           id: "tool-select",
@@ -174,47 +165,44 @@ export default function WorkspaceMenuBar({
           shortcut: "V",
           checked: editor.tool === "select" && activeTool === "select",
           separatorBefore: true,
-          onSelect: () => {
-            activateTool("select");
-            editor.setTool("select");
-          },
+          onSelect: () => selectWorkspaceTool(editor, "select"),
         },
         {
           id: "tool-move",
           label: "Move Selection",
           shortcut: "G",
-          disabled: !hasSelection,
+          disabled: Boolean(eligibility.transform),
           checked: editor.tool === "translate",
-          onSelect: () => editor.setTool("translate"),
+          onSelect: () => selectWorkspaceTool(editor, "translate"),
         },
         {
           id: "tool-rotate",
           label: "Rotate Selection",
           shortcut: "R",
-          disabled: !hasSelection,
+          disabled: Boolean(eligibility.transform),
           checked: editor.tool === "rotate",
-          onSelect: () => editor.setTool("rotate"),
+          onSelect: () => selectWorkspaceTool(editor, "rotate"),
         },
         {
           id: "tool-scale",
           label: "Scale Selection",
           shortcut: "S",
-          disabled: !hasSelection,
+          disabled: Boolean(eligibility.scale),
           checked: editor.tool === "scale",
-          onSelect: () => editor.setTool("scale"),
+          onSelect: () => selectWorkspaceTool(editor, "scale"),
         },
         {
           id: "duplicate",
           label: "Duplicate Selected",
-          disabled: !hasSelection,
+          disabled: Boolean(eligibility.duplicate),
           separatorBefore: true,
           onSelect: () => editor.duplicateSelected(),
         },
         {
           id: "delete",
           label: "Delete Selected",
-          disabled: !hasSelection,
-          onSelect: () => editor.deleteSelected(),
+          disabled: Boolean(eligibility.delete),
+          onSelect: () => deleteWorkspaceSelection(editor),
         },
       ],
     },
@@ -232,34 +220,34 @@ export default function WorkspaceMenuBar({
           label: "Draw Rectangular Boundary",
           checked: activeTool === "draw-rectangle",
           separatorBefore: true,
-          onSelect: () => activateTool("draw-rectangle"),
+          onSelect: () => selectWorkspaceDrawingTool(editor, "draw-rectangle"),
         },
         {
           id: "draw-poly",
           label: "Draw Polygon Boundary",
           checked: activeTool === "draw-polygon",
-          onSelect: () => activateTool("draw-polygon"),
+          onSelect: () => selectWorkspaceDrawingTool(editor, "draw-polygon"),
         },
         {
           id: "edit-boundary",
           label: "Edit Site Boundary",
           disabled: !hasBoundary,
           checked: activeTool === "edit-boundary",
-          onSelect: () => activateTool("edit-boundary"),
+          onSelect: () => selectWorkspaceDrawingTool(editor, "edit-boundary"),
         },
         {
           id: "draw-line",
           label: "Draw Alignment Centerline",
           checked: activeTool === "draw-line",
           separatorBefore: true,
-          onSelect: () => activateTool("draw-line"),
+          onSelect: () => selectWorkspaceDrawingTool(editor, "draw-line"),
         },
         {
           id: "edit-alignment",
           label: "Edit Alignment",
           disabled: !hasAlignment,
           checked: activeTool === "edit-alignment",
-          onSelect: () => activateTool("edit-alignment"),
+          onSelect: () => selectWorkspaceDrawingTool(editor, "edit-alignment"),
         },
         {
           id: "site-data",
@@ -284,26 +272,21 @@ export default function WorkspaceMenuBar({
           label: "Focus Selected",
           shortcut: "F",
           disabled: !hasSelection,
-          onSelect: () =>
-            window.dispatchEvent(
-              new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }),
-            ),
+          onSelect: () => window.dispatchEvent(new Event("geoai:fit-selection")),
         },
         {
           id: "site-view",
           label: "Site & Earth View",
           checked: presentationView === "site",
           separatorBefore: true,
-          onSelect: () =>
-            window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" })),
+          onSelect: () => requestWorkspacePresentation("site"),
         },
         {
           id: "model-view",
           label: "Isolated 3D Model View",
           checked: presentationView === "model",
           disabled: !hasModel,
-          onSelect: () =>
-            window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "model" })),
+          onSelect: () => requestWorkspacePresentation("model"),
         },
         {
           id: "sun-study",

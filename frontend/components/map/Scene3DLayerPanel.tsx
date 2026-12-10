@@ -26,11 +26,11 @@ const MEASURE_TOOLS: { id: Scene3DMeasureTool; label: string }[] = [
   { id: "area", label: "Area" },
   { id: "height", label: "Height" },
   { id: "slope", label: "Slope" },
-  { id: "depth", label: "Dig depth" },
+  { id: "depth", label: "Vertical separation" },
 ];
 
 export default function Scene3DLayerPanel({ compact }: { compact?: boolean }) {
-  const { scene3dLayers, toggleScene3dLayer, undergroundView, toggleUndergroundView, scene3dMeasureTool, setScene3dMeasureTool, scene3dMeasureReadout } =
+  const { scene3dLayers, toggleScene3dLayer, undergroundView, toggleUndergroundView, scene3dMeasureTool, setScene3dMeasureTool } =
     useProjectStore();
 
   return (
@@ -91,9 +91,6 @@ export default function Scene3DLayerPanel({ compact }: { compact?: boolean }) {
             </Button>
           ))}
         </div>
-        {scene3dMeasureReadout && (
-          <p className="text-[10px] text-accent font-data px-1 pt-1">{scene3dMeasureReadout}</p>
-        )}
       </div>
     </div>
   );

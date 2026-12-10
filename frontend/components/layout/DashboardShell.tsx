@@ -280,7 +280,7 @@ export default function DashboardShell({
 
   return (
     <DesktopWorkspaceGate key={pathname} required={requiresDesktopWorkspace(pathname)} projectId={projectId} projectName={project?.id === projectId ? project.name : undefined} returnPath={returnPath}>
-    <div className={cn("app-canvas responsive-page flex h-screen min-w-0 overflow-hidden bg-background", requiresDesktopWorkspace(pathname) && "min-w-[1280px]")}>
+    <div className={cn("app-canvas responsive-page flex h-screen min-w-0 overflow-hidden bg-background", requiresDesktopWorkspace(pathname) && !isWorkspaceRoute && "min-w-[1280px]")}>
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
         {!isDashboard && (
           <header className={cn("app-header sticky top-0 z-[150] flex min-h-12 items-center gap-3 border-b border-border px-4 py-1.5", isWorkspaceRoute && "h-12 shrink-0 !py-0 px-3 gap-2", workspaceFullscreen && "hidden")}>
