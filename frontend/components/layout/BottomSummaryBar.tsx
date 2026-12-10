@@ -197,7 +197,7 @@ export default function BottomSummaryBar({
       )}
     >
       <div className="workspace-dock-bar flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className="workspace-dock-primary flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="workspace-dock-toggle flex shrink-0 items-center gap-2 rounded-lg text-left font-semibold text-foreground hover:bg-muted" title={expanded ? "Collapse engineering dock" : "Expand engineering dock"}>
           <span>Engineering dock</span>
           <ChevronUp className={cn("size-3.5 text-primary transition-transform", !expanded && "rotate-180")} />
@@ -226,11 +226,11 @@ export default function BottomSummaryBar({
             </div>
           );
         })}
-        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="flex min-w-0 flex-1 items-center gap-2" />}
+        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="workspace-dock-search-slot flex min-w-0 flex-1 items-center gap-2" />}
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-1.5">
-        {onDockCenterContainerChange && <div ref={onDockCenterContainerChange} className="flex shrink-0 items-center gap-1" />}
-        {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="flex shrink-0 items-center gap-1.5" />}
+      <div className="workspace-dock-controls flex shrink-0 items-center justify-end gap-2" role="group" aria-label="Viewport controls">
+        {onDockCenterContainerChange && <div ref={onDockCenterContainerChange} className="workspace-dock-scene flex shrink-0 items-center gap-1" />}
+        {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="workspace-dock-display flex shrink-0 items-center gap-1.5" />}
       </div>
       {onCreditsContainerChange && <div hidden ref={onCreditsContainerChange} aria-label="Map source attribution" className="workspace-map-attribution min-w-0 basis-full text-[9px]" />}
       </div>

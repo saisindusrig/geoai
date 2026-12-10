@@ -207,8 +207,8 @@ def infer_archetype_from_text(
     has_alignment: bool = False,
 ) -> ArchetypeLiteral:
     text = f"{structure_type or ''} {prompt_notes}".lower()
-    if any(k in text for k in ("footbridge", "pedestrian bridge", "skybridge", "canopy", "parking", "multi-level parking", "hybrid", "custom")):
-        if not any(k in text for k in ("office building", "apartment")) or any(k in text for k in ("footbridge", "parking", "hybrid", "canopy")):
+    if any(k in text for k in ("footbridge", "pedestrian bridge", "skybridge", "canopy", "parking", "multi-level parking", "hybrid", "custom", "gravity dam", "arch dam", "spillway", "barrage", "weir")) or structure_type == "dam":
+        if not any(k in text for k in ("office building", "apartment")) or any(k in text for k in ("footbridge", "parking", "hybrid", "canopy", "dam", "spillway")):
             return "custom_parametric"
     if "box girder" in text or "box-girder" in text:
         return "bridge_box_girder"
@@ -253,6 +253,60 @@ def infer_archetype_from_text(
 
 def default_custom_modules_for_prompt(prompt_notes: str, length_m: float, width_m: float) -> list[CustomModuleSpec]:
     text = (prompt_notes or "").lower()
+    if any(k in text for k in ("dam", "spillway", "barrage", "weir")):
+        crest_len = max(40.0, min(length_m, 320.0))
+        dam_h = 24.0
+        m = re.search(r"(\d+(?:\.\d+)?)\s*m\s*(?:high|tall|height|dam)", text)
+        if m:
+            dam_h = max(8.0, min(120.0, float(m.group(1))))
+        base_w = round(dam_h * 0.78, 1)
+        return [
+            CustomModuleSpec(
+                module_id="dam-gravity-monolith",
+                role="retaining_wall",
+                name="Mass concrete gravity dam monoliths & crest roadway",
+                length_m=crest_len,
+                width_m=base_w,
+                height_m=dam_h,
+                elevation_m=0.0,
+                material="concrete",
+                notes="Trapezoidal gravity monolith with drainage gallery & crest parapet",
+            ),
+            CustomModuleSpec(
+                module_id="dam-spillway-chute",
+                role="ramp",
+                name="Gated ogee spillway bays & pier buttresses",
+                length_m=round(crest_len * 0.36, 1),
+                width_m=round(base_w * 0.65, 1),
+                height_m=round(dam_h * 0.85, 1),
+                offset_y_m=round(base_w * 0.45, 1),
+                material="concrete",
+                notes="Ogee crest profile with radial Tainter gate piers",
+            ),
+            CustomModuleSpec(
+                module_id="dam-stilling-basin",
+                role="foundation_pad",
+                name="Downstream stilling basin & baffle apron",
+                length_m=round(crest_len * 0.42, 1),
+                width_m=round(base_w * 0.85, 1),
+                height_m=2.4,
+                elevation_m=-1.2,
+                offset_y_m=round(base_w * 0.95, 1),
+                material="concrete",
+                notes="Hydraulic jump energy dissipation apron",
+            ),
+            CustomModuleSpec(
+                module_id="dam-cutoff-foundation",
+                role="foundation_pad",
+                name="Keyed rock foundation plinth & grout curtain cutoff",
+                length_m=crest_len + 8.0,
+                width_m=round(base_w + 4.0, 1),
+                height_m=3.5,
+                elevation_m=-3.5,
+                material="concrete",
+                notes="Uplift relief & shear key into bedrock",
+            ),
+        ]
     if "footbridge" in text or "pedestrian" in text or "canopy" in text:
         span_len = max(18.0, min(length_m, 120.0))
         walk_w = max(3.0, min(width_m, 6.0))

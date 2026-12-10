@@ -242,8 +242,42 @@ def build_engineering_brief(
 
     is_building = resolved_archetype in ("building_rcc_frame", "building_steel_frame", "industrial_truss_shed")
     height_m = round(floors * floor_h, 2) if is_building else round(clearance_m + 2.2, 2)
-    concrete_grade = "M40" if resolved_archetype in ("bridge_box_girder", "bridge_cable_stayed") else ("M35" if "bridge" in resolved_archetype or resolved_archetype == "flyover_viaduct" else "M30")
-    rebar_ratio = 165.0 if "bridge" in resolved_archetype else (130.0 if resolved_archetype == "building_rcc_frame" else 85.0)
+    concrete_grade = (
+        "M45"
+        if resolved_archetype == "bridge_cable_stayed"
+        else "M40"
+        if resolved_archetype in ("bridge_box_girder", "bridge_arch") or (is_building and floors >= 10)
+        else "M35"
+        if "bridge" in resolved_archetype or resolved_archetype == "flyover_viaduct" or (is_building and floors >= 5)
+        else "M30"
+    )
+    rebar_ratio = (
+        180.0
+        if resolved_archetype == "bridge_cable_stayed"
+        else 165.0
+        if "bridge" in resolved_archetype
+        else 140.0
+        if resolved_archetype == "building_rcc_frame" and floors >= 6
+        else 130.0
+        if resolved_archetype == "building_rcc_frame"
+        else 85.0
+    )
+    pile_diameter_m = (
+        1.5
+        if resolved_archetype == "bridge_cable_stayed" or span_length_m >= 65.0
+        else 1.2
+        if "bridge" in resolved_archetype or resolved_archetype == "flyover_viaduct"
+        else 0.85
+        if is_building and floors >= 8
+        else 0.75
+    )
+    piles_per_cap = (
+        8
+        if resolved_archetype == "bridge_cable_stayed" or (span_length_m >= 60.0 and width_m >= 16.0)
+        else 6
+        if ("bridge" in resolved_archetype or resolved_archetype == "flyover_viaduct") and (span_length_m >= 38.0 or width_m >= 14.0)
+        else 4
+    )
 
     resolved_modules: list[CustomModuleSpec] = []
     if custom_modules:
@@ -298,8 +332,8 @@ def build_engineering_brief(
             bay_spacing_x_m=float(overrides.get("bay_spacing_m") or (12.0 if resolved_archetype == "industrial_truss_shed" else 6.0)),
             bay_spacing_y_m=float(overrides.get("bay_spacing_m") or (8.0 if resolved_archetype == "industrial_truss_shed" else 6.0)),
             foundation_depth_m=foundation_depth_m,
-            pile_diameter_m=1.1 if "bridge" in resolved_archetype else 0.75,
-            piles_per_cap=4 if "bridge" in resolved_archetype else 4,
+            pile_diameter_m=pile_diameter_m,
+            piles_per_cap=piles_per_cap,
             site_bearing_deg=site_bearing_deg,
             massing_style=massing_style,
         ),

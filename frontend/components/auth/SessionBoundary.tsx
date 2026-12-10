@@ -4,17 +4,15 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api, clearAuthToken, getAuthToken } from "@/lib/api";
-import { safeAuthReturnPath } from "@/lib/auth-routes";
+import { PUBLIC_APP_PATHS, safeAuthReturnPath } from "@/lib/auth-routes";
 import { firebaseMode, firebaseSignedIn, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
 
-const PUBLIC_UNBLOCKED_ROUTES = new Set(["/", "/privacy", "/login"]);
-
 /** Remount account-scoped views and reset the existing store on identity changes. */
 export default function SessionBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isPublicRoute = pathname !== null && PUBLIC_UNBLOCKED_ROUTES.has(pathname);
+  const isPublicRoute = pathname !== null && PUBLIC_APP_PATHS.has(pathname);
   const [epoch, setEpoch] = useState(sessionRevision);
   const [state, setState] = useState<"checking" | "ready" | "unavailable">("checking");
   const retriedPath = useRef<string | null>(null);

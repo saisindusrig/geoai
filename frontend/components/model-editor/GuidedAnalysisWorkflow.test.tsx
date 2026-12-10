@@ -16,3 +16,47 @@ it('does not show stale results or permit authorization while geometry is a draf
 it('renders server errors with a read-only retry and no automatic rerun',async()=>{get.mockRejectedValue(new Error('Saved evidence unavailable'));render(<GuidedAnalysisWorkflow editor={editor()} projectId={793}>{null}</GuidedAnalysisWorkflow>);await screen.findByRole('alert');expect(post).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry reading saved analysis'}));await waitFor(()=>expect(get.mock.calls.length).toBeGreaterThan(1));expect(post).not.toHaveBeenCalled();});
 
 it('does not refetch histories when unchanged selected IDs arrive in a new array',async()=>{history();const ed=editor();const view=render(<GuidedAnalysisWorkflow editor={ed} projectId={793}>{null}</GuidedAnalysisWorkflow>);await waitFor(()=>expect(screen.queryByText('Reading saved analysis — no calculation is running.')).toBeNull());const reads=get.mock.calls.length;view.rerender(<GuidedAnalysisWorkflow editor={{...ed,selectedIds:[]}} projectId={793}>{null}</GuidedAnalysisWorkflow>);expect(get).toHaveBeenCalledTimes(reads);expect(post).not.toHaveBeenCalled();});
+
+it('checks the chosen frame in one action and guides the user through the required input groups', async () => {
+  history([]);
+  const ed = editor();
+  const graph = fixture.result.physical_to_analytical_graph;
+  post.mockResolvedValue(graph);
+  render(<GuidedAnalysisWorkflow editor={ed} projectId={793}>{null}</GuidedAnalysisWorkflow>);
+  const start = screen.getByRole('button', { name: 'Continue to inputs' });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  const check = screen.getByRole('button', { name: 'Check frame geometry' });
+  expect(check).toBeDisabled();
+  const memberIds = graph.members.map(member => member.component_id);
+  const labels = ['Analysis Column 1', 'Analysis Beam', 'Analysis Column 2'];
+  labels.forEach((label, index) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value: memberIds[index] } }));
+  await waitFor(() => expect(check).toBeEnabled());
+  fireEvent.click(check);
+  await screen.findByText('0 of 3 input groups complete');
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/projects/793/engineering/assembly/preview', {
+    model_revision_id: fixture.model_revision_id, component_ids: memberIds, allow_rigid_offsets: true,
+  });
+  const review = screen.getByRole('button', { name: 'Continue to review' });
+  expect(review).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Supports and joints/ })).toHaveAttribute('aria-expanded', 'false');
+  const next = screen.getByRole('button', { name: 'Next: Supports and joints' });
+  expect(next).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Declare observed solid rectangular sections'));
+  fireEvent.change(screen.getAllByLabelText('Material name')[0], { target: { value: 'Synthetic test material' } });
+  fireEvent.change(screen.getByLabelText(graph.members[0].name + ' elastic modulus GPa'), { target: { value: '200' } });
+  fireEvent.change(screen.getAllByLabelText('Material source or assumption')[0], { target: { value: 'Synthetic fixture declaration' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use this material for all three members' }));
+  expect(next).toBeEnabled();
+  fireEvent.click(next);
+  fireEvent.change(screen.getByLabelText('Guided base restraints'), { target: { value: 'both_column_bases_fixed' } });
+  fireEvent.change(screen.getByLabelText('Guided support source'), { target: { value: 'Synthetic fixture support' } });
+  fireEvent.click(screen.getByLabelText('Declare analytical joints'));
+  fireEvent.change(screen.getByLabelText('Guided joint source'), { target: { value: 'Synthetic fixture joints' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Applied loads' }));
+  fireEvent.change(screen.getByLabelText('Guided total horizontal kN'), { target: { value: '20' } });
+  fireEvent.change(screen.getByLabelText('Guided load source'), { target: { value: 'Synthetic fixture load' } });
+  expect(screen.getByText('3 of 3 input groups complete')).toBeVisible();
+  expect(review).toBeEnabled();
+  expect(post).toHaveBeenCalledTimes(1);
+});

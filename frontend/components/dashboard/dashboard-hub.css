@@ -85,6 +85,15 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   padding: 0 6px;
 }
 
+.hub-brand-icon,
+.hub-collapsed .hub-wordmark {
+  display: none;
+}
+
+.hub-collapsed .hub-brand-icon {
+  display: block;
+}
+
 .hub-brand button,
 .hub-folder-heading button {
   min-width: 34px;

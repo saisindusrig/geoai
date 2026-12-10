@@ -11,12 +11,19 @@ import type { EditableModelComponent } from "@/lib/types";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { ToolResult } from "@/lib/site-assistant";
 function VectorEditor({ label, values, onChange, onPendingChange, onLiveChange, disabled, positive, names = ["X", "Y", "Z"] }: { label: string; values: [number, number, number]; onChange: (values: [number, number, number]) => void; onPendingChange: (field: string, pending: boolean) => void; onLiveChange?: (field: string, value: number | null) => void; disabled?: boolean; positive?: boolean; names?: string[] }) {
-  return <div className="space-y-1.5"><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p><div className="grid grid-cols-3 gap-1.5">{names.map((axis,index) => <NumberField key={axis} label={`${label} ${axis}`} value={values[index]} disabled={disabled} positive={positive} onPendingChange={pending=>onPendingChange(`${label} ${axis}`,pending)} onLiveChange={val=>onLiveChange?.(`${label} ${axis}`,val)} onChange={value => { const next = [...values] as [number,number,number]; next[index] = value; onChange(next); }} />)}</div></div>;
+  return <div className="space-y-1.5"><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p><div className="grid grid-cols-3 gap-1.5">{names.map((axis,index) => <NumberField key={axis} label={`${label} ${axis}`} caption={axis} value={values[index]} disabled={disabled} positive={positive} onPendingChange={pending=>onPendingChange(`${label} ${axis}`,pending)} onLiveChange={val=>onLiveChange?.(`${label} ${axis}`,val)} onChange={value => { const next = [...values] as [number,number,number]; next[index] = value; onChange(next); }} />)}</div></div>;
 }
 export function PropertiesPanel({ editor }: { editor: EditableModelEditor }) {
   const component = editor.selected;
-  if (!component) return <div className="space-y-3 p-4"><p>Select a component</p><p className="text-xs text-muted-foreground">Click a member in the viewport or choose it from Layers.</p><Button size="sm" variant="secondary" onClick={()=>window.dispatchEvent(new CustomEvent("geoai:layer-action",{detail:"restore"}))}>Restore visibility</Button></div>;
-  if (attachmentOf(component)) return <div className="space-y-3 p-3"><p className="text-xs">{componentDisplayName(component)}</p><p className="text-xs text-muted-foreground">Open Assembly tools and parameters above, then Edit selected attachment. Generated parts move with their assembly; individual edits would disconnect it.</p><details><summary>Identity and source references</summary><ComponentIdentity component={component} document={editor.document} /></details></div>;
+  if (!component) return <div className="space-y-3 p-4">
+    <h3 className="text-sm font-semibold">Select a component</h3>
+    <p className="text-xs text-muted-foreground">Pick a component in the viewport or find it in Layers to see its properties.</p>
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" onClick={() => window.dispatchEvent(new Event("geoai:show-layers"))}>Browse layers</Button>
+      <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent("geoai:layer-action", { detail: "restore" }))}>Restore visibility</Button>
+    </div>
+  </div>;
+  if (attachmentOf(component)) return <div className="space-y-3 p-3"><p className="text-xs">{componentDisplayName(component)}</p><p className="text-xs text-muted-foreground">Generated parts move with their assembly. Use Edit selected attachment in Assembly tools and parameters.</p><details><summary>Identity and source references</summary><ComponentIdentity component={component} document={editor.document} /></details></div>;
   return <ComponentEditForm key={JSON.stringify(component)} component={component} editor={editor} />;
 }
 
@@ -123,9 +130,9 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
   const updateTransform = (key: "position" | "rotation_deg" | "scale", value: [number,number,number]) => update({transform:{...draft.transform,[key]:value}});
   const box = draft.geometry.kind === "box" || draft.geometry.kind === "extrusion" ? draft.geometry : null;
   const clearPreview = () => {assistantProposal.current=null;setPreviewing(false);window.dispatchEvent(new CustomEvent("geoai:component-preview", {detail:null}));};
-  return <div key={resetVersion} className="space-y-4 p-3" aria-label="Component edit form" data-component-id={component.id}>
+  return <div key={resetVersion} tabIndex={-1} className="space-y-4 p-3" aria-label="Component edit form" data-component-id={component.id}>
     <h3 className="text-sm font-semibold">Edit component</h3>{editor.selectedIds?.length > 1 && <p className="text-xs text-muted-foreground">Fields edit {componentDisplayName(component)} only. Viewport transform tools move the selected group.</p>}
-    <p className="text-xs text-muted-foreground">Local axes: East / North / Up · metres. Changes remain pending until Apply, then Save model.</p>
+    <p className="text-xs text-muted-foreground">Local position uses east, north and up in metres. Apply updates the draft. Save model creates a revision.</p>
     {disabled && <p role="status" className="text-xs text-amber-200">Editing unavailable while locked or reviewing a preview.</p>}
     {cad && <p className="text-xs text-muted-foreground">CAD source geometry is read-only. Position and rotation retain the existing authorization gates.</p>}
     <label className="block text-xs">Component name<Input aria-label="Component name" value={draft.name} disabled={disabled} onChange={e=>update({name:e.target.value})} /></label>

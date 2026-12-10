@@ -161,7 +161,7 @@ export default function LoginPageInner() {
           className="auth-form-panel"
         >
           <div className="auth-card-brand">
-            <BrandWordmark size="nav" tone="light" />
+            <BrandWordmark size="nav" />
           </div>
 
           {passwordAllowed && registrationAllowed && (

@@ -1,12 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/main-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="frontend/public/brand/main-light.svg" />
-  <img alt="StruvoCivil" src="frontend/public/brand/main-light.svg" height="56" />
-</picture>
+<img alt="StruvoCivil" src="frontend/public/brand/primary-logo.svg" height="86" />
 
-<h3>Model. Analyze. Design.</h3>
 <p><strong>Geospatial 3D Civil &amp; Structural Planning Workspace on Real Terrain</strong></p>
 
 [![CI](https://github.com/saisindusrig/geoai/actions/workflows/ci.yml/badge.svg)](https://github.com/saisindusrig/geoai/actions/workflows/ci.yml)

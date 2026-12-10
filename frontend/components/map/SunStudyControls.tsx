@@ -31,7 +31,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
 }) {
 
-  const { rightControlsContainer } = useWorkspaceMap();
+  const { rightControlsContainer, dockCenterContainer } = useWorkspaceMap();
   const panelContainer = rightControlsContainer?.closest(".workspace-map-viewport");
   const layers = useProjectStore((state) => state.layers);
   const underground = useProjectStore((state) => state.undergroundView);
@@ -87,38 +87,13 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   const cutFill = earthworkSamples && targetPadElevationM !== null
     ? computeCutFill(earthworkSamples.elevationsM, earthworkSamples.cellAreaM2, targetPadElevationM)
     : null;
-  const { open, close, toggle } = useWorkspacePanel("scene");
+  const { open, toggle, dismiss, panelProps, triggerProps } = useWorkspacePanel("scene", true);
   const [tab, setTab] = useState("Scene");
-  useEffect(() => {
-    const onOtherOpen = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== "scene") close();
-    };
-    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    return () => window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-  }, [close]);
 
   useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('[data-workspace-popup="scene"], [aria-label="Scene / Sun study"]')) close();
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [open, close]);
-  useEffect(() => {
-    const openControls = () => { setTab("Scene"); toggle(); };
-    const onOtherOpen = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== "scene") close();
-    };
-    window.addEventListener("geoai:open-scene-controls", openControls);
-    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    return () => {
-      window.removeEventListener("geoai:open-scene-controls", openControls);
-      window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    };
-  }, [toggle, close]);
+    window.addEventListener("geoai:open-scene-controls", toggle);
+    return () => window.removeEventListener("geoai:open-scene-controls", toggle);
+  }, [toggle]);
 
   const [preferences, setPreferences] = useState<EngineeringMapPreferences>(() => ({ preset: "ENGINEERING", quality: "BALANCED", shadows: "OFF", utc: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
 
@@ -299,11 +274,27 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   const displayTime = localDateTimeValue(playing && readout ? readout.utc : preferences.utc, preferences.timeZone);
   const minute = Number(displayTime.slice(11, 13)) * 60 + Number(displayTime.slice(14, 16));
   const dockCardSlot = typeof document !== "undefined" ? document.getElementById("workspace-dock-card-slot") : null;
+  const dockTrigger = dockCenterContainer?.querySelector("#workspace-scene-slot");
+  const sceneTrigger = (
+    <button
+      type="button"
+      {...triggerProps}
+      aria-label="Scene / Sun study"
+      title="Scene / Sun study"
+      onClick={toggle}
+      className="flex size-7 items-center justify-center rounded-lg border border-border bg-background-secondary text-foreground-secondary transition-colors hover:bg-surface-active hover:text-primary"
+    >
+      <Sun className="size-3.5" aria-hidden="true" />
+    </button>
+  );
   return <WorkspaceMapControl side="right" fallbackClassName="absolute right-3 top-3 z-30 w-max text-xs">
     {panelContainer && createPortal(<CameraGizmo viewer={viewer} Cesium={Cesium} longitude={longitude} latitude={latitude} />, panelContainer)}
-    {!projectId && <button className="flex items-center gap-2 rounded-full border border-white/15 bg-background/90 px-4 py-2.5 font-medium shadow-lg" onClick={toggle} aria-expanded={open}><Sun className="size-4 text-primary" />Scene / Sun study</button>}
-    {open && createPortal(<section data-workspace-popup="scene" aria-label="Sun study" className={`pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs text-foreground shadow-xl backdrop-blur-md ${dockCardSlot ? "" : "fixed bottom-3 left-3 z-50"}`}>
-      <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
+    {dockTrigger ? createPortal(sceneTrigger, dockTrigger) : (!projectId || panelContainer) && sceneTrigger}
+    {open && createPortal(<section {...panelProps} data-workspace-popup="scene" aria-label="Sun study" className={cn(
+      "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs text-foreground shadow-xl backdrop-blur-md",
+      !dockCardSlot && "fixed bottom-3 left-3 z-50",
+    )}>
+      <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between border-b border-border pb-1.5">
         <div className="flex items-center gap-1.5">
           <Sun className="size-3.5 text-primary" />
           <h2 className="text-xs font-semibold text-foreground">Scene &amp; sunlight</h2>
@@ -311,7 +302,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
         <button
           type="button"
           aria-label="Close sun study"
-          onClick={close}
+          onClick={dismiss}
           className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <X className="size-3.5" />
@@ -366,7 +357,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
             ))}
           </div>
 
-          <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1.5">
+          <div className="space-y-1 border-t border-border pt-1.5">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Map layers</p>
             {([['terrain', 'Terrain elevation'], ['tiles3d', 'Global 3D buildings']] as const).map(([key, label]) => {
               const statusText = key === 'terrain'
@@ -397,7 +388,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
             </label>
           </div>
 
-          <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1.5">
+          <div className="space-y-1 border-t border-border pt-1.5">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Terrain analysis</p>
             <div className="grid grid-cols-4 gap-1">
               {([["none", "Off"], ["contours", "Contours"], ["slope", "Slope"], ["aspect", "Aspect"]] as const).map(([mode, label]) => (

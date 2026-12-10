@@ -160,6 +160,9 @@ export default function WorkspaceLayout({
   const hasLeftPanel = Boolean(leftPanel);
   const showInlineLeft = !focusMode && Boolean(leftPanel);
   const showInlineRight = !focusMode && Boolean(rightPanel);
+  useEffect(() => {
+    window.dispatchEvent(new Event("geoai:workspace-assistant-slots"));
+  }, [projectId, showInlineRight]);
 
   return (
     <div
@@ -226,7 +229,7 @@ export default function WorkspaceLayout({
                 </div>
               )}
               {!focusMode && mapBottomControls && <div className="workspace-bottom-controls absolute bottom-10 right-3 z-40">{mapBottomControls}</div>}
-              <div id="workspace-dock-card-slot" className="pointer-events-none absolute bottom-3 left-3 z-50 flex items-end" />
+              <div id="workspace-dock-card-slot" className="workspace-viewport-panels pointer-events-none absolute bottom-3 left-3 z-50" />
             </div>
           </div>
         </WorkspaceMapProvider>
@@ -235,12 +238,18 @@ export default function WorkspaceLayout({
           <div
             className={cn("hidden md:flex relative shrink-0 min-h-0", compactInspector && "workspace-inspector-slot")}
             data-open={compactInspector && inspectorOpen}
-            style={{ width: compactInspector ? (inspectorOpen ? (analysisMode ? "min(484px, calc(42vw + 44px))" : `min(${inspectorWidth}px, 45vw)`) : 44) : rightWidth }}
+            style={{ width: compactInspector
+              ? inspectorOpen
+                ? analysisMode
+                  ? "min(calc(440px + var(--workspace-inspector-rail)), calc(42vw + var(--workspace-inspector-rail)))"
+                  : `min(calc(${inspectorWidth - 44}px + var(--workspace-inspector-rail)), 45vw)`
+                : "var(--workspace-inspector-rail)"
+              : rightWidth }}
           >
             {(!compactInspector || inspectorOpen && !analysisMode) && <PanelResizeHandle
               orientation="vertical"
               onPointerDown={compactInspector ? onInspectorResize : onRightWidthPointerDown}
-              className="absolute left-0 top-0 bottom-0 z-50 -translate-x-1/2"
+              className="workspace-inspector-resize absolute left-0 top-0 bottom-0 z-50 -translate-x-1/2"
             />}
             <aside className={cn("flex w-full min-h-0 flex-col border-l border-border bg-background-secondary", compactInspector ? "overflow-visible" : "overflow-hidden")}>
               <div className="min-h-0 flex-1">{rightPanel}</div>

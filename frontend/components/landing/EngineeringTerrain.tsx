@@ -1,6 +1,13 @@
 "use client";
 
-import { BridgeStructure, RoadStructure, PipelineStructure, DamStructure, damCurveZ } from "./StructuralDetails";
+import {
+  BridgeStructure,
+  BuildingStructure,
+  DamStructure,
+  PipelineStructure,
+  RoadStructure,
+} from "./StructuralDetails";
+import { SurveyControlPins } from "./bimPrimitives";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { observeSceneContext } from "./sceneContext";
@@ -8,8 +15,9 @@ import { sceneOverlayVisibility } from "./sceneVisibility";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { SCENE, type TerrainPalette, type StructureFinish } from "./scene-theme";
-import { getMaterialTextures } from "./scene-textures";
 import { terrainHeight as height, alignmentZ as route, bridgeGrade as deck, roadGrade, roadZ, smooth01 } from "./engineeringSite";
+
+export type PlatformCameraMode = "profile" | "workspace" | "boq";
 
 export type TerrainState = {
   stage: number;
@@ -25,41 +33,28 @@ export type TerrainState = {
   reduced: boolean;
   storytelling: boolean;
   structuralView: boolean;
+  layerSpread?: number;
+  activeTier?: number | null;
+  platformMode?: PlatformCameraMode | null;
   palette?: TerrainPalette;
   finish?: StructureFinish;
 };
 
 function ridgedElevation(x: number, z: number) {
-  // Deterministic multi-angle ridged multifractal + erosion channels for carved mountain geology
   const r1 = 1 - Math.abs(Math.sin(x * 0.68 + z * 0.41) * Math.cos(z * 0.53 - x * 0.27));
   const r2 = 1 - Math.abs(Math.sin(x * 1.45 - z * 1.12));
   const gully = Math.abs(Math.sin(x * 0.92 + Math.cos(z * 0.75) * 1.3));
-  return (r1 * 0.24 + r2 * 0.09) * (0.65 + 0.35 * gully);
+  return (r1 * 0.22 + r2 * 0.08) * (0.65 + 0.35 * gully);
 }
 
-function BridgeDetails() {
-  const concreteTex = useMemo(() => getMaterialTextures("concrete"), []);
-  const details = useMemo(
-    () =>
-      [-8, -6, -4, -2, 0, 2, 4, 6, 8].map((x) => (
-        <group key={x} position={[x, deck(x), route(x)]} rotation={[0, -Math.atan(0.005 * x), Math.atan(0.02)]}>
-          <mesh position={[0, -0.105, 0]} castShadow receiveShadow>
-            <boxGeometry args={[3.9, 0.08, 0.72]} />
-            <meshStandardMaterial
-              color={SCENE.concrete}
-              metalness={0.04}
-              roughness={0.86}
-              map={concreteTex?.map ?? null}
-              normalMap={concreteTex?.normalMap ?? null}
-              normalScale={new THREE.Vector2(1.15, 1.15)}
-              roughnessMap={concreteTex?.roughnessMap ?? null}
-            />
-          </mesh>
-        </group>
-      )),
-    [concreteTex]
-  );
-  return <>{details}</>;
+export function fullTerrainHeight(x: number, z: number) {
+  const baseH = height(x, z);
+  const riverDist = Math.abs(x - Math.sin(z * 0.24) * 1.5);
+  const riverClear = smooth01((riverDist - 1.6) / 1.4);
+  const pipeClear = smooth01((Math.abs(z - route(x)) - 1.2) / 1.2);
+  const roadClear = smooth01((Math.abs(z - roadZ(x)) - 1.1) / 1.1);
+  const ridgeBoost = ridgedElevation(x, z) * riverClear * pipeClear * roadClear * smooth01((baseH - 0.55) / 1.1);
+  return baseH + ridgeBoost;
 }
 
 function ribbon(points: THREE.Vector3[], width: number) {
@@ -89,54 +84,7 @@ function ribbon(points: THREE.Vector3[], width: number) {
   return geometry;
 }
 
-/** Curved arch-gravity concrete dam body geometry. */
-function buildCurvedDamGeometry() {
-  const segsX = 40;
-  const profile: [number, number][] = [
-    [-0.22, 0],
-    [-0.22, 2.4],
-    [0.24, 2.4],
-    [0.52, 1.55],
-    [1.1, 0.65],
-    [1.72, 0],
-    [-0.22, 0],
-  ];
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (let i = 0; i <= segsX; i++) {
-    const u = i / segsX;
-    const x = -8 + u * 16;
-    const curveZ = damCurveZ(x);
-    for (let j = 0; j < profile.length; j++) {
-      const [pzOffset, py] = profile[j];
-      const z = curveZ - pzOffset;
-      positions.push(x, py, z);
-      uvs.push(u * 4, j / (profile.length - 1));
-    }
-  }
-
-  const stride = profile.length;
-  for (let i = 0; i < segsX; i++) {
-    for (let j = 0; j < stride - 1; j++) {
-      const a = i * stride + j;
-      const b = (i + 1) * stride + j;
-      const c = (i + 1) * stride + (j + 1);
-      const d = i * stride + (j + 1);
-      indices.push(a, b, d, b, c, d);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-/** Procedural studio/sky PMREM environment for realistic metallic & water specular reflections. */
+/** Procedural studio/sky PMREM environment for crisp architectural CAD & BIM reflections. */
 function StudioEnvironment() {
   const { gl } = useThree();
   const envRt = useMemo(() => {
@@ -151,17 +99,31 @@ function StudioEnvironment() {
   return <primitive object={envRt.texture} attach="environment" />;
 }
 
+const SURVEY_TRAVERSE_A: [number, number][] = [
+  [-2.6, 4.9],
+  [-0.9, 3.6],
+  [2.1, 3.1],
+  [5.4, 4.2],
+];
+
+const SURVEY_TRAVERSE_B: [number, number][] = [
+  [-7.8, -3.4],
+  [-5.1, -2.5],
+  [-2.4, -3.8],
+];
+
 function Landscape({ state, pointer }: { state: TerrainState; pointer: React.RefObject<{ x: number; y: number }> }) {
-  const { invalidate } = useThree();
+  const { invalidate, size } = useThree();
 
   const ground = useRef<THREE.Mesh>(null);
-  const bridge = useRef<THREE.Group>(null);
-  const bridgeDeck = useRef<THREE.Group>(null);
-  const bridgeDetail = useRef<THREE.Group>(null);
+  const groundShadow = useRef<THREE.Mesh>(null);
   const riverMesh = useRef<THREE.Mesh>(null);
+  const riverShadow = useRef<THREE.Mesh>(null);
   const road = useRef<THREE.Group>(null);
+  const bridge = useRef<THREE.Group>(null);
   const pipe = useRef<THREE.Group>(null);
   const dam = useRef<THREE.Group>(null);
+  const building = useRef<THREE.Group>(null);
   const alignment = useRef<THREE.Mesh>(null);
   const alternatives = useRef<THREE.Group>(null);
   const boundary = useRef<THREE.Group>(null);
@@ -171,50 +133,52 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
   const ambientTime = useRef(0);
   const introStart = useRef<number | null>(null);
   const finalStart = useRef<number | null>(null);
-  const lookAt = useRef(new THREE.Vector3(-2.2, 2.0, 0.2));
+  const lookAt = useRef(new THREE.Vector3(-5.0, 2.55, -0.15));
   const targetCamera = useMemo(() => new THREE.Vector3(), []);
   const targetLook = useMemo(() => new THREE.Vector3(), []);
 
-  const concreteTex = useMemo(() => getMaterialTextures("concrete"), []);
-  const asphaltTex = useMemo(() => getMaterialTextures("asphalt"), []);
-  const steelTex = useMemo(() => getMaterialTextures("steel"), []);
-  const hardwareTex = useMemo(() => getMaterialTextures("hardware"), []);
-
   const resources = useMemo(() => {
-    // 240x240 terrain grid extending wide on X so left-side hills & approach road never cut off in mid-air
-    const geo = new THREE.PlaneGeometry(64, 42, 240, 240);
+    const geo = new THREE.PlaneGeometry(68, 46, 260, 260);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const bridgeHeights = new Float32Array(pos.count);
     const roadHeights = new Float32Array(pos.count);
+    const damHeights = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const baseH = height(x, z);
+      const baseOriginal = fullTerrainHeight(x, z);
       const riverDist = Math.abs(x - Math.sin(z * 0.24) * 1.5);
-      const riverClear = smooth01((riverDist - 1.6) / 1.4);
-      const pipeClear = smooth01((Math.abs(z - route(x)) - 1.2) / 1.2);
-      const roadClear = smooth01((Math.abs(z - roadZ(x)) - 1.1) / 1.1);
-      const ridgeBoost = ridgedElevation(x, z) * riverClear * pipeClear * roadClear * smooth01((baseH - 0.55) / 1.1);
-      const original = baseH + ridgeBoost;
+      // Carve a clean submerged riverbed channel beneath the river water surface (y = 0.20) so water never z-fights
+      const riverbedCarve = (1 - smooth01((riverDist - 0.72) / 0.85)) * 0.26;
+      const original = baseOriginal - riverbedCarve;
 
       const blend =
-        Math.abs(x) > 10 && Math.abs(x) < 26.5
-          ? (1 - smooth01((Math.abs(z - route(x)) - 0.56) / 1.64)) * (1 - smooth01(Math.abs(x) - 25.5))
+        Math.abs(x) > 12.2 && Math.abs(x) < 27
+          ? (1 - smooth01((Math.abs(z - route(x)) - 0.62) / 1.65)) * (1 - smooth01(Math.abs(x) - 25.5))
           : 0;
       const roadDistance = Math.abs(z - roadZ(x));
-      const earthworkWidth = 0.72 + Math.abs(roadGrade(x) - original) * 1.6;
-      const roadRiverClear = smooth01((riverDist - 1.85) / 0.85);
+      const earthworkWidth = 0.78 + Math.abs(roadGrade(x) - original) * 1.5;
+      const roadRiverClear = smooth01((riverDist - 4.4) / 0.9);
       const roadBlend =
-        (1 - smooth01((roadDistance - 0.64) / Math.max(0.18, earthworkWidth - 0.64))) *
+        (1 - smooth01((roadDistance - 0.68) / Math.max(0.2, earthworkWidth - 0.68))) *
         (1 - smooth01(Math.abs(x) - 25.5)) *
         roadRiverClear;
+
+      // Clean downstream tailrace & stilling basin grading for Dam view (prevents terrain mound clipping the powerhouse/basin)
+      const damBasinMask =
+        (1 - smooth01((Math.abs(x + 1.2) - 4.2) / 2.2)) *
+        (1 - smooth01((Math.abs(z + 2.4) - 1.8) / 1.8));
+      const damGraded = THREE.MathUtils.lerp(original, Math.min(original, 0.04), damBasinMask);
+
       pos.setY(i, original);
-      bridgeHeights[i] = THREE.MathUtils.lerp(original, deck(x) - 0.1, blend);
-      roadHeights[i] = THREE.MathUtils.lerp(original, roadGrade(x) - 0.12, roadBlend);
+      bridgeHeights[i] = THREE.MathUtils.lerp(original, deck(x) - 0.08, blend);
+      roadHeights[i] = THREE.MathUtils.lerp(original, roadGrade(x) - 0.14, roadBlend);
+      damHeights[i] = damGraded;
     }
     geo.setAttribute("aBridgeY", new THREE.BufferAttribute(bridgeHeights, 1));
     geo.setAttribute("aRoadY", new THREE.BufferAttribute(roadHeights, 1));
+    geo.setAttribute("aDamY", new THREE.BufferAttribute(damHeights, 1));
     geo.computeVertexNormals();
 
     const points = (kind: string, offset = 0) =>
@@ -231,63 +195,29 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
 
     const river = ribbon(
       Array.from({ length: 180 }, (_, i) => {
-        const z = -18 + (i * 36) / 179;
-        return new THREE.Vector3(Math.sin(z * 0.24) * 1.5, 0.18, z);
+        const z = -20 + (i * 40) / 179;
+        return new THREE.Vector3(Math.sin(z * 0.24) * 1.5, 0.2, z);
       }),
-      1.15
+      2.35
     );
-    const bridgeRoad = ribbon(points("bridge"), 0.94);
-    const groundRoad = ribbon(
-      points("road").map((p) => p.clone().add(new THREE.Vector3(0, 0.04, 0))),
-      0.78
-    );
-    const roadShoulder = ribbon(
-      points("road").map((p) => p.clone().add(new THREE.Vector3(0, 0.02, 0))),
-      1.04
-    );
-    const roadLine = ribbon(
-      points("road").map((p) => p.add(new THREE.Vector3(0, 0.05, 0))),
-      0.018
-    );
-    const roadEdges = [-0.37, 0.37].map((z) =>
-      ribbon(
-        points("road").map((p) => p.add(new THREE.Vector3(0, 0.05, z))),
-        0.014
-      )
-    );
-    const bridgeEdges = [-0.41, 0.41].map((z) =>
-      ribbon(
-        points("bridge").map((p) => p.add(new THREE.Vector3(0, 0.012, z))),
-        0.016
-      )
-    );
-    const line = ribbon(points("bridge"), 0.012);
-    const railA = ribbon(
-      points("bridge").map((p) => p.clone().add(new THREE.Vector3(0, 0.16, 0.52))),
-      0.026
-    );
-    const railB = ribbon(
-      points("bridge").map((p) => p.clone().add(new THREE.Vector3(0, 0.16, -0.52))),
-      0.026
-    );
-    const pipeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points("pipe")), 180, 0.09, 12, false);
-    const alt = [ribbon(points("pipe", 2.5), 0.027), ribbon(points("pipe", -2.7), 0.027)];
 
-    const damBody = buildCurvedDamGeometry();
+    const line = ribbon(points("bridge"), 0.014);
+    const alt = [ribbon(points("pipe", 2.5), 0.025), ribbon(points("pipe", -2.7), 0.025)];
 
+    // Upstream reservoir surface for Dam view
     const shores = [-1, 1].map((direction) =>
       Array.from({ length: 140 }, (_, i) => {
-        const z = 0.28 + (i * 16) / 139;
+        const z = 0.32 + (i * 17) / 139;
         let x = Math.sin(z * 0.24) * 1.5;
-        for (let step = 0; step < 220 && height(x, z) < 1.95; step++) x += direction * 0.04;
-        return new THREE.Vector3(x, 1.96, z);
+        for (let step = 0; step < 230 && height(x, z) < 2.08; step++) x += direction * 0.04;
+        return new THREE.Vector3(x, 2.1, z);
       })
     );
     const waterVertices: number[] = [];
     const waterIndices: number[] = [];
     const waterUvs: number[] = [];
     shores[0].forEach((p, i) => {
-      waterVertices.push(p.x, 1.95, p.z, shores[1][i].x, 1.95, p.z);
+      waterVertices.push(p.x, 2.08, p.z, shores[1][i].x, 2.08, p.z);
       const u = i / 139;
       waterUvs.push(u, 0, u, 1);
       if (i < 139) {
@@ -300,7 +230,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     reservoir.setAttribute("uv", new THREE.Float32BufferAttribute(waterUvs, 2));
     reservoir.setIndex(waterIndices);
     reservoir.computeVertexNormals();
-    const waterBoundary = shores.map((pts) => ribbon(pts, 0.02));
+    const waterBoundary = shores.map((pts) => ribbon(pts, 0.025));
 
     const edgePoints: THREE.Vector3[] = [];
     const corners = [
@@ -320,36 +250,57 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     edgePoints.push(edgePoints[0]);
     const edge = ribbon(edgePoints, 0.035);
 
+    // Architectural White BIM Topographic Terrain Shader:
+    // Crisp 3-tier emerald-teal contours, procedural TIN survey mesh, geotechnical excavation pit strata & displaced slope hillshading
+    const sharedTerrainUniforms = {
+      uRoad: { value: 0 },
+      uBridge: { value: 0 },
+      uDam: { value: 0 },
+      uSocket: { value: new THREE.Vector4(-4.2, route(-4.2), 2.15, height(-4.2, route(-4.2)) - 1.56) },
+      uSocketMix: { value: 1 },
+    };
+
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        uTopo: { value: 0.45 },
+        ...sharedTerrainUniforms,
+        uTopo: { value: 0.75 },
         uContours: { value: 1 },
         uTopDown: { value: 0 },
         uReveal: { value: 1 },
         uMap: { value: 0 },
-        uRoad: { value: 0 },
-        uBridge: { value: 0 },
         uData: { value: 0 },
         uPaper: { value: new THREE.Color(SCENE.paper) },
-        uPebble: { value: new THREE.Color(SCENE.pebble) },
-        uSoil: { value: new THREE.Color(SCENE.soil) },
-        uSlope: { value: new THREE.Color(SCENE.slope) },
-        uRock: { value: new THREE.Color(SCENE.rock) },
-        uChalk: { value: new THREE.Color(SCENE.chalk) },
-        uContour: { value: new THREE.Color(SCENE.contour) },
+        uValley: { value: new THREE.Color("#ebf3f7") },
+        uSlope: { value: new THREE.Color("#dce8ef") },
+        uPitWall: { value: new THREE.Color("#d2e2e8") },
+        uContourMajor: { value: new THREE.Color(SCENE.contour) },
+        uContourMinor: { value: new THREE.Color(SCENE.contourMinor) },
+        uTinColor: { value: new THREE.Color(SCENE.tinMesh) },
       },
       vertexShader: `
         attribute float aBridgeY;
         attribute float aRoadY;
+        attribute float aDamY;
         uniform float uRoad;
         uniform float uBridge;
+        uniform float uDam;
+        uniform vec4 uSocket;
+        uniform float uSocketMix;
         varying vec3 vP;
         varying vec3 vN;
         varying float vDistance;
+        varying float vSockMask;
+        varying float vGraded;
         void main() {
           vP = position;
-          vP.y = mix(position.y, aBridgeY, uBridge);
-          vP.y = mix(vP.y, aRoadY, uRoad);
+          float yBridge = mix(position.y, aBridgeY, uBridge);
+          float yRoad = mix(yBridge, aRoadY, uRoad);
+          vP.y = mix(yRoad, aDamY, uDam);
+          vGraded = clamp(abs(vP.y - position.y) * 2.4, 0.0, 1.0);
+          float sockDist = length((vP.xz - uSocket.xy) * vec2(1.0, 0.84));
+          float sockMask = (1.0 - smoothstep(uSocket.z * 0.58, uSocket.z, sockDist)) * uSocketMix;
+          vP.y = mix(vP.y, min(vP.y, uSocket.w), sockMask);
+          vSockMask = sockMask;
           vN = normal;
           vec4 eye = modelViewMatrix * vec4(vP, 1.0);
           vDistance = length(eye.xyz);
@@ -359,80 +310,80 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
         varying vec3 vP;
         varying vec3 vN;
         varying float vDistance;
+        varying float vSockMask;
+        varying float vGraded;
         uniform float uTopo;
         uniform float uContours;
         uniform float uTopDown;
         uniform float uReveal;
-        uniform float uMap;
         uniform float uData;
         uniform vec3 uPaper;
-        uniform vec3 uPebble;
-        uniform vec3 uSoil;
+        uniform vec3 uValley;
         uniform vec3 uSlope;
-        uniform vec3 uRock;
-        uniform vec3 uChalk;
-        uniform vec3 uContour;
+        uniform vec3 uPitWall;
+        uniform vec3 uContourMajor;
+        uniform vec3 uContourMinor;
+        uniform vec3 uTinColor;
 
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.5;
-          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 4; i++) {
-            v += a * noise(p);
-            p = rot * p * 2.13;
-            a *= 0.5;
-          }
-          return v;
+        float gridLine(float coord, float widthScale) {
+          float d = abs(fract(coord - 0.5) - 0.5);
+          float w = max(0.00045, fwidth(coord) * widthScale);
+          return 1.0 - smoothstep(0.0, w, d);
         }
 
         void main() {
-          // High-frequency geological detail + screen-space normal perturbation
-          float f1 = fbm(vP.xz * 2.1);
-          float f2 = fbm(vP.xz * 14.0);
-          float detail = f1 * 0.55 + f2 * 0.45;
-          float bumpVal = detail * 0.6 + noise(vP.xz * 48.0) * 0.4;
-          vec3 dN = dFdx(vP) * dFdx(bumpVal) + dFdy(vP) * dFdy(bumpVal);
-          vec3 N = normalize(vN - dN * 1.4);
+          // Recompute accurate displaced surface normal for excavation pit walls & cut/fill slopes
+          vec3 geoN = normalize(cross(dFdx(vP), dFdy(vP)));
+          if (geoN.y < 0.0) geoN = -geoN;
+          vec3 N = normalize(mix(normalize(vN), geoN, clamp(vSockMask * 0.95 + vGraded * 0.65, 0.0, 1.0)));
+          float slope = 1.0 - clamp(N.y, 0.0, 1.0);
 
-          float slope = 1.0 - clamp(dot(N, vec3(0.0, 1.0, 0.0)), 0.0, 1.0);
-          float riverDist = abs(vP.x - sin(vP.z * 0.24) * 1.5);
+          // Pure luminous architectural white relief with crisp directional hillshade modeling
+          vec3 lightDir = normalize(vec3(-0.62, 0.72, 0.34));
+          float ndl = clamp(dot(N, lightDir), 0.0, 1.0);
+          vec3 base = mix(uValley, uPaper, smoothstep(0.28, 2.55, vP.y) * 0.62 + ndl * 0.38);
+          base = mix(base, uSlope, smoothstep(0.14, 0.62, slope) * 0.52);
 
-          // Wet pebble shoreline -> dry-earth/gravel valley -> sedimentary cliff rock strata
-          float bankMask = 1.0 - smoothstep(0.45, 1.55, riverDist) * smoothstep(0.16, 0.62, vP.y);
-          vec3 earth = mix(uSoil, uSlope, smoothstep(0.55, 2.25, vP.y) * 0.72 + f1 * 0.28);
-          vec3 base = mix(earth, uPebble, bankMask * 0.92);
+          // Geotechnical excavation pit shading & stratified soil/bedrock bench lines
+          float pitWallBand = smoothstep(0.05, 0.35, vSockMask) * (1.0 - smoothstep(0.75, 0.98, vSockMask));
+          float pitFloor = smoothstep(0.78, 0.96, vSockMask);
+          base = mix(base, uPitWall, pitWallBand * 0.58 + pitFloor * 0.35);
+          float pitStrata = gridLine(vP.y * 5.2, 1.1) * pitWallBand;
+          base = mix(base, uContourMajor, pitStrata * 0.38 * uContours);
 
-          float strata = 0.82 + 0.18 * sin(vP.y * 14.0 + f1 * 5.2);
-          float rockMask = clamp(smoothstep(0.15, 0.48, slope) * 0.94 + smoothstep(2.25, 3.6, vP.y) * 0.58, 0.0, 1.0);
-          base = mix(base, uRock * strata, rockMask);
-          base = mix(base, uChalk, smoothstep(3.1, 4.15, vP.y) * 0.28);
-          base *= 0.82 + bumpVal * 0.30;
+          // Crisp irregular TIN (Triangulated Irregular Network) civil survey wireframe mesh
+          vec2 tinUv = vP.xz * 0.78 + vec2(sin(vP.z * 0.45 + vP.y * 0.55), cos(vP.x * 0.42 - vP.y * 0.5)) * 0.2;
+          float tA = gridLine(tinUv.x, 1.05);
+          float tB = gridLine(tinUv.x * 0.5 + tinUv.y * 0.866025, 1.05);
+          float tC = gridLine(-tinUv.x * 0.5 + tinUv.y * 0.866025, 1.05);
+          float tin = max(tA, max(tB, tC));
+          // Show TIN survey triangles strongly across riverbanks, valley benches, and near-field slopes
+          float tinMask = (1.0 - smoothstep(2.15, 3.65, vP.y)) * (1.0 - smoothstep(19.0, 35.0, vDistance));
+          base = mix(base, uTinColor, tin * tinMask * 0.42 * uContours);
 
-          // Soft valley ambient occlusion + daylight raking light (airy architectural contrast)
-          float valleyAO = 0.88 + 0.12 * smoothstep(0.08, 1.85, vP.y);
-          float rakingLight = 0.66 + max(0.0, dot(N, normalize(vec3(-0.74, 0.52, 0.42)))) * 0.34;
-          float planLight = mix(rakingLight, 0.90 + max(0.0, N.y) * 0.10, uTopDown);
-          base *= valleyAO * planLight;
+          // Subtle architectural survey coordinate grid ticks on elevated benches
+          float coordGrid = max(gridLine(vP.x * 0.25, 0.85), gridLine(vP.z * 0.25, 0.85));
+          float coordMask = (1.0 - smoothstep(18.0, 30.0, vDistance)) * (1.0 - pitFloor);
+          base = mix(base, uTinColor, coordGrid * coordMask * 0.14 * uContours);
 
-          // Ultra-fine crisp topographic contour hairlines
-          float minorC = abs(fract(vP.y * 3.0) - 0.5);
-          float minorW = fwidth(vP.y * 3.0) * 1.05;
-          float minorLine = 1.0 - smoothstep(0.008, 0.008 + minorW, minorC);
-          float majorC = abs(fract(vP.y * 1.0) - 0.5);
-          float majorW = fwidth(vP.y * 1.0) * 1.2;
-          float majorLine = 1.0 - smoothstep(0.012, 0.012 + majorW, majorC);
-          float contourBoost = 1.0 + uTopDown * 0.45;
-          base = mix(base, uContour, minorLine * (0.07 + uTopo * 0.11) * uContours * contourBoost);
-          base = mix(base, uContour * 0.72, majorLine * (0.18 + uTopo * 0.15) * uContours * contourBoost);
+          // Razor-sharp 3-tier emerald-teal topographic contours (micro + minor + bold index contours)
+          float microLine = gridLine(vP.y * 7.2, 0.92);
+          float minorLine = gridLine(vP.y * 3.6, 1.12);
+          float majorLine = gridLine(vP.y * 1.2, 1.48);
+          float contourDistFade = 1.0 - smoothstep(28.0, 48.0, vDistance) * 0.48;
+          float contourBoost = (1.0 + uTopDown * 0.32) * contourDistFade * uContours;
 
-          float edgeFog = smoothstep(18.0, 29.0, length(vP.xz * vec2(0.58, 1.0)));
-          float distFog = smoothstep(26.0, 54.0, vDistance) * 0.26 * (1.0 - uTopDown);
+          base = mix(base, uContourMinor, microLine * smoothstep(0.18, 0.52, slope) * 0.22 * contourBoost);
+          base = mix(base, uContourMinor, minorLine * (0.42 + uTopo * 0.18) * contourBoost);
+          base = mix(base, uContourMajor, majorLine * (0.72 + uTopo * 0.2) * contourBoost);
+
+          // Crisp excavation pit crest rim line
+          float rimLine = smoothstep(0.03, 0.08, vSockMask) * (1.0 - smoothstep(0.08, 0.15, vSockMask));
+          base = mix(base, uContourMajor, rimLine * 0.48 * uContours);
+
+          // Seamless white horizon dissolve so hero headline & outer edges blend into #ffffff
+          float edgeFog = smoothstep(17.5, 29.5, length(vP.xz * vec2(0.55, 0.9)));
+          float distFog = smoothstep(26.0, 48.0, vDistance) * 0.7 * (1.0 - uTopDown);
           float fog = clamp(max(edgeFog, distFog), 0.0, 1.0);
           base = mix(base, uPaper, uData * 0.18);
           gl_FragColor = vec4(mix(uPaper, mix(base, uPaper, fog), uReveal), 1.0);
@@ -441,85 +392,93 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       side: THREE.DoubleSide,
     });
 
+    // Displaced shadow-receiver material sharing the exact same terrain/socket vertex deformation
+    const shadowMat = new THREE.ShadowMaterial({
+      transparent: true,
+      opacity: 0.18,
+      color: "#475569",
+    });
+    shadowMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoad = sharedTerrainUniforms.uRoad;
+      shader.uniforms.uBridge = sharedTerrainUniforms.uBridge;
+      shader.uniforms.uDam = sharedTerrainUniforms.uDam;
+      shader.uniforms.uSocket = sharedTerrainUniforms.uSocket;
+      shader.uniforms.uSocketMix = sharedTerrainUniforms.uSocketMix;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          attribute float aBridgeY;
+          attribute float aRoadY;
+          attribute float aDamY;
+          uniform float uRoad;
+          uniform float uBridge;
+          uniform float uDam;
+          uniform vec4 uSocket;
+          uniform float uSocketMix;`
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          float sBridge = mix(transformed.y, aBridgeY, uBridge);
+          float sRoad = mix(sBridge, aRoadY, uRoad);
+          transformed.y = mix(sRoad, aDamY, uDam);
+          float sDist = length((transformed.xz - uSocket.xy) * vec2(1.0, 0.84));
+          float sMask = (1.0 - smoothstep(uSocket.z * 0.58, uSocket.z, sDist)) * uSocketMix;
+          transformed.y = mix(transformed.y, min(transformed.y, uSocket.w), sMask) + 0.008;`
+        );
+    };
+
+    // Luminous Architectural Ice-Teal Water Shader (bathymetry depth bands, flow streamlines & crisp CAD shoreline)
     const waterMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
         uDeep: { value: new THREE.Color(SCENE.waterDeep) },
         uShallow: { value: new THREE.Color(SCENE.waterShallow) },
-        uHighlight: { value: new THREE.Color("#f8fafc") },
-        uSky: { value: new THREE.Color(SCENE.waterSky) },
+        uEdge: { value: new THREE.Color(SCENE.waterEdge) },
         uFog: { value: new THREE.Color(SCENE.paper) },
-        uOpacity: { value: 0.95 },
+        uOpacity: { value: 0.94 },
       },
       vertexShader: `
         varying vec3 vP;
-        varying vec3 vW;
         varying vec2 vUv;
         void main() {
-          vP = position;
+          vP = (modelMatrix * vec4(position, 1.0)).xyz;
           vUv = uv;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vW = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: `
         varying vec3 vP;
-        varying vec3 vW;
         varying vec2 vUv;
         uniform float uTime;
         uniform vec3 uDeep;
         uniform vec3 uShallow;
-        uniform vec3 uHighlight;
-        uniform vec3 uSky;
+        uniform vec3 uEdge;
         uniform vec3 uFog;
         uniform float uOpacity;
 
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float waterFbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.5;
-          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 3; i++) {
-            v += a * noise(p);
-            p = rot * p * 2.07;
-            a *= 0.5;
-          }
-          return v;
-        }
-        float waterHeight(vec2 p) {
-          vec2 flowA = p * 2.4 + vec2(uTime * 0.14, -uTime * 0.11);
-          vec2 flowB = p * 4.3 + vec2(-uTime * 0.09, uTime * 0.16);
-          return waterFbm(flowA) * 0.6 + waterFbm(flowB) * 0.4;
-        }
-
         void main() {
-          // Non-periodic domain-warped fBM normal perturbation (zero plaid/checkerboard tiling)
-          vec2 p = vP.xz;
-          float eps = 0.05;
-          float h0 = waterHeight(p);
-          float hx = waterHeight(p + vec2(eps, 0.0));
-          float hz = waterHeight(p + vec2(0.0, eps));
-          vec3 N = normalize(vec3((h0 - hx) * 1.8, 1.0, (h0 - hz) * 1.8));
-
-          vec3 V = normalize(cameraPosition - vW);
-          vec3 L = normalize(vec3(-0.74, 0.52, 0.42));
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-          vec3 R = reflect(-L, N);
-          float spec = pow(max(dot(R, V), 0.0), 140.0);
-
           float bankDist = abs(vUv.y - 0.5) * 2.0;
-          vec3 col = mix(uDeep, uShallow, smoothstep(0.16, 0.94, bankDist) * 0.70);
-          col = mix(col, uSky, fresnel * 0.34);
-          col += uHighlight * spec * 0.55;
+          vec3 col = mix(uDeep, uShallow, smoothstep(0.12, 0.95, bankDist));
 
-          float edgeFog = smoothstep(14.0, 21.8, length(vP.xz * vec2(0.84, 1.0)));
+          // Crisp architectural bathymetry depth rings & gentle animated current streamlines
+          float bathy = abs(fract(bankDist * 4.5 - uTime * 0.045) - 0.5);
+          float bathyLine = (1.0 - smoothstep(0.0, 0.055, bathy)) * smoothstep(0.32, 0.96, bankDist);
+          col = mix(col, uEdge, bathyLine * 0.28);
+
+          // Subtle longitudinal hydraulic flow dashes along river centerline
+          float centerBand = 1.0 - smoothstep(0.05, 0.42, bankDist);
+          float flowWave = sin(vUv.x * 78.0 - uTime * 0.85) * 0.5 + 0.5;
+          float streamLine = (1.0 - smoothstep(0.0, 0.04, abs(fract(vUv.y * 6.0) - 0.5))) * smoothstep(0.55, 0.92, flowWave);
+          col = mix(col, vec3(1.0), streamLine * centerBand * 0.32);
+
+          // Razor-sharp CAD shoreline bank edge
+          float bankLine = smoothstep(0.92, 0.992, bankDist);
+          col = mix(col, uEdge, bankLine * 0.68);
+
+          float edgeFog = smoothstep(15.5, 23.0, length(vP.xz * vec2(0.72, 0.92)));
           col = mix(col, uFog, edgeFog);
-          gl_FragColor = vec4(col, uOpacity * (1.0 - edgeFog * 0.8));
+          gl_FragColor = vec4(col, uOpacity * (1.0 - edgeFog * 0.88));
           #include <colorspace_fragment>
         }`,
       transparent: true,
@@ -529,22 +488,13 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     return {
       geo,
       river,
-      bridgeRoad,
-      groundRoad,
-      roadShoulder,
-      roadEdges,
-      bridgeEdges,
-      roadLine,
       line,
-      railA,
-      railB,
-      pipeGeo,
       alt,
       edge,
-      damBody,
       reservoir,
       waterBoundary,
       mat,
+      shadowMat,
       waterMat,
     };
   }, []);
@@ -569,48 +519,222 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     const elapsed = clock.elapsedTime - introStart.current;
     const intro = state.stage === 5 || state.reduced ? 1 : smooth01(Math.min(1, elapsed / 2));
     const frameDelta = Math.min(delta, 0.1);
-    const ease = state.reduced ? 1 : 1 - Math.exp(-frameDelta * 2.8);
+    const camSpeed = state.activeTier !== null || state.platformMode ? 4.8 : 3.2;
+    const ease = state.reduced ? 1 : 1 - Math.exp(-frameDelta * camSpeed);
     if (!state.reduced && !state.paused) ambientTime.current += frameDelta;
     const s = state.stage;
+
+    const aspect = size.height > 0 ? size.width / size.height : 1.6;
+    const isNarrowStage = size.width > 0 && size.width <= 960;
+
+    // Exact right-hand stage framing helper: places focal point F cleanly on the open right-hand 3D canvas
+    // (x_ndc = +rightNdc on desktop, 0 on stacked mobile) regardless of camera azimuth (+Z or -Z).
+    const frameRightStage = (
+      focus: [number, number, number],
+      viewOffset: [number, number, number],
+      fovDeg: number,
+      rightNdc = 0.28,
+      upNdc = 0.02
+    ): { pos: [number, number, number, number]; look: [number, number, number] } => {
+      const [fx, fy, fz] = focus;
+      const [dx, dy, dz] = viewOffset;
+      const dist = Math.hypot(dx, dy, dz) || 1;
+      const fwdX = -dx / dist;
+      const fwdY = -dy / dist;
+      const fwdZ = -dz / dist;
+
+      // right = normalize(fwd x worldUp(0,1,0)) = normalize(-fwdZ, 0, fwdX)
+      const rLen = Math.hypot(-fwdZ, fwdX) || 1;
+      const rx = -fwdZ / rLen;
+      const rz = fwdX / rLen;
+
+      // camUp = right x fwd
+      const ux = -rz * fwdY;
+      const uy = rz * fwdX - rx * fwdZ;
+      const uz = rx * fwdY;
+
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+      const effRight = isNarrowStage ? 0 : rightNdc;
+      const shiftX = effRight * dist * tanHalf * aspect;
+      const shiftY = upNdc * dist * tanHalf;
+
+      return {
+        pos: [fx + dx, fy + dy, fz + dz, fovDeg],
+        look: [fx - rx * shiftX - ux * shiftY, fy - uy * shiftY, fz - rz * shiftX - uz * shiftY],
+      };
+    };
+
     const poses: Record<number, number[]> = {
-      0: [12, 11, 17, 47],
+      0: [-14.2, 9.1, 18.9, 37],
       1: [0, 70, 0.1, 27],
-      2: [14, 34, 24, 34],
-      3: [9, 18, 17, 42],
-      4: [3, 9, 24, 43],
-      5: [8.5, 7.6, 17.5, 36],
+      2: [-12, 30, 22, 34],
+      3: [-9, 16, 17, 40],
+      4: [-8, 8.5, 18, 38],
+      5: [-14.2, 9.1, 18.9, 37],
       6: [1, 14, 28, 44],
       7: [17, 19, 24, 43],
       12: [16, 15, 24, 47],
     };
-    const inspectionPoses = [
-      [4.2, 9.6, 19.2, 36],
-      [8.5, 7.6, 17.5, 36],
-      [4.8, 8.8, 17.8, 36],
-      [6.8, 7.8, -15.5, 36],
-    ];
-    const explorerPose = state.structuralView ? inspectionPoses[state.system] : [5, 15, 24, 40];
+
+    // Iconic 3/4 diagonal architectural hero cameras for all 5 BIM assets:
+    // Every pose frames the full height (crest datum below sticky navbar down to excavated 6-pile pit)
+    // cleanly on the center-right while keeping the upper-left hero typography unobstructed!
+    const inspectionPoses: Record<number, number[]> = {
+      0: [-11.8, 7.8, 22.6, 36],   // Road: Twin-rib parabolic arch viaduct, 5-layer pavement X-Ray & 6-pile abutment pit
+      1: [-14.2, 9.1, 18.9, 37],   // Bridge: Full twin A/H pylons + EL +142.5m + box-girder cutaway + excavated 6-pile cap
+      2: [-12.8, 7.9, 16.9, 36],   // Pipeline: Full suspension portal towers + EL +126.8m + DN-1800 cutaway + 6-pile pit
+      3: [14.6, 8.6, -16.6, 36],   // Dam: Downstream 3/4 arch-gravity dam, Tainter gates, penstock X-Ray & grout curtain pit
+      4: [-7.9, 8.8, 17.8, 37],    // Building: Full 6-story shear-core frame + EL +156.0m + terraced podium & caisson pit
+    };
+    const inspectionTargets: Record<number, [number, number, number]> = {
+      0: [-3.9, 1.45, 5.8],
+      1: [-5.0, 2.55, -0.15],
+      2: [-4.8, 1.65, -0.15],
+      3: [2.45, 1.35, 1.1],
+      4: [0.25, 2.85, 1.1],
+    };
+
+    // Dynamic site-datum elevations so all 25 per-tier zoom presets & 15 platform presets hit exact 3D centroids
+    const rMidX = Math.sin(roadZ(0) * 0.24) * 1.5;
+    const rFx = rMidX - 4.78;
+    const rFz = roadZ(rFx);
+    const rFy = height(rFx, rFz) + 0.08;
+    const rCutX = rMidX - 2.8;
+
+    const bNearZ = route(-4.2);
+    const bNearY = height(-4.2, bNearZ) - 0.14;
+
+    const pNearZ = route(-3.9);
+    const pNearTerrain = height(-3.9, pNearZ);
+    const pCutZ = route(-5.65);
+    const pCutY = height(-5.65, pCutZ) + 0.46;
+
+    const bldgBaseY = height(3.8, 1.2) + 0.15;
+
+    // Precision per-tier 3D camera zoom targets (5 assets x 5 structural layers = 25 verified 3D centroids)
+    const tierFocusSpecs: Record<
+      number,
+      Record<number, { focus: [number, number, number]; offset: [number, number, number]; fov: number; rightNdc?: number; upNdc?: number }>
+    > = {
+      0: {
+        0: { focus: [rFx, rFy - 0.36, rFz + 0.12], offset: [-4.1, 3.85, 6.1], fov: 30 },                       // Excavated 6-pile arch thrust pit + MSE walls
+        1: { focus: [rMidX - 0.2, roadGrade(rMidX) - 0.45, roadZ(rMidX)], offset: [-6.4, 3.4, 8.8], fov: 33 }, // Twin parabolic arch ribs, spandrels & bearings
+        2: { focus: [rCutX, roadGrade(rCutX) - 0.28, roadZ(rCutX) + 0.24], offset: [-4.0, 2.45, 5.4], fov: 30 }, // X-Ray arch rib/spandrel rebar & PT deck ducts
+        3: { focus: [rMidX - 1.0, roadGrade(rMidX - 1.0), roadZ(rMidX - 1.0)], offset: [-5.8, 3.1, 8.0], fov: 32 }, // Precast I-girders, deck slab, sub-base & asphalt
+        4: { focus: [rMidX + 0.2, roadGrade(rMidX) + 0.35, roadZ(rMidX)], offset: [-7.4, 3.6, 9.8], fov: 34 }, // Guardrails, sign truss gantry & corridor lighting
+      },
+      1: {
+        0: { focus: [-4.2, bNearY - 0.35, bNearZ + 0.16], offset: [-4.2, 3.95, 6.2], fov: 30 },                // Excavated 6-pile cofferdam, walers, dowels & spirals
+        1: { focus: [0.1, deck(0.1) + 1.05, 0.0], offset: [-11.8, 5.1, 17.6], fov: 36, rightNdc: 0.35, upNdc: 0.01 }, // Twin A/H pylons, pot bearings, inspection traveler & hammerhead piers
+        2: { focus: [-5.45, deck(-5.45) - 0.22, route(-5.45) + 0.22], offset: [-4.2, 2.25, 5.8], fov: 31 },    // Hollow twin-cell diaphragms, 6 PT ducts & rebar cage
+        3: { focus: [-3.2, deck(-3.2), route(-3.2)], offset: [-6.2, 3.1, 8.6], fov: 33 },                      // Box-girder deck, median barrier, joints & asphalt
+        4: { focus: [-1.6, deck(-1.6) + 1.45, route(-1.6)], offset: [-8.8, 3.8, 12.6], fov: 35 },              // 64 stay cables, damper sleeves, saddles & luminaires
+      },
+      2: {
+        0: { focus: [-3.9, pNearTerrain - 0.38, pNearZ + 0.14], offset: [-4.1, 3.85, 6.0], fov: 30 },          // Excavated 6-pile portal pit, thrust block & footings
+        1: { focus: [-0.8, pNearTerrain + 1.15, 0.02], offset: [-7.4, 3.6, 10.2], fov: 34 },                   // Twin A-frame suspension portals & saddle piers
+        2: { focus: [-5.55, pCutY - 0.08, pCutZ + 0.18], offset: [-4.0, 2.35, 5.4], fov: 30 },                 // DN-1800 X-Ray casing, ring stiffeners & PT anchors
+        3: { focus: [-1.8, pNearTerrain + 0.52, 0.02], offset: [-6.4, 3.0, 8.6], fov: 32 },                    // Twin DN-1800 mains, flanges & catwalk grating deck
+        4: { focus: [-2.6, pNearTerrain + 1.25, 0.05], offset: [-8.4, 3.7, 11.2], fov: 34 },                   // 3D Warren truss, catenary cables & valve manifold
+      },
+      3: {
+        0: { focus: [-2.35, -0.25, -0.95], offset: [5.0, 3.35, -6.2], fov: 30 },                               // Baffled stilling basin, 6-pile pit & grout curtain
+        1: { focus: [-1.1, 1.45, 0.15], offset: [12.4, 5.8, -14.8], fov: 36, rightNdc: 0.36, upNdc: 0.01 },    // Double-curvature arch monoliths, intake tower & spillway piers
+        2: { focus: [-3.65, 1.15, 0.12], offset: [4.5, 2.2, -5.3], fov: 30 },                                  // Upper/lower galleries, penstock rings & rock anchors
+        3: { focus: [0.0, 1.72, -0.15], offset: [6.8, 3.4, -8.0], fov: 32 },                                   // Ogee spillway chute, training walls & crest deck
+        4: { focus: [-0.95, 1.68, -0.55], offset: [7.4, 3.6, -8.6], fov: 33 },                                 // Radial Tainter gates, hoist crane gantry & powerhouse
+      },
+      4: {
+        0: { focus: [2.55, bldgBaseY - 0.55, 2.25], offset: [-4.1, 3.65, 5.8], fov: 30 },                      // Excavated 6-caisson pit & terraced hillside podium
+        1: { focus: [3.8, bldgBaseY + 1.85, 1.2], offset: [-6.2, 3.0, 8.4], fov: 33 },                         // Central RC shear core, 6F columns & moment girders
+        2: { focus: [2.75, bldgBaseY + 1.35, 1.95], offset: [-3.9, 2.1, 5.1], fov: 30 },                       // Coupled shear-core seismic rebar & PT slab tendons
+        3: { focus: [3.8, bldgBaseY + 1.85, 1.2], offset: [-6.0, 3.25, 8.2], fov: 33 },                        // 6 PT floor slabs & column drop-panel capitals
+        4: { focus: [3.95, bldgBaseY + 2.05, 1.2], offset: [-6.6, 3.25, 8.9], fov: 34 },                       // Curtain wall, sunshade louvers & rooftop solar canopy
+      },
+    };
+
+    // Cardless #platform capability cameras driving the live background 3D stage on the open right-hand side
+    const platformFocusSpecs: Record<
+      PlatformCameraMode,
+      Record<number, { focus: [number, number, number]; offset: [number, number, number]; fov: number }>
+    > = {
+      profile: {
+        0: { focus: [rMidX - 0.4, roadGrade(rMidX) - 0.1, roadZ(rMidX)], offset: [-1.4, 2.35, 15.8], fov: 34 },
+        1: { focus: [-0.6, deck(-0.6) + 0.55, 0.0], offset: [-1.8, 1.95, 19.8], fov: 35 },
+        2: { focus: [-0.9, pNearTerrain + 0.95, 0.0], offset: [-1.3, 2.25, 16.4], fov: 34 },
+        3: { focus: [0.0, 1.35, 0.2], offset: [1.4, 2.4, -15.8], fov: 34 },
+        4: { focus: [3.8, bldgBaseY + 1.65, 1.2], offset: [-1.2, 2.0, 13.8], fov: 34 },
+      },
+      workspace: {
+        0: { focus: [rMidX - 0.8, roadGrade(rMidX) + 0.55, roadZ(rMidX)], offset: [-7.8, 5.2, 12.6], fov: 35 },
+        1: { focus: [-1.8, deck(-1.8) + 0.95, 0.0], offset: [-9.8, 5.4, 15.6], fov: 36 },
+        2: { focus: [-1.8, pNearTerrain + 1.35, 0.0], offset: [-8.6, 5.4, 13.2], fov: 35 },
+        3: { focus: [-0.5, 1.85, 0.0], offset: [9.4, 5.8, -11.4], fov: 35 },
+        4: { focus: [3.6, bldgBaseY + 2.35, 1.25], offset: [-7.4, 4.8, 11.6], fov: 35 },
+      },
+      boq: {
+        0: { focus: [rMidX - 0.6, roadGrade(rMidX) - 0.2, roadZ(rMidX)], offset: [-4.8, 13.2, 10.6], fov: 35 },
+        1: { focus: [-0.8, deck(-0.8) - 0.4, 0.0], offset: [-5.8, 15.2, 12.4], fov: 36 },
+        2: { focus: [-1.2, pNearTerrain + 0.4, 0.0], offset: [-5.2, 13.6, 10.8], fov: 35 },
+        3: { focus: [0.0, 1.15, 0.2], offset: [5.4, 13.8, -10.8], fov: 35 },
+        4: { focus: [3.6, bldgBaseY + 1.2, 1.2], offset: [-4.6, 12.6, 10.2], fov: 35 },
+      },
+    };
+
+    const spread = state.layerSpread ?? 0;
+    const selectedTier = state.activeTier ?? null;
+    const tierSpec =
+      selectedTier !== null && spread > 0.08 ? tierFocusSpecs[state.system]?.[selectedTier] ?? null : null;
+    const tierPreset = tierSpec
+      ? frameRightStage(tierSpec.focus, tierSpec.offset, tierSpec.fov, tierSpec.rightNdc ?? 0.29, tierSpec.upNdc ?? 0.02)
+      : null;
+
+    const platformSpec =
+      !tierPreset && state.platformMode
+        ? platformFocusSpecs[state.platformMode]?.[state.system] ?? platformFocusSpecs[state.platformMode]?.[1] ?? null
+        : null;
+    const platformPreset = platformSpec
+      ? frameRightStage(platformSpec.focus, platformSpec.offset, platformSpec.fov, 0.26, 0.02)
+      : null;
+
+    const activePreset = tierPreset ?? platformPreset;
+
+    const baseExplorerPose = state.structuralView ? (inspectionPoses[state.system] ?? inspectionPoses[1]) : [-8, 13, 22, 38];
+    const explorerPose = activePreset
+      ? activePreset.pos
+      : [
+          baseExplorerPose[0],
+          baseExplorerPose[1] + spread * 1.35,
+          baseExplorerPose[2] + (baseExplorerPose[2] < 0 ? -spread * 1.25 : spread * 1.25),
+          baseExplorerPose[3] + spread * 1.8,
+        ];
     const current = state.topDown ? [0, 32, 2.5, 42] : s === 5 ? explorerPose : (poses[s] ?? poses[7]);
     const previous = state.storytelling ? (poses[Math.max(0, s - 1)] ?? current) : current;
     const transition = state.storytelling ? smooth01(state.progress / 0.42) : 1;
     const [x, y, z, fov] = current.map((v, i) => THREE.MathUtils.lerp(previous[i], v, transition));
-    const drift = state.reduced || state.paused ? 0 : Math.sin(ambientTime.current * 0.1) * 0.16;
+    const driftScale = tierPreset ? 0.35 : 1;
+    const drift = state.reduced || state.paused ? 0 : Math.sin(ambientTime.current * 0.12) * 0.14 * driftScale;
+    const camSign = z < 0 ? -1 : 1;
+
     targetCamera.set(
-      x + (state.reduced ? 0 : pointer.current.x * 0.45) + drift,
-      y,
-      z + (state.reduced ? 0 : pointer.current.y * 0.3)
+      x + (state.reduced ? 0 : pointer.current.x * 0.42 * driftScale * camSign) + drift,
+      y + (state.reduced ? 0 : -pointer.current.y * 0.22 * driftScale),
+      z + (state.reduced ? 0 : pointer.current.y * 0.24 * driftScale)
     );
     camera.position.lerp(targetCamera, ease);
+
     if (state.topDown) {
-      targetLook.set(-2.5, 0.5, 0);
+      targetLook.set(-1.5, 0.5, 0);
     } else if (s === 5) {
-      targetLook.set(
-        state.system === 3 ? -3.1 : -2.2,
-        state.system === 1 ? 2.0 : 1.1,
-        state.system === 0 ? 4.5 : 0.2
-      );
+      if (activePreset) {
+        targetLook.set(activePreset.look[0], activePreset.look[1], activePreset.look[2]);
+      } else {
+        const [lx, ly, lz] = inspectionTargets[state.system] ?? inspectionTargets[1];
+        const sideShift = state.system === 3 ? spread * 0.72 : -spread * 0.72;
+        targetLook.set(lx + sideShift, ly + spread * 0.65, lz);
+      }
     } else {
-      targetLook.set(s === 7 ? -1 : s === 0 || s === 12 ? -5 : -3, 1, 0);
+      targetLook.set(s === 7 ? -1 : s === 0 || s === 12 ? -3 : -2.5, 1.8, 0);
     }
     lookAt.current.lerp(targetLook, ease);
     camera.lookAt(lookAt.current);
@@ -627,7 +751,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       const material = ground.current.material as THREE.ShaderMaterial;
       material.uniforms.uTopo.value = THREE.MathUtils.lerp(
         material.uniforms.uTopo.value,
-        s === 1 ? 0 : s === 2 ? transition : s === 3 ? 0.65 : s === 6 || s === 7 ? 0.4 : 0.25,
+        s === 1 ? 0.2 : s === 2 ? transition : 0.68,
         ease
       );
       material.uniforms.uContours.value = THREE.MathUtils.lerp(
@@ -636,7 +760,6 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
         ease
       );
       material.uniforms.uTopDown.value = THREE.MathUtils.lerp(material.uniforms.uTopDown.value, state.topDown ? 1 : 0, ease);
-      material.uniforms.uMap.value = THREE.MathUtils.lerp(material.uniforms.uMap.value, s === 1 ? transition : 0, ease);
       material.uniforms.uData.value = THREE.MathUtils.lerp(material.uniforms.uData.value, s === 6 ? 1 : 0, ease);
       material.uniforms.uRoad.value = THREE.MathUtils.lerp(material.uniforms.uRoad.value, s === 5 && state.system === 0 ? 1 : 0, ease);
       material.uniforms.uBridge.value = THREE.MathUtils.lerp(
@@ -644,60 +767,137 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
         (s >= 4 && s !== 5) || (s === 5 && state.system === 1) ? 1 : 0,
         ease
       );
+      material.uniforms.uDam.value = THREE.MathUtils.lerp(material.uniforms.uDam.value, s === 5 && state.system === 3 ? 1 : 0, ease);
+      const rMidX = Math.sin(roadZ(0) * 0.24) * 1.5;
+      const rFx = rMidX - 4.78;
+      const rFz = roadZ(rFx);
+      const activeSys = s === 5 ? state.system : 1;
+      const socketMap: Record<number, [number, number, number, number]> = {
+        0: [rFx - 0.18, rFz + 0.28, 2.45, height(rFx, rFz) - 1.58],
+        1: [-4.32, route(-4.2) + 0.28, 2.85, height(-4.2, route(-4.2)) - 1.56],
+        2: [-4.05, route(-3.9) + 0.24, 2.48, height(-3.9, route(-3.9)) - 1.52],
+        3: [-3.95, 0.22 - 0.85, 2.55, -1.48],
+        4: [2.45, 2.35, 2.48, height(3.8, 1.2) - 1.52],
+      };
+      const [sx, sz, sr, sf] = socketMap[activeSys] ?? socketMap[1];
+      (material.uniforms.uSocket.value as THREE.Vector4).set(sx, sz, sr, sf);
+      material.uniforms.uSocketMix.value = THREE.MathUtils.lerp(
+        material.uniforms.uSocketMix.value,
+        state.structure && !state.topDown && (s === 5 || s >= 4 || s === 0) ? 1 : 0,
+        ease
+      );
       material.uniforms.uReveal.value = intro;
       ground.current.visible = state.terrain;
       const relief = s === 1 ? THREE.MathUtils.lerp(1, 0.14, transition) : s === 2 ? THREE.MathUtils.lerp(0.14, 1, transition) : 1;
       ground.current.scale.y = THREE.MathUtils.lerp(ground.current.scale.y, relief, ease);
+      if (groundShadow.current) {
+        groundShadow.current.visible = state.terrain;
+        groundShadow.current.scale.y = ground.current.scale.y;
+      }
     }
 
     const assemblyTarget = s === 0 ? 1 : s < 4 ? 0 : s === 4 ? state.progress : 1;
     assemblyProgress.current = state.reduced ? assemblyTarget : THREE.MathUtils.lerp(assemblyProgress.current, assemblyTarget, ease);
     const assembled = assemblyProgress.current;
     const type = s === 5 ? state.system : 1;
-    [road, bridge, pipe, dam].forEach((ref, i) => {
+
+    [road, bridge, pipe, dam, building].forEach((ref, i) => {
       if (!ref.current) return;
       const target = (s === 5 || s >= 4 || s === 0) && state.structure && i === type ? assembled : 0;
       const rawReveal = THREE.MathUtils.lerp(
-        ref.current.userData.reveal ?? 0,
+        ref.current.userData.reveal ?? (i === type ? 1 : 0),
         target > 0 ? 1 : 0,
-        state.reduced ? 1 : 1 - Math.exp(-frameDelta * 5.2)
+        state.reduced ? 1 : 1 - Math.exp(-frameDelta * 5.6)
       );
-      const reveal = target === 0 && rawReveal < 0.04 ? 0 : rawReveal;
+      const reveal = target === 0 && rawReveal < 0.03 ? 0 : rawReveal;
       ref.current.userData.reveal = reveal;
       ref.current.scale.y = 1;
       ref.current.visible = reveal > 0.008;
-      if (!ref.current.userData.fadeMaterials) {
-        const fadeMaterials = new Set<THREE.Material>();
+
+      if (!ref.current.userData.layerCache) {
+        const tierBuckets: Array<{ group: THREE.Object3D; tier: number; materials: THREE.Material[] }> = [];
+        const tieredMaterials = new Set<THREE.Material>();
+        const allMaterials = new Set<THREE.Material>();
+
         ref.current.traverse((child) => {
-          if (child instanceof THREE.Mesh && !(child.material instanceof THREE.ShaderMaterial)) {
-            (Array.isArray(child.material) ? child.material : [child.material]).forEach((m) => fadeMaterials.add(m));
+          if (typeof child.userData?.bimTier === "number") {
+            const mats = new Set<THREE.Material>();
+            child.traverse((sub) => {
+              if (
+                (sub instanceof THREE.Mesh || sub instanceof THREE.LineSegments || sub instanceof THREE.Sprite) &&
+                !(sub.material instanceof THREE.ShaderMaterial)
+              ) {
+                (Array.isArray(sub.material) ? sub.material : [sub.material]).forEach((m) => {
+                  mats.add(m);
+                  tieredMaterials.add(m);
+                });
+              }
+            });
+            tierBuckets.push({ group: child, tier: child.userData.bimTier as number, materials: Array.from(mats) });
+          }
+          if (
+            (child instanceof THREE.Mesh || child instanceof THREE.LineSegments || child instanceof THREE.Sprite) &&
+            !(child.material instanceof THREE.ShaderMaterial)
+          ) {
+            (Array.isArray(child.material) ? child.material : [child.material]).forEach((m) => allMaterials.add(m));
           }
         });
-        ref.current.userData.fadeMaterials = Array.from(fadeMaterials);
+
+        const rootMaterials = Array.from(allMaterials).filter((m) => !tieredMaterials.has(m));
+        ref.current.userData.layerCache = { tierBuckets, rootMaterials };
       }
-      (ref.current.userData.fadeMaterials as THREE.Material[]).forEach((material) => {
+
+      const { tierBuckets, rootMaterials } = ref.current.userData.layerCache as {
+        tierBuckets: Array<{ group: THREE.Object3D; tier: number; materials: THREE.Material[] }>;
+        rootMaterials: THREE.Material[];
+      };
+
+      const tierEase = state.reduced ? 1 : 1 - Math.exp(-frameDelta * 6.8);
+      const explodeSteps = [0, 0.52, 1.08, 1.64, 2.22];
+
+      tierBuckets.forEach(({ group, tier, materials }) => {
+        const isIsolated = selectedTier !== null && spread > 0.08;
+        const targetOffsetY = isIsolated
+          ? tier === selectedTier
+            ? 0
+            : (tier - selectedTier) * 0.46 * spread
+          : (explodeSteps[tier] ?? 0) * spread;
+        const targetAlpha = isIsolated ? (tier === selectedTier ? 1 : 0.1) : 1;
+
+        group.position.y = THREE.MathUtils.lerp(group.position.y, targetOffsetY, tierEase);
+        const curAlpha = THREE.MathUtils.lerp(group.userData.curAlpha ?? 1, targetAlpha, tierEase);
+        group.userData.curAlpha = curAlpha;
+
+        materials.forEach((material) => {
+          material.userData.baseOpacity ??= material.opacity;
+          material.userData.baseDepthWrite ??= material.depthWrite;
+          material.transparent = true;
+          material.opacity = material.userData.baseOpacity * reveal * curAlpha;
+          material.depthWrite = Boolean(material.userData.baseDepthWrite) && reveal > 0.5 && curAlpha > 0.55;
+        });
+      });
+
+      const rootAlpha = selectedTier !== null && spread > 0.08 ? 0.24 : 1;
+      rootMaterials.forEach((material) => {
         material.userData.baseOpacity ??= material.opacity;
+        material.userData.baseDepthWrite ??= material.depthWrite;
         material.transparent = true;
-        material.opacity = material.userData.baseOpacity * reveal;
-        material.depthWrite = reveal > 0.5;
+        material.opacity = material.userData.baseOpacity * reveal * rootAlpha;
+        material.depthWrite = Boolean(material.userData.baseDepthWrite) && reveal > 0.5 && rootAlpha > 0.55;
       });
     });
 
-    if (bridgeDeck.current) {
-      bridgeDeck.current.visible = assembled > 0.43;
-      const deckReveal = smooth01((assembled - 0.43) / 0.38);
-      bridgeDeck.current.children.forEach((child) => {
-        if (child instanceof THREE.Mesh) child.geometry.setDrawRange(0, Math.floor(deckReveal * 179) * 6);
-      });
-    }
-    if (bridgeDetail.current) bridgeDetail.current.visible = assembled > 0.82;
     if (s === 12 && finalStart.current === null) finalStart.current = clock.elapsedTime;
     if (s !== 12) finalStart.current = null;
     const finalElapsed = finalStart.current === null ? 0 : clock.elapsedTime - finalStart.current;
     const overlays = sceneOverlayVisibility(state, elapsed, finalElapsed);
     if (alignment.current) {
       const material = alignment.current.material as THREE.MeshBasicMaterial;
-      material.opacity = THREE.MathUtils.lerp(material.opacity, s === 0 ? 0.3 : s === 3 ? smooth01((state.progress - 0.3) / 0.4) : s >= 4 ? 1 : 0, ease);
+      material.opacity = THREE.MathUtils.lerp(
+        material.opacity,
+        s === 0 ? 0.3 : s === 3 ? smooth01((state.progress - 0.3) / 0.4) : s >= 4 ? 0.65 : 0,
+        ease
+      );
       const draw =
         s === 3
           ? smooth01((state.progress - 0.3) / 0.55)
@@ -718,42 +918,50 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       });
     }
     if (boundary.current) {
-      boundary.current.visible = overlays.boundary;
+      boundary.current.visible = overlays.boundary || state.platformMode === "boq";
       boundary.current.scale.y = ground.current?.scale.y ?? 1;
       const edgeMesh = boundary.current.children[0] as THREE.Mesh;
       edgeMesh.geometry.setDrawRange(0, Math.floor((s === 1 ? smooth01((state.progress - 0.1) / 0.6) : 1) * 160) * 6);
     }
     if (nodes.current) {
-      nodes.current.visible = overlays.nodes && s !== 5;
+      nodes.current.visible = state.terrain;
       nodes.current.scale.y = ground.current?.scale.y ?? 1;
     }
     if (riverMesh.current) riverMesh.current.visible = state.hydrology;
+    if (riverShadow.current) riverShadow.current.visible = state.hydrology;
     if ((!state.paused && !state.reduced) || (!state.reduced && elapsed < 5) || performance.now() < settleUntil.current) invalidate();
   });
 
   return (
     <>
-      <hemisphereLight args={["#dbeafe", "#4a4640", 0.28]} />
+      <ambientLight intensity={0.78} color="#f8fafc" />
+      <hemisphereLight args={["#ffffff", "#cbd5e1", 0.55]} />
       <directionalLight
-        position={[-15, 9.5, 9]}
-        intensity={2.25}
-        color="#fff5e4"
+        position={[-11, 13.5, 10]}
+        intensity={1.85}
+        color="#ffffff"
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-camera-left={-16}
-        shadow-camera-right={16}
-        shadow-camera-top={16}
-        shadow-camera-bottom={-16}
+        shadow-bias={-0.00035}
+        shadow-camera-left={-18}
+        shadow-camera-right={18}
+        shadow-camera-top={18}
+        shadow-camera-bottom={-18}
         shadow-camera-near={1}
-        shadow-camera-far={50}
+        shadow-camera-far={56}
       />
-      <directionalLight position={[12, 8, -12]} intensity={0.25} color="#cbd5e1" />
+      <directionalLight position={[12, 9, -11]} intensity={0.45} color="#e2e8f0" />
+
+      {/* Architectural White Contoured + TIN Wireframe Terrain + Synced Displaced Shadow Receiver */}
       <mesh ref={ground} geometry={resources.geo} material={resources.mat} />
-      <mesh geometry={resources.geo} position={[0, 0.006, 0]} receiveShadow visible={state.terrain}>
-        <shadowMaterial transparent opacity={0.18} color="#334155" />
-      </mesh>
+      <mesh ref={groundShadow} geometry={resources.geo} material={resources.shadowMat} receiveShadow visible={state.terrain} />
+
+      {/* River Channel + Projected Structural Cast Shadow across the Water (just like reference image!) */}
       <mesh ref={riverMesh} geometry={resources.river} material={resources.waterMat} />
+      <mesh ref={riverShadow} geometry={resources.river} position={[0, 0.006, 0]} receiveShadow>
+        <shadowMaterial transparent opacity={0.24} color="#476678" />
+      </mesh>
+
       <group ref={boundary}>
         <mesh geometry={resources.edge}>
           <meshBasicMaterial color={SCENE.tealBright} transparent opacity={0.65} side={THREE.DoubleSide} />
@@ -766,131 +974,44 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
           </mesh>
         ))}
       </group>
-      <group ref={road} scale={[1, 0.001, 1]}>
+
+      {/* All 5 BIM Cutaway Infrastructure Assets */}
+      <group ref={road}>
         <RoadStructure />
-        <mesh geometry={resources.roadShoulder} receiveShadow>
-          <meshStandardMaterial
-            color={SCENE.footing}
-            metalness={0.04}
-            roughness={0.9}
-            map={concreteTex?.map ?? null}
-            normalMap={concreteTex?.normalMap ?? null}
-            normalScale={new THREE.Vector2(1.1, 1.1)}
-            roughnessMap={concreteTex?.roughnessMap ?? null}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-        <mesh geometry={resources.groundRoad} receiveShadow>
-          <meshStandardMaterial
-            color={SCENE.asphalt}
-            roughness={0.9}
-            map={asphaltTex?.map ?? null}
-            normalMap={asphaltTex?.normalMap ?? null}
-            roughnessMap={asphaltTex?.roughnessMap ?? null}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-        <mesh geometry={resources.roadLine}>
-          <meshBasicMaterial color={SCENE.teal} side={THREE.DoubleSide} />
-        </mesh>
-        {resources.roadEdges.map((g, i) => (
-          <mesh key={i} geometry={g}>
-            <meshBasicMaterial color={SCENE.concreteEdge} side={THREE.DoubleSide} />
-          </mesh>
-        ))}
       </group>
-      <group ref={bridge} scale={[1, 0.001, 1]}>
-        <group ref={bridgeDeck}>
-          <mesh geometry={resources.bridgeRoad} castShadow receiveShadow>
-            <meshStandardMaterial
-              color={SCENE.asphalt}
-              roughness={0.9}
-              map={asphaltTex?.map ?? null}
-              normalMap={asphaltTex?.normalMap ?? null}
-              roughnessMap={asphaltTex?.roughnessMap ?? null}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-          <group ref={bridgeDetail}>
-            <BridgeDetails />
-            <BridgeStructure />
-          </group>
-          {[resources.railA, resources.railB].map((geo, i) => (
-            <mesh geometry={geo} key={i} castShadow>
-              <meshStandardMaterial
-                color={SCENE.hardware}
-                metalness={0.8}
-                roughness={0.34}
-                map={hardwareTex?.map ?? null}
-                normalMap={hardwareTex?.normalMap ?? null}
-                roughnessMap={hardwareTex?.roughnessMap ?? null}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-          ))}
-          {resources.bridgeEdges.map((g, i) => (
-            <mesh key={i} geometry={g}>
-              <meshBasicMaterial color={SCENE.concreteEdge} side={THREE.DoubleSide} />
-            </mesh>
-          ))}
-        </group>
+
+      <group ref={bridge}>
+        <BridgeStructure />
       </group>
-      <group ref={pipe} scale={[1, 0.001, 1]}>
+
+      <group ref={pipe}>
         <PipelineStructure />
-        <mesh geometry={resources.pipeGeo} castShadow receiveShadow>
-          <meshStandardMaterial
-            color={SCENE.steel}
-            roughness={0.34}
-            metalness={0.8}
-            map={steelTex?.map ?? null}
-            normalMap={steelTex?.normalMap ?? null}
-            roughnessMap={steelTex?.roughnessMap ?? null}
-          />
-        </mesh>
       </group>
-      <group ref={dam} scale={[1, 0.001, 1]}>
+
+      <group ref={dam}>
         <DamStructure />
-        <mesh geometry={resources.damBody} castShadow receiveShadow>
-          <meshStandardMaterial
-            color={SCENE.concrete}
-            metalness={0.04}
-            roughness={0.86}
-            map={concreteTex?.map ?? null}
-            normalMap={concreteTex?.normalMap ?? null}
-            normalScale={new THREE.Vector2(1.2, 1.2)}
-            roughnessMap={concreteTex?.roughnessMap ?? null}
-          />
-        </mesh>
         <group visible={state.hydrology && state.system === 3}>
           <mesh geometry={resources.reservoir} material={resources.waterMat} />
           {resources.waterBoundary.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshBasicMaterial color={SCENE.waterEdge} transparent opacity={0.4} side={THREE.DoubleSide} />
+              <meshBasicMaterial color={SCENE.waterEdge} transparent opacity={0.65} side={THREE.DoubleSide} />
             </mesh>
           ))}
         </group>
       </group>
+
+      <group ref={building}>
+        <BuildingStructure />
+      </group>
+
       <mesh ref={alignment} geometry={resources.line} position={[0, 0.05, 0]}>
         <meshBasicMaterial color={SCENE.teal} transparent opacity={0} side={THREE.DoubleSide} />
       </mesh>
+
+      {/* Orange Survey Control Pins & Dashed Traverse Polylines on Real Terrain */}
       <group ref={nodes}>
-        {[
-          [-10, 2],
-          [-5, -6],
-          [7, 5],
-          [11, -5],
-        ].map(([x, z], i) => (
-          <group key={i} position={[x, height(x, z) + 0.08, z]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.15, 0.18, 24]} />
-              <meshBasicMaterial color={SCENE.teal} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.04, 8, 8]} />
-              <meshBasicMaterial color={SCENE.teal} />
-            </mesh>
-          </group>
-        ))}
+        <SurveyControlPins stations={SURVEY_TRAVERSE_A} heightFn={fullTerrainHeight} />
+        <SurveyControlPins stations={SURVEY_TRAVERSE_B} heightFn={fullTerrainHeight} />
       </group>
     </>
   );
@@ -944,14 +1065,14 @@ export default function EngineeringTerrain({
       <Canvas
         shadows="soft"
         frameloop="demand"
-        dpr={[1, 1.5]}
-        camera={{ position: [8.5, 7.6, 17.5], fov: 36, near: 0.1, far: 120 }}
+        dpr={[1, 2]}
+        camera={{ position: [-10.6, 7.25, 13.9], fov: 34, near: 0.1, far: 120 }}
         gl={{
           antialias: true,
           alpha: true,
           powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 0.92,
+          toneMappingExposure: 1.04,
         }}
         fallback={fallback}
       >

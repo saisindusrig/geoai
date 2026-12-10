@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
 import { RotateCcw, ScanEye, X } from "lucide-react";
 
 import type { AnalysisClip } from "@/lib/editor-clipping";
@@ -33,21 +34,14 @@ export default function SectionXrayPopover({
   const setViewportClip = useProjectStore((s) => s.setViewportClip);
   const resetViewportInspection = useProjectStore((s) => s.resetViewportInspection);
 
-  const [open, setOpen] = useState(false);
+  const { open, toggle, dismiss, panelProps, triggerProps } = useWorkspacePanel("section-xray", true);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [dragClip, setDragClip] = useState<AnalysisClip | null>(null);
   const debounceRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const onOtherOpen = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== "section-xray") setOpen(false);
-    };
-    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    return () => {
-      window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    };
+
+  useEffect(() => () => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
   }, []);
 
   const activeClip = dragClip ?? viewportClip;
@@ -89,7 +83,7 @@ export default function SectionXrayPopover({
   useEffect(() => {
     const syncSlot = () => {
       const el = document.getElementById("workspace-section-xray-slot");
-      if (el) setSlot((prev) => (prev === el ? prev : el));
+      setSlot((prev) => (prev === el ? prev : el));
     };
     syncSlot();
     const observer = new MutationObserver(syncSlot);
@@ -108,14 +102,15 @@ export default function SectionXrayPopover({
   const opensUp = slot?.dataset?.popoverPlacement === "top";
   const card = open ? (
     <div
+      {...panelProps}
       role="region"
       aria-label="Section & X-Ray controls"
       className={cn(
-        "pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
         !dockCardSlot && (opensUp ? "absolute bottom-full left-0 z-50 mb-2" : "absolute top-full left-0 z-50 mt-2"),
       )}
     >
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5">
+      <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5">
         <div className="flex items-center gap-1.5 font-semibold text-foreground">
           <ScanEye className="size-3.5 text-primary" aria-hidden="true" />
           <span>Section &amp; X-Ray</span>
@@ -134,7 +129,7 @@ export default function SectionXrayPopover({
           <button
             type="button"
             aria-label="Close Section & X-Ray"
-            onClick={() => setOpen(false)}
+            onClick={dismiss}
             className="rounded-lg p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           >
             <X className="size-3.5" aria-hidden="true" />
@@ -156,7 +151,7 @@ export default function SectionXrayPopover({
                 title={opt.title}
                 onClick={() => setXrayMode(opt.id)}
                 className={cn(
-                  "flex min-h-[36px] items-center justify-center rounded-lg border px-1.5 py-1 text-center text-[10px] leading-tight font-medium transition-colors",
+                  "flex min-h-7 items-center justify-center rounded-lg border px-1.5 py-1 text-center text-[10px] leading-tight font-medium transition-colors",
                   xrayMode === opt.id
                     ? "border-primary bg-primary/15 text-primary"
                     : "border-border bg-white text-foreground hover:bg-muted/50",
@@ -168,7 +163,7 @@ export default function SectionXrayPopover({
           </div>
         </div>
 
-        <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-2">
+        <div className="space-y-1.5 border-t border-border pt-1.5">
           <div className="flex items-center justify-between">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Section Cutaway
@@ -184,7 +179,7 @@ export default function SectionXrayPopover({
             )}
           </div>
 
-          <label className="block space-y-1">
+          <label className="grid grid-cols-[minmax(0,1fr)_64px] items-center gap-2">
             <div className="flex items-center justify-between text-[11px]">
               <span className={activeClip.mode === "horizontal" ? "font-semibold text-primary" : "font-medium text-foreground"}>
                 Horizontal Z-slice
@@ -211,7 +206,7 @@ export default function SectionXrayPopover({
             />
           </label>
 
-          <label className="block space-y-1">
+          <label className="grid grid-cols-[minmax(0,1fr)_64px] items-center gap-2">
             <div className="flex items-center justify-between text-[11px]">
               <span className={activeClip.mode === "vertical" ? "font-semibold text-primary" : "font-medium text-foreground"}>
                 Longitudinal X-slice
@@ -239,10 +234,10 @@ export default function SectionXrayPopover({
           </label>
         </div>
 
-        <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-2">
+        <div className="space-y-1.5 border-t border-border pt-1.5">
           <div className="flex items-center justify-between">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Ground Opacity (Subsurface)
+              Ground opacity
             </div>
             <span className={cn(
               "rounded px-1.5 py-0.5 font-mono text-[10px]",
@@ -261,10 +256,6 @@ export default function SectionXrayPopover({
             onChange={(e) => setGroundOpacity(Number(e.target.value))}
             className="h-1.5 w-full cursor-pointer accent-primary"
           />
-          <div className="flex items-center justify-between text-[9px] text-muted-foreground">
-            <span>15% Underground</span>
-            <span>100% Solid</span>
-          </div>
           <div className="flex items-center gap-1.5 pt-0.5">
             <button
               type="button"
@@ -296,20 +287,13 @@ export default function SectionXrayPopover({
     <div className="relative flex items-center">
       <button
         type="button"
-        aria-expanded={open}
+
         aria-label="Section & X-Ray"
         title="Section & X-Ray"
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) {
-            window.dispatchEvent(
-              new CustomEvent("geoai:commandbar-popover-open", { detail: "section-xray" }),
-            );
-          }
-        }}
+        {...triggerProps}
+          onClick={toggle}
         className={cn(
-          "relative grid size-7 cursor-pointer place-items-center rounded-lg border transition-colors focus:outline-none focus-visible:outline-none",
+          "relative grid size-7 cursor-pointer place-items-center rounded-lg border transition-colors",
           activeCount > 0 || open
             ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
             : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]",

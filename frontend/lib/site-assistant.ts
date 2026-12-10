@@ -3,10 +3,49 @@ import { assertSession, sessionRevision } from "./firebase-auth";
 import { parseApiErrorPayload } from "./api-errors";
 
 export type AssistantContext = { project_id: number | null; revision_id: number | null; selected_ids: string[]; dirty: boolean };
-export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceCommand,"kind">> & { kind?: string; href?: string; destination?: string; projectId?: number; revisionId?: number; revisionNumber?: number; scenarioId?: number; jobId?: string; structureType?: string; status?: string; projectName?: string; componentIds?: string[]; componentId?: string; before?: number[]; after?: number[]; documentHash?: string; componentHash?: string; candidate?: import("./types").EditableModelComponent; notice?: string };
+export type EngineeringCheckItem = { check: string; demand: string; capacity: string; utilization: number; status: "PASS" | "WARNING" | "FAIL" };
+export type VerifyPhase = { title: string; status: "done" | "repaired" | "warning" | "pending"; detail: string };
+export type TradeoffOption = {
+  id: string;
+  title: string;
+  archetype: string;
+  foundationType: string;
+  siteFitScore: number;
+  keySpec: string;
+  tradeoffNote: string;
+  recommended: boolean;
+  costCrInr: number;
+  costMUsd: number;
+  concreteM3: number;
+  steelTonnes: number;
+  embodiedCarbonTco2e: number;
+  durationMonths: number;
+  generatePrompt: string;
+};
+export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceCommand,"kind">> & {
+  kind?: string; href?: string; destination?: string; projectId?: number; revisionId?: number; revisionNumber?: number; scenarioId?: number; jobId?: string;
+  structureType?: string; archetype?: string; foundationType?: string; status?: string; projectName?: string; componentIds?: string[]; componentId?: string;
+  before?: number[]; after?: number[]; documentHash?: string; componentHash?: string; candidate?: import("./types").EditableModelComponent; notice?: string;
+  overallStatus?: "PASS" | "WARNING" | "FAIL"; maxUtilization?: number; checks?: EngineeringCheckItem[];
+  engineeringAudit?: { completenessScore?: number; bimLayerCount?: number; spanLengthM?: number; girderDepthM?: number };
+  computedEngineeringMath?: Record<string, string | number | boolean | null | undefined>;
+  issues?: string[];
+  affectedCount?: number; addedCount?: number; featureType?: string; summary?: string;
+  overallVerdict?: "VERIFIED_PASS" | "AUTO_REPAIR_QUEUED" | "NEEDS_REVIEW" | "NO_MODEL";
+  phases?: VerifyPhase[];
+  repairsTriggered?: boolean;
+  repairActions?: string[];
+  repairJobId?: string | null;
+  repairScenarioId?: number | null;
+  completenessScore?: number;
+  bimLayerCount?: number;
+  priority?: string;
+  recommendedOptionId?: string;
+  options?: TradeoffOption[];
+};
 export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number };
 export type AssistantEvent = { type: string; text?: string; steps?: string[]; name?: string; ok?: boolean; message?: string; error?: string; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
-export type AssistantTask = { id: string; request: AssistantContext & { message: string; model: string; page: string }; context?: unknown; status: string; reply: string; error?: string; events: AssistantEvent[]; model: string };
+export type AssistantTask = { id: string; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep" }; context?: unknown; status: string; reply: string; error?: string; events: AssistantEvent[]; model: string };
 
 export class AssistantRequestError extends Error {
   constructor(message: string, public code?: string, public availability?: AssistantAvailability["state"]) { super(message); }

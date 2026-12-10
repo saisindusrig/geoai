@@ -11,6 +11,7 @@ import { useProjectStore, type MapTool } from "@/stores/projectStore";
 import { useWorkspaceHistory } from "@/hooks/useWorkspaceHistory";
 import { deleteWorkspaceSelection, selectWorkspaceDrawingTool, selectWorkspaceTool, workspaceEditActions } from "@/lib/workspace-edit-actions";
 import { componentDisplayName } from "@/lib/component-presentation";
+import WorkspaceControlHint from "./WorkspaceControlHint";
 
 type RailItem = {
   id: string;
@@ -69,14 +70,14 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
   const description = disabled && disabledReason ? disabledReason : item.hint;
   const title = `${item.label} · ${description}`;
   return (
-    <span title={title} className="block shrink-0">
+    <WorkspaceControlHint label={title} side="right">
       <button type="button" title={title} aria-label={item.label} aria-describedby={hintId} aria-pressed={active} data-rail-tool={item.id}
         disabled={disabled} onClick={onClick}
         className={cn("grid size-8 place-items-center rounded-lg border border-transparent bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] disabled:cursor-not-allowed disabled:opacity-35", active && "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] shadow-[inset_2px_0_0_#0f766e]")}>
         <Icon className="size-5" strokeWidth={1.9} aria-hidden="true" />
       </button>
       <span id={hintId} className="sr-only">{description}</span>
-    </span>
+    </WorkspaceControlHint>
   );
 }
 

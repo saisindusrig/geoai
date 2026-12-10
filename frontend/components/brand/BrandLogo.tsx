@@ -1,15 +1,30 @@
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
+import { cn } from "@/lib/utils";
 
-export type LogoVariant = "main" | "secondary" | "simplified" | "submark" | "animated";
+const logos = {
+  primary: { file: "primary-logo", width: 520, height: 340 },
+  horizontal: { file: "horizontal-logo", width: 680, height: 200 },
+  icon: { file: "brand-icon", width: 200, height: 200 },
+} as const;
 
-/** Every lockup uses the same structural S geometry. */
-export default function BrandLogo({ variant = "secondary", tone = "light", className = "", decorative = false }: {
-  variant?: LogoVariant; tone?: "dark" | "light"; className?: string; decorative?: boolean;
+export default function BrandLogo({ variant, className, decorative = false, loading }: {
+  variant: keyof typeof logos;
+  className?: string;
+  decorative?: boolean;
+  loading?: "eager" | "lazy";
 }) {
-  const dimensions = variant === "main" ? [380, 260] : (variant === "secondary" || variant === "animated") ? [470, 140] : variant === "simplified" ? [360, 110] : [120, 140];
-  // Local SVGs contain outlined vector lettering and explicit dimensions.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={`/brand/${variant}-${tone}.svg`} width={dimensions[0]} height={dimensions[1]}
-    alt={decorative ? "" : variant === "main" ? `${BRAND_NAME} — ${BRAND_TAGLINE}` : BRAND_NAME}
-    className={`struvo-logo struvo-logo-${variant} ${className}`} draggable={false} />;
+  const { file, width, height } = logos[variant];
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/brand/${file}.svg`}
+      width={width}
+      height={height}
+      alt={decorative ? "" : variant === "icon" ? BRAND_NAME : `${BRAND_NAME} — ${BRAND_TAGLINE}`}
+      className={cn("struvo-logo block h-auto max-w-full rounded-md dark:bg-white", className)}
+      draggable={false}
+      decoding="async"
+      loading={loading}
+    />
+  );
 }

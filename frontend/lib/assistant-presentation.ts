@@ -10,7 +10,7 @@ export function availabilityReason(status: AssistantAvailability | null) {
 }
 export function activityLabel(busy: boolean, events: AssistantEvent[]) {
   if (!busy) return null;
-  const last = [...events].reverse().find(e => ["delta","tool_start","plan","progress"].includes(e.type));
+  const last = [...events].reverse().find(e => ["delta","thinking","tool_start","plan","progress"].includes(e.type));
   if (last?.type === "tool_start") return "Checking your project";
   if (last?.type === "plan") return "Preparing an action";
   if (last?.type === "progress" && /context|project|saved/i.test(last.text || "")) return "Checking your project";
@@ -31,7 +31,14 @@ export const toolLabels: Record<string,string> = {
   prepare_design_brief:"Prepared preliminary engineering brief",
   generate_3d_model:"Generated 3D model",
   edit_3d_model:"Edited 3D model",
+  patch_selected_zone:"Surgically edited selected zone",
+  add_local_civil_feature:"Added local civil feature",
+  verify_and_repair_3d_model:"Verified & auto-repaired 3D model",
+  generate_site_tradeoffs:"Synthesized 3 site trade-off options",
   inspect_3d_model:"Inspected 3D model",
+  run_structural_check:"Ran preliminary structural check",
+  compare_scenarios:"Compared design scenarios & BOQ",
+  explore_architecture_options:"Explored site-aware massing options",
   prepare_position_preview:"Prepared position preview",
   prepare_beam_preview:"Prepared conceptual beam preview",
   prepare_primitive_preview:"Prepared conceptual column preview",

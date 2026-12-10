@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import { Menu, Play, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { BRAND_TAGLINE } from "@/lib/brand";
+import BrandLogo from "@/components/brand/BrandLogo";
 import { appEntryPath, loginPath } from "@/lib/auth-routes";
 import BrandWordmark from "./BrandWordmark";
-import type { TerrainState } from "./EngineeringTerrain";
+import type { PlatformCameraMode, TerrainState } from "./EngineeringTerrain";
 import "./engineering-home.css";
 
 const Terrain = dynamic(() => import("./EngineeringTerrain"), {
@@ -21,8 +20,8 @@ const Terrain = dynamic(() => import("./EngineeringTerrain"), {
             key={i}
             d={`M0 ${360 + i * 16} Q280 ${80 + i * 20} 540 ${310 + i * 12} T980 ${210 + i * 18} T1500 ${120 + i * 18}`}
             fill="none"
-            stroke="#648894"
-            strokeOpacity=".25"
+            stroke="#2b7a75"
+            strokeOpacity=".28"
           />
         ))}
       </svg>
@@ -30,55 +29,108 @@ const Terrain = dynamic(() => import("./EngineeringTerrain"), {
   ),
 });
 
-const SYSTEMS = [
-  { id: 1, name: "Bridge" },
-  { id: 0, name: "Road" },
-  { id: 2, name: "Pipeline" },
-  { id: 3, name: "Dam" },
+export type AssetSystemId = 1 | 0 | 2 | 3 | 4;
+
+const SYSTEMS: {
+  id: AssetSystemId;
+  name: string;
+  spec: string;
+  boq: string;
+  datum: string;
+  clearance: string;
+  structureSummary: string;
+  concreteSteel: string;
+  earthwork: string;
+}[] = [
+  {
+    id: 1,
+    name: "Bridge",
+    spec: "SPAN 240m · EL +142.5m · Box-Girder & 6-Pile X-Ray",
+    boq: "15.80 Cr INR",
+    datum: "0+000 to 0+360 · Main Span 240m · Crest EL +142.5m",
+    clearance: "52.8m valley clearance · 1.6% parabolic vertical grade",
+    structureSummary: "Twin-cell PT box-girder, A/H concrete pylons & 6-pile cofferdams",
+    concreteSteel: "5,369 m³ concrete · 1,718 t rebar & stay cables",
+    earthwork: "5,184 m³ cofferdam & abutment cut/fill",
+  },
+  {
+    id: 0,
+    name: "Road",
+    spec: "ARCH 110m · EL +118.4m · 5-Layer Pavement & Arch X-Ray",
+    boq: "11.40 Cr INR",
+    datum: "0+000 to 0+320 · Arch Span 110m · Deck EL +118.4m",
+    clearance: "31.4m gorge clearance · 2.4% highway corridor grade",
+    structureSummary: "Twin parabolic RC box-arch ribs, precast I-girders & MSE walls",
+    concreteSteel: "3,840 m³ concrete · 912 t rebar & PT tendons",
+    earthwork: "8,620 m³ corridor benching & MSE fill",
+  },
+  {
+    id: 2,
+    name: "Pipeline",
+    spec: "SPAN 165m · DN 1800 · Twin Main & Truss X-Ray",
+    boq: "9.25 Cr INR",
+    datum: "0+000 to 0+280 · Clear Span 165m · Portal EL +126.8m",
+    clearance: "24.6m floodway clearance · 0.8% hydraulic gradient",
+    structureSummary: "Twin DN-1800 steel mains, 3D Warren truss & A-frame portals",
+    concreteSteel: "1,920 m³ thrust concrete · 1,340 t casing & truss steel",
+    earthwork: "3,410 m³ anchor block & trench excavation",
+  },
+  {
+    id: 3,
+    name: "Dam",
+    spec: "CREST 210m · HWL +184.0m · Monolith & Penstock X-Ray",
+    boq: "46.50 Cr INR",
+    datum: "Crest 210m · HWL +184.0m · Tailwater EL +118.0m",
+    clearance: "66.0m hydraulic head · 4-bay radial Tainter ogee spillway",
+    structureSummary: "Double-curvature arch-gravity monoliths, galleries & steel penstock",
+    concreteSteel: "28,450 m³ mass concrete · 3,680 t rebar, gates & anchors",
+    earthwork: "14,900 m³ keyway trench & stilling basin rock cut",
+  },
+  {
+    id: 4,
+    name: "Building",
+    spec: "48m × 32m · EL +156.0m · 6F Shear-Core & PT Slab X-Ray",
+    boq: "18.60 Cr INR",
+    datum: "48m × 32m footprint · 6 Stories · Roof EL +156.0m",
+    clearance: "Stepped hillside podium · 4.2m typical structural floor-to-floor",
+    structureSummary: "Coupled RC shear-wall core, moment girders, PT slabs & caissons",
+    concreteSteel: "6,480 m³ structural concrete · 1,490 t rebar & PT tendons",
+    earthwork: "6,740 m³ hillside podium benching & caisson spoil",
+  },
 ];
 
-const SHOWCASE_VIEWS = [
+const SHOWCASE_VIEWS: {
+  id: 0 | 1 | 2;
+  label: string;
+  mode: PlatformCameraMode;
+  badge: string;
+}[] = [
   {
     id: 0,
     label: "Site & Longitudinal Profiles",
-    image: "/media/xray-cutaway.png",
-    isVideo: true,
+    mode: "profile",
+    badge: "Longitudinal Profile · Terrain & Clearance",
   },
   {
     id: 1,
     label: "5-Layer 3D Workspace",
-    image: "/media/xray-cutaway.png",
-    isVideo: false,
+    mode: "workspace",
+    badge: "5-Layer BIM Workspace · Exploded Cutaway",
   },
   {
     id: 2,
     label: "Live Preliminary BOQ",
-    image: "/media/boq-estimate.png",
-    isVideo: false,
+    mode: "boq",
+    badge: "Survey Takeoff & Synced Prelim. BOQ",
   },
-] as const;
-
-const FIVE_TIERS = [
-  { id: "subsurface", name: "Subsurface & Foundations", detail: "Piles, pile caps, footings & earthwork cut/fill" },
-  { id: "core", name: "Primary Structural Core", detail: "Piers, columns, box-girders, beams & bracing" },
-  { id: "rebar", name: "Internal Rebar & PT Ducts", detail: "X-Ray & Cutaway inspection without modifying model" },
-  { id: "decks", name: "Decks & Slabs", detail: "Bridge decks, floor slabs & wearing courses" },
-  { id: "envelope", name: "Outer Envelope", detail: "Parapets, barriers, facades & architectural cladding" },
 ];
 
-const USE_CASES = [
-  {
-    role: "EPC & Bid / Tender Teams",
-    body: "Turn early RFPs and corridor alignments into defensible 3D massing, cut/fill quantities, and preliminary cost ranges in hours instead of weeks.",
-  },
-  {
-    role: "Civil & Structural Consultants",
-    body: "Explore bridge, building, road, pipeline, and dam options on real site topography before investing weeks in detailed FEA and drafting.",
-  },
-  {
-    role: "Project Planners & Quantity Surveyors",
-    body: "Keep preliminary concrete, steel, rebar, and earthwork takeoffs directly synchronized with 3D model revisions and assumptions.",
-  },
+const FIVE_TIERS = [
+  { id: "subsurface", name: "Subsurface & Foundations", detail: "Cofferdams, 6-pile caps, helical cages, starter dowels & cut/fill" },
+  { id: "core", name: "Primary Structural Core", detail: "Pylons, arch ribs, pot bearings, moment girders & monoliths" },
+  { id: "rebar", name: "Internal Rebar & PT Ducts", detail: "Hollow diaphragms, 3D rebar cages, galleries & draped PT tendons" },
+  { id: "decks", name: "Decks & Slabs", detail: "Box-girders, I-girders, PT drop-panel slabs & wearing courses" },
+  { id: "envelope", name: "Outer Envelope", detail: "Stay cables, trusses, Tainter gates, louvers & solar canopies" },
 ];
 
 const FAQS = [
@@ -126,21 +178,27 @@ function Launch({ small = false, label = "Launch StruvoCivil" }: { small?: boole
 
 export default function HomePage() {
   const root = useRef<HTMLDivElement>(null);
+  const intelligenceRef = useRef<HTMLElement>(null);
+  const platformRef = useRef<HTMLElement>(null);
+  const lastScrollTierRef = useRef<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const modalRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
+  const [stagePast, setStagePast] = useState(false);
+  const [inPlatform, setInPlatform] = useState(false);
+  const [platformInteracted, setPlatformInteracted] = useState(false);
+  const [layerSpread, setLayerSpread] = useState(0);
   const [compact, setCompact] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [systemIndex, setSystemIndex] = useState(0);
-  const [showcaseIndex, setShowcaseIndex] = useState(0);
-  const [activeTier, setActiveTier] = useState(2);
+  const [showcaseIndex, setShowcaseIndex] = useState<0 | 1 | 2>(0);
+  const [activeTier, setActiveTier] = useState<number | null>(null);
   const [videoOpen, setVideoOpen] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
-    // Browser history restores the page URL but can miss this nested scroller.
     const restoreSection = () => {
       const section = document.getElementById(window.location.hash.slice(1));
       if (section && root.current?.contains(section)) {
@@ -178,23 +236,77 @@ export default function HomePage() {
       setScrolled(scrollTop > 16);
       const vh = container.clientHeight || window.innerHeight || 800;
 
-      // Stage 1: Incoming fog cloud rolling over the canyon (peaks mid-scroll, then softens)
-      const fogIn = smoothstep(vh * 0.16, vh * 0.52, scrollTop);
-      const fogSettle = 1 - smoothstep(vh * 0.54, vh * 0.96, scrollTop) * 0.68;
-      const fogOpacity = fogIn * fogSettle * 0.88;
+      const intelEl = intelligenceRef.current;
+      const platEl = platformRef.current;
+      const containerRectTop = container.getBoundingClientRect().top;
+      const intelRect = intelEl?.getBoundingClientRect();
+      const hasIntelLayout = Boolean(intelRect && intelRect.height > 0);
+      const intelTop = hasIntelLayout ? intelRect!.top - containerRectTop + scrollTop : vh * 0.92;
+      const intelHeight = hasIntelLayout ? intelRect!.height : vh * 1.9;
+      const intelBottom = intelTop + intelHeight;
 
-      // Stage 2: Luminous liquid-glass blur settling over the 3D scene
-      const glass = smoothstep(vh * 0.36, vh * 0.94, scrollTop);
+      const platRect = platEl?.getBoundingClientRect();
+      const hasPlatLayout = Boolean(platRect && platRect.height > 0);
+      const platTop = hasPlatLayout ? platRect!.top - containerRectTop + scrollTop : intelBottom;
+      const platHeight = hasPlatLayout ? platRect!.height : vh * 0.95;
+      const platBottom = platTop + platHeight;
+
+      const intelScrollStart = Math.max(80, intelTop - vh * 0.18);
+      const intelScrollEnd = Math.max(intelScrollStart + 120, intelBottom - vh * 0.88);
+
+      // Auto-reset to default full-page assembled 3D hero view whenever rolling back to the first page (#top)
+      if (scrollTop < Math.max(60, intelTop - vh * 0.48)) {
+        lastScrollTierRef.current = null;
+        setActiveTier((prev) => (prev !== null ? null : prev));
+        setInPlatform((prev) => (prev ? false : prev));
+        setPlatformInteracted((prev) => (prev ? false : prev));
+      } else if (scrollTop >= intelScrollStart && scrollTop <= intelScrollEnd) {
+        // Automatically cycle through all 5 BIM layers (01 -> 05) as the user scrolls through #intelligence
+        const progress = Math.min(0.9999, Math.max(0, (scrollTop - intelScrollStart) / (intelScrollEnd - intelScrollStart)));
+        const scrollTier = Math.floor(progress * 5);
+        if (lastScrollTierRef.current !== scrollTier) {
+          lastScrollTierRef.current = scrollTier;
+          setActiveTier(scrollTier);
+        }
+        setInPlatform((prev) => (prev ? false : prev));
+        setPlatformInteracted((prev) => (prev ? false : prev));
+      } else {
+        if (scrollTop > intelScrollEnd + vh * 0.14) {
+          lastScrollTierRef.current = null;
+          setActiveTier((prev) => (prev !== null ? null : prev));
+        }
+        const nowInPlatform = scrollTop >= platTop - vh * 0.44 && scrollTop <= platBottom - vh * 0.12;
+        setInPlatform((prev) => (prev !== nowInPlatform ? nowInPlatform : prev));
+        if (!nowInPlatform) {
+          setPlatformInteracted((prev) => (prev ? false : prev));
+        }
+      }
+
+      // Drive 5-layer vertical separation on the single background 3D model as user scrolls into #intelligence
+      const spreadIn = smoothstep(Math.max(40, intelTop - vh * 0.68), Math.max(120, intelTop - vh * 0.08), scrollTop);
+      const spreadOut = 1 - smoothstep(intelBottom - vh * 0.42, intelBottom + vh * 0.04, scrollTop);
+      const rawSpread = spreadIn * spreadOut;
+      const quantizedSpread = rawSpread < 0.01 ? 0 : rawSpread > 0.99 ? 1 : Number(rawSpread.toFixed(2));
+      setLayerSpread((prev) => (Math.abs(prev - quantizedSpread) >= 0.01 ? quantizedSpread : prev));
+
+      // Keep background 3D terrain 100% unblurred through #top, #intelligence, AND #platform;
+      // engage frosted scroll-blur veil only when scrolling past #platform down into #faq
+      setStagePast(scrollTop > platBottom - vh * 0.02);
+
+      const fogIn = smoothstep(platBottom - vh * 0.46, platBottom - vh * 0.08, scrollTop);
+      const fogSettle = 1 - smoothstep(platBottom - vh * 0.06, platBottom + vh * 0.35, scrollTop) * 0.68;
+      const fogOpacity = fogIn * fogSettle * 0.86;
+      const glass = smoothstep(platBottom - vh * 0.36, platBottom - vh * 0.02, scrollTop);
 
       container.style.setProperty("--fog-opacity", fogOpacity.toFixed(3));
       container.style.setProperty("--fog-shift", `${((1 - fogIn) * 6).toFixed(2)}%`);
-      container.style.setProperty("--canvas-blur", `${(glass * 12).toFixed(1)}px`);
-      container.style.setProperty("--terrain-blur", `${(glass * 44).toFixed(1)}px`);
-      container.style.setProperty("--terrain-sat", `${(100 + glass * 60).toFixed(0)}%`);
-      container.style.setProperty("--terrain-bright", `${(100 + glass * 5).toFixed(1)}%`);
-      container.style.setProperty("--glass-top", (glass * 0.66).toFixed(3));
-      container.style.setProperty("--glass-bot", (glass * 0.78).toFixed(3));
-      container.style.setProperty("--glass-sheen", (glass * 0.48).toFixed(3));
+      container.style.setProperty("--canvas-blur", `${(glass * 10).toFixed(1)}px`);
+      container.style.setProperty("--terrain-blur", `${(glass * 36).toFixed(1)}px`);
+      container.style.setProperty("--terrain-sat", `${(100 + glass * 40).toFixed(0)}%`);
+      container.style.setProperty("--terrain-bright", `${(100 + glass * 4).toFixed(1)}%`);
+      container.style.setProperty("--glass-top", (glass * 0.72).toFixed(3));
+      container.style.setProperty("--glass-bot", (glass * 0.84).toFixed(3));
+      container.style.setProperty("--glass-sheen", (glass * 0.52).toFixed(3));
     };
     onScroll();
     container?.addEventListener("scroll", onScroll, { passive: true });
@@ -219,6 +331,16 @@ export default function HomePage() {
 
   const activeSystem = SYSTEMS[systemIndex];
   const activeShowcase = SHOWCASE_VIEWS[showcaseIndex];
+  const activePlatformMode: PlatformCameraMode | null =
+    activeTier === null && (inPlatform || platformInteracted) ? activeShowcase.mode : null;
+  const effectiveSpread =
+    activeTier !== null
+      ? Math.max(layerSpread, 1)
+      : activePlatformMode === "workspace"
+      ? 1
+      : activePlatformMode !== null
+      ? 0
+      : layerSpread;
   const sceneState: TerrainState = {
     stage: 5,
     progress: 1,
@@ -231,7 +353,10 @@ export default function HomePage() {
     structure: true,
     alignment: true,
     hydrology: true,
-    paused: compact || pageHidden,
+    layerSpread: effectiveSpread,
+    activeTier,
+    platformMode: activePlatformMode,
+    paused: compact || pageHidden || stagePast,
     reduced,
     palette: "natural",
     finish: "concrete",
@@ -254,15 +379,23 @@ export default function HomePage() {
 
       <header className={`geo-nav ${scrolled ? "geo-nav-solid" : ""}`}>
         <div className="geo-nav-inner">
-          <Link href="#top" aria-label="StruvoCivil home">
-            <BrandWordmark size="nav" tone="light" />
+          <Link
+            href="#top"
+            aria-label="StruvoCivil home"
+            onClick={() => {
+              setActiveTier(null);
+              setInPlatform(false);
+              setPlatformInteracted(false);
+            }}
+          >
+            <BrandWordmark size="nav" decorative />
           </Link>
 
           <nav className="geo-nav-links" aria-label="Homepage">
-            <Link href="#platform">Platform</Link>
             <Link href="#intelligence">Intelligence</Link>
-            <Link href="#use-cases">Use cases</Link>
+            <Link href="#platform">Platform</Link>
             <Link href="#faq">FAQ</Link>
+            <Link href="/about">About</Link>
           </nav>
 
           <div className="geo-nav-actions">
@@ -284,10 +417,10 @@ export default function HomePage() {
 
         {mobileMenuOpen && (
           <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
-            <Link href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</Link>
             <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</Link>
-            <Link href="#use-cases" onClick={() => setMobileMenuOpen(false)}>Use cases</Link>
+            <Link href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</Link>
             <Link href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</Link>
+            <Link href="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
           </nav>
         )}
@@ -302,8 +435,8 @@ export default function HomePage() {
                 Design civil infrastructure on <em>real terrain.</em>
               </h1>
               <p className="geo-hero-sub">
-                Model roads, bridges, pipelines, and dams in 3D, inspect longitudinal profiles, and generate preliminary
-                BOQ cost estimates in one workspace.
+                Site pin to 3D BIM concept model &amp; synced preliminary BOQ — inspect bridges, roads, pipelines, dams,
+                and structural frames with non-destructive 5-Layer X-Ray cutaways.
               </p>
               <div className="geo-hero-actions">
                 <Launch />
@@ -328,7 +461,9 @@ export default function HomePage() {
                       type="button"
                       role="tab"
                       aria-selected={idx === systemIndex}
-                      onClick={() => setSystemIndex(idx)}
+                      onClick={() => {
+                        setSystemIndex(idx);
+                      }}
                     >
                       {sys.name}
                     </button>
@@ -340,14 +475,77 @@ export default function HomePage() {
         </section>
 
         <div className="geo-canvas-flow">
-          <section id="platform" className="geo-showcase-section">
-            <div className="geo-platform-viewport">
-              <div className="geo-section-header">
+          <section
+            id="intelligence"
+            ref={intelligenceRef}
+            className="geo-spotlight-section geo-intelligence-scroll-section"
+            aria-label="Think-First Site Intelligence and 5-Layer X-Ray"
+          >
+            <div className="geo-intelligence-sticky">
+              <div className="geo-spotlight-left-blur" aria-hidden="true" />
+              <div className="geo-spotlight-grid">
+                <div className="geo-spotlight-copy">
+                  <h2>Think-First Site Intelligence &amp; 5-Layer X-Ray</h2>
+                  <p>
+                    Scroll to step through all five structural BIM layers, or select any tier below to isolate
+                    foundations, primary cores, internal 3D rebar &amp; post-tensioning ducts, decks, or outer envelopes
+                    across all five assets.
+                  </p>
+
+                  <div className="geo-tier-list" role="list" aria-label="5-Tier Structural Inspection">
+                    {FIVE_TIERS.map((tier, idx) => (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        aria-pressed={activeTier === idx}
+                        className={`geo-tier-item ${activeTier === idx ? "is-active" : ""}`}
+                        onClick={() => setActiveTier((prev) => (prev === idx ? null : idx))}
+                      >
+                        <span className="geo-tier-index">0{idx + 1}</span>
+                        <div>
+                          <strong>{tier.name}</strong>
+                          <span>{tier.detail}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="geo-spotlight-stage" aria-label="5-Layer live 3D BIM stage controls">
+                  <div className="geo-hero-dock">
+                    <div className="geo-bim-asset-pills" role="group" aria-label="Switch 5-layer 3D asset">
+                      {SYSTEMS.map((sys, idx) => (
+                        <button
+                          key={sys.name}
+                          type="button"
+                          aria-pressed={idx === systemIndex}
+                          className={idx === systemIndex ? "is-active" : ""}
+                          onClick={() => {
+                            setSystemIndex(idx);
+                          }}
+                        >
+                          {sys.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="platform"
+            ref={platformRef}
+            className="geo-spotlight-section geo-platform-stage-section"
+            aria-label="From terrain context to preliminary BOQ"
+          >
+            <div className="geo-spotlight-left-blur" aria-hidden="true" />
+            <div className="geo-spotlight-grid">
+              <div className="geo-spotlight-copy">
                 <h2>From terrain context to preliminary BOQ.</h2>
                 <p>Everything needed to evaluate alignments, clearances, and quantities before detailed design.</p>
-              </div>
 
-              <div className="geo-platform-split">
                 <div
                   className="geo-platform-bullets"
                   role="tablist"
@@ -355,11 +553,14 @@ export default function HomePage() {
                   onKeyDown={(e) => {
                     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
                     e.preventDefault();
-                    const next =
+                    const next = (
                       e.key === "ArrowDown" || e.key === "ArrowRight"
                         ? (showcaseIndex + 1) % 3
-                        : (showcaseIndex + 2) % 3;
+                        : (showcaseIndex + 2) % 3
+                    ) as 0 | 1 | 2;
                     setShowcaseIndex(next);
+                    setActiveTier(null);
+                    setPlatformInteracted(true);
                     document.getElementById(`platform-tab-${next}`)?.focus();
                   }}
                 >
@@ -373,7 +574,11 @@ export default function HomePage() {
                       aria-selected={showcaseIndex === item.id}
                       aria-controls={`platform-panel-${item.id}`}
                       className="geo-platform-bullet"
-                      onClick={() => setShowcaseIndex(item.id)}
+                      onClick={() => {
+                        setShowcaseIndex(item.id);
+                        setActiveTier(null);
+                        setPlatformInteracted(true);
+                      }}
                     >
                       <span className="geo-bullet-dot" aria-hidden="true" />
                       <span>{item.label}</span>
@@ -385,87 +590,74 @@ export default function HomePage() {
                   id={`platform-panel-${activeShowcase.id}`}
                   role="tabpanel"
                   aria-labelledby={`platform-tab-${activeShowcase.id}`}
-                  className="geo-showcase-frame"
+                  className="geo-platform-ledger"
                 >
-                  <div className="geo-showcase-media">
-                    {activeShowcase.isVideo && !reduced ? (
-                      <video
-                        className="geo-showcase-video"
-                        src="/media/struvocivil-walkthrough.webm"
-                        poster="/media/xray-cutaway.png"
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                      />
-                    ) : (
-                      <Image
-                        className="geo-showcase-img"
-                        src={activeShowcase.image}
-                        alt={activeShowcase.label}
-                        width={1280}
-                        height={720}
-                        unoptimized
-                      />
-                    )}
+                  {activeShowcase.id === 0 ? (
+                    <>
+                      <div className="geo-platform-ledger-row">
+                        <span>Station &amp; vertical datum</span>
+                        <strong>{activeSystem.datum}</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Corridor grade &amp; clearance</span>
+                        <strong>{activeSystem.clearance}</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Terrain survey mesh</span>
+                        <strong>Live TIN triangulation &amp; elevation contours</strong>
+                      </div>
+                    </>
+                  ) : activeShowcase.id === 1 ? (
+                    <>
+                      <div className="geo-platform-ledger-row">
+                        <span>Active 3D BIM workspace</span>
+                        <strong>{activeSystem.structureSummary}</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Non-destructive inspection</span>
+                        <strong>5 exploded tiers · Section cutaway &amp; X-Ray</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Downstream deliverables</span>
+                        <strong>3D GLB · GeoJSON Alignment · PDF Report</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="geo-platform-ledger-row">
+                        <span>Structural concrete &amp; steel</span>
+                        <strong>{activeSystem.concreteSteel}</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Earthwork cut / fill</span>
+                        <strong>{activeSystem.earthwork}</strong>
+                      </div>
+                      <div className="geo-platform-ledger-row">
+                        <span>Synced preliminary BOQ</span>
+                        <strong className="geo-platform-boq-value">{activeSystem.boq}</strong>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="geo-spotlight-stage" aria-label="Live 3D platform stage controls">
+                <div className="geo-hero-dock">
+                  <div className="geo-bim-asset-pills" role="group" aria-label="Switch platform 3D asset">
+                    {SYSTEMS.map((sys, idx) => (
+                      <button
+                        key={sys.name}
+                        type="button"
+                        aria-pressed={idx === systemIndex}
+                        className={idx === systemIndex ? "is-active" : ""}
+                        onClick={() => setSystemIndex(idx)}
+                      >
+                        {sys.name}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
-
-          <section
-            id="intelligence"
-            className="geo-spotlight-section"
-            aria-label="Think-First Site Intelligence and 5-Layer X-Ray"
-          >
-            <div className="geo-spotlight-grid">
-              <div className="geo-spotlight-copy">
-                <h2>Think-First Site Intelligence &amp; 5-Layer X-Ray</h2>
-
-                <div className="geo-tier-list" role="list" aria-label="5-Tier Structural Inspection">
-                  {FIVE_TIERS.map((tier, idx) => (
-                    <button
-                      key={tier.id}
-                      type="button"
-                      className={`geo-tier-item ${activeTier === idx ? "is-active" : ""}`}
-                      onClick={() => setActiveTier(idx)}
-                    >
-                      <div>
-                        <strong>{tier.name}</strong>
-                        <span>{tier.detail}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="geo-spotlight-visual">
-                <Image
-                  src="/media/xray-cutaway.png"
-                  alt="5-Layer X-Ray and Section Cutaway inside the StruvoCivil 3D workspace"
-                  className="geo-spotlight-img"
-                  width={1280}
-                  height={720}
-                  unoptimized
-                />
-              </div>
-            </div>
-          </section>
-
-          <section id="use-cases" className="geo-usecases-section">
-            <div className="geo-section-header">
-              <h2>Built for civil infrastructure teams.</h2>
-              <p>Fast, transparent pre-design feasibility without replacing detailed engineering software.</p>
-            </div>
-
-            <div className="geo-usecases-grid">
-              {USE_CASES.map((item) => (
-                <article key={item.role} className="geo-usecase-card">
-                  <h3>{item.role}</h3>
-                  <p>{item.body}</p>
-                </article>
-              ))}
             </div>
           </section>
 
@@ -532,9 +724,8 @@ export default function HomePage() {
         <div className="geo-footer-grid">
           <div className="geo-footer-brand">
             <Link href="#top" aria-label="Back to StruvoCivil home">
-              <BrandWordmark size="md" tone="light" />
+              <BrandLogo variant="primary" className="w-48" decorative loading="lazy" />
             </Link>
-            <p>{BRAND_TAGLINE}</p>
             <p className="geo-footer-sub">
               Conceptual 3D infrastructure modeling, site relief analysis, and preliminary BOQ estimation on real terrain.
             </p>
@@ -543,10 +734,10 @@ export default function HomePage() {
           <div className="geo-footer-col">
             <h3>Navigation</h3>
             <nav aria-label="Footer navigation">
-              <Link href="#platform">Platform</Link>
-              <Link href="#use-cases">Use cases</Link>
               <Link href="#intelligence">Intelligence</Link>
+              <Link href="#platform">Platform</Link>
               <Link href="#faq">FAQ</Link>
+              <Link href="/about">About</Link>
             </nav>
           </div>
 
@@ -554,9 +745,10 @@ export default function HomePage() {
             <h3>Infrastructure</h3>
             <ul>
               <li>Cable-Stayed &amp; Box-Girder Bridges</li>
-              <li>Highways &amp; Cut-Fill Corridors</li>
+              <li>Highways &amp; Arch-Viaduct Corridors</li>
               <li>Transmission Pipelines &amp; Trusses</li>
               <li>Arch-Gravity Dams &amp; Spillways</li>
+              <li>Hillside Podiums &amp; Structural Frames</li>
             </ul>
           </div>
 
@@ -613,7 +805,7 @@ export default function HomePage() {
             <video
               className="geo-video-modal-player"
               src="/media/struvocivil-walkthrough.webm"
-              poster="/media/xray-cutaway.png"
+              poster="/media/boq-estimate.png"
               controls
               autoPlay
               playsInline

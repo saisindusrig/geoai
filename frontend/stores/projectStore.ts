@@ -778,6 +778,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   resetSimulation: () =>
     set({
       simMode: "none",
+      constructionPhaseIndex: 5,
       isPlaying4D: false,
       flythroughPlaying: false,
       flythroughProgress: 0,

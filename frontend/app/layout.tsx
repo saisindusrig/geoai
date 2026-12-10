@@ -13,10 +13,16 @@ export const metadata: Metadata = {
   title: { default: SITE_TITLE, template: `%s | ${BRAND_NAME}` },
   description: SITE_DESCRIPTION,
   applicationName: BRAND_NAME,
-  icons: { icon: "/icon.svg", apple: "/brand/app-icon-180.png" },
+  icons: {
+    icon: [
+      { url: "/brand/favicon.svg", type: "image/svg+xml", sizes: "any" },
+      { url: "/brand/favicon-dark.svg", type: "image/svg+xml", sizes: "any", media: "(prefers-color-scheme: dark)" },
+    ],
+    apple: [{ url: "/brand/app-icon-180.png", type: "image/png", sizes: "180x180" }],
+  },
   manifest: "/manifest.webmanifest",
-  openGraph: { title: SITE_TITLE, description: SITE_DESCRIPTION, siteName: BRAND_NAME, type: "website", images: [{ url: "/brand-social.png", width: 1200, height: 630, alt: SITE_TITLE }] },
-  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: ["/brand-social.png"] },
+  openGraph: { title: SITE_TITLE, description: SITE_DESCRIPTION, siteName: BRAND_NAME, type: "website", images: [{ url: "/brand-social.png", width: 1200, height: 630, alt: `${BRAND_NAME} brand icon` }] },
+  twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: [{ url: "/brand-social.png", alt: `${BRAND_NAME} brand icon` }] },
 };
 
 export default function RootLayout({

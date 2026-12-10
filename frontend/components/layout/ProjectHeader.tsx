@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import BrandLogo from "@/components/brand/BrandLogo";
 import type { Project } from "@/lib/types";
 
 export function ProjectHeaderContent({
@@ -73,7 +73,7 @@ export default function ProjectHeader({
 export function ProjectLoading({ message = "Loading project…" }: { message?: string }) {
   return (
       <div role="status" aria-busy="true" className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-        <Loader2 aria-hidden="true" className="h-7 w-7 animate-spin text-primary" />
+      <BrandLogo variant="icon" className="w-12 rounded-full" decorative />
       <p className="text-sm">{message}</p>
     </div>
   );

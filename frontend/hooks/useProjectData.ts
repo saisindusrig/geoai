@@ -244,7 +244,11 @@ export function useProjectData(
       void load({ silent: true });
     };
     window.addEventListener("geoai:concept-built", refreshConcept);
-    return () => window.removeEventListener("geoai:concept-built", refreshConcept);
+    window.addEventListener("geoai:model-updated", refreshConcept);
+    return () => {
+      window.removeEventListener("geoai:concept-built", refreshConcept);
+      window.removeEventListener("geoai:model-updated", refreshConcept);
+    };
   }, [projectId, publicDemo, localSandbox, load]);
 
   useEffect(() => {

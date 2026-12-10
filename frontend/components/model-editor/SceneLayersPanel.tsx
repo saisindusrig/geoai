@@ -131,11 +131,21 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
     }).map(c => c.id));
     if (ids.size) isolate(ids);
   };
+  const TIER_SHORT_LABELS: Record<typeof ENGINEERING_TIER_ORDER[number], string> = {
+    subsurface_foundation: "01 Subsurface",
+    primary_structural_core: "02 Core",
+    internal_structural_detail: "03 Rebar & PT",
+    decks_slabs: "04 Decks",
+    outer_envelope_finishes: "05 Envelope",
+  };
+  const isolateTier = (tier: typeof ENGINEERING_TIER_ORDER[number]) => {
+    const ids = new Set(doc.components.filter(c => classifyComponentTier(c) === tier).map(c => c.id));
+    if (ids.size) isolate(ids);
+  };
 
-  return <div className="flex min-h-full flex-col" aria-label="Scene layer explorer">
-    {editsBlocked&&<p role="status" className="p-2.5 text-xs text-amber-600">Finish pending edits before changing layers.</p>}
-    <div className="sticky top-0 z-10 space-y-1.5 border-b border-border bg-card px-2.5 py-2">
-      <div className="flex items-center justify-between gap-2">
+  return <div className="workspace-layer-explorer flex min-h-full flex-col" aria-label="Scene layer explorer">
+    <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-card">
+      <header className="workspace-panel-heading flex items-center justify-between gap-2 px-2.5 py-2">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="text-sm font-semibold">Layers</h2>
           <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{visibleCount}/{doc.components.length}</span>
@@ -158,7 +168,9 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
           </button>
           {onClose && <button type="button" aria-label="Close inspector" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>}
         </div>
-      </div>
+      </header>
+      <div className="workspace-layer-options space-y-2 px-2.5 py-2">
+      {editsBlocked&&<p role="status" className="text-xs text-amber-600">Finish pending edits before changing layers.</p>}
       <div className="flex items-center gap-1.5">
         <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-border bg-background pl-8 pr-7 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground"><X className="size-3" /></button>}</div>
         <details ref={filterRef} className="relative">
@@ -182,7 +194,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
           </div>
         </details>
       </div>
-      <div className="flex items-center gap-2.5 text-[11px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse</button><details ref={actionsRef} className="relative ml-auto"><summary className="cursor-pointer font-medium text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-lg border border-border bg-card p-1 shadow-xl">{([
+      <div className="workspace-layer-actions flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse</button><details ref={actionsRef} className="relative ml-auto"><summary className="cursor-pointer font-medium text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-lg border border-border bg-card p-1 shadow-xl">{([
         ["Select matching", () => editor.selectMany(groups.flatMap(([, items]) => items.map(item => item.id)))],
         ["Clear selection", () => editor.selectMany([])],
         ["Show selected", () => changeGroup(new Set(editor.selectedIds), { visible: true })],
@@ -199,10 +211,35 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
         <button type="button" className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-muted-foreground hover:border-primary/40 hover:text-primary" onClick={isolateCore}>Isolate Structural Core</button>
         <button type="button" className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-muted-foreground hover:border-primary/40 hover:text-primary" onClick={isolateFoundationRebar}>Foundation + Rebar</button>
       </div>
+      <div className="grid grid-cols-5 gap-1 text-[9.5px]" aria-label="5-Layer BIM quick isolate">
+        {ENGINEERING_TIER_ORDER.map((tier) => {
+          const tierItems = doc.components.filter(c => classifyComponentTier(c) === tier);
+          const active = tierItems.length > 0 && tierItems.every(c => c.visible) && visibleCount === tierItems.length;
+          return (
+            <button
+              key={tier}
+              type="button"
+              disabled={tierItems.length === 0 || editsBlocked}
+              aria-pressed={active}
+              title={`Isolate ${ENGINEERING_TIER_LABELS[tier]} (${tierItems.length})`}
+              onClick={() => active ? showAll() : isolateTier(tier)}
+              className={cn(
+                "truncate rounded-md border px-1 py-1 text-center font-medium transition-colors disabled:opacity-35",
+                active
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
+              )}
+            >
+              {TIER_SHORT_LABELS[tier]}
+            </button>
+          );
+        })}
+      </div>
       {editor.selectedIds.some(id=>!groups.some(([,items])=>items.some(c=>c.id===id)))&&<button className="text-[11px] text-primary" onClick={()=>{setQuery('');setFilter('selected');}}>Reveal selection · outside current filter</button>}
       {!!editor.selectedIds.length && <div className="flex items-center justify-between text-[11px] font-medium text-primary"><span>{editor.selectedIds.length} selected</span><button className="hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }))}>Locate</button></div>}
+      </div>
     </div>
-    <div className="flex-1 space-y-2 p-2.5">
+    <div className="workspace-layer-list flex-1 space-y-2 p-2.5">
       {groups.length === 0 && <div className="flex flex-col items-center gap-2 py-8 text-center"><Search className="size-6 text-muted-foreground" /><p className="text-xs text-muted-foreground">No matching components.</p><button className="text-xs text-primary" onClick={() => setQuery("")}>Clear search</button></div>}
       {folders.map(([folder, folderGroups]) => {
         const isOpen = query.trim().length > 0 || (expandedFolders[folder] ?? true);

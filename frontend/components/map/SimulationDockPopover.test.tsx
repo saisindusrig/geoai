@@ -45,6 +45,7 @@ describe("4D Construction Sequencing, Flood HFL & Cut/Fill Grading", () => {
     await userEvent.click(screen.getByRole("button", { name: "Exit 4D" }));
     expect(useProjectStore.getState().simMode).toBe("none");
     expect(useProjectStore.getState().isPlaying4D).toBe(false);
+    expect(slider).toHaveValue("5");
   });
 
   it("formats Bridge Soffit Freeboard badges and controls Flood HFL & Cut/Fill tabs", async () => {

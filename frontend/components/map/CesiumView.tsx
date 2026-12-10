@@ -1,5 +1,6 @@
 "use client";
 import { createPortal } from "react-dom";
+import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
 import { bindWorkspaceGraphics, terrainLodSettings, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
 import { createTerrainReliefImageryProvider } from "@/lib/terrain-relief-provider";
@@ -57,7 +58,7 @@ import { applyDesignMeshVisibilityWhenReady } from "@/lib/design-mesh-layers";
 import type { EditableModelComponent, EditableModelDocument, GeoJSONFeature, GeoJSONGeometry } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, X } from "lucide-react";
 import SectionXrayPopover from "@/components/map/SectionXrayPopover";
 import { buildSandboxMapPrimitives } from "@/lib/sandbox-cesium";
 import { measurementAreaError, type MeasurementPoint } from "@/lib/engineering-measurement";
@@ -184,34 +185,15 @@ export default function CesiumView({
   }, []);
   const graphicsEditor = Boolean(editor);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("auto");
-  const [graphicsMenuOpen, setGraphicsMenuOpen] = useState(false);
-  const graphicsMenuRef = useRef<HTMLDivElement>(null);
+  const {
+    open: graphicsMenuOpen, dismiss: dismissGraphics, toggle: toggleGraphics,
+    panelProps: graphicsPanelProps, triggerProps: graphicsTriggerProps,
+  } = useWorkspacePanel("graphics", true);
   const qualityRef = useRef<GraphicsQuality>(graphicsQuality);
   qualityRef.current = graphicsQuality;
   const [graphicsContext, setGraphicsContext] = useState<GraphicsContextState>("ready");
   const graphicsRef = useRef<ReturnType<typeof bindWorkspaceGraphics> | null>(null);
   useEffect(() => { graphicsRef.current?.update(); }, [graphicsQuality]);
-  useEffect(() => {
-    if (!graphicsMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (graphicsMenuRef.current && !graphicsMenuRef.current.contains(event.target as Node)) {
-        setGraphicsMenuOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setGraphicsMenuOpen(false);
-        graphicsMenuRef.current?.querySelector("button")?.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [graphicsMenuOpen]);
   // Presentation only: inspect the unchanged model independently of site terrain.
   const [modelView, setModelView] = useState(false);
   useEffect(() => {
@@ -4383,15 +4365,57 @@ export default function CesiumView({
     } catch { /* Ignore WebGL snip failures */ }
   };
   const graphicsLabel: Record<GraphicsQuality, string> = { auto: "Auto", high: "High quality", balanced: "Balanced", performance: "Performance" };
+  const graphicsSlot = containerRef.current?.closest(".workspace-map-viewport")?.querySelector("#workspace-dock-card-slot");
+  const graphicsPanel = graphicsMenuOpen ? (
+    <section
+      {...graphicsPanelProps}
+      aria-label="Graphics quality options"
+      className={`workspace-viewport-panel workspace-graphics-panel pointer-events-auto w-56 rounded-xl border border-border bg-card p-3 text-foreground shadow-xl ${graphicsSlot ? "" : "absolute top-full right-0 z-[100] mt-2"}`}
+    >
+      <div className="workspace-viewport-panel-title flex items-center justify-between gap-2 border-b border-border pb-1.5">
+        <h2 className="text-xs font-semibold">Graphics quality</h2>
+        <button type="button" aria-label="Close graphics settings" onClick={dismissGraphics} className="rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+      <div role="group" aria-label="Render quality" className="grid gap-0.5">
+        {(["auto", "high", "balanced", "performance"] as const).map((quality) => (
+          <button
+            key={quality}
+            type="button"
+            aria-pressed={graphicsQuality === quality}
+            onClick={() => {
+              qualityRef.current = quality;
+              setGraphicsQuality(quality);
+              dismissGraphics();
+            }}
+            className="flex min-h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-xs hover:bg-muted/60 aria-pressed:bg-primary/10 aria-pressed:font-medium aria-pressed:text-primary"
+          >
+            {graphicsLabel[quality]}
+            {graphicsQuality === quality && <span aria-hidden="true">✓</span>}
+          </button>
+        ))}
+      </div>
+      <label className="mt-2 flex min-h-8 cursor-pointer items-center justify-between gap-2 border-t border-border px-2.5 pt-2 text-xs has-disabled:cursor-default has-disabled:text-muted-foreground">
+        Contact shadows
+        <input
+          type="checkbox"
+          className="size-3.5 accent-primary"
+          checked={ssaoEnabled && graphicsQuality !== "performance"}
+          disabled={graphicsQuality === "performance"}
+          onChange={(event) => setSsaoEnabled(event.target.checked)}
+        />
+      </label>
+    </section>
+  ) : null;
   const graphicsControl = graphicsEditor && loaded ? (
     <div className={dockRightContainer ? "flex shrink-0 items-center text-xs" : "workspace-graphics-float pointer-events-auto absolute right-11 top-3 z-30 flex items-center text-xs"}>
-      <div ref={graphicsMenuRef} className="relative">
+      <div className="relative">
         <button
           type="button"
           aria-label="Graphics quality"
-          aria-haspopup="menu"
-          aria-expanded={graphicsMenuOpen}
-          onClick={() => setGraphicsMenuOpen((prev) => !prev)}
+          {...graphicsTriggerProps}
+          onClick={toggleGraphics}
           className={dockRightContainer
             ? "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-[#f8fafc] px-2.5 text-[11px] font-medium text-foreground-secondary transition-colors hover:bg-white hover:text-foreground"
             : "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-white/95 px-2.5 text-[11px] font-medium text-foreground shadow-md backdrop-blur-md hover:bg-white"}
@@ -4400,42 +4424,7 @@ export default function CesiumView({
           <span>{graphicsLabel[graphicsQuality]}</span>
           <span className="text-[10px] opacity-60">▾</span>
         </button>
-        {graphicsMenuOpen && (
-          <div
-            role="menu"
-            aria-label="Graphics quality options"
-            className="absolute top-full right-0 z-[100] mt-2 w-52 rounded-xl border border-border bg-white/95 p-1.5 text-foreground shadow-xl backdrop-blur-md"
-          >
-            {(["auto", "high", "balanced", "performance"] as const).map((q) => (
-              <button
-                key={q}
-                type="button"
-                role="menuitemradio"
-                aria-checked={graphicsQuality === q}
-                onClick={() => {
-                  qualityRef.current = q;
-                  setGraphicsQuality(q);
-                  setGraphicsMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${graphicsQuality === q ? "bg-primary/10 font-medium text-primary" : "text-foreground hover:bg-muted/60"}`}
-              >
-                <span>{graphicsLabel[q]}</span>
-                {graphicsQuality === q && <span className="text-[10px]">✓</span>}
-              </button>
-            ))}
-            <div className="my-1 border-t border-border" />
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={ssaoEnabled && graphicsQuality !== "performance"}
-              onClick={() => setSsaoEnabled(!ssaoEnabled)}
-              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${ssaoEnabled && graphicsQuality !== "performance" ? "bg-primary/10 font-medium text-primary" : "text-foreground hover:bg-muted/60"}`}
-            >
-              <span>Contact Shadows (SSAO)</span>
-              <span className="text-[10px] font-medium">{ssaoEnabled && graphicsQuality !== "performance" ? "On" : "Off"}</span>
-            </button>
-          </div>
-        )}
+        {graphicsPanel && (graphicsSlot ? createPortal(graphicsPanel, graphicsSlot) : graphicsPanel)}
       </div>
     </div>
   ) : null;

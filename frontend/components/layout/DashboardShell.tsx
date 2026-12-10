@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { useRequireAuth } from "@/components/auth/RequireAuth";
+import BrandLogo from "@/components/brand/BrandLogo";
 import BrandWordmark from "@/components/landing/BrandWordmark";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
@@ -286,8 +287,10 @@ export default function DashboardShell({
           <header className={cn("app-header sticky top-0 z-[150] flex min-h-12 items-center gap-3 border-b border-border px-4 py-1.5", isWorkspaceRoute && "h-12 shrink-0 !py-0 px-3 gap-2", workspaceFullscreen && "hidden")}>
             {isWorkspaceRoute ? (
               <>
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <div id="workspace-header-menu-slot" className="hidden items-center lg:flex border-r border-border pr-2" />
+                <div className="workspace-project-identity flex min-w-0 items-center gap-2">
+                  {inProject && <Link href="/" aria-label="StruvoCivil home" className="grid size-9 shrink-0 place-items-center rounded-lg">
+                    <BrandLogo variant="icon" className="w-8 rounded-full" decorative />
+                  </Link>}
                   {project && inProject ? (
                     <ProjectHeaderContent
                       project={project}
@@ -297,17 +300,14 @@ export default function DashboardShell({
                     />
                   ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : null}
                 </div>
-                {inProject && (
-                  <Link href="/" aria-label="StruvoCivil home" className="shrink-0 px-2">
-                    <BrandWordmark size="sm" />
-                  </Link>
-                )}
+                <div id="workspace-header-menu-slot" className="hidden shrink-0 items-center border-l border-border pl-2 lg:flex" />
               </>
             ) : (
               <>
                 {inProject && (
                   <Link href="/" aria-label="StruvoCivil home" className="mr-2 shrink-0 border-r border-border pr-3">
-                    <BrandWordmark size="sm" />
+                    <BrandLogo variant="icon" className="w-9 rounded-full sm:hidden" decorative />
+                    <BrandWordmark size="sm" className="hidden sm:block" decorative />
                   </Link>
                 )}
                 {project && inProject ? (
@@ -319,7 +319,7 @@ export default function DashboardShell({
                   />
                 ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : (
                   <div className="min-w-0">
-                    <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" /></Link>
+                    <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" decorative /></Link>
                     <p className="hidden truncate text-[10px] text-muted-foreground sm:block">
                       AI-powered, site-aware construction concept visualization
                     </p>
@@ -408,7 +408,7 @@ export default function DashboardShell({
                       className={cn(
                         "grid place-items-center text-muted-foreground transition hover:bg-surface-hover hover:text-foreground",
                         isWorkspaceRoute
-                          ? "ml-1 h-full w-11 shrink-0 !rounded-none border-l border-border"
+                          ? "workspace-settings shrink-0"
                           : "size-8 rounded-lg",
                       )}
                     >

@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
 import {
   AlertTriangle,
   Box,
+  ChevronDown,
   Layers,
   Mountain,
   Sparkles,
@@ -55,7 +57,7 @@ export default function GisLayersPopover({
   const setSurveyDemVisible = useProjectStore((s) => s.setSurveyDemVisible);
   const bumpSurveyDemVersion = useProjectStore((s) => s.bumpSurveyDemVersion);
 
-  const [open, setOpen] = useState(false);
+  const { open, toggle, dismiss, panelProps, triggerProps } = useWorkspacePanel("gis", true);
   const [activeTab, setActiveTab] = useState<GisTabId>("scan");
   const [statusNotice, setStatusNotice] = useState<GisLayerStatusEventDetail | null>(null);
   const [tilesetDraftUrl, setTilesetDraftUrl] = useState(realityCapture.tilesetUrl);
@@ -80,16 +82,6 @@ export default function GisLayersPopover({
       ? statusNotice
       : null;
 
-  useEffect(() => {
-    const onOtherOpen = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== "gis") setOpen(false);
-    };
-    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    return () => {
-      window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    };
-  }, []);
 
   useEffect(() => {
     const onStatus = (event: Event) => {
@@ -208,14 +200,15 @@ export default function GisLayersPopover({
   const dockCardSlot = typeof document !== "undefined" ? document.getElementById("workspace-dock-card-slot") : null;
   const card = open ? (
     <div
+      {...panelProps}
       role="dialog"
       aria-label="3D Context & Live Satellite Layers"
       className={cn(
-        "pointer-events-auto w-[316px] max-h-[460px] overflow-y-auto rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[316px] max-h-[460px] overflow-y-auto rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
         !dockCardSlot && (placement === "top" ? "absolute bottom-10 left-0 z-50" : "absolute top-10 left-0 z-50"),
       )}
     >
-          <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
+          <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between border-b border-border pb-1.5">
             <div className="flex items-center gap-1.5">
               <Layers className="size-3.5 text-primary" />
               <span className="text-xs font-semibold text-foreground">
@@ -237,7 +230,7 @@ export default function GisLayersPopover({
               )}
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={dismiss}
                 aria-label="Close GIS layers"
                 className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
@@ -250,6 +243,7 @@ export default function GisLayersPopover({
           <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-muted/70 p-0.5">
             <button
               type="button"
+              aria-pressed={activeTab === "scan"}
               onClick={() => setActiveTab("scan")}
               className={cn(
                 "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
@@ -262,6 +256,7 @@ export default function GisLayersPopover({
             </button>
             <button
               type="button"
+              aria-pressed={activeTab === "dem"}
               onClick={() => setActiveTab("dem")}
               className={cn(
                 "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
@@ -278,11 +273,11 @@ export default function GisLayersPopover({
 
           {/* TAB 2: Reality Capture & Scan (3D Gaussian Splats + LiDAR Point Clouds) */}
           {activeTab === "scan" && (
-            <div className="space-y-2.5">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <Sparkles className="size-3" />
-                  <span>Reality Capture &amp; Scan (3DGS / LiDAR)</span>
+                  <span>Scan layer</span>
                 </div>
                 <button
                   type="button"
@@ -329,7 +324,7 @@ export default function GisLayersPopover({
               {realityCapture.sourceType === "tileset" ? (
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-medium text-muted-foreground">
-                    3D Tiles 1.1 <code className="font-mono">tileset.json</code> URL (KHR_gaussian_splatting / LiDAR)
+                    3D Tiles 1.1 <code className="font-mono">tileset.json</code> URL
                   </label>
                   <div className="flex gap-1">
                     <input
@@ -338,7 +333,7 @@ export default function GisLayersPopover({
                       placeholder="https://.../tileset.json"
                       value={tilesetDraftUrl}
                       onChange={(e) => setTilesetDraftUrl(e.target.value)}
-                      className="h-7 flex-1 rounded-md border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                     <button
                       type="button"
@@ -404,11 +399,11 @@ export default function GisLayersPopover({
                 </div>
               )}
 
-              {/* Georeferencing Anchor (collapsible to keep card compact & zero-scroll) */}
+              {/* Map anchor (collapsible to keep card compact & zero-scroll) */}
               <details className="rounded-lg border border-border bg-muted/30 px-2 py-1.5">
                 <summary className="cursor-pointer list-none flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
-                  <span>Georeferencing Anchor</span>
-                  <span className="font-mono font-normal lowercase">{effectiveAnchorLat.toFixed(4)}, {effectiveAnchorLng.toFixed(4)}</span>
+                  <span>Map anchor</span>
+                  <span className="whitespace-nowrap font-mono font-normal">{effectiveAnchorLat.toFixed(4)}, {effectiveAnchorLng.toFixed(4)}</span>
                 </summary>
                 <div className="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
                   <div className="grid grid-cols-2 gap-1.5">
@@ -486,67 +481,72 @@ export default function GisLayersPopover({
 
               {/* LiDAR Point Cloud Shading & Styling */}
               {realityCapture.sourceType === "tileset" && (
-                <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      LiDAR Point Cloud Shading
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRealityCapture({ pointCloudMode: !realityCapture.pointCloudMode })
-                      }
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[10px] font-medium",
-                        realityCapture.pointCloudMode
-                          ? "bg-primary/15 text-primary"
-                          : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {realityCapture.pointCloudMode ? "EDL On" : "Off"}
-                    </button>
-                  </div>
-
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-muted-foreground">Point Size</span>
-                      <span className="font-mono text-foreground">{realityCapture.pointSize} px</span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="LiDAR Point Size"
-                      min={1}
-                      max={8}
-                      step={1}
-                      value={realityCapture.pointSize}
-                      onChange={(e) => setRealityCapture({ pointSize: Number(e.target.value) })}
-                      className="h-1.5 w-full cursor-pointer accent-primary"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-1">
-                    {(
-                      [
-                        { id: "rgb", label: "Original RGB Scan" },
-                        { id: "elevation", label: "Elevation Height Ramp" },
-                      ] as Array<{ id: PointCloudColorMode; label: string }>
-                    ).map((mode) => (
+                <details className="group rounded-lg border border-border bg-muted/30">
+                  <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between px-2 text-[11px] font-medium">
+                    Point cloud appearance
+                    <ChevronDown className="size-3 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                  </summary>
+                  <div className="space-y-2 border-t border-border px-2 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-muted-foreground">Eye-dome lighting</span>
                       <button
-                        key={mode.id}
                         type="button"
-                        onClick={() => setRealityCapture({ colorMode: mode.id })}
+                        onClick={() =>
+                          setRealityCapture({ pointCloudMode: !realityCapture.pointCloudMode })
+                        }
+                        aria-pressed={realityCapture.pointCloudMode}
                         className={cn(
-                          "rounded px-1.5 py-1 text-[10px] font-medium transition-colors",
-                          realityCapture.colorMode === mode.id
-                            ? "bg-primary/15 text-primary ring-1 ring-primary/40"
-                            : "bg-white text-muted-foreground hover:text-foreground"
+                          "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                          realityCapture.pointCloudMode
+                            ? "bg-primary/15 text-primary"
+                            : "bg-muted text-muted-foreground"
                         )}
                       >
-                        {mode.label}
+                        {realityCapture.pointCloudMode ? "On" : "Off"}
                       </button>
-                    ))}
+                    </div>
+
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-muted-foreground">Point Size</span>
+                        <span className="font-mono text-foreground">{realityCapture.pointSize} px</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="LiDAR Point Size"
+                        min={1}
+                        max={8}
+                        step={1}
+                        value={realityCapture.pointSize}
+                        onChange={(e) => setRealityCapture({ pointSize: Number(e.target.value) })}
+                        className="h-1.5 w-full cursor-pointer accent-primary"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: "rgb", label: "Original RGB Scan" },
+                          { id: "elevation", label: "Elevation Height Ramp" },
+                        ] as Array<{ id: PointCloudColorMode; label: string }>
+                      ).map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => setRealityCapture({ colorMode: mode.id })}
+                          className={cn(
+                            "rounded px-1.5 py-1 text-[10px] font-medium transition-colors",
+                            realityCapture.colorMode === mode.id
+                              ? "bg-primary/15 text-primary ring-1 ring-primary/40"
+                              : "bg-white text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                </details>
               )}
             </div>
           )}
@@ -660,17 +660,9 @@ export default function GisLayersPopover({
     <div className="relative flex items-center">
       <button
         type="button"
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) {
-            window.dispatchEvent(
-              new CustomEvent("geoai:commandbar-popover-open", { detail: "gis" }),
-            );
-          }
-        }}
+        {...triggerProps}
+        onClick={toggle}
         aria-label="GIS & 3D context layers"
-        aria-expanded={open}
         title="3D Context, Reality Capture & Drone DEM"
         className={cn(
           "relative flex size-7 items-center justify-center rounded-lg border transition-colors",

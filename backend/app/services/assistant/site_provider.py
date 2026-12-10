@@ -20,11 +20,12 @@ class ProviderFailure(ValueError):
         super().__init__(message)
 
 
-def request_body(messages, model, tools):
+def request_body(messages, model, tools, reasoning_effort='medium'):
     if model not in MODELS:
         raise ValueError('Unsupported Nebius model')
+    effort = reasoning_effort if reasoning_effort in ('low', 'medium', 'high') else 'medium'
     body = {'model':model,'messages':messages,'max_tokens':MAX_OUTPUT,'stream':True,
-            'stream_options':{'include_usage':True},'temperature':.1,'frequency_penalty':0.35,'presence_penalty':0.15,'reasoning_effort':'medium'}
+            'stream_options':{'include_usage':True},'temperature':.1,'frequency_penalty':0.35,'presence_penalty':0.15,'reasoning_effort':effort}
     if tools:
         body.update(tools=tools,tool_choice='auto')
     encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
@@ -33,8 +34,8 @@ def request_body(messages, model, tools):
     return body,encoded
 
 
-def reservation(messages, model, tools):
-    body,encoded=request_body(messages,model,tools)
+def reservation(messages, model, tools, reasoning_effort='medium'):
+    body,encoded=request_body(messages,model,tools,reasoning_effort=reasoning_effort)
     # Byte-level tokenizer ceiling plus explicit chat/tool-format allowance.
     # Includes system, history, Unicode, schemas, tool arguments/results and output.
     # Provider tokenization/billing is external: contradictory usage fails closed.
@@ -76,15 +77,16 @@ def _strip_images(messages):
     return cleaned
 
 
-async def stream(messages, model, tools):
-    config = resolve(model=model, timeout=75)
+async def stream(messages, model, tools, reasoning_effort='medium'):
+    config = resolve(model=model, timeout=90 if reasoning_effort == 'high' else 75)
     if config.base_url != 'https://api.tokenfactory.nebius.com/v1' or not config.api_key:
         raise ValueError('Nebius backend credentials or official endpoint unavailable')
     has_images = any(isinstance(m.get('content'), list) for m in messages)
-    body,encoded = request_body(messages,model,tools)
-    calls = {}; text = ''; finish = None; usage = None; done = False; returned_model=None; thinking_sent=False
-    async with asyncio.timeout(90):
-        async with httpx.AsyncClient(timeout=75, follow_redirects=False) as client:
+    body,encoded = request_body(messages,model,tools,reasoning_effort=reasoning_effort)
+    calls = {}; text = ''; thinking_text = ''; finish = None; usage = None; done = False; returned_model=None; thinking_sent=False
+    timeout_budget = 110 if reasoning_effort == 'high' else 90
+    async with asyncio.timeout(timeout_budget):
+        async with httpx.AsyncClient(timeout=timeout_budget - 10, follow_redirects=False) as client:
             retry_text_only = False
             async with client.stream('POST',config.url('chat/completions'),headers={**config.headers(),'Content-Type':'application/json'},content=encoded) as response:
                 if response.status_code in (400, 422) and has_images:
@@ -113,9 +115,15 @@ async def stream(messages, model, tools):
                             if choice.get('index',0) != 0:
                                 raise ValueError('Unexpected completion choice')
                             delta = choice.get('delta') or {}
-                            if delta.get('reasoning_content') and not thinking_sent:
-                                thinking_sent = True
-                                yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                            reasoning = delta.get('reasoning_content')
+                            if reasoning and isinstance(reasoning, str):
+                                if not thinking_sent:
+                                    thinking_sent = True
+                                    yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                                if len(thinking_text) < 12000:
+                                    chunk = reasoning[:12000 - len(thinking_text)]
+                                    thinking_text += chunk
+                                    yield {'type':'thinking','text':chunk}
                             content = delta.get('content')
                             if content:
                                 if not isinstance(content,str):
@@ -137,7 +145,7 @@ async def stream(messages, model, tools):
                             if choice.get('finish_reason'):
                                 finish = choice['finish_reason']
             if retry_text_only:
-                _, text_encoded = request_body(_strip_images(messages), model, tools)
+                _, text_encoded = request_body(_strip_images(messages), model, tools, reasoning_effort=reasoning_effort)
                 async with client.stream('POST',config.url('chat/completions'),headers={**config.headers(),'Content-Type':'application/json'},content=text_encoded) as resp2:
                     if resp2.status_code != 200:
                         raise ProviderFailure('PROVIDER_RATE_LIMITED' if resp2.status_code==429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if resp2.status_code==429 else 'Nebius inference unavailable. Retry manually.')
@@ -158,9 +166,15 @@ async def stream(messages, model, tools):
                             yield {'type':'usage','usage':usage,'actual_charge':'UNKNOWN'}
                         for choice in event.get('choices',[]):
                             delta = choice.get('delta') or {}
-                            if delta.get('reasoning_content') and not thinking_sent:
-                                thinking_sent = True
-                                yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                            reasoning = delta.get('reasoning_content')
+                            if reasoning and isinstance(reasoning, str):
+                                if not thinking_sent:
+                                    thinking_sent = True
+                                    yield {'type':'progress','text':'Deeply analyzing site geometry & structural engineering…'}
+                                if len(thinking_text) < 12000:
+                                    chunk = reasoning[:12000 - len(thinking_text)]
+                                    thinking_text += chunk
+                                    yield {'type':'thinking','text':chunk}
                             content = delta.get('content')
                             if content:
                                 text += content

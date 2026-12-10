@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Monitor } from "lucide-react";
+import BrandLogo from "@/components/brand/BrandLogo";
 import { useEffect, useState, type ReactNode } from "react";
 import { useWorkspaceDevice } from "@/hooks/useWorkspaceDevice";
 
@@ -21,7 +21,7 @@ export default function DesktopWorkspaceGate({ required, projectId, projectName,
   return <>
     {!available && <main id="main-content" className="desktop-required-screen flex min-h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-background p-6 text-center">
       <div className="w-full max-w-lg space-y-5">
-        <Monitor aria-hidden="true" className="mx-auto size-10 text-primary" />
+        <BrandLogo variant="icon" className="mx-auto w-14 rounded-full" decorative />
         {device === "checking" ? <p role="status">Checking workspace compatibility…</p> : <>
           <h1 className="text-2xl font-semibold">Desktop Required</h1>
           <p className="text-sm leading-6 text-muted-foreground">StruvoCivil&apos;s 3D engineering workspace is designed for desktop use. Open this project on a desktop or laptop for the complete engineering experience.</p>

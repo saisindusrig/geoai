@@ -1,5 +1,5 @@
 import Link from "next/link";
-import BrandWordmark from "./BrandWordmark";
+import BrandLogo from "@/components/brand/BrandLogo";
 
 const FOOTER_LINKS = {
   Product: [
@@ -8,6 +8,7 @@ const FOOTER_LINKS = {
     { label: "Launch Platform", href: "/projects/new" },
   ],
   Resources: [
+    { label: "About", href: "/about" },
     { label: "Workspace", href: "/projects/new" },
     { label: "Dashboard", href: "/dashboard" },
     { label: "Demo Project", href: "/dashboard" },
@@ -21,10 +22,10 @@ export default function Footer() {
   return (
     <footer className="border-t border-border bg-background-secondary">
       <div className="mx-auto max-w-7xl px-8 py-14">
-        <div className="grid grid-cols-5 gap-10">
+        <div className="grid grid-cols-2 gap-8 md:grid-cols-5 md:gap-10">
           <div className="col-span-2">
-            <Link href="/" className="inline-block transition-opacity hover:opacity-90">
-              <BrandWordmark size="sm" />
+            <Link href="/" aria-label="StruvoCivil home" className="inline-block transition-opacity hover:opacity-90">
+              <BrandLogo variant="primary" className="w-48" decorative loading="lazy" />
             </Link>
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
               AI-powered 3D infrastructure planning from real-world maps. Select locations, analyze

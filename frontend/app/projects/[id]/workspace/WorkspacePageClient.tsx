@@ -22,7 +22,7 @@ import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
 import SiteAssistant from "@/components/ai/SiteAssistant";
 import { assetSupportsGeneration } from "@/lib/asset-types";
 import { Button } from "@/components/ui/button";
-import { ChevronRight, Sun } from "lucide-react";
+import { Check } from "lucide-react";
 import { useEditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectData } from "@/hooks/useProjectData";
 import { useActiveJobPolling } from "@/hooks/useActiveJobPolling";
@@ -103,6 +103,7 @@ export default function WorkspacePage() {
   const drawnAlignment = useProjectStore(state => state.drawnAlignment);
   const pendingSave = useProjectStore(state => state.pendingSave);
   const savingSiteGeometry = useProjectStore(state => state.geometrySaving);
+  const siteSaveError = useProjectStore(state => state.drawingError?.startsWith("Could not save geometry") ?? false);
   const measuring = useProjectStore(state => state.scene3dMeasureTool !== "none");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [workflowStep, setWorkflowStep] = useState("site");
@@ -141,7 +142,6 @@ export default function WorkspacePage() {
     window.addEventListener("geoai:inspector-view", onInspector);
     return () => { window.removeEventListener("geoai:presentation", onPresentation); window.removeEventListener("geoai:presentation-view", onPresentation); window.removeEventListener("geoai:inspector-view", onInspector); };
   }, []);
-  const workflowClass = "rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-[#0f766e] aria-[current=step]:border-[#99f6e4] aria-[current=step]:bg-[#f0fdfa] aria-[current=step]:font-semibold aria-[current=step]:text-[#0f766e]";
 
 
   const generate = useCallback(
@@ -330,39 +330,32 @@ export default function WorkspacePage() {
       window.dispatchEvent(new CustomEvent("geoai:save-project", { detail: { scope: "all" } }));
     }
   };
-  const saveButtonLabel = modelEditor.saving || savingSiteGeometry
+  const savingDrafts = modelEditor.saving || savingSiteGeometry;
+  const canSave = canSaveModel || hasUnsavedSiteGeometry;
+  const saveButtonLabel = savingDrafts
     ? "Saving…"
     : canSaveModel && hasUnsavedSiteGeometry
       ? "Save all"
       : !canSaveModel && hasUnsavedSiteGeometry
         ? "Save site"
-        : "Save model";
+        : canSaveModel ? "Save model" : modelEditor.dirty ? "Save blocked" : modelEditor.baseRevision ? "Saved" : "Save model";
+  const saveStatus = savingDrafts ? "Saving changes" : modelEditor.saveError || siteSaveError ? "Save failed" :
+    canSave ? "Unsaved changes" : modelEditor.dirty ? "Model changes need review before saving" : "";
 
   return (
     <div className="engineering-workspace flex flex-1 flex-col min-h-0 overflow-hidden pb-0">
       {headerWorkflowSlot && createPortal(
-        <div className="flex items-center gap-0.5" aria-label="Design workflow">
-          <button aria-current={workflowStep === "site" ? "step" : undefined} className={workflowClass} onClick={() => requestWorkspacePresentation("site")}>Site</button>
-          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
-          <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} className={workflowClass} onClick={() => requestWorkspacePresentation("model")}>3D Model</button>
-          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
-          <button aria-current={workflowStep === "analysis" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Analyze</button>
-          <ChevronRight className="size-3 text-muted-foreground/50" aria-hidden="true" />
-          <button aria-current={workflowStep === "review" ? "step" : undefined} className={workflowClass} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>Review</button>
+        <div className="workspace-workflow flex items-center" role="group" aria-label="Design workflow">
+          <button aria-current={workflowStep === "site" ? "step" : undefined} onClick={() => requestWorkspacePresentation("site")}>Site</button>
+          <button aria-current={workflowStep === "model" || workflowStep === "edit" ? "step" : undefined} onClick={() => requestWorkspacePresentation("model")}>3D Model</button>
+          <button aria-current={workflowStep === "analysis" ? "step" : undefined} onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Analyze</button>
+          <button aria-current={workflowStep === "review" ? "step" : undefined} onClick={() => window.dispatchEvent(new Event("geoai:show-review"))}>Review</button>
         </div>,
         headerWorkflowSlot,
       )}
       {dockCenterContainer && createPortal(
-        <div className="flex items-center gap-1 border-r border-border pr-1.5">
-          <button
-            type="button"
-            className="flex size-7 items-center justify-center rounded-lg border border-border bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]"
-            aria-label="Scene / Sun study"
-            title="Scene / Sun study"
-            onClick={() => { window.dispatchEvent(new CustomEvent("geoai:commandbar-popover-open", { detail: "scene" })); window.dispatchEvent(new CustomEvent("geoai:open-scene-controls")); }}
-          >
-            <Sun className="size-3.5" />
-          </button>
+        <div className="workspace-scene-buttons flex items-center gap-1">
+          <div id="workspace-scene-slot" className="flex items-center" />
           <div id="workspace-section-xray-slot" data-popover-placement="bottom" className="flex items-center" />
           <GisLayersPopover projectId={projectId} centerLat={project.center_lat} centerLng={project.center_lng} placement="bottom" />
           <SimulationDockPopover hasPath={Boolean(project.alignment_geojson || modelEditor.document?.components?.length)} placement="bottom" />
@@ -373,7 +366,7 @@ export default function WorkspacePage() {
         <WorkspaceMenuBar
           projectId={projectId}
           editor={modelEditor}
-          canSave={canSaveModel || hasUnsavedSiteGeometry}
+          canSave={canSave && !savingDrafts}
           onSave={() => void handleUnifiedSave()}
           hasBoundary={Boolean(project.boundary_geojson || drawnBoundary)}
           hasAlignment={Boolean(project.alignment_geojson || drawnAlignment)}
@@ -382,7 +375,12 @@ export default function WorkspacePage() {
         headerMenuSlot,
       )}
       {headerSaveSlot && createPortal(
-        <Button size="sm" className="h-8 text-xs" disabled={(!canSaveModel && !hasUnsavedSiteGeometry) || modelEditor.saving || savingSiteGeometry} onClick={() => void handleUnifiedSave()}>{saveButtonLabel}</Button>,
+        <div className="workspace-save flex items-center gap-2">
+          <span role="status" className="workspace-save-status text-xs text-muted-foreground">{saveStatus}</span>
+          <Button size="sm" variant={canSave && !savingDrafts ? "default" : "secondary"} disabled={!canSave || savingDrafts} title={saveStatus || undefined} onClick={() => void handleUnifiedSave()}>
+            {saveButtonLabel === "Saved" && <Check className="size-3.5" aria-hidden="true" />}{saveButtonLabel}
+          </Button>
+        </div>,
         headerSaveSlot,
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

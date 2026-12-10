@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
+import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
 import {
   Clapperboard,
   Droplets,
@@ -96,19 +97,9 @@ export default function SimulationDockPopover({
   const setShowCutFillHeatmap = useProjectStore((s) => s.setShowCutFillHeatmap);
   const gradingMetrics = useProjectStore((s) => s.gradingMetrics);
 
-  const [open, setOpen] = useState(false);
+  const { open, toggle, dismiss, panelProps, triggerProps } = useWorkspacePanel("simulation", true);
   const [activeTab, setActiveTab] = useState<SimTabId>("4d");
 
-  useEffect(() => {
-    const onOtherOpen = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail !== "simulation") setOpen(false);
-    };
-    window.addEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    return () => {
-      window.removeEventListener("geoai:commandbar-popover-open", onOtherOpen as EventListener);
-    };
-  }, []);
 
   const stage = STAGE_INFO[constructionPhaseIndex] ?? STAGE_INFO[5];
   const active = simMode !== "none" || floodEnabled || gradingPreviewEnabled;
@@ -120,14 +111,15 @@ export default function SimulationDockPopover({
   const dockCardSlot = typeof document !== "undefined" ? document.getElementById("workspace-dock-card-slot") : null;
   const card = open ? (
     <div
+      {...panelProps}
       role="dialog"
       aria-label="4D Sequencing & Simulators"
       className={cn(
-        "pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
         !dockCardSlot && (placement === "top" ? "absolute bottom-10 left-0 z-50" : "absolute top-10 left-0 z-50"),
       )}
     >
-            <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+            <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between border-b border-border pb-2">
               <div className="flex items-center gap-1.5">
                 <Clapperboard className="size-3.5 text-primary" />
                 <span className="text-xs font-semibold text-foreground">
@@ -151,7 +143,7 @@ export default function SimulationDockPopover({
                 )}
                 <button
                   type="button"
-                  onClick={() => setOpen(false)}
+                  onClick={dismiss}
                   aria-label="Close simulation controls"
                   className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
@@ -164,6 +156,7 @@ export default function SimulationDockPopover({
             <div className="mb-2 grid grid-cols-3 gap-1 rounded-lg bg-muted/70 p-0.5">
               <button
                 type="button"
+                aria-pressed={activeTab === "4d"}
                 onClick={() => setActiveTab("4d")}
                 className={cn(
                   "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
@@ -176,6 +169,7 @@ export default function SimulationDockPopover({
               </button>
               <button
                 type="button"
+                aria-pressed={activeTab === "flood"}
                 onClick={() => setActiveTab("flood")}
                 className={cn(
                   "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
@@ -188,6 +182,7 @@ export default function SimulationDockPopover({
               </button>
               <button
                 type="button"
+                aria-pressed={activeTab === "grading"}
                 onClick={() => setActiveTab("grading")}
                 className={cn(
                   "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
@@ -521,17 +516,9 @@ export default function SimulationDockPopover({
       <div className="relative flex items-center">
         <button
           type="button"
-          onClick={() => {
-            const next = !open;
-            setOpen(next);
-            if (next) {
-              window.dispatchEvent(
-                new CustomEvent("geoai:commandbar-popover-open", { detail: "simulation" }),
-              );
-            }
-          }}
+          {...triggerProps}
+          onClick={toggle}
           aria-label="4D Sequencing"
-          aria-expanded={open}
           title="4D Sequencing, Flood HFL & Cut/Fill Grading"
           className={cn(
             "relative flex size-7 items-center justify-center rounded-lg border transition-colors",

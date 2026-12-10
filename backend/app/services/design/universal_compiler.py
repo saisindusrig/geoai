@@ -22,8 +22,21 @@ from app.services.design.elevation_profile import ElevationProfile
 from app.services.design.geometry_metadata import geometry_spec_metadata
 from app.services.design.layer_taxonomy import TIER_LABELS, TIER_ORDER
 from app.services.design.parametric_primitives import (
+    build_approach_slab_and_embankment,
     build_batched_rebar_cage,
+    build_bearing_pedestal_and_shear_keys,
+    build_chamfered_pier_column,
+    build_circular_column_cage,
     build_foundation_assembly,
+    build_modular_expansion_joint,
+    build_nj_barrier_segment,
+    build_pier_diaphragm_with_manhole,
+    build_pt_anchorage_assembly,
+    build_rebar_mat,
+    build_scour_riprap_apron,
+    build_sculpted_hammerhead_pier_cap,
+    build_tapered_cantilever_segment,
+    build_trapezoidal_box_web_segment,
     polygon_area_xy,
     prim_box,
     prim_cylinder,
@@ -109,11 +122,13 @@ def _segment_points(
     ramp_len_m: float = 0.0,
 ) -> tuple[list[tuple[float, float]], list[dict], float]:
     if alignment_ctx is not None:
-        pts = smooth_centerline_xy(alignment_ctx.centerline_xy, max_step_m=7.0, fillet_radius_m=45.0)
+        pts = smooth_centerline_xy(alignment_ctx.centerline_xy, max_step_m=6.0, fillet_radius_m=45.0)
         total_len = alignment_ctx.length_m
     else:
         half = length_m / 2.0
-        pts = [(-half, 0.0), (half, 0.0)]
+        # Always subdivide into <= 6m segments so haunched soffits & pier bearings meet with 0mm gap
+        n_segs = max(8, min(28, int(round(length_m / 6.0))))
+        pts = [(-half + length_m * (i / n_segs), 0.0) for i in range(n_segs + 1)]
         total_len = length_m
     if ramp_len_m > 0.0:
         pts = refine_polyline_for_vertical_ramps(pts, total_len, ramp_len_m, max_ramp_step_m=8.0)
@@ -176,8 +191,25 @@ def _compile_bridge_like(
     def deck_center_z(st: float) -> float:
         return deck_top_z(st) - deck_thk / 2.0
 
+    # Parabolically haunched girder depth for continuous box girders (sleek at mid-span, deeper over intermediate piers)
+    inner_piers = stations[1:-1] if (spec.archetype == "bridge_box_girder" and len(stations) >= 3) else []
+    haunch_half_span = max(8.0, float(dims.span_length_m or 32.0) * 0.34)
+
+    def girder_d_at(st: float) -> float:
+        if not inner_piers:
+            return girder_d
+        min_dist = min(abs(st - pst) for pst in inner_piers)
+        # Flat horizontal pier-head bearing table (3.2m half-width) so bearings land dead-flush with 0mm gap
+        if min_dist <= 3.2:
+            return round(girder_d * 1.36, 3)
+        if min_dist >= haunch_half_span:
+            return round(girder_d * 0.82, 3)
+        u = 1.0 - ((min_dist - 3.2) / max(1.0, haunch_half_span - 3.2))
+        # Smooth quadratic parabolic haunch deepening into the pier-head bearing table
+        return round(girder_d * (0.82 + 0.54 * u * u), 3)
+
     def super_base_z(st: float) -> float:
-        return deck_top_z(st) - deck_thk - girder_d
+        return deck_top_z(st) - deck_thk - girder_d_at(st)
 
     # Tier 4 & Tier 5: Continuous deck, cantilevers, asphalt, NJ barriers, railings, markings along alignment
     core_w = max(4.0, deck_w - 2.4)
@@ -201,11 +233,28 @@ def _compile_bridge_like(
     def mark_z_seg(seg: dict) -> float:
         return deck_top_z(seg["station_m"]) + asphalt_thk + 0.01
 
-    for box_obj in _seg_boxes("deck_slab", "deck", segments, core_w, deck_thk, z_fn=deck_z_seg, z_at_station=deck_top_z):
+    for di, box_obj in enumerate(_seg_boxes("deck_slab", "deck", segments, core_w, deck_thk, z_fn=deck_z_seg, z_at_station=deck_top_z)):
         _emit_seg_box(objs, box_obj, "deck")
+        if spec.layers.include_rebar_detail:
+            rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+            objs.append(build_rebar_mat(f"deck_rebar_{di+1}", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=rot3, cover_m=0.035, max_bars_per_dir=7))
     for side_tag, sign in (("left", 1.0), ("right", -1.0)):
-        for box_obj in _off_boxes(f"cantilever_{side_tag}", "cantilevers", segments, cant_w, 0.28, offset_m=sign * (core_w / 2 + cant_w / 2), z_fn=cant_z_seg, z_at_station=deck_top_z):
-            _emit_seg_box(objs, box_obj, "cantilevers")
+        for ci, box_obj in enumerate(_off_boxes(f"cantilever_{side_tag}", "cantilevers", segments, cant_w, 0.28, offset_m=sign * (core_w / 2 + cant_w / 2), z_fn=cant_z_seg, z_at_station=deck_top_z)):
+            rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+            pitch = rot3[1] if rot3 else 0.0
+            objs.append(
+                build_tapered_cantilever_segment(
+                    box_obj["name"],
+                    tuple(box_obj["center"]),
+                    float(box_obj["size"][0]),
+                    cant_w,
+                    bearing_deg=float(box_obj.get("rotation_z_deg", 0.0)),
+                    pitch_deg=pitch,
+                    side_sign=sign,
+                )
+            )
+            if spec.layers.include_rebar_detail:
+                objs.append(build_rebar_mat(f"cantilever_{side_tag}_rebar_{ci+1}", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=rot3, cover_m=0.035, max_bars_per_dir=5, double_layer=False))
 
     if spec.layers.include_outer_finishes:
         for box_obj in _seg_boxes("road_surface", "asphalt", segments, max(2.0, deck_w - 1.1), asphalt_thk, z_fn=asp_z_seg, z_at_station=deck_top_z):
@@ -215,32 +264,126 @@ def _compile_bridge_like(
         for side_tag, sign in (("left", 1.0), ("right", -1.0)):
             off = sign * (deck_w / 2 - 0.28)
             for box_obj in _off_boxes(f"barrier_{side_tag}", "barriers", segments, 0.48, 0.95, offset_m=off, z_fn=bar_z_seg, z_at_station=deck_top_z):
-                _emit_seg_box(objs, box_obj, "barriers")
-            for box_obj in _off_boxes(f"railing_{side_tag}", "railings", segments, 0.1, 0.14, offset_m=off, z_fn=rail_z_seg, z_at_station=deck_top_z):
+                rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+                pitch = rot3[1] if rot3 else 0.0
+                objs.append(
+                    build_nj_barrier_segment(
+                        box_obj["name"],
+                        tuple(box_obj["center"]),
+                        float(box_obj["size"][0]),
+                        bearing_deg=float(box_obj.get("rotation_z_deg", 0.0)),
+                        pitch_deg=pitch,
+                        side_sign=sign,
+                    )
+                )
+            # Twin horizontal steel guardrail bars (top handrail + mid-rail)
+            for box_obj in _off_boxes(f"railing_top_{side_tag}", "railings", segments, 0.09, 0.09, offset_m=off, z_fn=lambda seg: deck_top_z(seg["station_m"]) + 1.32, z_at_station=deck_top_z):
                 _emit_seg_box(objs, box_obj, "railings")
+            for box_obj in _off_boxes(f"railing_mid_{side_tag}", "railings", segments, 0.07, 0.07, offset_m=off, z_fn=lambda seg: deck_top_z(seg["station_m"]) + 1.08, z_at_station=deck_top_z):
+                _emit_seg_box(objs, box_obj, "railings")
+        # Vertical steel guardrail stanchion posts spaced every ~4.0 m along both bridge edges
+        post_count = max(4, min(36, int(length_m // 4.0) + 1))
+        for pti in range(post_count):
+            st_p = pti * (length_m / max(1, post_count - 1))
+            ppx, ppy, ppb = sample_station(points, st_p)
+            tz_p = deck_top_z(st_p)
+            for s_tag, sign in (("l", 1.0), ("r", -1.0)):
+                ox, oy = _off_pt(ppx, ppy, ppb, sign * (deck_w / 2 - 0.28))
+                objs.append(prim_cylinder(f"railing_post_{s_tag}_{pti+1}", "railings", (ox, oy, tz_p + 0.94), (ox, oy, tz_p + 1.36), 0.042, quantity_included=False, meta={"guardrail_post": True}))
         if deck_w >= 10.0:
-            for box_obj in _seg_boxes("median_barrier", "barriers", segments, 0.42, 0.78, z_fn=bar_z_seg, z_at_station=deck_top_z):
-                _emit_seg_box(objs, box_obj, "barriers")
+            for box_obj in _seg_boxes("median_barrier", "barriers", segments, 0.54, 0.85, z_fn=bar_z_seg, z_at_station=deck_top_z):
+                rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+                pitch = rot3[1] if rot3 else 0.0
+                objs.append(
+                    build_nj_barrier_segment(
+                        box_obj["name"],
+                        tuple(box_obj["center"]),
+                        float(box_obj["size"][0]),
+                        bearing_deg=float(box_obj.get("rotation_z_deg", 0.0)),
+                        pitch_deg=pitch,
+                        is_median=True,
+                    )
+                )
 
     # Tier 2 Superstructure per archetype
     if spec.archetype == "bridge_box_girder":
         box_w = max(4.2, deck_w * 0.56)
-        # Hollow single-cell box girder represented by soffit slab + twin inclined/vertical webs + inner void diaphragms + PT ducts
-        for box_obj in _seg_boxes("box_soffit", "concrete", segments, box_w * 0.78, 0.28, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.14, z_at_station=deck_top_z):
+        # Parabolically haunched trapezoidal hollow box girder: soffit slab + sloped trapezoidal webs w/ internal 45-deg fillets + rebar + twin PT ducts
+        for si, box_obj in enumerate(_seg_boxes("box_soffit", "concrete", segments, box_w * 0.64, 0.30, z_fn=lambda seg: super_base_z(seg["station_m"]) + 0.15, z_at_station=lambda st: super_base_z(st) + 0.15)):
             _emit_seg_box(objs, box_obj, "concrete")
-        for web_i, sign in enumerate((-1.0, 1.0)):
-            for box_obj in _off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.42, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
-                _emit_seg_box(objs, box_obj, "concrete")
             if spec.layers.include_rebar_detail:
-                # Parabolic / continuous post-tensioning duct along web
+                rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+                objs.append(build_rebar_mat(f"box_soffit_rebar_{si+1}", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=rot3, cover_m=0.04, max_bars_per_dir=6))
+        for web_i, sign in enumerate((-1.0, 1.0)):
+            for wi, box_obj in enumerate(_off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.42, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d_at(seg["station_m"]) / 2, z_at_station=deck_top_z)):
+                seg_st = segments[wi]["station_m"] if wi < len(segments) else 0.0
+                local_gd = girder_d_at(seg_st)
+                rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
+                pitch = rot3[1] if rot3 else 0.0
+                objs.append(
+                    build_trapezoidal_box_web_segment(
+                        box_obj["name"],
+                        tuple(box_obj["center"]),
+                        float(box_obj["size"][0]),
+                        local_gd,
+                        bearing_deg=float(box_obj.get("rotation_z_deg", 0.0)),
+                        pitch_deg=pitch,
+                        side_sign=sign,
+                    )
+                )
+                if spec.layers.include_rebar_detail:
+                    # Tilt web rebar cage by exact trapezoidal web batter angle so bars run strictly parallel inside concrete cover
+                    batter = min(0.52, local_gd * 0.22)
+                    web_roll = round(-sign * math.degrees(math.atan2(2.0 * batter, max(0.5, local_gd))), 2)
+                    web_rot3 = (web_roll, pitch, float(box_obj.get("rotation_z_deg", 0.0)))
+                    objs.append(build_batched_rebar_cage(f"box_web_{web_i+1}_rebar_{wi+1}", tuple(box_obj["center"]), (float(box_obj["size"][0]), 0.40, max(0.45, local_gd - 0.34)), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=web_rot3, cover_m=0.045, bar_radius_m=0.014))
+            if spec.layers.include_rebar_detail:
+                # Twin-tier parabolic draped post-tensioning tendon ducts centered strictly inside the sloped trapezoidal web
+                span_l = max(12.0, float(dims.span_length_m or 32.0))
+                def _pt_drape_z(st_val: float, tier_off: float = 0.0) -> float:
+                    phase = (st_val % span_l) / span_l
+                    parabola = 4.0 * phase * (1.0 - phase)  # 0 at piers, 1 at mid-span
+                    gd_v = girder_d_at(st_val)
+                    return super_base_z(st_val) + gd_v * (0.72 - 0.44 * parabola) + tier_off
+
+                def _pt_web_off(st_val: float, z_pt: float) -> float:
+                    gd_v = max(0.5, girder_d_at(st_val))
+                    bat = min(0.52, gd_v * 0.22)
+                    z_mid = super_base_z(st_val) + gd_v * 0.5
+                    frac = max(-1.0, min(1.0, (z_pt - z_mid) / (gd_v * 0.5)))
+                    return sign * (box_w * 0.36 + bat * frac)
+
                 for si, seg in enumerate(segments):
                     st_a = seg.get("start_station_m", seg["station_m"] - seg["length_m"] / 2)
                     st_b = seg.get("end_station_m", seg["station_m"] + seg["length_m"] / 2)
                     ax, ay, ab = sample_station(points, st_a)
                     bx, by, bb = sample_station(points, st_b)
-                    oa_x, oa_y = _off_pt(ax, ay, ab, sign * (box_w * 0.36))
-                    ob_x, ob_y = _off_pt(bx, by, bb, sign * (box_w * 0.36))
-                    objs.append(prim_cylinder(f"pt_duct_{web_i+1}_seg{si+1}", "pt_ducts", (oa_x, oa_y, super_base_z(st_a) + 0.35), (ob_x, ob_y, super_base_z(st_b) + 0.35), 0.09, quantity_included=False))
+                    zu_a, zu_b = _pt_drape_z(st_a, 0.09), _pt_drape_z(st_b, 0.09)
+                    zl_a, zl_b = _pt_drape_z(st_a, -0.09), _pt_drape_z(st_b, -0.09)
+                    oua_x, oua_y = _off_pt(ax, ay, ab, _pt_web_off(st_a, zu_a))
+                    oub_x, oub_y = _off_pt(bx, by, bb, _pt_web_off(st_b, zu_b))
+                    ola_x, ola_y = _off_pt(ax, ay, ab, _pt_web_off(st_a, zl_a))
+                    olb_x, olb_y = _off_pt(bx, by, bb, _pt_web_off(st_b, zl_b))
+                    objs.append(prim_cylinder(f"pt_duct_{web_i+1}_upper_seg{si+1}", "pt_ducts", (oua_x, oua_y, zu_a), (oub_x, oub_y, zu_b), 0.075, quantity_included=False))
+                    objs.append(prim_cylinder(f"pt_duct_{web_i+1}_lower_seg{si+1}", "pt_ducts", (ola_x, ola_y, zl_a), (olb_x, olb_y, zl_b), 0.075, quantity_included=False))
+                # Post-tensioning anchorage blocks, steel bearing plates, trumpet cones & bursting spirals at both ends
+                for end_tag, st_end, dir_x in (("start", 0.0, 1.0), ("end", length_m, -1.0)):
+                    ex, ey, eb = sample_station(points, st_end)
+                    oex, oey = _off_pt(ex, ey, eb, sign * (box_w * 0.36))
+                    objs.extend(
+                        build_pt_anchorage_assembly(
+                            f"pt_anchor_w{web_i+1}_{end_tag}",
+                            (oex, oey, _pt_drape_z(st_end, 0.01)),
+                            dir_x,
+                            rotation_z_deg=eb,
+                            include_rebar=True,
+                        )
+                    )
+        # Mid-span internal hollow-box transverse diaphragms
+        for si in range(len(stations) - 1):
+            mid_st = 0.5 * (stations[si] + stations[si + 1])
+            mx, my, mb = sample_station(points, mid_st)
+            objs.append(prim_box(f"box_mid_diaphragm_{si+1}", "diaphragms", (mx, my, super_base_z(mid_st) + girder_d * 0.5), (0.34, box_w * 0.68, girder_d * 0.78), rotation_z_deg=mb))
     elif spec.archetype == "bridge_truss":
         truss_offsets = [-(deck_w * 0.44), deck_w * 0.44]
         for ti, off in enumerate(truss_offsets):
@@ -277,17 +420,30 @@ def _compile_bridge_like(
         for py_i, pst in enumerate(pylon_sts):
             px, py, pb = sample_station(points, pst)
             gz = _ground_z(elevation_profile, pst)
-            pylon_top = deck_top_z(pst) + max(18.0, length_m * 0.16)
+            dz_deck = deck_top_z(pst)
+            pylon_top = dz_deck + max(20.0, length_m * 0.18)
             for s_i, side in enumerate((-1.0, 1.0)):
                 tx, ty = _off_pt(px, py, pb, side * (deck_w / 2 + 0.5))
-                objs.append(prim_box(f"pylon_leg_{py_i+1}_{s_i+1}", "piers", (tx, ty, (gz + pylon_top) / 2), (1.8, 1.5, pylon_top - gz), rotation_z_deg=pb))
-                for k in range(1, 5):
+                objs.append(prim_box(f"pylon_leg_{py_i+1}_{s_i+1}", "piers", (tx, ty, (gz + pylon_top) / 2), (1.9, 1.55, pylon_top - gz), rotation_z_deg=pb))
+                if spec.layers.include_rebar_detail:
+                    objs.append(build_batched_rebar_cage(f"pylon_leg_rebar_{py_i+1}_{s_i+1}", (tx, ty, (gz + pylon_top) / 2), (1.9, 1.55, pylon_top - gz), rotation_z_deg=pb, cover_m=0.055, include_l_hooks=True, bar_dia_mm=28, stirrup_dia_mm=12))
+                    objs.append(prim_box(f"pylon_anchor_box_{py_i+1}_{s_i+1}", "gusset_plates", (tx, ty, pylon_top - 4.2), (2.05, 1.7, 7.2), rotation_z_deg=pb))
+                for k in range(1, 7):
                     for d_sign in (-1.0, 1.0):
-                        ast = max(4.0, min(length_m - 4.0, pst + d_sign * k * (length_m * 0.075)))
+                        ast = max(4.0, min(length_m - 4.0, pst + d_sign * k * (length_m * 0.058)))
                         ax, ay, ab = sample_station(points, ast)
                         anchor_x, anchor_y = _off_pt(ax, ay, ab, side * (deck_w / 2 - 0.3))
-                        objs.append(prim_cylinder(f"stay_cable_{py_i+1}_{s_i+1}_{k}_{int(d_sign>0)}", "cables", (tx, ty, pylon_top - k * 1.4), (anchor_x, anchor_y, deck_top_z(ast)), 0.075))
-            objs.append(prim_box(f"pylon_crossbeam_{py_i+1}", "pier_caps", (px, py, pylon_top - 2.0), (1.4, deck_w + 1.4, 1.4), rotation_z_deg=pb))
+                        objs.append(prim_cylinder(f"stay_cable_{py_i+1}_{s_i+1}_{k}_{int(d_sign>0)}", "cables", (tx, ty, pylon_top - k * 1.25), (anchor_x, anchor_y, deck_top_z(ast)), 0.075))
+            # Upper + mid-height H-frame portal struts
+            objs.append(prim_box(f"pylon_crossbeam_top_{py_i+1}", "pier_caps", (px, py, pylon_top - 1.8), (1.5, deck_w + 1.5, 1.5), rotation_z_deg=pb))
+            objs.append(prim_box(f"pylon_crossbeam_mid_{py_i+1}", "pier_caps", (px, py, dz_deck + (pylon_top - dz_deck) * 0.45), (1.35, deck_w + 1.4, 1.25), rotation_z_deg=pb))
+        if spec.layers.include_rebar_detail:
+            for si, seg in enumerate(segments):
+                st_a = seg.get("start_station_m", seg["station_m"] - seg["length_m"] / 2)
+                st_b = seg.get("end_station_m", seg["station_m"] + seg["length_m"] / 2)
+                ax, ay, _ = sample_station(points, st_a)
+                bx, by, _ = sample_station(points, st_b)
+                objs.append(prim_cylinder(f"cable_deck_pt_{si+1}", "pt_ducts", (ax, ay, super_base_z(st_a) + girder_d * 0.45), (bx, by, super_base_z(st_b) + girder_d * 0.45), 0.085, quantity_included=False))
     elif spec.archetype == "bridge_arch":
         for gi, off in enumerate((-deck_w * 0.35, deck_w * 0.35)):
             for box_obj in _off_boxes(f"tie_girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=off, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
@@ -309,6 +465,15 @@ def _compile_bridge_like(
                 objs.append(prim_cylinder(f"arch_rib_{side_i+1}_{ai+1}", "girders", (ox0, oy0, z0), (ox1, oy1, z1), 0.36))
                 if 0 < ai < arch_steps:
                     objs.append(prim_cylinder(f"arch_hanger_{side_i+1}_{ai}", "cables", (ox0, oy0, z0), (ox0, oy0, deck_top_z(st0)), 0.06))
+        # Overhead lateral wind-bracing struts connecting the twin arch ribs
+        for ai in range(2, arch_steps - 1, 2):
+            t0 = ai / arch_steps
+            st0 = t0 * length_m
+            z0 = deck_top_z(st0) + 4.0 * arch_rise * t0 * (1.0 - t0)
+            x0, y0, b0 = sample_station(points, st0)
+            lx, ly = _off_pt(x0, y0, b0, -deck_w * 0.42)
+            rx, ry = _off_pt(x0, y0, b0, deck_w * 0.42)
+            objs.append(prim_cylinder(f"arch_wind_strut_{ai}", "bracing", (lx, ly, z0), (rx, ry, z0), 0.18))
     else:
         # bridge_i_girder / flyover_viaduct
         usable = max(deck_w - 2.2, 2.0)
@@ -316,6 +481,11 @@ def _compile_bridge_like(
         for gi, gy in enumerate(g_offs):
             for box_obj in _off_boxes(f"girder_{gi+1}", "girders", segments, 0.45, girder_d, offset_m=gy, z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d / 2, z_at_station=deck_top_z):
                 _emit_seg_box(objs, box_obj, "girders")
+        # Mid-span transverse steel cross-frame diaphragms between I-girders
+        for si in range(len(stations) - 1):
+            mid_st = 0.5 * (stations[si] + stations[si + 1])
+            mx, my, mb = sample_station(points, mid_st)
+            objs.append(prim_box(f"mid_cross_frame_{si+1}", "diaphragms", (mx, my, super_base_z(mid_st) + girder_d * 0.5), (0.28, usable, girder_d * 0.72), rotation_z_deg=mb))
 
     # Piers, abutments, wingwalls, bearings, diaphragms, foundations, rebar cages, drainage, expansion joints, lighting
     for idx, st in enumerate(stations):
@@ -330,28 +500,69 @@ def _compile_bridge_like(
             ab_top = deck_top_z(st)
             ab_z = ab_top - ab_h / 2
             objs.append(prim_box(f"abutment_{idx+1}", "abutments", (px, py, ab_z), (2.2, deck_w + 0.6, ab_h), rotation_z_deg=bearing))
-            objs.append(prim_box(f"expansion_joint_{idx+1}", "expansion_joints", (px, py, ab_top), (0.35, deck_w, 0.12), rotation_z_deg=bearing, quantity_included=False))
+            if spec.layers.include_rebar_detail:
+                objs.append(build_rebar_mat(f"abutment_rebar_{idx+1}", (px, py, ab_z), (2.2, deck_w + 0.6, ab_h), rotation_z_deg=bearing, cover_m=0.05, max_bars_per_dir=8))
+            objs.extend(build_modular_expansion_joint(f"expansion_joint_{idx+1}", (px, py, ab_top), deck_w, rotation_z_deg=bearing))
+            outward_x = -1.0 if idx == 0 else 1.0
+            objs.extend(
+                build_approach_slab_and_embankment(
+                    f"approach_{idx+1}",
+                    (px, py),
+                    ab_top,
+                    gz,
+                    deck_w,
+                    outward_x,
+                    rotation_z_deg=bearing,
+                    include_rebar=spec.layers.include_rebar_detail,
+                )
+            )
             for s_tag, sign in (("left", 1.0), ("right", -1.0)):
                 wx, wy = px + nx * sign * (deck_w / 2 + 0.65), py + ny * sign * (deck_w / 2 + 0.65)
-                wing_poly = [(-1.8, -0.25), (1.8, -0.25), (1.8, 0.35), (-1.4, 0.25)]
-                objs.append(prim_extrusion(f"wingwall_{s_tag}_{idx+1}", "wingwalls", wing_poly, ab_h, center=(wx, wy, ab_z), rotation_z_deg=bearing))
+                # True sloped-top trapezoidal retaining wingwall tapering down toward approach embankment
+                w_dir = -1.0 if idx == 0 else 1.0
+                wing_elev = [
+                    (0.0, -ab_h * 0.5),
+                    (w_dir * 4.4, -ab_h * 0.5),
+                    (w_dir * 4.4, -ab_h * 0.5 + max(0.75, ab_h * 0.28)),
+                    (0.0, ab_h * 0.5),
+                ]
+                if w_dir < 0:
+                    wing_elev = list(reversed(wing_elev))
+                objs.append(prim_extrusion(f"wingwall_{s_tag}_{idx+1}", "wingwalls", wing_elev, 0.55, center=(wx, wy, ab_z), rotation_deg=(90.0, 0.0, bearing), meta={"sloped_wingwall": True}))
+                if spec.layers.include_rebar_detail:
+                    objs.append(build_rebar_mat(f"wingwall_{s_tag}_rebar_{idx+1}", (wx + w_dir * math.cos(rad) * 1.8, wy + w_dir * math.sin(rad) * 1.8, ab_z), (3.4, 0.55, ab_h * 0.72), rotation_z_deg=bearing, cover_m=0.05, max_bars_per_dir=5))
             objs.extend(build_foundation_assembly(f"abut_fd_{idx+1}", spec.foundation_type, (px, py), gz, (4.8, deck_w + 1.2), fd_depth, rotation_z_deg=bearing, pile_diameter_m=dims.pile_diameter_m, piles_per_cap=dims.piles_per_cap, include_rebar=spec.layers.include_rebar_detail))
         elif local_clear >= 1.2:
+            # Exact zero-gap vertical load-path stack:
+            # soffit_z = super_base_z(st) -> bearing_top = soffit_z -> seat_z = soffit_z - bearing_h
+            # -> pedestal rises 0.22m above pier_cap_top -> pier_cap_top = seat_z - 0.22 -> col_top = pier_cap_top - cap_depth_center
+            ped_h = 0.22
+            seat_z = gz + local_clear
+            pier_cap_top_z = seat_z - ped_h
+            cap_depth_c = 1.35 if spec.archetype in ("bridge_box_girder", "bridge_cable_stayed", "bridge_arch") else 0.95
+            cap_depth_t = 0.68 if spec.archetype in ("bridge_box_girder", "bridge_cable_stayed", "bridge_arch") else 0.95
             col_off = max(deck_w * 0.24, 1.8)
-            col_top = gz + local_clear - 0.8
+            col_top = pier_cap_top_z - cap_depth_c
             if col_top - gz > 0.3:
                 for s_tag, sign in (("l", 1.0), ("r", -1.0)):
                     cx, cy = px + nx * sign * col_off, py + ny * sign * col_off
-                    objs.append(prim_cylinder(f"pier_{idx+1}_col_{s_tag}", "piers", (cx, cy, gz), (cx, cy, col_top), 0.78))
-                    if spec.layers.include_rebar_detail and idx in (1, len(stations) // 2):
-                        objs.append(build_batched_rebar_cage(f"pier_{idx+1}_rebar_{s_tag}", (cx, cy, (gz + col_top) / 2), (1.25, 1.25, col_top - gz), rotation_z_deg=bearing))
+                    objs.extend(build_chamfered_pier_column(f"pier_{idx+1}_{s_tag}", (cx, cy), gz, col_top, 0.80, rotation_z_deg=bearing))
+                    if spec.layers.include_rebar_detail:
+                        objs.append(build_circular_column_cage(f"pier_{idx+1}_rebar_{s_tag}", (cx, cy), gz, col_top, 0.78, cover_m=0.05, starter_dowel_m=0.55))
             if spec.archetype in ("bridge_box_girder", "bridge_cable_stayed", "bridge_arch"):
-                cap_w = deck_w * 0.88
-                cap_poly = [(-1.2, -cap_w * 0.44), (0.0, -cap_w * 0.5), (1.2, -cap_w * 0.44), (1.2, cap_w * 0.44), (0.0, cap_w * 0.5), (-1.2, cap_w * 0.44)]
-                objs.append(prim_extrusion(f"pier_cap_{idx+1}", "pier_caps", cap_poly, 0.95, center=(px, py, gz + local_clear - 0.45), rotation_z_deg=bearing))
+                # Hammerhead top_v = 0.42 * cap_depth_c, so center_z = pier_cap_top_z - 0.42 * cap_depth_c places top flush at pier_cap_top_z
+                cap_center_z = pier_cap_top_z - 0.42 * cap_depth_c
+                objs.append(build_sculpted_hammerhead_pier_cap(f"pier_cap_{idx+1}", (px, py, cap_center_z), deck_w * 0.90, thickness_x=2.45, depth_center=cap_depth_c, depth_tip=cap_depth_t, rotation_z_deg=bearing))
             else:
-                objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + local_clear - 0.45), (2.4, deck_w * 0.88, 0.95), rotation_z_deg=bearing))
+                cap_center_z = pier_cap_top_z - cap_depth_c * 0.5
+                objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, cap_center_z), (2.4, deck_w * 0.88, cap_depth_c), rotation_z_deg=bearing))
+            if spec.layers.include_rebar_detail:
+                # Fit pier cap cage strictly inside the upper full-width zone (depth <= cap_depth_t - 0.12) so ZERO bars poke out the tapered soffit
+                rebar_h = max(0.38, cap_depth_t - 0.12)
+                rebar_cz = pier_cap_top_z - 0.06 - rebar_h * 0.5
+                objs.append(build_batched_rebar_cage(f"pier_cap_rebar_{idx+1}", (px, py, rebar_cz), (2.2, deck_w * 0.84, rebar_h), rotation_z_deg=bearing, cover_m=0.045))
             objs.extend(build_foundation_assembly(f"pier_fd_{idx+1}", spec.foundation_type, (px, py), gz, (6.0, max(6.0, deck_w * 0.85)), fd_depth, rotation_z_deg=bearing, pile_diameter_m=dims.pile_diameter_m, piles_per_cap=dims.piles_per_cap, include_rebar=spec.layers.include_rebar_detail))
+            objs.extend(build_scour_riprap_apron(f"pier_scour_{idx+1}", (px, py), gz, (6.0, max(6.0, deck_w * 0.85)), rotation_z_deg=bearing))
             if spec.layers.include_outer_finishes:
                 dx, dy = px + nx * (deck_w * 0.42), py + ny * (deck_w * 0.42)
                 objs.append(prim_cylinder(f"drain_downspout_{idx+1}", "drainage", (dx, dy, gz + 0.2), (dx, dy, deck_top_z(st) - 0.1), 0.11))
@@ -359,12 +570,57 @@ def _compile_bridge_like(
             # Low approach sleeper / embankment tie-in beam
             objs.append(prim_box(f"pier_cap_{idx+1}", "pier_caps", (px, py, gz + max(0.25, local_clear / 2)), (2.0, deck_w * 0.92, 0.75), rotation_z_deg=bearing))
 
-        # Bearings & diaphragm at each elevated support
+        # Bearings, raised bearing pedestals, jacking pads, seismic shear keys & diaphragm at each elevated support
         if local_clear >= 0.4:
-            objs.append(prim_box(f"diaphragm_{idx+1}", "diaphragms", (px, py, super_base_z(st) + girder_d / 2), (0.38, deck_w * 0.78, girder_d * 0.82), rotation_z_deg=bearing))
-            for b_i, b_sign in enumerate((-1.0, 1.0)):
-                bx, by = px + nx * b_sign * (deck_w * 0.26), py + ny * b_sign * (deck_w * 0.26)
-                objs.append(prim_box(f"bearing_{idx+1}_{b_i+1}", "bearings", (bx, by, gz + local_clear + bearing_h / 2), (0.7, 0.7, bearing_h), rotation_z_deg=bearing))
+            local_gd = girder_d_at(st)
+            if spec.archetype == "bridge_box_girder":
+                # Pier diaphragm sits strictly inside the box cell (between soffit top and deck underside)
+                diaph_h = max(0.65, local_gd - 0.36)
+                diaph_cz = super_base_z(st) + 0.30 + diaph_h * 0.5
+                objs.extend(
+                    build_pier_diaphragm_with_manhole(
+                        f"diaphragm_{idx+1}",
+                        (px, py, diaph_cz),
+                        max(4.2, deck_w * 0.56) * 0.64,
+                        diaph_h,
+                        thickness_x=0.62,
+                        rotation_z_deg=bearing,
+                        include_rebar=spec.layers.include_rebar_detail,
+                    )
+                )
+            else:
+                objs.append(prim_box(f"diaphragm_{idx+1}", "diaphragms", (px, py, super_base_z(st) + local_gd / 2), (0.38, deck_w * 0.78, local_gd * 0.82), rotation_z_deg=bearing))
+            objs.extend(
+                build_bearing_pedestal_and_shear_keys(
+                    f"support_{idx+1}",
+                    (px, py, gz + local_clear),
+                    deck_w,
+                    bearing_h,
+                    rotation_z_deg=bearing,
+                    include_rebar=spec.layers.include_rebar_detail,
+                )
+            )
+
+    # Deck curb drainage scuppers every ~15 m + cantilever soffit drip grooves
+    if spec.layers.include_outer_finishes:
+        scupper_count = max(2, min(18, int(length_m // 15) + 1))
+        for sci in range(1, scupper_count):
+            st_sc = sci * (length_m / scupper_count)
+            spx, spy, sb = sample_station(points, st_sc)
+            tz_sc = deck_top_z(st_sc)
+            for s_tag, sign in (("l", 1.0), ("r", -1.0)):
+                ox, oy = _off_pt(spx, spy, sb, sign * (deck_w * 0.5 - 0.62))
+                objs.append(
+                    prim_cylinder(
+                        f"deck_scupper_{s_tag}_{sci}",
+                        "drainage",
+                        (ox, oy, tz_sc - deck_thk - 0.18),
+                        (ox, oy, tz_sc + 0.02),
+                        0.085,
+                        quantity_included=False,
+                        meta={"deck_scupper": True},
+                    )
+                )
 
     if spec.layers.include_lighting and spec.layers.include_outer_finishes:
         pole_count = max(2, min(20, int(length_m // 35) + 1))
@@ -377,8 +633,11 @@ def _compile_bridge_like(
             off = side * (deck_w / 2 - 0.35)
             tz = deck_top_z(st)
             lx, ly = px + nx * off, py + ny * off
-            objs.append(prim_cylinder(f"light_pole_{li+1}", "lighting", (lx, ly, tz + 0.9), (lx, ly, tz + 6.0), 0.1))
-            objs.append(prim_cylinder(f"light_arm_{li+1}", "lighting", (lx, ly, tz + 5.9), (lx - side * nx * 1.1, ly - side * ny * 1.1, tz + 6.15), 0.07))
+            objs.append(prim_box(f"light_baseplate_{li+1}", "base_plates", (lx, ly, tz + 0.96), (0.34, 0.34, 0.05), rotation_z_deg=bearing, quantity_included=False))
+            objs.append(prim_cylinder(f"light_pole_{li+1}", "lighting", (lx, ly, tz + 0.96), (lx, ly, tz + 6.2), 0.095))
+            arm_x, arm_y = lx - side * nx * 1.45, ly - side * ny * 1.45
+            objs.append(prim_cylinder(f"light_arm_{li+1}", "lighting", (lx, ly, tz + 6.0), (arm_x, arm_y, tz + 6.38), 0.06))
+            objs.append(prim_box(f"light_luminaire_{li+1}", "lighting", (arm_x, arm_y, tz + 6.32), (0.28, 0.58, 0.14), rotation_z_deg=bearing, quantity_included=False, meta={"led_luminaire": True}))
 
     return objs, {"pier_count": len(stations), "length_m": round(length_m, 2), "archetype": spec.archetype}
 
@@ -404,14 +663,17 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
     else:
         for i, x in enumerate(xs):
             for j, y in enumerate(ys):
-                is_corner_rebar = spec.layers.include_rebar_detail and i == 0 and j == 0
-                objs.extend(build_foundation_assembly(f"col_fd_{i}_{j}", "stepped_footing", (x, y), 0.0, (2.4, 2.4), dims.foundation_depth_m, include_rebar=is_corner_rebar))
+                objs.extend(build_foundation_assembly(f"col_fd_{i}_{j}", "stepped_footing", (x, y), 0.0, (2.4, 2.4), dims.foundation_depth_m, include_rebar=spec.layers.include_rebar_detail))
 
-    # Perimeter & interior plinth beams at z = -0.25
+    # Perimeter & interior plinth beams at z = -0.22 + internal plinth beam rebar cages
     for y in (ys[0], ys[-1]):
         objs.append(prim_box(f"plinth_x_{round(y,1)}", "plinth_beams", (0.0, y, -0.22), (w, 0.35, 0.45)))
+        if spec.layers.include_rebar_detail:
+            objs.append(build_batched_rebar_cage(f"plinth_x_rebar_{round(y,1)}", (0.0, y, -0.22), (w, 0.35, 0.45), cover_m=0.04, bar_radius_m=0.016))
     for x in (xs[0], xs[-1]):
         objs.append(prim_box(f"plinth_y_{round(x,1)}", "plinth_beams", (x, 0.0, -0.22), (0.35, d, 0.45)))
+        if spec.layers.include_rebar_detail:
+            objs.append(build_batched_rebar_cage(f"plinth_y_rebar_{round(x,1)}", (x, 0.0, -0.22), (0.35, d, 0.45), cover_m=0.04, bar_radius_m=0.016))
 
     col_layer = "steel" if spec.archetype in ("building_steel_frame", "industrial_truss_shed") else "columns"
     beam_layer = "steel" if spec.archetype in ("building_steel_frame", "industrial_truss_shed") else "beams"
@@ -428,8 +690,13 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
         if massing == "l_shape" and not is_shed:
             objs.append(prim_box(f"slab_floor_{f+1}_main", "slabs", (0.0, -d * 0.24, slab_z), (w + 0.4, d * 0.52 + 0.4, slab_thk)))
             objs.append(prim_box(f"slab_floor_{f+1}_wing", "slabs", (-w * 0.24, d * 0.24, slab_z), (w * 0.52 + 0.4, d * 0.52 + 0.4, slab_thk)))
+            if spec.layers.include_rebar_detail:
+                objs.append(build_rebar_mat(f"slab_rebar_f{f+1}_main", (0.0, -d * 0.24, slab_z), (w + 0.4, d * 0.52 + 0.4, slab_thk), cover_m=0.03, max_bars_per_dir=7))
+                objs.append(build_rebar_mat(f"slab_rebar_f{f+1}_wing", (-w * 0.24, d * 0.24, slab_z), (w * 0.52 + 0.4, d * 0.52 + 0.4, slab_thk), cover_m=0.03, max_bars_per_dir=6))
         else:
             objs.append(prim_box(f"slab_floor_{f+1}", "slabs", (0.0, 0.0, slab_z), (fw + 0.4, fd_m + 0.4, slab_thk)))
+            if spec.layers.include_rebar_detail:
+                objs.append(build_rebar_mat(f"slab_rebar_f{f+1}", (0.0, 0.0, slab_z), (fw + 0.4, fd_m + 0.4, slab_thk), cover_m=0.03, max_bars_per_dir=8))
         if not is_shed:
             for i, x in enumerate(xs):
                 for j, y in enumerate(ys):
@@ -440,17 +707,24 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
                     if massing == "courtyard" and bx >= 4 and by >= 4 and 0 < i < bx - 1 and 0 < j < by - 1:
                         continue
                     objs.append(prim_box(f"col_f{f+1}_{i}_{j}", col_layer, (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h)))
-                    if spec.layers.include_rebar_detail and col_layer == "columns" and f == 0 and i == 0 and j in (0, 1):
-                        objs.append(build_batched_rebar_cage(f"col_rebar_f1_{i}_{j}", (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h)))
-            # Frame beams along X & Y
+                    if f > 0:
+                        # Structural column drop-panel / capital at floor soffit
+                        objs.append(prim_box(f"drop_panel_f{f+1}_{i}_{j}", "slabs", (x, y, z0 + floor_h - slab_thk - 0.14), (col_sz * 2.4, col_sz * 2.4, 0.18)))
+                    if spec.layers.include_rebar_detail and col_layer == "columns":
+                        objs.append(build_batched_rebar_cage(f"col_rebar_f{f+1}_{i}_{j}", (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h), cover_m=0.04, bar_radius_m=0.016, include_l_hooks=(f == 0), bar_dia_mm=20, stirrup_dia_mm=10))
+            # Frame beams along X & Y + full beam flexural/stirrup cages
             for j, y in enumerate(ys):
                 if is_tower and abs(y) > fd_m / 2 + 0.2:
                     continue
                 objs.append(prim_box(f"beam_x_f{f+1}_{j}", beam_layer, (0.0, y, z0 + floor_h - 0.35), (fw, 0.32, 0.52)))
+                if spec.layers.include_rebar_detail and beam_layer == "beams":
+                    objs.append(build_batched_rebar_cage(f"beam_x_rebar_f{f+1}_{j}", (0.0, y, z0 + floor_h - 0.35), (fw, 0.32, 0.52), cover_m=0.035, bar_radius_m=0.015))
             for i, x in enumerate(xs):
                 if is_tower and abs(x) > fw / 2 + 0.2:
                     continue
                 objs.append(prim_box(f"beam_y_f{f+1}_{i}", beam_layer, (x, 0.0, z0 + floor_h - 0.35), (0.32, fd_m, 0.52)))
+                if spec.layers.include_rebar_detail and beam_layer == "beams":
+                    objs.append(build_batched_rebar_cage(f"beam_y_rebar_f{f+1}_{i}", (x, 0.0, z0 + floor_h - 0.35), (0.32, fd_m, 0.52), cover_m=0.035, bar_radius_m=0.015))
             # Stair flight per story
             if spec.layers.include_stairs and f < floors:
                 objs.append(prim_box(f"stair_flight_{f+1}", "stairs", (fw * 0.16, -fd_m * 0.12, z0 + floor_h / 2), (4.2, 2.0, floor_h * 0.55), rotation_deg=(0.0, -28.0, 0.0)))
@@ -496,7 +770,9 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             objs.append(prim_box("shear_core_wall_s", "shear_core", (0.0, -core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
             objs.append(prim_box("shear_core_wall_w", "shear_core", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d, total_h + 1.2)))
             if spec.layers.include_rebar_detail:
-                objs.append(build_batched_rebar_cage("shear_core_rebar", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d * 0.9, total_h)))
+                objs.append(build_rebar_mat("shear_core_rebar_n", (0.0, core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
+                objs.append(build_rebar_mat("shear_core_rebar_s", (0.0, -core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
+                objs.append(build_rebar_mat("shear_core_rebar_w", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
         elif spec.archetype == "building_steel_frame":
             objs.append(prim_cylinder("core_brace_1", "bracing", (xs[0], ys[0], 0.2), (xs[1], ys[0], total_h - 0.2), 0.11))
             objs.append(prim_cylinder("core_brace_2", "bracing", (xs[1], ys[0], 0.2), (xs[0], ys[0], total_h - 0.2), 0.11))
@@ -504,10 +780,27 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             if spec.layers.include_glazing:
                 objs.append(prim_box("curtain_glazing_south", "glazing", (0.0, -roof_d / 2 - 0.15, total_h / 2), (roof_w, 0.1, total_h)))
                 objs.append(prim_box("curtain_glazing_north", "glazing", (0.0, roof_d / 2 + 0.15, total_h / 2), (roof_w, 0.1, total_h)))
+            # Horizontal architectural floor spandrel bands along N/S facades
+            for f in range(1, floors + 1):
+                sp_z = f * floor_h - 0.18
+                objs.append(prim_box(f"spandrel_south_f{f}", "cladding", (0.0, -roof_d / 2 - 0.22, sp_z), (roof_w + 0.3, 0.18, 0.42)))
+                objs.append(prim_box(f"spandrel_north_f{f}", "cladding", (0.0, roof_d / 2 + 0.22, sp_z), (roof_w + 0.3, 0.18, 0.42)))
             objs.append(prim_box("cladding_west", "cladding", (-roof_w / 2 - 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
             objs.append(prim_box("cladding_east", "cladding", (roof_w / 2 + 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
+            # Rooftop perimeter parapet walls + mechanical core penthouse
+            parapet_h = 1.1
+            objs.append(prim_box("roof_parapet_s", "roofing", (0.0, -roof_d / 2, total_h + slab_thk + parapet_h / 2), (roof_w + 0.4, 0.24, parapet_h)))
+            objs.append(prim_box("roof_parapet_n", "roofing", (0.0, roof_d / 2, total_h + slab_thk + parapet_h / 2), (roof_w + 0.4, 0.24, parapet_h)))
+            objs.append(prim_box("roof_parapet_w", "roofing", (-roof_w / 2, 0.0, total_h + slab_thk + parapet_h / 2), (0.24, roof_d + 0.4, parapet_h)))
+            objs.append(prim_box("roof_parapet_e", "roofing", (roof_w / 2, 0.0, total_h + slab_thk + parapet_h / 2), (0.24, roof_d + 0.4, parapet_h)))
+            objs.append(prim_box("roof_penthouse", "roofing", (0.0, 0.0, total_h + slab_thk + 1.5), (min(roof_w * 0.32, 6.5), min(roof_d * 0.32, 6.5), 2.8)))
             objs.append(prim_box("entry_ramp", "ramps", (0.0, -d / 2 - 2.4, 0.15), (4.8, 3.6, 0.3)))
             objs.append(prim_box("entry_canopy", "roofing", (0.0, -d / 2 - 1.8, floor_h + 0.15), (6.0, 3.4, 0.18)))
+            # Ground-floor perimeter plinth protection apron + 4 corner rainwater downpipes
+            objs.append(prim_box("plinth_protection_apron", "blinding", (0.0, 0.0, 0.04), (w + 2.2, d + 2.2, 0.08), meta={"plinth_protection_apron": True}))
+            for c_tag, cx_s, cy_s in (("sw", -1.0, -1.0), ("se", 1.0, -1.0), ("nw", -1.0, 1.0), ("ne", 1.0, 1.0)):
+                rx_p, ry_p = cx_s * (roof_w * 0.5 + 0.18), cy_s * (roof_d * 0.5 + 0.18)
+                objs.append(prim_cylinder(f"roof_downpipe_{c_tag}", "drainage", (rx_p, ry_p, 0.1), (rx_p, ry_p, total_h + slab_thk), 0.085, quantity_included=False, meta={"rainwater_downpipe": True}))
 
     rot_deg = float(dims.site_bearing_deg or 0.0)
     if abs(rot_deg) > 0.05:

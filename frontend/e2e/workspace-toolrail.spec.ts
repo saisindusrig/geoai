@@ -144,7 +144,7 @@ test("keeps an unfinished sketch on a declined view switch and closes tools befo
   await expect(exit).toBeVisible();
   await page.getByRole("button", { name: "Graphics quality", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu", { name: "Graphics quality options" })).toBeHidden();
+  await expect(page.getByRole("region", { name: "Graphics quality options" })).toBeHidden();
   await expect(exit).toBeVisible();
   const draw = rail.getByRole("button", { name: "Draw alignment", exact: true });
   await draw.click();

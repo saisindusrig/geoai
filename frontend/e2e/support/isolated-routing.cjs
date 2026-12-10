@@ -17,8 +17,8 @@ function classifyRequest(raw, method, frontendOrigin, isolatedOrigin) {
   // Allow only Next resources, known local public assets and explicit UI routes.
   if (url.pathname.startsWith('/local-api') || /%2f|%5c/i.test(url.pathname)) return { kind: 'block', reason: 'ambiguous proxy path' };
   const publicAsset = /^\/(?:_next\/|__nextjs_font\/|brand\/|images\/|cesium\/|fonts\/|models\/)/.test(path)
-    || /^\/(?:icon\.svg|favicon\.ico|manifest\.webmanifest|brand-social\.(?:png|svg))$/.test(path);
-  const page = /^\/(?:$|login$|dashboard$|settings$|diagnostics$|projects\/\d+\/(?:workspace|analysis|model|report)$)/.test(path);
+    || /^\/(?:favicon\.ico|manifest\.webmanifest|brand-social\.png)$/.test(path);
+  const page = /^\/(?:$|about$|login$|dashboard$|settings$|diagnostics$|projects\/\d+\/(?:workspace|analysis|model|report)$)/.test(path);
   return publicAsset || page ? { kind: 'frontend' } : { kind: 'block', reason: 'unlisted resource' };
 }
 module.exports = { classifyRequest };

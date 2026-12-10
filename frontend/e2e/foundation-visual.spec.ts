@@ -67,7 +67,7 @@ test('alternative changes require exact authorization and explicit Save; bar inp
  await visual.getByRole('button').filter({hasText:'1.20 m square × 0.54 m'}).filter({hasText:'10 × Ø20 / 10 × Ø20'}).click();
  await visual.getByRole('button',{name:'Review selected alternative'}).click();const review=panel.getByRole('region',{name:'Review foundation alternative'});
  await review.getByRole('button',{name:'Preview CAD alternative'}).click();await expect(review).toContainText('PREVIEW_READY_GEOMETRY_ONLY');
- await expect(page.getByRole('button',{name:'Save model',exact:true})).toBeDisabled();await expect(review.getByRole('button',{name:'Apply authorized alternative draft'})).toBeDisabled();
+ await expect(page.locator('#workspace-header-save-slot button')).toBeDisabled();await expect(review.getByRole('button',{name:'Apply authorized alternative draft'})).toBeDisabled();
  await review.getByLabel('Authorize exact alternative geometry').check();
  const authorized=page.waitForResponse(r=>r.url().endsWith('/drawing-cad/authorize')&&r.request().method()==='POST');await review.getByRole('button',{name:'Apply authorized alternative draft'}).click();expect((await authorized).ok()).toBeTruthy();
  await expect(page.getByRole('button',{name:'Save model',exact:true})).toBeEnabled();

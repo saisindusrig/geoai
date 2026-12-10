@@ -44,12 +44,22 @@ function ScopedRevisionsPanel({ editor }: { editor: EditableModelEditor }) {
   };
   const differences=editor.comparison?compareDocuments(editor.comparison.previous,editor.comparison.current):[];
   return <div className="space-y-3 p-3" aria-label="Revision history">
-    <p className="text-[11px] text-muted-foreground">Saved revision comparison · metres / local ENU. Previews and unsaved edits are excluded. Restoring changes only the working draft; a separate Save creates a new revision.</p>
-    <p role="status" className="text-xs">{editor.loading?"Loading revision history…":editor.baseRevision?`Active saved revision v${editor.baseRevision.revision_number} · ID ${editor.baseRevision.id}`:"No active saved revision"}{editor.dirty?" · unsaved draft present":""}</p>
+    <p role="status" className="rounded-lg bg-muted/50 p-2.5 text-xs font-medium">{editor.loading?"Loading revision history…":editor.baseRevision?`Active saved revision v${editor.baseRevision.revision_number} · ID ${editor.baseRevision.id}`:"No active saved revision"}{editor.dirty?" · unsaved draft present":""}</p>
     {error&&<p role="alert" className="text-xs text-amber-200">{error}</p>}
     {editor.saveConflict&&<p className="text-xs text-amber-200">Revision conflict: retain and review your draft before explicitly reloading the latest saved revision.</p>}
-    <div className="grid grid-cols-2 gap-2">{([["Revision A",older,"older"],["Revision B",newer,"newer"]] as const).map(([label,value,key])=><label key={key} className="text-[10px]">{label}<select aria-label={label} disabled={busy||editor.loading} className="mt-1 h-8 w-full border border-border bg-background" value={value} onChange={event=>setChosen(c=>({...c,[key]:Number(event.target.value)}))}>{editor.revisions.map(r=><option key={r.id} value={r.id}>v{r.revision_number} · ID {r.id}</option>)}</select></label>)}</div>
-    <Button size="sm" disabled={busy||editor.loading||editor.saving||!older||!newer||older===newer||!!editor.platformPreview||!!editor.aiPreview||editor.inspectorPending} onClick={()=>void run()}>Compare saved revisions</Button>
+    {editor.revisions.length > 1 ? <section className="space-y-2 border-b border-border pb-3" aria-label="Compare revisions">
+      <h3 className="text-sm font-semibold">Compare versions</h3>
+      <p className="text-xs text-muted-foreground">Choose two saved versions to see what changed in 3D.</p>
+      <div className="grid grid-cols-2 gap-2">{([["Revision A", "From", older, "older"], ["Revision B", "To", newer, "newer"]] as const).map(([label, caption, value, key]) =>
+        <label key={key} className="text-xs font-medium">{label} <span className="font-normal text-muted-foreground">· {caption}</span>
+          <select aria-label={label} disabled={busy || editor.loading} className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2" value={value} onChange={event => setChosen(current => ({ ...current, [key]: Number(event.target.value) }))}>
+            {editor.revisions.map(revision => <option key={revision.id} value={revision.id}>v{revision.revision_number} · ID {revision.id}</option>)}
+          </select>
+        </label>
+      )}</div>
+      {older === newer && <p className="text-xs text-muted-foreground">Choose two different versions to compare.</p>}
+      <Button size="sm" disabled={busy || editor.loading || editor.saving || older === newer || !!editor.platformPreview || !!editor.aiPreview || editor.inspectorPending} onClick={() => void run()}>Compare saved revisions</Button>
+    </section> : editor.revisions.length === 1 && <p className="text-xs text-muted-foreground">Save another revision to compare changes between versions.</p>}
     {editor.comparison&&<>
       <p className="text-xs">{shown?`Saved revision IDs ${shown.older} → ${shown.newer}`:"Saved revision comparison"}</p>
       <div className="flex gap-2">{(["previous","current","overlay"] as const).map(mode=><button key={mode} type="button" aria-pressed={editor.comparison?.mode===mode} className="text-[10px] capitalize text-primary" onClick={()=>editor.setComparison({...editor.comparison!,mode})}>{mode}</button>)}<button type="button" className="ml-auto text-[10px]" onClick={()=>editor.setComparison(null)}>Close compare</button></div>
@@ -57,7 +67,24 @@ function ScopedRevisionsPanel({ editor }: { editor: EditableModelEditor }) {
       {JSON.stringify(editor.comparison.previous.origin)!==JSON.stringify(editor.comparison.current.origin)&&<p className="text-xs">Document origin / placement differs. Component deltas use local coordinates.</p>}
       {differences.filter(x=>x.status!=="UNCHANGED").map(x=><div key={x.id} className="border-b border-white/10 py-2 text-[10px]"><button type="button" disabled={!editor.document?.components.some(c=>c.id===x.id&&c.visible)} onClick={()=>editor.select(x.id)}>{x.name} · {x.status}</button>{x.changes.length>0&&<p>{x.changes.join(" · ")}</p>}{x.position&&<p>Δ East / North / Up: {x.position.map(v=>v.toFixed(3)).join(" / ")} m · Δ rotation: {x.rotation?.map(v=>v.toFixed(2)).join(" / ")}° · Δ scale: {x.scale?.map(v=>v.toFixed(3)).join(" / ")} (unitless)</p>}</div>)}
     </>}
-    {editor.revisions.map(r=><div key={r.id} className="border-l border-white/15 py-2 pl-3"><p className="text-xs">v{r.revision_number} · ID {r.id} · {r.source.replaceAll("_"," ")}{r.id===editor.baseRevision?.id&&" · ACTIVE"}</p><p className="text-[10px] text-muted-foreground">{new Date(r.created_at).toLocaleString()}</p><button type="button" disabled={busy} className="text-[10px] text-primary" onClick={()=>setChosen(c=>({...c,older:r.id}))}>Use v{r.revision_number} as previous</button><button type="button" disabled={busy||pending||editor.loading||editor.saving||editor.saveConflict} className="ml-3 text-[10px] text-muted-foreground" onClick={()=>void run(r.id)}>Restore v{r.revision_number} to draft</button></div>)}
+    {editor.revisions.length > 0 && <section className="space-y-2" aria-label="Saved versions">
+      <h3 className="text-sm font-semibold">Saved versions</h3>
+      {editor.revisions.some(revision => revision.id !== editor.baseRevision?.id) && <p className="text-xs text-muted-foreground">Restoring loads a version into your working draft. A separate Save creates a new revision.</p>}
+      {pending && <p className="text-xs text-muted-foreground">Save or discard pending changes to restore a version.</p>}
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {editor.revisions.map(revision => <li key={revision.id} className="space-y-1.5 px-2.5 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="text-xs">Version {revision.revision_number}</strong>
+            {revision.id === editor.baseRevision?.id && <span className="rounded bg-primary/10 px-1.5 text-[11px] font-medium text-primary">Current</span>}
+          </div>
+          <p className="text-xs text-muted-foreground">{new Date(revision.created_at).toLocaleString()} · <span className="first-letter:uppercase">{revision.source === "ai_generate" ? "AI generated" : revision.source.replaceAll("_", " ")}</span></p>
+          <div className="flex flex-wrap gap-1.5">
+            {editor.revisions.length > 1 && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setChosen(current => ({ ...current, older: revision.id }))}>Use v{revision.revision_number} as previous</Button>}
+            {revision.id !== editor.baseRevision?.id && <Button type="button" size="sm" variant="secondary" disabled={busy || pending || editor.loading || editor.saving || editor.saveConflict} onClick={() => void run(revision.id)}>Restore v{revision.revision_number} to draft</Button>}
+          </div>
+        </li>)}
+      </ul>
+    </section>}
     {!editor.loading&&!editor.revisions.length&&<p className="text-xs">No saved revisions available. Save an accepted draft to begin history.</p>}
   </div>;
 }

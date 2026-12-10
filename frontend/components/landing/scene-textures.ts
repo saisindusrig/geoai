@@ -130,21 +130,19 @@ export function getMaterialTextures(kind: PbrTextureKind): PbrTextureSet | null 
         b = Math.min(254, base + 5);
         rough = Math.max(224, Math.min(250, Math.round(240 - (mid - 0.5) * 12)));
       } else if (kind === "concrete") {
-        const pit = fine > 0.955 ? -0.26 : fine < 0.03 ? -0.15 : 0;
-        const seam = x % 64 === 0 || y % 64 === 0 ? -0.32 : 0;
-        const dx = (x % 64) - 32;
-        const dy = (y % 64) - 32;
-        const dimple = dx * dx + dy * dy < 6 ? -0.26 : 0;
-        h = 0.55 + (fine - 0.5) * 0.18 + (coarse - 0.5) * 0.15 + pit + seam + dimple;
-        const lum = Math.max(115, Math.min(232, Math.round(202 + (h - 0.55) * 125 + rainStreak * 95)));
-        r = g = b = lum;
-        rough = Math.max(204, Math.min(252, Math.round(230 - (h - 0.55) * 40)));
+        const seam = x % 64 === 0 || y % 64 === 0 ? -0.1 : 0;
+        h = 0.54 + (fine - 0.5) * 0.05 + (coarse - 0.5) * 0.04 + seam;
+        const lum = Math.max(222, Math.min(252, Math.round(242 + (h - 0.54) * 55 + rainStreak * 18)));
+        r = Math.max(218, lum - 2);
+        g = lum;
+        b = Math.min(255, lum + 3);
+        rough = Math.max(210, Math.min(248, Math.round(232 - (h - 0.54) * 24)));
       } else if (kind === "asphalt") {
-        const speckle = fine > 0.91 ? 0.25 : fine < 0.14 ? -0.2 : 0;
-        h = 0.5 + (fine - 0.5) * 0.3 + (coarse - 0.5) * 0.14 + speckle;
-        const lum = Math.max(145, Math.min(236, Math.round(198 + (h - 0.5) * 115)));
+        const speckle = fine > 0.92 ? 0.08 : fine < 0.12 ? -0.08 : 0;
+        h = 0.5 + (fine - 0.5) * 0.12 + (coarse - 0.5) * 0.06 + speckle;
+        const lum = Math.max(205, Math.min(244, Math.round(226 + (h - 0.5) * 55)));
         r = g = b = lum;
-        rough = Math.max(205, Math.min(252, Math.round(236 - speckle * 30)));
+        rough = Math.max(215, Math.min(250, Math.round(236 - speckle * 20)));
       } else if (kind === "steel") {
         h = 0.5 + streak * 0.5 + (fine - 0.5) * 0.1;
         const lum = Math.max(188, Math.min(240, Math.round(220 + (h - 0.5) * 65)));
@@ -193,7 +191,7 @@ export function getMaterialTextures(kind: PbrTextureKind): PbrTextureSet | null 
   roughnessMap.needsUpdate = true;
 
   const normalStrength =
-    kind === "ground" ? 0.65 : kind === "concrete" || kind === "asphalt" ? 2.8 : 1.2;
+    kind === "ground" ? 0.45 : kind === "concrete" || kind === "asphalt" ? 0.65 : 0.55;
   const normalMap = buildNormalFromHeight(height, size, normalStrength);
   normalMap.repeat.copy(map.repeat);
   normalMap.needsUpdate = true;

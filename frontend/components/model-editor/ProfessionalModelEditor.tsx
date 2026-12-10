@@ -1,5 +1,6 @@
 "use client";
 import {useWorkspaceAssistant} from "@/hooks/useWorkspaceAssistant";
+import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import EditorSaveStatus from "./EditorSaveStatus";
 import AiEditReview from "./AiEditReview";
 import {useAssistantPositionPreview} from "@/hooks/useAssistantPositionPreview";
@@ -23,9 +24,9 @@ import SoilContactPanel from "@/components/model-editor/SoilContactPanel";
 import FootingTransportPanel from "@/components/model-editor/FootingTransportPanel";
 import CadSoilPanel from "@/components/model-editor/CadSoilPanel";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Bot, Download, History,
+  Activity, Bot, ClipboardList, Download, History,
   Layers3, MousePointer2, Move3D, Redo2, RotateCw, Save,
   Scale3D, Sparkles, Undo2, X, ShieldCheck, TriangleAlert,
 } from "lucide-react";
@@ -62,12 +63,12 @@ import { toast, toastPromise } from "@/lib/toast";
 import { cn, formatCurrency, formatQty } from "@/lib/utils";
 
 const TABS = [
-  { id: "layers", label: "Layers", icon: Layers3 },
-  { id: "properties", label: "Inspect", icon: MousePointer2 },
-  { id: "revisions", label: "History", icon: History },
-  { id: "analysis", label: "Analysis", icon: ShieldCheck },
-  { id: "layout", label: "Review", icon: ShieldCheck },
-  { id: "copilot", label: "Proposals", icon: Bot },
+  { id: "layers", label: "Layers", title: "Layers", hint: "Browse and show model components", icon: Layers3 },
+  { id: "properties", label: "Inspect", title: "Component properties", hint: "Inspect and edit the selected component", icon: MousePointer2 },
+  { id: "revisions", label: "History", title: "Revision history", hint: "Compare or restore saved versions", icon: History },
+  { id: "analysis", label: "Analysis", title: "Engineering analysis", hint: "Set up checks and view saved results", icon: Activity },
+  { id: "layout", label: "Review", title: "Geometry review", hint: "Check geometry and exchange analysis files", icon: ShieldCheck },
+  { id: "copilot", label: "Proposals", title: "Design proposals", hint: "Create or review a proposed model change", icon: ClipboardList },
 ];
 
 function CopilotPanel({ editor }: { editor: EditableModelEditor }) {
@@ -108,9 +109,14 @@ function LayoutIntelligencePanel({ editor }: { editor: EditableModelEditor }) {
   if (!editor.document) return <div className="p-4 text-xs text-muted-foreground">Generate or open a layout to configure project rules.</div>;
   return <div className="space-y-3 p-3">
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    <section className="space-y-2 border border-border p-3" aria-label="Project rule values">
-      <p className="text-xs font-semibold">Project rule values</p>
-      <p className="text-[11px] leading-relaxed text-muted-foreground">Geometry screening only. Loads, stresses, deflection, foundations, connections and code compliance are not analyzed here.</p>
+    <section className="space-y-2.5" aria-label="Check draft geometry">
+      <h3 className="text-sm font-semibold">Check draft geometry</h3>
+      <p className="text-xs text-muted-foreground">Check component sizes, support spacing and recorded slopes. Use Analysis for loads, stresses, and other engineering checks.</p>
+      <Button size="sm" disabled={working} onClick={checkDraft}>{working ? "Checking…" : "Check current draft"}</Button>
+    </section>
+    <details className="workspace-inspector-disclosure" aria-label="Project rule values">
+      <summary>Rule limits</summary>
+      <div className="space-y-2 pb-3">
       {([
         ["min_member_spacing_m", "Support spacing · m", 1],
         ["max_slope_percent", "Maximum supplied slope · %", 12],
@@ -118,18 +124,19 @@ function LayoutIntelligencePanel({ editor }: { editor: EditableModelEditor }) {
       ] as const).map(([key, label, fallback]) => <label key={key} className="block text-[10px] text-muted-foreground">{label}
         <Input type="number" min={0} step={0.1} className="mt-1 h-8" value={editor.document?.structural_layout?.rule_preset?.[key] ?? fallback} onChange={(event) => editor.updateRulePreset(key, event.target.valueAsNumber)} />
       </label>)}
-      <Button size="sm" className="w-full" disabled={working} onClick={checkDraft}>Check current draft</Button>
-      <p className="text-[10px] text-muted-foreground">Preset changes are saved with the next revision. Slope checks use supplied component slope values.</p>
-    </section>
-    <section className={cn("rounded-none border p-3", validation?.passed ? "border-success/40 bg-success/5" : "border-warning/40 bg-warning/5")}>
-      <div className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" /><p className="text-xs font-semibold">Structural rule preset</p></div>
-      <p className="mt-1 text-[11px] text-muted-foreground">{validation ? (validation.passed ? "Implemented spacing, supplied-slope, and dimension checks pass." : `${validation.violations.length} blocking issue${validation.violations.length === 1 ? "" : "s"} found.`) : "Check the current draft to see rule results."}</p>
+        <p className="text-xs text-muted-foreground">Changing limits updates the draft. Save the model to record them in a revision.</p>
+      </div>
+    </details>
+    <section className={cn("rounded-lg border p-2.5", validation?.passed ? "border-success/40 bg-success/5" : validation ? "border-warning/40 bg-warning/5" : "border-border bg-muted/40")}>
+      <div className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" /><p className="text-xs font-semibold">Geometry check results</p></div>
+      <p role="status" className="mt-1 text-xs text-muted-foreground">{validation ? (validation.passed ? "Spacing, recorded slopes and dimensions meet the current limits." : `${validation.violations.length} blocking issue${validation.violations.length === 1 ? "" : "s"} found.`) : "Run a check to see results."}</p>
       {validation?.violations.map((item) => {const key=`${JSON.stringify(editor.document)}:${item.rule}:${item.component_id}`;return <div key={key} className="mt-2 flex gap-2 text-[10px] text-warning"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" /><span><strong>WARNING · {item.message}</strong><br />{item.action}<span className="mt-1 flex gap-3"><button onClick={()=>{editor.select(item.component_id ?? null);window.dispatchEvent(new CustomEvent("geoai:locate-component",{detail:item.component_id}));}}>Locate</button><button onClick={()=>{editor.select(item.component_id ?? null);window.dispatchEvent(new CustomEvent("geoai:inspect-component"));}}>Inspect</button><button onClick={()=>setReviewed(previous=>[...previous,key])} disabled={reviewed.includes(key)}>{reviewed.includes(key)?"Reviewed in session":"Mark reviewed"}</button></span></span></div>;})}
-      <Button className="mt-3 w-full" size="sm" onClick={approve} disabled={working || !editor.baseRevision || editor.dirty || !validation?.passed}><ShieldCheck className="size-3.5" />{working ? "Working…" : "Record geometry review"}</Button>
+      <Button className="mt-3 w-full" size="sm" onClick={approve} disabled={working || !editor.baseRevision || editor.dirty || !validation?.passed}><ShieldCheck className="size-3.5" />Record geometry review</Button>
+      {validation?.passed && editor.dirty && <p className="mt-2 text-xs text-muted-foreground">Save the checked draft before recording the review.</p>}
     </section>
-    <section className="rounded-none border border-border p-3">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Saved layout baseline</p>
-      {editor.alternatives.map((option) => <div key={option.id} className="mt-2 rounded-sm border border-border bg-black/10 p-2">
+    <section className="space-y-2 border-t border-border pt-3">
+      <h3 className="text-sm font-semibold">Export for external analysis</h3>
+      {editor.alternatives.map((option) => <div key={option.id} className="mt-2 rounded-md border border-border bg-muted/40 p-2">
         <p className="text-xs font-medium">{option.name}</p>
         <p className="mt-1 text-[10px] text-muted-foreground">{editor.impact && option.estimated_cost != null ? `Estimated cost: ${formatCurrency(option.estimated_cost, editor.impact.currency)}` : "Cost not evaluated for this concept."}</p>
         <p className="mt-1 text-[10px] text-muted-foreground">Constructability and alternative ranking have not been evaluated.</p>
@@ -137,10 +144,10 @@ function LayoutIntelligencePanel({ editor }: { editor: EditableModelEditor }) {
       <Button className="mt-3 w-full" size="sm" variant="secondary" disabled={!editor.baseRevision || editor.dirty} onClick={() => {
         void editor.exportAnalysisPackage().catch((error) => toast("Analysis export blocked", { variant: "error", description: String(error) }));
       }}><Download className="size-3.5" />Export analysis package</Button>
-      <p className="mt-2 text-[10px] text-muted-foreground">Geometry review only. Engineering approval and design-code checks are disabled; this review cannot approve FEA, connections or foundations.</p>
+      <p className="mt-2 text-[10px] text-muted-foreground">Recording a geometry review documents these checks. Engineering approval requires separate verification.</p>
     </section>
-    <section className="space-y-2 border border-border p-3" aria-label="External analysis review">
-      <p className="text-xs font-semibold">External analysis review</p>
+    <section className="space-y-2 border-t border-border pt-3" aria-label="External analysis review">
+      <h3 className="text-sm font-semibold">Import external findings</h3>
       <label className="block text-[10px] text-muted-foreground">Import analysis result JSON
         <input className="mt-2 block w-full text-xs" type="file" accept=".json,application/json" disabled={!editor.baseRevision || editor.dirty || working} onChange={(event) => {
           const file = event.target.files?.[0];
@@ -163,22 +170,82 @@ function LayoutIntelligencePanel({ editor }: { editor: EditableModelEditor }) {
 }
 
 function ObjectSummary({ editor }: { editor: EditableModelEditor }) {
-  const c = editor.selected;
-  if (!c) return null;
-  const declaration=(c.metadata?.drawing_cad as {input?:{material_name?:string;material_source?:string}}|undefined)?.input;
-  const dims = c.geometry.kind === "box" || c.geometry.kind === "extrusion" ? c.geometry.size.map((v,i)=>(v*c.transform.scale[i]).toFixed(3)).join(" × ")+" m" : c.geometry.kind === "cylinder" || c.geometry.kind === "sweep" ? `Radius ${c.geometry.radius_m} m` : "Source geometry · see drawing";
-  return <section aria-label="Object summary" className="space-y-3 border-b border-border p-4">
-    <div><h3 className="text-base font-semibold">{componentDisplayName(c)}</h3><p className="text-xs capitalize text-muted-foreground">{componentRole(c)} · {c.locked ? "Locked" : "Editable"}{editor.selectedIds.length > 1 && ` · ${editor.selectedIds.length} selected`}</p></div>
-    <dl className="space-y-2 text-xs"><div><dt className="text-muted-foreground">Dimensions · metres</dt><dd>{dims}</dd></div><div><dt className="text-muted-foreground">Position · East / North / Up · m</dt><dd>{c.transform.position.map(v=>v.toFixed(3)).join(" / ")}</dd></div><div><dt className="text-muted-foreground">Orientation · X / Y / Z · degrees</dt><dd>{c.transform.rotation_deg.map(v=>v.toFixed(1)).join(" / ")}</dd></div><div><dt className="text-muted-foreground">Geometry source</dt><dd>{c.metadata?.drawing_cad ? `Reviewed CAD entity ${(c.metadata.drawing_cad as {source_entity_id?:string}).source_entity_id??'not recorded'}` : c.metadata?.parametric_attachment ? 'Parametric assembly · generated attachment' : c.metadata?.sourceObjectId ? `Generated source: ${String(c.metadata.sourceObjectId)}` : 'Saved geometry · source evidence not recorded'}</dd></div><div><dt className="text-muted-foreground">Material verification</dt><dd>Unverified · appearance is not engineering evidence{declaration?.material_name ? ' · declaration supplied, independent validation not established' : ' · engineering properties missing here'}</dd></div><div><dt className="text-muted-foreground">Stable component ID</dt><dd className="break-all">{c.id}</dd></div><div><dt className="text-muted-foreground">Appearance finish · illustrative</dt><dd>{displayMaterial(c).finish}</dd></div><div><dt className="text-muted-foreground">Declared engineering material</dt><dd>{declaration?.material_name || "Not declared in this visual component. Review Analysis inputs."}</dd></div></dl>
-    {declaration?.material_source && <details><summary className="text-xs">Material declaration source</summary><p className="text-xs text-muted-foreground">{declaration.material_source}</p></details>}
-    <p className="text-xs">{editor.dirty ? "Draft · unsaved" : editor.baseRevision ? `Saved v${editor.baseRevision.revision_number}` : "Needs Inputs"} · Engineering Unverified</p>
-    <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={()=>window.dispatchEvent(new Event("geoai:fit-selection"))}>Fit selection</Button><Button size="sm" variant="secondary" disabled={c.locked || !!attachmentOf(c)} onClick={()=>document.querySelector('[aria-label="Component edit form"]')?.scrollIntoView({block:"nearest"})}>Edit</Button><Button size="sm" variant="secondary" onClick={()=>window.dispatchEvent(new Event("geoai:show-analysis"))}>Existing analysis</Button>{['Isolate','Hide','Restore visibility'].map(label=><Button key={label} size="sm" variant="secondary" disabled={!!editor.comparison||!!editor.platformPreview} onClick={()=>window.dispatchEvent(new CustomEvent('geoai:layer-action',{detail:label==='Isolate'?'isolate':label==='Hide'?'hide':'restore'}))}>{label}</Button>)}</div>
-    {!!c.metadata?.references && <details><summary className="text-xs">View connections / references</summary><p className="mt-2 text-xs text-muted-foreground">Assembly links only · connection capacity is not certified.</p><ComponentIdentity component={c} document={editor.document} /></details>}
+  const component = editor.selected;
+  if (!component) return null;
+
+  const { geometry, transform, metadata } = component;
+  const declaration = (metadata?.drawing_cad as { input?: { material_name?: string; material_source?: string } } | undefined)?.input;
+  const dimensions = geometry.kind === "box" || geometry.kind === "extrusion"
+    ? geometry.size.map((value, index) => (value * transform.scale[index]).toFixed(3)).join(" × ") + " m"
+    : geometry.kind === "cylinder" || geometry.kind === "sweep" ? `Radius ${geometry.radius_m} m` : "See the source drawing";
+  const source = metadata?.drawing_cad
+    ? `Reviewed CAD entity ${(metadata.drawing_cad as { source_entity_id?: string }).source_entity_id ?? "with no recorded ID"}`
+    : metadata?.parametric_attachment ? "Generated attachment from an assembly"
+      : metadata?.sourceObjectId ? `Generated source: ${String(metadata.sourceObjectId)}` : "Saved geometry with no recorded source evidence";
+  const visibilityLocked = Boolean(editor.comparison || editor.platformPreview);
+  const attachment = attachmentOf(component);
+  const edit = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const panel = event.currentTarget.closest('[role="tabpanel"]');
+    const assembly = panel?.querySelector<HTMLDetailsElement>("[data-assembly-tools]");
+    const target = attachment ? assembly?.querySelector("summary") : panel?.querySelector<HTMLElement>('[aria-label="Component edit form"]');
+    if (attachment && assembly) assembly.open = true;
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  };
+
+  return <section aria-label="Object summary" className="space-y-3 border-b border-border px-3 py-4">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0">
+        <h3 className="break-words text-base font-semibold">{componentDisplayName(component)}</h3>
+        <p className="text-xs capitalize text-muted-foreground">{componentRole(component)} · {component.locked ? "Locked" : "Editable"}{editor.selectedIds.length > 1 && ` · ${editor.selectedIds.length} selected`}</p>
+      </div>
+      <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground-secondary">
+        {editor.dirty ? "Unsaved draft" : editor.baseRevision ? `Saved v${editor.baseRevision.revision_number}` : "Unsaved model"}
+      </span>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" disabled={component.locked || visibilityLocked || !!editor.aiPreview} onClick={edit}>{attachment ? "Edit assembly" : "Edit component"}</Button>
+      <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new Event("geoai:fit-selection"))}>Fit selection</Button>
+    </div>
+    <dl className="space-y-1.5 rounded-lg bg-muted/50 px-2.5 py-2 text-xs">
+      <div className="flex flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">Dimensions</dt><dd className="tabular-nums">{dimensions}</dd></div>
+      <div className="flex flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">Position (E / N / Up)</dt><dd className="tabular-nums">{transform.position.map(value => value.toFixed(3)).join(" / ")} m</dd></div>
+      <div className="flex flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">Rotation (X / Y / Z)</dt><dd className="tabular-nums">{transform.rotation_deg.map(value => `${value.toFixed(1)}°`).join(" / ")}</dd></div>
+    </dl>
+    <details className="workspace-inspector-disclosure">
+      <summary>Visibility and analysis</summary>
+      <div className="flex flex-wrap gap-2 py-2">
+        {([["Isolate", "isolate"], ["Hide", "hide"], ["Restore visibility", "restore"]] as const).map(([label, action]) =>
+          <Button key={action} size="sm" variant="secondary" disabled={visibilityLocked} onClick={() => window.dispatchEvent(new CustomEvent("geoai:layer-action", { detail: action }))}>{label}</Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new Event("geoai:show-analysis"))}>Open analysis</Button>
+      </div>
+    </details>
+    <details className="workspace-inspector-disclosure">
+      <summary>Source and material evidence</summary>
+      <dl className="space-y-2 py-2 text-xs">
+        <div><dt className="text-muted-foreground">Geometry source</dt><dd>{source}</dd></div>
+        <div><dt className="text-muted-foreground">Component ID</dt><dd className="break-all">{component.id}</dd></div>
+        <div><dt className="text-muted-foreground">Visual finish</dt><dd>{displayMaterial(component).finish}</dd></div>
+        <div><dt className="text-muted-foreground">Declared engineering material</dt><dd>{declaration?.material_name || "No engineering material declared. Open Analysis to review inputs."}</dd></div>
+        {declaration?.material_source && <div><dt className="text-muted-foreground">Material declaration source</dt><dd>{declaration.material_source}</dd></div>}
+      </dl>
+      <p className="pb-2 text-xs text-muted-foreground">Engineering properties are unverified. The visual finish is illustrative.</p>
+      {!!metadata?.references && <details>
+        <summary>Connections and references</summary>
+        <p className="my-2 text-xs text-muted-foreground">These links describe the assembly. Connection capacity requires engineering verification.</p>
+        <ComponentIdentity component={component} document={editor.document} />
+      </details>}
+    </details>
   </section>;
 }
 
 export function ProfessionalModelPanel({ editor, projectId, siteGeometry, showStarter = true, separateAssistant = false, onInspectorOpenChange }: { editor: EditableModelEditor; projectId?: number; siteGeometry?: import("@/lib/types").GeoJSONGeometry | null; showStarter?: boolean; separateAssistant?: boolean; onInspectorOpenChange?: (open: boolean) => void }) {
   const [tab, setTabState] = useState<string | null>(separateAssistant ? null : "layers");
+  const openInspectorTab = useCallback((next: string) => {
+    if (separateAssistant) window.dispatchEvent(new Event("geoai:show-inspector-panel"));
+    setTabState(next);
+  }, [separateAssistant]);
   const [componentPreviewActive, setComponentPreviewActive] = useState(false);
   useWorkspaceAssistant(editor,projectId,componentPreviewActive);
   useEffect(() => {
@@ -198,20 +265,28 @@ export function ProfessionalModelPanel({ editor, projectId, siteGeometry, showSt
   useEffect(() => {
     publishAssistantContext({ project_id: projectId ?? null, revision_id: editor.baseRevision?.id ?? null, selected_ids: editor.selectedIds, dirty: editor.dirty || componentPreviewActive || !!editor.aiPreview || !!editor.platformPreview || !!editor.comparison });
   }, [projectId, editor.baseRevision?.id, editor.selectedIds, editor.dirty, componentPreviewActive, editor.aiPreview, editor.platformPreview, editor.comparison]);
-  useAssistantPositionPreview(editor,projectId,()=>setTabState("properties"));
-  useEffect(()=>{const selected=()=>{setTabState("properties");};window.addEventListener("geoai:selection-inspect",selected);return()=>window.removeEventListener("geoai:selection-inspect",selected);},[]);
+  useAssistantPositionPreview(editor,projectId,()=>openInspectorTab("properties"));
+  useEffect(()=>{const selected=()=>openInspectorTab("properties");window.addEventListener("geoai:selection-inspect",selected);return()=>window.removeEventListener("geoai:selection-inspect",selected);},[openInspectorTab]);
   useEffect(()=>{const inspect=(event:Event)=>{
     const target=(event as CustomEvent<{projectId:number;revisionId:number;componentIds:string[]}>).detail;
     if(target){if(target.projectId!==projectId || target.revisionId!==editor.baseRevision?.id || editor.dirty || !target.componentIds.every(id=>editor.document?.components.some(c=>c.id===id)))return;editor.selectMany(target.componentIds);}
-    setTabState("properties");};window.addEventListener("geoai:inspect-component",inspect);return()=>window.removeEventListener("geoai:inspect-component",inspect);},[editor,projectId]);
+    openInspectorTab("properties");};window.addEventListener("geoai:inspect-component",inspect);return()=>window.removeEventListener("geoai:inspect-component",inspect);},[editor,projectId,openInspectorTab]);
   useEffect(() => { const assistant = () => setTabState(separateAssistant ? null : "copilot"); window.addEventListener("geoai:open-copilot", assistant); return () => window.removeEventListener("geoai:open-copilot", assistant); }, [separateAssistant]);
   useEffect(() => {
-    const layers = () => setTabState("layers"), analysis = () => setTabState("analysis"), review = () => setTabState("layout");
+    const layers = () => openInspectorTab("layers"), analysis = () => openInspectorTab("analysis"), review = () => openInspectorTab("layout");
     window.addEventListener("geoai:show-layers", layers); window.addEventListener("geoai:show-analysis", analysis); window.addEventListener("geoai:show-review", review);
     return () => { window.removeEventListener("geoai:show-layers", layers); window.removeEventListener("geoai:show-analysis", analysis); window.removeEventListener("geoai:show-review", review); };
-  }, []);
+  }, [openInspectorTab]);
   const setTab = (next: string) => {
+    if (separateAssistant && window.matchMedia("(max-width: 1599px)").matches && document.getElementById("site-assistant-panel")) {
+      openInspectorTab(next);
+      return;
+    }
     setTabState(current => separateAssistant && current === next ? null : next);
+  };
+  const closeInspector = () => {
+    setTabState(null);
+    document.getElementById(`inspector-tab-${tab}`)?.focus({ preventScroll: true });
   };
   useEffect(() => { onInspectorOpenChange?.(separateAssistant && tab !== null); }, [tab, separateAssistant, onInspectorOpenChange]);
   useEffect(()=>{
@@ -266,33 +341,44 @@ export function ProfessionalModelPanel({ editor, projectId, siteGeometry, showSt
   useEffect(()=>{
     if(activeTab==="analysis" && pendingNavigation.current)window.dispatchEvent(new CustomEvent("geoai:copilot-inputs",{detail:pendingNavigation.current}));
   },[activeTab]);
-  useEffect(()=>{if(activeTab === "properties")document.getElementById("inspector-panel-properties")?.scrollTo({top:0});},[activeTab,editor.selected?.id]);
+  useLayoutEffect(() => {
+    document.getElementById(`inspector-panel-${activeTab}`)?.scrollTo?.({ top: 0 });
+  }, [activeTab]);
+  useEffect(() => {
+    document.getElementById("inspector-panel-properties")?.scrollTo?.({ top: 0 });
+  }, [editor.selected?.id]);
   useEffect(() => {window.dispatchEvent(new CustomEvent("geoai:analysis-workspace",{detail:{active:activeTab === "analysis" && tab !== null}}));return()=>{window.dispatchEvent(new CustomEvent("geoai:analysis-workspace",{detail:{active:false}}));};},[activeTab,tab]);
   useEffect(() => { if (activeTab === "copilot") window.dispatchEvent(new Event("geoai:assistant-opened")); }, [activeTab]);
   return <div className={separateAssistant ? "workspace-inspector absolute inset-y-0 right-0 z-40 flex w-full bg-background-secondary" : "flex h-full min-h-0 flex-col bg-background-secondary"}>
-    <div className={separateAssistant ? (tab ? (activeTab === "analysis" ? "flex min-w-0 flex-1 min-h-0 flex-col border-l border-border shadow-xl" : "flex min-w-0 flex-1 min-h-0 flex-col border-l border-border shadow-xl") : "hidden") : "contents"}>
-    {!(separateAssistant && activeTab === "layers" && editor.document) && <div className="shrink-0 border-b border-border p-3">
+    <div className={separateAssistant ? cn("workspace-inspector-content min-w-0 flex-1 min-h-0 flex-col", tab ? "flex" : "hidden") : "contents"}>
+    {!(separateAssistant && activeTab === "layers" && editor.document) && <div className={cn("shrink-0", !separateAssistant && "border-b border-border p-3")}>
+      {separateAssistant && <header className="workspace-panel-heading flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{TABS.find(item => item.id === activeTab)?.title}</h2><button type="button" aria-label="Close inspector" className="p-1 text-muted-foreground" onClick={closeInspector}><X className="size-4" /></button></header>}
+      <div className={cn(separateAssistant && "workspace-inspector-status")}>
       {editor.editError && <p role="alert" className="mb-2 text-xs text-destructive">{editor.editError}</p>}
-      {separateAssistant && <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{TABS.find(item => item.id === activeTab)?.label}</h2><button type="button" aria-label="Close inspector" className="p-1 text-muted-foreground" onClick={() => setTabState(null)}><X className="size-4" /></button></div>}
       {!separateAssistant && <Button size="sm" className="mb-2 w-full" disabled={!editor.dirty || editor.saving || !editor.canPersist || !!editor.platformPreview || !!editor.aiPreview || editor.loading || !!editor.loadError || editor.saveConflict || editor.saveUnconfirmed || editor.inspectorPending} onClick={() => { void editor.save().catch(() => undefined); }}>{editor.saving ? "Saving…" : "Save 3D model revision"}</Button>}
       <EditorSaveStatus editor={editor} />
       <ExperimentalCadReview editor={editor} projectId={projectId} />{!separateAssistant && (<div role="tablist" aria-label="Inspector views" className="grid grid-cols-6 gap-1">{TABS.map(({ id, label, icon: Icon }) => <button key={id} role="tab" id={`inspector-tab-${id}`} aria-controls={`inspector-panel-${id}`} aria-selected={activeTab === id} onClick={() => setTab(id)} className={cn("flex min-w-0 flex-col items-center gap-1 border-b-2 border-transparent px-1 py-2 text-[10px] transition", activeTab === id ? "border-primary font-semibold text-primary" : "text-muted-foreground hover:text-foreground")}><Icon className="size-3.5" />{label}</button>)}</div>)}
+      </div>
     </div>}
     <AiEditReview editor={editor} />
-    <div role="tabpanel" id={`inspector-panel-${activeTab}`} aria-labelledby={`inspector-tab-${activeTab}`} className={`min-h-0 flex-1 overflow-y-auto`}><div className={activeTab === "layers" ? "" : "hidden"}>{editor.document ? <SceneLayersPanel editor={editor} onClose={separateAssistant ? () => setTabState(null) : undefined} /> : <EmptyProjectStarter projectId={projectId} active={showStarter && activeTab === "layers"} hasSite={!!siteGeometry}><EditorEmptyState editor={editor} /></EmptyProjectStarter>}</div>{activeTab === "properties" && <><ObjectSummary editor={editor} /><details className="px-3"><summary>Assembly tools and parameters</summary><PlatformAttachmentsPanel editor={editor} /><PlatformParametersPanel editor={editor} /></details></>}<div hidden={activeTab !== "properties"}><PropertiesPanel editor={editor} /></div>{activeTab === "revisions" && <RevisionsPanel key={`${editor.document?.project_id}:${editor.document?.scenario_id}`} editor={editor} />}{activeTab === "analysis" && projectId && <GuidedAnalysisWorkflow key={`${projectId}:${editor.baseRevision?.id}`} editor={editor} projectId={projectId}>{editor.document?.metadata?.foundation_system?<details><summary>Whole-structure evidence and unsupported transfers</summary><StructuralVisualPanel editor={editor} projectId={projectId}/></details>:editor.document?.metadata?.coupled_floor_review?<CoupledFloorPanel editor={editor} projectId={projectId}/>:editor.document?.metadata?.spatial_frame_review?<SpatialVisualPanel editor={editor} projectId={projectId}/>:<StructuralVisualPanel editor={editor} projectId={projectId}/>}{!editor.document?.metadata?.foundation_system&&<details><summary>Analysis overview and input guidance</summary><AnalysisOverview editor={editor} projectId={projectId}/></details>}{(projectId===804||!!editor.document?.metadata?.foundation_system)&&<FoundationSystemPanel editor={editor} projectId={projectId}/>}<SecondaryAnalysisTools lazy foundation={!!editor.document?.metadata?.foundation_system}>{!!editor.baseRevision && !editor.document?.metadata?.drawing_review && <details><summary>Import and review a drawing reference</summary><EngineeringStudyPanel editor={editor} projectId={projectId} track="drawing" /></details>}{!!editor.document?.metadata?.rc_flexure_review&&!editor.document?.metadata?.foundation_system&&<RCFlexurePanel editor={editor} projectId={projectId}/>} {!!editor.document?.metadata?.footing_flexure_review&&<FootingFlexurePanel editor={editor} projectId={projectId}/>} {editor.document?.metadata?.finite_bearing_review?<><RectangularBearingPanel editor={editor} projectId={projectId}/><details><summary>Existing infinite-strip benchmark</summary><BearingCapacityPanel editor={editor} projectId={projectId}/></details></>:!!editor.document?.metadata?.bearing_capacity_review&&<BearingCapacityPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.soil_profile_review&&<SoilProfilePanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.soil_contact_review&&<SoilContactPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.footing_transport_review&&<FootingTransportPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.cad_soil_path_review&&<CadSoilPanel editor={editor} projectId={projectId} />}<p className="mb-3 text-xs text-muted-foreground">Open saved results below to inspect diagrams. Numerical verification covers only the stated model; material grades, connection capacity and design approval require their own evidence.</p><div className="mb-3 flex flex-wrap gap-2">{[["Slab transfer and saved results",!editor.document?.metadata?.cad_slab_path_review],["Frame analysis and saved results",!editor.document?.metadata?.cad_frame_review]].filter(([,available])=>available).map(([label])=><button key={String(label)} className="rounded border border-border px-2 py-1 text-xs text-primary" onClick={event=>{const panel=event.currentTarget.closest('[role="tabpanel"]');for(const detail of panel?.querySelectorAll("details")??[]){if(["Analysis tasks and saved results",label].includes(detail.querySelector("summary")?.textContent??""))detail.open=true;}Array.from(panel?.querySelectorAll("summary")??[]).find(s=>s.textContent===label)?.scrollIntoView({block:"start"});}}>{String(label).replace(" and saved results"," results")}</button>)}</div>{!!editor.document?.metadata?.drawing_review&&<><>{editor.document?.metadata?.cad_frame_review?<>{!!editor.document?.metadata?.cad_slab_path_review&&<SlabTransferPanel editor={editor} projectId={projectId} />}<CadFrameAuditPanel editor={editor} projectId={projectId} /><PhysicalFramePanel editor={editor} projectId={projectId} /><details><summary>Reviewed CAD geometry and source drawing</summary><DrawingCadPanel editor={editor} projectId={projectId} /></details></>:<DrawingCadPanel editor={editor} projectId={projectId} />}</><details className="mt-4"><summary>Original drawing import and engineer corrections</summary><EngineeringStudyPanel editor={editor} projectId={projectId} track="drawing" /></details></>}{!!editor.document?.metadata?.engineering_method_review&&<EngineeringStudyPanel editor={editor} projectId={projectId} track="strength" />}{!!editor.document?.metadata?.real_engineering_input_review&&<ConnectionInputsPanel editor={editor} projectId={projectId} />}<details><summary className="mb-3 cursor-pointer text-sm">Analysis tasks and saved results</summary>{!!editor.document?.metadata?.anchor_contact_3d_review&&<AnchorContact3DPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.anchor_contact_review&&<AnchorContactPanel editor={editor} projectId={projectId} />}<details><summary>Foundation inputs and contact evidence</summary><FoundationInterfacePanel editor={editor} projectId={projectId} /></details>{!editor.document?.metadata?.cad_slab_path_review&&<details><summary>Slab transfer and saved results</summary><SlabTransferPanel editor={editor} projectId={projectId} /></details>}{!editor.document?.metadata?.cad_frame_review&&<details><summary>Frame analysis and saved results</summary><PhysicalFramePanel editor={editor} projectId={projectId} /></details>}</details></SecondaryAnalysisTools></GuidedAnalysisWorkflow>}{activeTab === "layout" && <><details className="p-3 pb-0"><summary>Advanced numerical verification tools</summary>{projectId && <><button className="mb-3 text-primary" onClick={()=>setTab("analysis")}>Open Engineering Analysis</button><ElasticFramePanel editor={editor} projectId={projectId} /><PhysicalColumnAnalysisPanel editor={editor} projectId={projectId} /><div className="mt-3"><OpenSeesBenchmarkPanel editor={editor} projectId={projectId} /></div></>}</details><LayoutIntelligencePanel editor={editor} /></>}{activeTab === "copilot" && (projectId ? <PersistentAssistant key={projectId} editor={editor} projectId={projectId} siteGeometry={siteGeometry} selectedIds={editor.selectedIds} revisionId={editor.baseRevision?.id ?? null} dirty={editor.dirty || editor.inspectorPending || !!editor.platformPreview || !!editor.aiPreview || !!editor.comparison} /> : <CopilotPanel editor={editor} />)}</div>
+    <div role="tabpanel" id={`inspector-panel-${activeTab}`} aria-labelledby={`inspector-tab-${activeTab}`} tabIndex={0} className="min-h-0 flex-1 overflow-y-auto"><div className={activeTab === "layers" ? "" : "hidden"}>{editor.document ? <SceneLayersPanel editor={editor} onClose={separateAssistant ? closeInspector : undefined} /> : <EmptyProjectStarter projectId={projectId} active={showStarter && activeTab === "layers"} hasSite={!!siteGeometry}><EditorEmptyState editor={editor} /></EmptyProjectStarter>}</div>{activeTab === "properties" && <ObjectSummary editor={editor} />}<div hidden={activeTab !== "properties"}><PropertiesPanel editor={editor} /></div>{activeTab === "properties" && <details data-assembly-tools className="workspace-inspector-disclosure mx-3 mb-3"><summary>Assembly tools and parameters</summary><PlatformAttachmentsPanel editor={editor} /><PlatformParametersPanel editor={editor} /></details>}{activeTab === "revisions" && <RevisionsPanel key={`${editor.document?.project_id}:${editor.document?.scenario_id}`} editor={editor} />}{activeTab === "analysis" && projectId && <GuidedAnalysisWorkflow key={`${projectId}:${editor.baseRevision?.id}`} editor={editor} projectId={projectId}>{editor.document?.metadata?.foundation_system?<details><summary>Whole-structure evidence and unsupported transfers</summary><StructuralVisualPanel editor={editor} projectId={projectId}/></details>:editor.document?.metadata?.coupled_floor_review?<CoupledFloorPanel editor={editor} projectId={projectId}/>:editor.document?.metadata?.spatial_frame_review?<SpatialVisualPanel editor={editor} projectId={projectId}/>:<StructuralVisualPanel editor={editor} projectId={projectId}/>}{!editor.document?.metadata?.foundation_system&&<details><summary>Analysis overview and input guidance</summary><AnalysisOverview editor={editor} projectId={projectId}/></details>}{(projectId===804||!!editor.document?.metadata?.foundation_system)&&<FoundationSystemPanel editor={editor} projectId={projectId}/>}<SecondaryAnalysisTools lazy foundation={!!editor.document?.metadata?.foundation_system}>{!!editor.baseRevision && !editor.document?.metadata?.drawing_review && <details><summary>Import and review a drawing reference</summary><EngineeringStudyPanel editor={editor} projectId={projectId} track="drawing" /></details>}{!!editor.document?.metadata?.rc_flexure_review&&!editor.document?.metadata?.foundation_system&&<RCFlexurePanel editor={editor} projectId={projectId}/>} {!!editor.document?.metadata?.footing_flexure_review&&<FootingFlexurePanel editor={editor} projectId={projectId}/>} {editor.document?.metadata?.finite_bearing_review?<><RectangularBearingPanel editor={editor} projectId={projectId}/><details><summary>Existing infinite-strip benchmark</summary><BearingCapacityPanel editor={editor} projectId={projectId}/></details></>:!!editor.document?.metadata?.bearing_capacity_review&&<BearingCapacityPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.soil_profile_review&&<SoilProfilePanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.soil_contact_review&&<SoilContactPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.footing_transport_review&&<FootingTransportPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.cad_soil_path_review&&<CadSoilPanel editor={editor} projectId={projectId} />}<p className="mb-3 text-xs text-muted-foreground">Open saved results below to inspect diagrams. Numerical verification covers only the stated model; material grades, connection capacity and design approval require their own evidence.</p><div className="mb-3 flex flex-wrap gap-2">{[["Slab transfer and saved results",!editor.document?.metadata?.cad_slab_path_review],["Frame analysis and saved results",!editor.document?.metadata?.cad_frame_review]].filter(([,available])=>available).map(([label])=><button key={String(label)} className="rounded border border-border px-2 py-1 text-xs text-primary" onClick={event=>{const panel=event.currentTarget.closest('[role="tabpanel"]');for(const detail of panel?.querySelectorAll("details")??[]){if(["Analysis tasks and saved results",label].includes(detail.querySelector("summary")?.textContent??""))detail.open=true;}Array.from(panel?.querySelectorAll("summary")??[]).find(s=>s.textContent===label)?.scrollIntoView({block:"start"});}}>{String(label).replace(" and saved results"," results")}</button>)}</div>{!!editor.document?.metadata?.drawing_review&&<><>{editor.document?.metadata?.cad_frame_review?<>{!!editor.document?.metadata?.cad_slab_path_review&&<SlabTransferPanel editor={editor} projectId={projectId} />}<CadFrameAuditPanel editor={editor} projectId={projectId} /><PhysicalFramePanel editor={editor} projectId={projectId} /><details><summary>Reviewed CAD geometry and source drawing</summary><DrawingCadPanel editor={editor} projectId={projectId} /></details></>:<DrawingCadPanel editor={editor} projectId={projectId} />}</><details className="mt-4"><summary>Original drawing import and engineer corrections</summary><EngineeringStudyPanel editor={editor} projectId={projectId} track="drawing" /></details></>}{!!editor.document?.metadata?.engineering_method_review&&<EngineeringStudyPanel editor={editor} projectId={projectId} track="strength" />}{!!editor.document?.metadata?.real_engineering_input_review&&<ConnectionInputsPanel editor={editor} projectId={projectId} />}<details><summary className="mb-3 cursor-pointer text-sm">Analysis tasks and saved results</summary>{!!editor.document?.metadata?.anchor_contact_3d_review&&<AnchorContact3DPanel editor={editor} projectId={projectId} />}{!!editor.document?.metadata?.anchor_contact_review&&<AnchorContactPanel editor={editor} projectId={projectId} />}<details><summary>Foundation inputs and contact evidence</summary><FoundationInterfacePanel editor={editor} projectId={projectId} /></details>{!editor.document?.metadata?.cad_slab_path_review&&<details><summary>Slab transfer and saved results</summary><SlabTransferPanel editor={editor} projectId={projectId} /></details>}{!editor.document?.metadata?.cad_frame_review&&<details><summary>Frame analysis and saved results</summary><PhysicalFramePanel editor={editor} projectId={projectId} /></details>}</details></SecondaryAnalysisTools></GuidedAnalysisWorkflow>}{activeTab === "layout" && <><LayoutIntelligencePanel editor={editor} /><details className="workspace-inspector-disclosure mx-3 mb-3"><summary>Advanced numerical verification tools</summary>{projectId && <><button className="mb-3 text-primary" onClick={()=>setTab("analysis")}>Open Engineering Analysis</button><ElasticFramePanel editor={editor} projectId={projectId} /><PhysicalColumnAnalysisPanel editor={editor} projectId={projectId} /><div className="mt-3"><OpenSeesBenchmarkPanel editor={editor} projectId={projectId} /></div></>}</details></>}{activeTab === "copilot" && (projectId ? <PersistentAssistant key={projectId} editor={editor} projectId={projectId} siteGeometry={siteGeometry} selectedIds={editor.selectedIds} revisionId={editor.baseRevision?.id ?? null} dirty={editor.dirty || editor.inspectorPending || !!editor.platformPreview || !!editor.aiPreview || !!editor.comparison} /> : <CopilotPanel editor={editor} />)}</div>
     </div>
-    {separateAssistant && <div role="tablist" aria-label="Inspector views" aria-orientation="vertical" onKeyDown={event => {
+    {separateAssistant && <div className="workspace-right-rail"><div role="tablist" aria-label="Inspector views" aria-orientation="vertical" onKeyDown={event => {
       const items = TABS;
       const index = items.findIndex(item => `inspector-tab-${item.id}` === (event.target as HTMLElement).id);
       if (index < 0 || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
       const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      setTabState(items[next].id);
+      openInspectorTab(items[next].id);
       document.getElementById(`inspector-tab-${items[next].id}`)?.focus();
-    }} className="flex h-full w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border bg-card py-2">
-      {TABS.map(({ id, label, icon: Icon }) => <button type="button" key={id} role="tab" id={`inspector-tab-${id}`} aria-controls={`inspector-panel-${id}`} aria-selected={tab === id} aria-label={label} title={label} onClick={() => setTab(id)} className={cn("flex w-9 shrink-0 flex-col items-center gap-1.5 rounded-lg py-2 text-[10px] transition-colors", tab === id ? "bg-info-muted font-semibold text-primary" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground")}><Icon className="size-4 shrink-0" /><span style={{ writingMode: "vertical-rl" }}>{label}</span></button>)}
-
-    </div>}
+    }} className="flex flex-col items-center gap-1">
+      {TABS.map(({ id, label, hint, icon: Icon }) => <WorkspaceControlHint key={id} label={hint} side="left">
+        <button type="button" role="tab" id={`inspector-tab-${id}`} aria-controls={`inspector-panel-${id}`} aria-selected={tab === id} aria-label={label} tabIndex={tab === id || (!tab && id === "layers") ? 0 : -1} onClick={() => setTab(id)} className="workspace-right-control">
+          <Icon className="size-[17px]" aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      </WorkspaceControlHint>)}
+    </div><div id="workspace-assistant-trigger-slot" className="workspace-assistant-trigger-slot" /></div>}
 
   </div>;
 }

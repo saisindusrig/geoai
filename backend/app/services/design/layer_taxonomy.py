@@ -63,6 +63,7 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "wingwalls": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "concrete", "Flared retaining wingwall", "#9FA9B5", roughness=0.82),
     "bedding": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "earthwork", "Granular sand bedding", "#D2BE8C", roughness=0.96),
     "backfill": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "earthwork", "Compacted trench backfill", "#968264", alpha=140, roughness=0.98),
+    "riprap": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "earthwork", "Stone rip-rap scour apron", "#7D7871", roughness=0.95),
     "foundation": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "concrete", "Foundation concrete", "#8D96A4", roughness=0.85),
     "foundations": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "concrete", "Foundation concrete", "#8D96A4", roughness=0.85),
 
@@ -88,6 +89,7 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "rebar_cages": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "rebar", "Fe500 reinforcement cage", "#C2593F", roughness=0.42, metalness=0.65, quantity_included=False),
     "pt_ducts": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "rebar", "Post-tensioning tendon duct", "#EAB308", roughness=0.35, metalness=0.75, quantity_included=False),
     "gusset_plates": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Steel gusset & bolt plate", "#64748B", roughness=0.32, metalness=0.82),
+    "base_plates": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Anchor bearing & jacking plate", "#475569", roughness=0.3, metalness=0.85, quantity_included=False),
 
     # 4. Decks & Slabs
     "deck": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "concrete", "Structural deck slab", "#B8C0CC", roughness=0.78),
