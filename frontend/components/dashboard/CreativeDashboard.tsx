@@ -529,7 +529,7 @@ export default function CreativeDashboard() {
                           Rename project
                         </button>
                         <Link
-                          href={`/projects/${project.id}/workspace?panel=analysis`}
+                          href={`/projects/${project.id}/estimate`}
                           onClick={() => setActiveMenu(null)}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
                         >
@@ -537,7 +537,7 @@ export default function CreativeDashboard() {
                           View BOQ &amp; Estimate
                         </Link>
                         <Link
-                          href={`/projects/${project.id}/workspace?panel=export`}
+                          href={`/projects/${project.id}/report`}
                           onClick={() => setActiveMenu(null)}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
                         >

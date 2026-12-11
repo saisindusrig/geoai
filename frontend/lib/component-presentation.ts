@@ -50,6 +50,7 @@ const TIER_BY_LAYER: Record<string, EngineeringTier> = {
   backfill: "subsurface_foundation",
   foundation: "subsurface_foundation",
   foundations: "subsurface_foundation",
+  grout_pad: "subsurface_foundation",
   manhole: "subsurface_foundation",
   piers: "primary_structural_core",
   pier_caps: "primary_structural_core",
@@ -70,6 +71,9 @@ const TIER_BY_LAYER: Record<string, EngineeringTier> = {
   rebar_cages: "internal_structural_detail",
   pt_ducts: "internal_structural_detail",
   gusset_plates: "internal_structural_detail",
+  bolts_fasteners: "internal_structural_detail",
+  shear_studs: "internal_structural_detail",
+  base_plates: "internal_structural_detail",
   deck: "decks_slabs",
   slabs: "decks_slabs",
   slab: "decks_slabs",
@@ -108,8 +112,8 @@ export function classifyComponentTier(
   }
   const cat = (typeof categoryOrComponent === "string" ? categoryOrComponent : categoryOrComponent.category).toLowerCase();
   if (TIER_BY_LAYER[cat]) return TIER_BY_LAYER[cat];
-  if (/rebar|pt_duct|gusset/.test(cat)) return "internal_structural_detail";
-  if (/excav|blinding|pile|footing|raft|plinth|abutment|wingwall|found|backfill|bedding|grading/.test(cat)) {
+  if (/rebar|pt_duct|gusset|bolt|fastener|shear_stud|base_plate/.test(cat)) return "internal_structural_detail";
+  if (/excav|blinding|grout_pad|pile|footing|raft|plinth|abutment|wingwall|found|backfill|bedding|grading/.test(cat)) {
     return "subsurface_foundation";
   }
   if (/deck|slab|stair|ramp|cantilever|expansion_joint|balcony/.test(cat)) return "decks_slabs";

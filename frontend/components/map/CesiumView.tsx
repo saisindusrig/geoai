@@ -2,7 +2,9 @@
 import { createPortal } from "react-dom";
 import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
 import {outcome,type WorkspaceCommand} from "@/lib/workspace-assistant";
-import { bindWorkspaceGraphics, terrainLodSettings, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
+import { bindWorkspaceGraphics, resolveEffectiveQuality, terrainLodSettings, type GraphicsQuality, type GraphicsContextState } from "@/lib/workspace-graphics";
+import { detectLocalHardware, type LocalHardwareProfile } from "@/lib/local-hardware";
+import { readUserPreferences, USER_PREFS_UPDATED_EVENT, type UserPreferences } from "@/lib/user-preferences";
 import { createTerrainReliefImageryProvider } from "@/lib/terrain-relief-provider";
 import { sunAnglesFromEnu } from "@/lib/sun-study";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
@@ -184,7 +186,25 @@ export default function CesiumView({
     window.dispatchEvent(new Event("geoai:toggle-focus"));
   }, []);
   const graphicsEditor = Boolean(editor);
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>("auto");
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => readUserPreferences().graphicsQuality);
+  const [hardwareProfile, setHardwareProfile] = useState<LocalHardwareProfile | null>(null);
+  const hardwareRef = useRef<LocalHardwareProfile | null>(null);
+  hardwareRef.current = hardwareProfile;
+  useEffect(() => {
+    let active = true;
+    void detectLocalHardware().then((profile) => {
+      if (active) setHardwareProfile(profile);
+    });
+    const onPrefsUpdated = (event: Event) => {
+      const next = (event as CustomEvent<UserPreferences>).detail;
+      if (next?.graphicsQuality) setGraphicsQuality(next.graphicsQuality);
+    };
+    window.addEventListener(USER_PREFS_UPDATED_EVENT, onPrefsUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(USER_PREFS_UPDATED_EVENT, onPrefsUpdated);
+    };
+  }, []);
   const {
     open: graphicsMenuOpen, dismiss: dismissGraphics, toggle: toggleGraphics,
     panelProps: graphicsPanelProps, triggerProps: graphicsTriggerProps,
@@ -193,7 +213,7 @@ export default function CesiumView({
   qualityRef.current = graphicsQuality;
   const [graphicsContext, setGraphicsContext] = useState<GraphicsContextState>("ready");
   const graphicsRef = useRef<ReturnType<typeof bindWorkspaceGraphics> | null>(null);
-  useEffect(() => { graphicsRef.current?.update(); }, [graphicsQuality]);
+  useEffect(() => { graphicsRef.current?.update(); }, [graphicsQuality, hardwareProfile]);
   // Presentation only: inspect the unchanged model independently of site terrain.
   const [modelView, setModelView] = useState(false);
   useEffect(() => {
@@ -295,6 +315,10 @@ export default function CesiumView({
   const [analysisClip, setAnalysisClip] = useState<AnalysisClip>({ mode: "off", value: 0, size: 50 });
   const [previewClip, setPreviewClip] = useState<AnalysisClip | null>(null);
   const xrayMode = useProjectStore((s) => s.xrayMode);
+  const heatmapMode = useProjectStore((s) => s.heatmapMode);
+  const componentUtilizations = useProjectStore((s) => s.componentUtilizations);
+  const activeClashFocus = useProjectStore((s) => s.activeClashFocus);
+  const federatedComponents = useProjectStore((s) => s.federatedComponents);
   const groundOpacity = useProjectStore((s) => s.groundOpacity);
   const context3dMode = useProjectStore((s) => s.context3dMode);
   const satelliteLayer = useProjectStore((s) => s.satelliteLayer);
@@ -787,11 +811,10 @@ export default function CesiumView({
     } else if (!modelView && typeof C.SunLight === "function") {
       viewer.scene.light = new C.SunLight();
     }
-    viewer.scene.screenSpaceCameraController.enableCollisionDetection = !modelView && !undergroundView;
+    viewer.scene.screenSpaceCameraController.enableCollisionDetection =
+      !modelView && !undergroundView && useProjectStore.getState().groundOpacity >= 1;
     viewer.shadows = modelView || qualityRef.current !== "performance";
     viewer.shadowMap.softShadows = true;
-    setPhotorealisticTilesVisible(photorealisticTilesRef.current, !modelView);
-    if (context3dTilesetRef.current) context3dTilesetRef.current.show = !modelView;
     for (const [key, source] of dataSourcesRef.current) {
       if (["roads", "buildings", "water", "pipeline", "construction", "project", "labels", "spatial-hazards", "boundary", "alignment", "grading", "flood"].includes(key)) {
         source.show = !modelView;
@@ -1102,7 +1125,7 @@ export default function CesiumView({
   // Only scene-relevant editor fields participate; the editor object changes on
   // saving/error/panel updates, which must not interrupt a scene transaction.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, simMode, constructionPhaseIndex, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
+  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function getDs(viewer: any, Cesium: any, key: string) {
@@ -1155,7 +1178,7 @@ export default function CesiumView({
           selectionIndicator: false,
           fullscreenButton: false,
           terrain: createFlatTerrain(Cesium),
-          contextOptions: { webgl: { preserveDrawingBuffer: true } },
+          contextOptions: { webgl: { powerPreference: "high-performance" } },
         });
         viewer.scene.requestRenderMode = graphicsEditor;
         viewer.scene.maximumRenderTimeChange = Infinity;
@@ -1194,7 +1217,7 @@ export default function CesiumView({
           } catch { /* Ignore WebGL capture failures */ }
         };
         window.addEventListener("geoai:capture-viewport", onCaptureViewport);
-        if (graphicsEditor) graphicsRef.current = bindWorkspaceGraphics(viewer, () => qualityRef.current, setGraphicsContext, () => { setLoaded(false); setRuntimeRetry(value => value + 1); });
+        if (graphicsEditor) graphicsRef.current = bindWorkspaceGraphics(viewer, () => qualityRef.current, setGraphicsContext, () => { setLoaded(false); setRuntimeRetry(value => value + 1); }, () => hardwareRef.current);
         setLoaded(true);
       } catch (e) {
         setError(`Cesium failed to load: ${e instanceof Error ? e.message : e}`);
@@ -1337,9 +1360,9 @@ export default function CesiumView({
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || !loaded) return;
+    if (!viewer || !Cesium || !loaded || viewer.isDestroyed()) return;
 
-    const subsurfaceActive = groundOpacity < 0.999;
+    const subsurfaceActive = groundOpacity < 1;
     const transparentOn = undergroundView || subsurfaceActive;
     viewer.scene.globe.depthTestAgainstTerrain = !transparentOn;
     viewer.scene.globe.enableLighting = !transparentOn;
@@ -1355,12 +1378,9 @@ export default function CesiumView({
 
     if (subsurfaceActive) {
       viewer.scene.globe.translucency.enabled = true;
-      viewer.scene.globe.translucency.frontFaceAlphaByDistance = new Cesium.NearFarScalar(
-        150.0,
-        groundOpacity,
-        6000.0,
-        1.0,
-      );
+      // The slider is an opacity value, so it must stay the same at every zoom.
+      viewer.scene.globe.translucency.frontFaceAlphaByDistance = undefined;
+      viewer.scene.globe.translucency.frontFaceAlpha = groundOpacity;
       viewer.scene.globe.translucency.backFaceAlpha = 0.0;
       viewer.scene.globe.undergroundColor = Cesium.Color.fromCssColorString("#0f172a");
     } else if (undergroundView) {
@@ -1370,7 +1390,6 @@ export default function CesiumView({
       viewer.scene.globe.translucency.backFaceAlpha = 0;
     } else {
       resetGlobeTranslucency(viewer);
-      resetImageryAlpha(viewer);
     }
     viewer.scene.requestRender();
   }, [loaded, undergroundView, groundOpacity]);
@@ -1409,6 +1428,7 @@ export default function CesiumView({
             tileset?.destroy?.();
             return;
           }
+          tileset.show = !modelViewRef.current && !viewer.scene.globe.translucency.enabled;
           viewer.scene.primitives.add(tileset);
           context3dTilesetRef.current = tileset;
           window.dispatchEvent(new CustomEvent("geoai:gis-layer-status", { detail: null }));
@@ -1436,6 +1456,7 @@ export default function CesiumView({
             tileset?.destroy?.();
             return;
           }
+          tileset.show = !modelViewRef.current && !viewer.scene.globe.translucency.enabled;
           viewer.scene.primitives.add(tileset);
           context3dTilesetRef.current = tileset;
           window.dispatchEvent(new CustomEvent("geoai:gis-layer-status", { detail: null }));
@@ -2823,8 +2844,9 @@ export default function CesiumView({
     const Cesium = cesiumRef.current;
     if (!viewer || !Cesium || !loaded || viewer.isDestroyed?.()) return;
 
-    const isLow = graphicsQuality === "performance";
-    const isHigh = graphicsQuality === "high";
+    const effectiveQuality = resolveEffectiveQuality(graphicsQuality, hardwareRef.current);
+    const isLow = effectiveQuality === "performance";
+    const isHigh = effectiveQuality === "high";
 
     // 1. Screen-Space Ambient Occlusion (SSAO)
     const ao = viewer.scene.postProcessStages?.ambientOcclusion;
@@ -2847,16 +2869,15 @@ export default function CesiumView({
       viewer.canvas.dataset.ssaoEnabled = String(Boolean(ao.enabled));
     }
 
-    // 2. Real Architectural Sun Shadows
-    if (!isLow) {
-      viewer.shadows = true;
-      viewer.terrainShadows = Cesium.ShadowMode.ENABLED;
+    // Use the project's Sun setting when the environment controls are mounted.
+    const sunShadows = viewer.canvas.dataset.sunShadows;
+    const shadowsEnabled = sunShadows ? sunShadows !== "OFF" : !isLow;
+    viewer.shadows = shadowsEnabled;
+    viewer.terrainShadows = shadowsEnabled ? Cesium.ShadowMode.ENABLED : Cesium.ShadowMode.DISABLED;
+    if (shadowsEnabled) {
       viewer.shadowMap.softShadows = true;
-      viewer.shadowMap.size = isHigh ? 2048 : 1024;
+      viewer.shadowMap.size = (sunShadows ? sunShadows === "HIGH" : isHigh) ? 2048 : 1024;
       viewer.shadowMap.darkness = 0.38;
-    } else {
-      viewer.shadows = false;
-      viewer.terrainShadows = Cesium.ShadowMode.DISABLED;
     }
 
     // 3. Image-Based Lighting (IBL) sky-dome + warm ground-bounce on loaded Models
@@ -2882,17 +2903,17 @@ export default function CesiumView({
     }
 
     // 4. World Map Terrain & Photorealistic 3D Tileset LOD
-    const lod = terrainLodSettings(graphicsQuality);
+    const lod = terrainLodSettings(graphicsQuality, hardwareRef.current);
     if (viewer.scene.globe) {
       const { undergroundView: ug, groundOpacity: go } = useProjectStore.getState();
       viewer.scene.globe.maximumScreenSpaceError = lod.globeMaxScreenSpaceError;
       viewer.scene.globe.tileCacheSize = lod.globeTileCacheSize;
-      viewer.scene.globe.enableLighting = !(ug || go < 0.999);
+      viewer.scene.globe.enableLighting = !(ug || go < 1);
     }
     applyPhotorealisticTilesQuality(photorealisticTilesRef.current, lod.tilesetMaxScreenSpaceError);
 
     viewer.scene.requestRender();
-  }, [loaded, graphicsQuality, ssaoEnabled, realityCapture.enabled]);
+  }, [loaded, graphicsQuality, hardwareProfile, ssaoEnabled, realityCapture.enabled]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -3174,7 +3195,11 @@ export default function CesiumView({
         isCurrent: () => !cancelled,
         onStatus: setBuildingStatus,
       });
-      if (!cancelled) photorealisticTilesRef.current = nextState;
+      if (!cancelled && !viewer.isDestroyed()) {
+        photorealisticTilesRef.current = nextState;
+        setPhotorealisticTilesVisible(nextState, !modelViewRef.current && !viewer.scene.globe.translucency.enabled);
+        viewer.scene.requestRender();
+      }
     })();
 
     return () => {
@@ -3601,6 +3626,15 @@ export default function CesiumView({
     displayElevation,
   ]);
 
+  useEffect(() => {
+    if (!loaded) return;
+    // Opaque context meshes can cover the translucent globe and the piles beneath it.
+    const showContext = !modelView && !undergroundView && groundOpacity >= 1;
+    setPhotorealisticTilesVisible(photorealisticTilesRef.current, photorealisticTilesOn && showContext);
+    if (context3dTilesetRef.current) context3dTilesetRef.current.show = showContext;
+    viewerRef.current?.scene.requestRender();
+  }, [loaded, modelView, undergroundView, groundOpacity, photorealisticTilesOn]);
+
   // Layer visibility toggles without full rebuild (except buildings handled above on rebuild).
   useEffect(() => {
     if (!loaded) return;
@@ -3614,8 +3648,6 @@ export default function CesiumView({
       projectDs.show = scene3dLayers.flyover || scene3dLayers.excavation;
     }
 
-    const showVendor = photorealisticTilesOn;
-    setPhotorealisticTilesVisible(photorealisticTilesRef.current, showVendor);
     viewerRef.current?.scene?.requestRender?.();
 
     const { main, excav } = modelsRef.current;
@@ -3635,7 +3667,7 @@ export default function CesiumView({
         applyDesignMeshVisibilityWhenReady(excav, designMeshCatalog, designMeshVisibility);
       }
     }
-  }, [loaded, scene3dLayers, visibility, layers.projectModel, layers.excavation, layers.tiles3d, useModelLayers, designMeshCatalog, designMeshVisibility, disableVendor3DTiles, photorealisticTilesOn]);
+  }, [loaded, scene3dLayers, visibility, layers.projectModel, layers.excavation, layers.tiles3d, useModelLayers, designMeshCatalog, designMeshVisibility, disableVendor3DTiles]);
 
   // Camera home
   const autoFitDocument = localSandbox || editor || !editableModel ? null : `${editableModel.project_id}:${editableModel.scenario_id}`;

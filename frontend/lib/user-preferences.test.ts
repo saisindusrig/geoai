@@ -19,28 +19,37 @@ describe("user-preferences", () => {
     expect(readUserPreferences()).toEqual(DEFAULT_USER_PREFERENCES);
   });
 
-  it("persists updates to localStorage", () => {
+  it("persists updates to localStorage and migrates legacy low quality", () => {
     const { result } = renderHook(() => useUserPreferences());
     act(() => {
       result.current.updatePreferences({
         units: "imperial",
         currency: "USD",
-        graphicsQuality: "low",
+        graphicsQuality: "performance",
         showMapLabels: false,
+        enableLocalWorkers: false,
       });
     });
 
     expect(result.current.preferences).toMatchObject({
       units: "imperial",
       currency: "USD",
-      graphicsQuality: "low",
+      graphicsQuality: "performance",
       showMapLabels: false,
+      enableLocalWorkers: false,
     });
     expect(readUserPreferences()).toMatchObject({
       units: "imperial",
       currency: "USD",
-      graphicsQuality: "low",
+      graphicsQuality: "performance",
       showMapLabels: false,
+      enableLocalWorkers: false,
     });
+
+    window.localStorage.setItem(
+      "struvocivil:user-prefs:v1",
+      JSON.stringify({ graphicsQuality: "low" }),
+    );
+    expect(readUserPreferences().graphicsQuality).toBe("performance");
   });
 });

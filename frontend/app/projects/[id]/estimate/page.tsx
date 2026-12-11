@@ -3,21 +3,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Box, Download, GitCompare, Layers, Save, Package, Shovel } from "lucide-react";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import ScenarioSelector from "@/components/scenarios/ScenarioSelector";
-import ChartCard from "@/components/project-results/ChartCard";
-import CostRangeCards from "@/components/project-results/CostRangeCards";
 import MetricCard from "@/components/project-results/MetricCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
@@ -31,11 +19,10 @@ import { TableScrollRegion } from "@/components/ui/table-scroll-region";
 import { useProjectData } from "@/hooks/useProjectData";
 import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { api } from "@/lib/api";
-import { CHART } from "@/lib/chart-theme";
 import { toast } from "@/lib/toast";
 import { NumberField } from "@/components/model-editor/NumberField";
 import type { LineItem, QuantityEstimate } from "@/lib/types";
-import { formatCurrency } from "@/lib/utils";
+import { formatBoqAmount, fromMinorUnits, lineMinorUnits, percentMinorUnits } from "@/lib/boq-money";
 
 const PHASES = ["all", "foundation", "structure", "road", "pipeline", "finishing"] as const;
 
@@ -121,74 +108,60 @@ function EstimateContent({projectId}:{projectId:number}) {
     };
   }, [projectId, scenarioId, scopeKey, retryVersion]);
 
-  const filteredItems = useMemo(() => {
-    if (phase === "all") return items;
+  const quantifiedRows = useMemo(() => items.map((item, index) => {
+    const minorUnits = !dirty && Number.isFinite(item.amount) && item.amount >= 0
+      ? lineMinorUnits(item.amount)
+      : lineMinorUnits(item.quantity, item.rate);
+    return { item, index, minorUnits };
+  }), [items, dirty]);
+
+  const filteredRows = useMemo(() => {
+    if (phase === "all") return quantifiedRows;
     const tokens = PHASE_TOKENS[phase];
-    return items.filter((i) => {
-      const hay = `${i.category} ${i.item_name} ${i.item_code}`.toLowerCase();
+    return quantifiedRows.filter(({ item }) => {
+      const hay = `${item.category} ${item.item_name} ${item.item_code}`.toLowerCase();
       return tokens.some((token) => hay.includes(token));
     });
-  }, [items, phase]);
+  }, [quantifiedRows, phase]);
 
-  const categorySubtotals = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of filteredItems) {
-      map.set(item.category, (map.get(item.category) ?? 0) + item.quantity * item.rate);
+  const { categorySubtotals, filteredSubtotal } = useMemo(() => {
+    const subtotals = new Map<string, bigint>();
+    let total = BigInt(0);
+    for (const { item, minorUnits } of filteredRows) {
+      subtotals.set(item.category, (subtotals.get(item.category) ?? BigInt(0)) + minorUnits);
+      total += minorUnits;
     }
-    return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [filteredItems]);
+    return { categorySubtotals: [...subtotals.entries()].sort((a, b) => Number(b[1] - a[1])), filteredSubtotal: total };
+  }, [filteredRows]);
 
-  const footerTotal = useMemo(
-    () => filteredItems.reduce((s, i) => s + i.quantity * i.rate, 0),
-    [filteredItems],
-  );
-
+  const contingencyPercent = estimate?.cost_summary?.contingency_percent ?? 10;
+  const designPercent = estimate?.cost_summary?.design_survey_approval_percent ?? 6;
+  const directCost = quantifiedRows.reduce((total, row) => total + row.minorUnits, BigInt(0));
+  const contingency = percentMinorUnits(directCost, contingencyPercent);
+  const designAllowance = percentMinorUnits(directCost, designPercent);
+  const planningTotal = directCost + contingency + designAllowance;
   const totalSteelKg = (estimate?.steel_kg ?? 0) + (estimate?.rebar_kg ?? 0);
-
-  const tierBreakdown = useMemo(() => {
-    const sums = { foundation: 0, structure: 0, steelRebar: 0, finishes: 0 };
-    for (const item of items) {
-      const amount = item.quantity * item.rate;
-      const cat = item.category.toLowerCase();
-      if (cat === "earthwork" || item.item_code === "CONC-M10-PCC" || item.item_code === "CONC-PILE") {
-        sums.foundation += amount;
-      } else if (cat === "steel" || item.item_code.includes("STEEL")) {
-        sums.steelRebar += amount;
-      } else if (cat === "concrete") {
-        sums.structure += amount;
-      } else {
-        sums.finishes += amount;
-      }
-    }
-    return sums;
-  }, [items]);
-
-  const materialChart = useMemo(() => {
-    if (!estimate) return [];
-    const totalSteel = (estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0);
-    const entries = [
-      { name: "Cement (bags)", label: "Cement", raw: estimate.cement_bags, unit: "bags" },
-      { name: "Steel & Rebar (kg)", label: "Steel & Rebar", raw: totalSteel, unit: "kg" },
-      { name: "Concrete (m³)", label: "Concrete", raw: estimate.concrete_m3, unit: "m³" },
-      { name: "Excavation (m³)", label: "Excavation", raw: estimate.excavation_m3, unit: "m³" },
-    ];
-    const maxLog = Math.max(...entries.map((entry) => Math.log10(Math.max(0, entry.raw) + 1)), 1);
-    return entries.map((entry) => ({
-      ...entry,
-      scaled: entry.raw > 0 ? Math.max(14, Math.round((Math.log10(entry.raw + 1) / maxLog) * 100)) : 0,
-      display: entry.raw.toLocaleString(),
-      tooltipDisplay: `${entry.raw.toLocaleString()} ${entry.unit}`,
-    }));
-  }, [estimate]);
+  const unpricedCount = items.filter((item) => item.quantity > 0 && item.rate === 0).length;
+  const currency = items[0]?.currency?.toUpperCase() || estimate?.cost_summary?.currency || "INR";
+  const mixedCurrency = items.some((item) => (item.currency || "INR").toUpperCase() !== currency);
+  const recordedTotalDiffers = estimate && !dirty &&
+    lineMinorUnits(estimate.total_cost_estimate) !== planningTotal;
 
   const updateItem = (i: number, field: "quantity" | "rate", value: number) => {
-    setItems((prev) =>
-      prev.map((item, idx) => (idx === i ? { ...item, [field]: value, amount: 0 } : item)),
-    );
+    setItems((previous) => previous.map((item, index) => {
+      if (index !== i) return item;
+      const original = estimate?.line_items[i];
+      const rateSource = field !== "rate" ? item.rate_source
+        : value === original?.rate ? original.rate_source : "manual_override";
+      const nextItem = { ...item, [field]: value };
+      if (rateSource === undefined) delete nextItem.rate_source;
+      else nextItem.rate_source = rateSource;
+      return { ...nextItem, amount: fromMinorUnits(lineMinorUnits(nextItem.quantity, nextItem.rate)) };
+    }));
   };
 
   const save = async () => {
-    if (!estimate || savingRef.current || pendingNumbers.size || !dirty) return;
+    if (!estimate || savingRef.current || pendingNumbers.size || mixedCurrency || !dirty) return;
     savingRef.current = true;
     setSaving(true);
     const key = scopeKey;
@@ -209,14 +182,11 @@ function EstimateContent({projectId}:{projectId:number}) {
     const next=new Set(previous);if(pending)next.add(key);else next.delete(key);return next;
   });
 
-  const calc = scenario?.design_output_json?.calculated;
-  const cost = calc?.cost_summary;
-
   if (loading) return <ProjectLoading />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
   return (
-    <ProjectResultShell projectId={projectId} stats={summaryStats}>
+    <ProjectResultShell projectId={projectId} maxWidth="max-w-none" stats={summaryStats}>
       <ResultPageHeader
         title="Material Estimation & BOQ"
         subtitle="Preliminary quantity takeoff and bill of quantities for the selected design scenario."
@@ -225,7 +195,7 @@ function EstimateContent({projectId}:{projectId:number}) {
         actions={
           <>
             {(dirty || pendingNumbers.size > 0) && (
-              <Button size="sm" className="gap-1.5 " onClick={save} disabled={saving || pendingNumbers.size > 0} aria-busy={saving}>
+              <Button size="sm" className="gap-1.5 " onClick={save} disabled={saving || mixedCurrency || pendingNumbers.size > 0} aria-busy={saving}>
                 {saving ? <InlineSpinner /> : <Save className="h-3.5 w-3.5" />}
                 {saving ? "Saving BOQ…" : "Save BOQ"}
               </Button>
@@ -283,86 +253,44 @@ function EstimateContent({projectId}:{projectId:number}) {
 
       {!estimateLoading && estimate && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString()} unit="m³" icon={Layers} />
-            <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString()} unit="bags" icon={Box} />
-            <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString()} unit="kg" icon={Layers} />
-            <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString()} unit="m³" icon={Shovel} />
-            <MetricCard
-              label="Total Cost"
-              value={formatCurrency(estimate.total_cost_estimate, cost?.currency)}
-              highlight
-            />
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Tier cost breakdown">
-            {[
-              ["Subsurface & Foundation", tierBreakdown.foundation],
-              ["Primary Core & Slabs", tierBreakdown.structure],
-              ["Rebar & Structural Steel", tierBreakdown.steelRebar],
-              ["Road, Pipeline & Finishes", tierBreakdown.finishes],
-            ].map(([label, amount]) => (
-              <GlassCard key={String(label)} className="px-3.5 py-2.5">
-                <p className="text-[11px] font-medium text-muted-foreground">{String(label)}</p>
-                <p className="mt-1 font-data text-sm font-semibold text-foreground">
-                  {formatCurrency(Number(amount), cost?.currency)}
-                </p>
-              </GlassCard>
-            ))}
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">
-            <ChartCard
-              title="Material quantities"
-              subtitle="Preliminary takeoff by material (log-scaled bar heights; exact quantities & units shown)"
-            >
-              <ResponsiveContainer width="100%" height={224}>
-                <BarChart data={materialChart} margin={{ top: 24, right: 12, left: 12, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: CHART.tick }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[0, 120]} hide />
-                  <Tooltip
-                    contentStyle={CHART.tooltip}
-                    formatter={(_v, _n, p) => {
-                      const payload = p?.payload as { tooltipDisplay?: string; label?: string } | undefined;
-                      return [payload?.tooltipDisplay ?? "0", payload?.label ?? "Qty"];
-                    }}
-                  />
-                  <Bar dataKey="scaled" fill={CHART.accent} radius={[6, 6, 0, 0]} maxBarSize={52}>
-                    <LabelList dataKey="display" position="top" fontSize={10} fill={CHART.tick} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-
-            {cost ? (
-              <CostRangeCards
-                low={cost.total_low}
-                medium={cost.total_medium}
-                high={cost.total_high}
-                currency={cost.currency}
-              />
+          <section aria-labelledby="planning-cost-heading">
+            <h2 id="planning-cost-heading" className="mb-2 text-sm font-semibold">Planning cost{!mixedCurrency && ` · ${currency}`}</h2>
+            {mixedCurrency ? (
+              <p role="alert" className="text-sm text-warning-text">Rows use multiple currencies. A combined total requires rates in one currency.</p>
             ) : (
-              <GlassCard className="p-6 flex items-center justify-center">
-                <p className="text-sm text-muted-foreground">Cost range appears after design generation.</p>
-              </GlassCard>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <MetricCard label="Direct BOQ subtotal" value={formatBoqAmount(fromMinorUnits(directCost))} />
+                <MetricCard label={`Contingency · ${contingencyPercent}%`} value={formatBoqAmount(fromMinorUnits(contingency))} />
+                <MetricCard label={`Design, survey & approvals · ${designPercent}%`} value={formatBoqAmount(fromMinorUnits(designAllowance))} />
+                <MetricCard label={unpricedCount ? "Partial planning total" : "Planning total"} value={formatBoqAmount(fromMinorUnits(planningTotal))} highlight />
+              </div>
             )}
-          </div>
+            {unpricedCount > 0 && (
+              <p role="status" className="mt-2 text-sm text-warning-text">
+                {unpricedCount} {unpricedCount === 1 ? "item has" : "items have"} a quantity and a zero rate. Review these items before relying on the total.
+              </p>
+            )}
+            {recordedTotalDiffers && !mixedCurrency && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                The saved estimate records {formatBoqAmount(estimate.total_cost_estimate)} {currency}. The breakdown above applies the displayed allowances to its saved line amounts.
+              </p>
+            )}
+          </section>
 
           <GlassCard className="overflow-hidden">
             <div className="border-b border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Bill of quantities</h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Rates are preliminary — replace with project-specific schedule of rates.
+                  Line amount = quantity × unit rate, rounded to two decimals. Enter current project rates in the stated units.
                 </p>
               </div>
             </div>
             <TableScrollRegion label="BOQ line items">
-              <table className="data-table w-full min-w-[880px]">
+              <table className="data-table w-full min-w-[900px]">
                 <thead>
                   <tr>
-                    {["Code", "Item", "Category", "Qty", "Unit", "Rate", "Source", "Amount"].map((h, i) => (
+                    {["Code", "Item", "Category", "Qty", "Unit", "Rate / unit", "Rate source", mixedCurrency ? "Amount" : `Amount (${currency})`].map((h, i) => (
                       <th key={h} className={i >= 3 ? "text-right" : undefined}>
                         {h}
                       </th>
@@ -370,24 +298,27 @@ function EstimateContent({projectId}:{projectId:number}) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.length === 0 ? (
+                  {filteredRows.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-xs text-muted-foreground">
                         No BOQ line items in this phase. Select &ldquo;All Phases&rdquo; to view all items.
                       </td>
                     </tr>
-                  ) : filteredItems.map((item) => {
-                    const idx = items.indexOf(item);
+                  ) : filteredRows.map(({ item, index: idx, minorUnits }) => {
                     return (
                       <tr key={`${estimate.id}:${idx}`}>
                         <td className="font-mono text-xs">{item.item_code}</td>
-                        <td>{item.item_name}</td>
+                        <td>
+                          {item.item_name}
+                          {item.assumption && <p className="mt-0.5 text-xs text-muted-foreground">{item.assumption}</p>}
+                        </td>
                         <td className="text-xs text-muted-foreground">{item.category}</td>
                         <td className="text-right">
                           <NumberField
                             disabled={saving}
                             label={`Quantity · ${item.item_name} (${item.unit})`}
                             hideLabel
+                            preservePrecision
                             min={0}
                             inputClassName="ml-auto w-28 text-right"
                             value={item.quantity}
@@ -399,8 +330,9 @@ function EstimateContent({projectId}:{projectId:number}) {
                         <td className="text-right">
                           <NumberField
                             disabled={saving}
-                            label={`Rate · ${item.item_name} (INR/${item.unit})`}
+                            label={`Rate · ${item.item_name} (${item.currency || currency}/${item.unit})`}
                             hideLabel
+                            preservePrecision
                             min={0}
                             inputClassName="ml-auto w-28 text-right"
                             value={item.rate}
@@ -409,16 +341,21 @@ function EstimateContent({projectId}:{projectId:number}) {
                           />
                         </td>
                         <td className="text-[10px] text-muted-foreground">
-                          {(item as LineItem & { rate_source?: string }).rate_source ?? "Rate library"}
+                          {item.quantity > 0 && item.rate === 0 ? "Zero rate" : ({
+                            rate_library: "Rate library",
+                            planning_default: "Planning default",
+                            manual_override: "Manual override",
+                            unpriced: "Unpriced",
+                          } as Record<string, string>)[item.rate_source ?? ""] ?? item.rate_source ?? "Legacy rate"}
                         </td>
                         <td className="text-right font-medium font-data">
-                          {(item.quantity * item.rate).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                          {formatBoqAmount(fromMinorUnits(minorUnits))}{mixedCurrency && ` ${item.currency || "INR"}`}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
-                <tfoot className="bg-background/95 border-t border-border">
+                {!mixedCurrency && <tfoot className="bg-background/95 border-t border-border">
                   {categorySubtotals.map(([cat, amt]) => (
                     <tr key={cat} className="text-xs text-muted-foreground">
                       <td colSpan={6} className="text-right py-1.5">
@@ -426,23 +363,32 @@ function EstimateContent({projectId}:{projectId:number}) {
                       </td>
                       <td />
                       <td className="text-right font-medium text-foreground-secondary py-1.5">
-                        {amt.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        {formatBoqAmount(fromMinorUnits(amt))}
                       </td>
                     </tr>
                   ))}
                   <tr className="font-semibold text-foreground">
                     <td colSpan={6} className="text-right py-2.5">
-                      Phase total
+                      {phase === "all" ? "Direct BOQ subtotal" : "Filtered subtotal"}
                     </td>
                     <td />
                     <td className="text-right py-2.5 font-data text-primary">
-                      {footerTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      {formatBoqAmount(fromMinorUnits(filteredSubtotal))}
                     </td>
                   </tr>
-                </tfoot>
+                </tfoot>}
               </table>
             </TableScrollRegion>
           </GlassCard>
+          <section aria-labelledby="takeoff-heading">
+            <h2 id="takeoff-heading" className="mb-2 text-sm font-semibold">Recorded model takeoff</h2>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString()} unit="m³" icon={Layers} />
+              <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString()} unit="bags" icon={Box} />
+              <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString()} unit="kg" icon={Layers} />
+              <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString()} unit="m³" icon={Shovel} />
+            </div>
+          </section>
         </>
       )}
     </ProjectResultShell>

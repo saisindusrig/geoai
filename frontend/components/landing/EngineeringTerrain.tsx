@@ -3,6 +3,7 @@
 import {
   BridgeStructure,
   BuildingStructure,
+  damCurveZ,
   DamStructure,
   PipelineStructure,
   RoadStructure,
@@ -17,7 +18,6 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { SCENE, type TerrainPalette, type StructureFinish } from "./scene-theme";
 import { terrainHeight as height, alignmentZ as route, bridgeGrade as deck, roadGrade, roadZ, smooth01 } from "./engineeringSite";
 
-export type PlatformCameraMode = "profile" | "workspace" | "boq";
 
 export type TerrainState = {
   stage: number;
@@ -35,7 +35,8 @@ export type TerrainState = {
   structuralView: boolean;
   layerSpread?: number;
   activeTier?: number | null;
-  platformMode?: PlatformCameraMode | null;
+  assembledTiers?: readonly number[];
+  workspaceOverview?: boolean;
   palette?: TerrainPalette;
   finish?: StructureFinish;
 };
@@ -112,7 +113,7 @@ const SURVEY_TRAVERSE_B: [number, number][] = [
   [-2.4, -3.8],
 ];
 
-function Landscape({ state, pointer }: { state: TerrainState; pointer: React.RefObject<{ x: number; y: number }> }) {
+function Landscape({ state: requestedState, pointer }: { state: TerrainState; pointer: React.RefObject<{ x: number; y: number }> }) {
   const { invalidate, size } = useThree();
 
   const ground = useRef<THREE.Mesh>(null);
@@ -123,6 +124,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
   const bridge = useRef<THREE.Group>(null);
   const pipe = useRef<THREE.Group>(null);
   const dam = useRef<THREE.Group>(null);
+  const reservoir = useRef<THREE.Group>(null);
   const building = useRef<THREE.Group>(null);
   const alignment = useRef<THREE.Mesh>(null);
   const alternatives = useRef<THREE.Group>(null);
@@ -131,6 +133,8 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
   const settleUntil = useRef(0);
   const assemblyProgress = useRef(1);
   const ambientTime = useRef(0);
+  const previousSystem = useRef<number | null>(null);
+  const switchFade = useRef(1);
   const introStart = useRef<number | null>(null);
   const finalStart = useRef<number | null>(null);
   const lookAt = useRef(new THREE.Vector3(-5.0, 2.55, -0.15));
@@ -169,12 +173,17 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       const damBasinMask =
         (1 - smooth01((Math.abs(x + 1.2) - 4.2) / 2.2)) *
         (1 - smooth01((Math.abs(z + 2.4) - 1.8) / 1.8));
-      const damGraded = THREE.MathUtils.lerp(original, Math.min(original, 0.04), damBasinMask);
+      const damBasin = THREE.MathUtils.lerp(original, Math.min(original, 0.04), damBasinMask);
+      // Trim the rock along the crest so the roadway meets both banks without disappearing into them.
+      const crestCutMask =
+        (1 - smooth01((Math.abs(x) - 8.5) / 1.6)) *
+        (1 - smooth01((Math.abs(z - damCurveZ(x)) - 0.72) / 1.15));
+      const crestGrade = THREE.MathUtils.lerp(2.43, 2.67, smooth01((Math.abs(x) - 8.1) / 1.25));
 
       pos.setY(i, original);
       bridgeHeights[i] = THREE.MathUtils.lerp(original, deck(x) - 0.08, blend);
       roadHeights[i] = THREE.MathUtils.lerp(original, roadGrade(x) - 0.14, roadBlend);
-      damHeights[i] = damGraded;
+      damHeights[i] = THREE.MathUtils.lerp(damBasin, Math.min(damBasin, crestGrade), crestCutMask);
     }
     geo.setAttribute("aBridgeY", new THREE.BufferAttribute(bridgeHeights, 1));
     geo.setAttribute("aRoadY", new THREE.BufferAttribute(roadHeights, 1));
@@ -203,7 +212,6 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
 
     const line = ribbon(points("bridge"), 0.014);
     const alt = [ribbon(points("pipe", 2.5), 0.025), ribbon(points("pipe", -2.7), 0.025)];
-
     // Upstream reservoir surface for Dam view
     const shores = [-1, 1].map((direction) =>
       Array.from({ length: 140 }, (_, i) => {
@@ -484,6 +492,8 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       transparent: true,
       side: THREE.DoubleSide,
     });
+    const reservoirMat = waterMat.clone();
+    reservoirMat.depthWrite = false;
 
     return {
       geo,
@@ -496,13 +506,14 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       mat,
       shadowMat,
       waterMat,
+      reservoirMat,
     };
   }, []);
 
   useEffect(() => {
     settleUntil.current = performance.now() + 4200;
     invalidate();
-  }, [state, invalidate]);
+  }, [requestedState, invalidate]);
 
   useEffect(
     () => () => {
@@ -515,12 +526,23 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
   );
 
   useFrame(({ camera, clock }, delta) => {
+    const frameDelta = Math.min(delta, 0.1);
+    const initialFrame = previousSystem.current === null;
+    const currentSystem = previousSystem.current ?? requestedState.system;
+    const changingSystem = requestedState.system !== currentSystem;
+    const needsFade = requestedState.stage === 5 && !requestedState.reduced && changingSystem;
+    const fade = requestedState.reduced ? 1 : needsFade
+      ? Math.max(0, switchFade.current - frameDelta / 0.29)
+      : Math.min(1, switchFade.current + frameDelta / 0.41);
+    switchFade.current = fade;
+    const modelOpacity = smooth01(fade);
+
+    // Fade just the structure and its shadows before changing the viewing angle.
+    const state = needsFade && fade > 0 ? { ...requestedState, system: currentSystem } : requestedState;
+    const fadedSwitch = needsFade && fade === 0;
     if (introStart.current === null) introStart.current = clock.elapsedTime;
     const elapsed = clock.elapsedTime - introStart.current;
     const intro = state.stage === 5 || state.reduced ? 1 : smooth01(Math.min(1, elapsed / 2));
-    const frameDelta = Math.min(delta, 0.1);
-    const camSpeed = state.activeTier !== null || state.platformMode ? 4.8 : 3.2;
-    const ease = state.reduced ? 1 : 1 - Math.exp(-frameDelta * camSpeed);
     if (!state.reduced && !state.paused) ambientTime.current += frameDelta;
     const s = state.stage;
 
@@ -579,12 +601,12 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
     // Iconic 3/4 diagonal architectural hero cameras for all 5 BIM assets:
     // Every pose frames the full height (crest datum below sticky navbar down to excavated 6-pile pit)
     // cleanly on the center-right while keeping the upper-left hero typography unobstructed!
-    const inspectionPoses: Record<number, number[]> = {
-      0: [-11.8, 7.8, 22.6, 36],   // Road: Twin-rib parabolic arch viaduct, 5-layer pavement X-Ray & 6-pile abutment pit
-      1: [-14.2, 9.1, 18.9, 37],   // Bridge: Full twin A/H pylons + EL +142.5m + box-girder cutaway + excavated 6-pile cap
-      2: [-12.8, 7.9, 16.9, 36],   // Pipeline: Full suspension portal towers + EL +126.8m + DN-1800 cutaway + 6-pile pit
-      3: [14.6, 8.6, -16.6, 36],   // Dam: Downstream 3/4 arch-gravity dam, Tainter gates, penstock X-Ray & grout curtain pit
-      4: [-7.9, 8.8, 17.8, 37],    // Building: Full 6-story shear-core frame + EL +156.0m + terraced podium & caisson pit
+    const inspectionPoses: Record<number, [number, number, number]> = {
+      0: [-11.8, 7.8, 22.6],   // Road: Twin-rib parabolic arch viaduct, 5-layer pavement X-Ray & 6-pile abutment pit
+      1: [-14.2, 9.1, 18.9],   // Bridge: Full twin A/H pylons + EL +142.5m + box-girder cutaway + excavated 6-pile cap
+      2: [-12.8, 7.9, 16.9],   // Pipeline: Full suspension portal towers + EL +126.8m + DN-1800 cutaway + 6-pile pit
+      3: [14.6, 8.6, -16.6],   // Dam: Downstream 3/4 arch-gravity dam, Tainter gates, penstock X-Ray & grout curtain pit
+      4: [-7.9, 8.8, 17.8],    // Building: Full 6-story shear-core frame + EL +156.0m + terraced podium & caisson pit
     };
     const inspectionTargets: Record<number, [number, number, number]> = {
       0: [-3.9, 1.45, 5.8],
@@ -594,7 +616,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       4: [0.25, 2.85, 1.1],
     };
 
-    // Dynamic site-datum elevations so all 25 per-tier zoom presets & 15 platform presets hit exact 3D centroids
+    // Site-datum elevations anchor the layer and platform views to the model.
     const rMidX = Math.sin(roadZ(0) * 0.24) * 1.5;
     const rFx = rMidX - 4.78;
     const rFz = roadZ(rFx);
@@ -611,108 +633,71 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
 
     const bldgBaseY = height(3.8, 1.2) + 0.15;
 
-    // Precision per-tier 3D camera zoom targets (5 assets x 5 structural layers = 25 verified 3D centroids)
-    const tierFocusSpecs: Record<
-      number,
-      Record<number, { focus: [number, number, number]; offset: [number, number, number]; fov: number; rightNdc?: number; upNdc?: number }>
-    > = {
+    const tierTargets: Record<number, Record<number, [number, number, number]>> = {
       0: {
-        0: { focus: [rFx, rFy - 0.36, rFz + 0.12], offset: [-4.1, 3.85, 6.1], fov: 30 },                       // Excavated 6-pile arch thrust pit + MSE walls
-        1: { focus: [rMidX - 0.2, roadGrade(rMidX) - 0.45, roadZ(rMidX)], offset: [-6.4, 3.4, 8.8], fov: 33 }, // Twin parabolic arch ribs, spandrels & bearings
-        2: { focus: [rCutX, roadGrade(rCutX) - 0.28, roadZ(rCutX) + 0.24], offset: [-4.0, 2.45, 5.4], fov: 30 }, // X-Ray arch rib/spandrel rebar & PT deck ducts
-        3: { focus: [rMidX - 1.0, roadGrade(rMidX - 1.0), roadZ(rMidX - 1.0)], offset: [-5.8, 3.1, 8.0], fov: 32 }, // Precast I-girders, deck slab, sub-base & asphalt
-        4: { focus: [rMidX + 0.2, roadGrade(rMidX) + 0.35, roadZ(rMidX)], offset: [-7.4, 3.6, 9.8], fov: 34 }, // Guardrails, sign truss gantry & corridor lighting
+        0: [rFx, rFy - 0.36, rFz + 0.12], // Excavated 6-pile arch thrust pit + MSE walls
+        1: [rMidX - 0.2, roadGrade(rMidX) - 0.45, roadZ(rMidX)], // Twin parabolic arch ribs, spandrels & bearings
+        2: [rCutX, roadGrade(rCutX) - 0.28, roadZ(rCutX) + 0.24], // X-Ray arch rib/spandrel rebar & PT deck ducts
+        3: [rMidX - 1.0, roadGrade(rMidX - 1.0), roadZ(rMidX - 1.0)], // Precast I-girders, deck slab, sub-base & asphalt
+        4: [rMidX + 0.2, roadGrade(rMidX) + 0.35, roadZ(rMidX)], // Guardrails, sign truss gantry & corridor lighting
       },
       1: {
-        0: { focus: [-4.2, bNearY - 0.35, bNearZ + 0.16], offset: [-4.2, 3.95, 6.2], fov: 30 },                // Excavated 6-pile cofferdam, walers, dowels & spirals
-        1: { focus: [0.1, deck(0.1) + 1.05, 0.0], offset: [-11.8, 5.1, 17.6], fov: 36, rightNdc: 0.35, upNdc: 0.01 }, // Twin A/H pylons, pot bearings, inspection traveler & hammerhead piers
-        2: { focus: [-5.45, deck(-5.45) - 0.22, route(-5.45) + 0.22], offset: [-4.2, 2.25, 5.8], fov: 31 },    // Hollow twin-cell diaphragms, 6 PT ducts & rebar cage
-        3: { focus: [-3.2, deck(-3.2), route(-3.2)], offset: [-6.2, 3.1, 8.6], fov: 33 },                      // Box-girder deck, median barrier, joints & asphalt
-        4: { focus: [-1.6, deck(-1.6) + 1.45, route(-1.6)], offset: [-8.8, 3.8, 12.6], fov: 35 },              // 64 stay cables, damper sleeves, saddles & luminaires
+        0: [-4.2, bNearY - 0.35, bNearZ + 0.16], // Excavated 6-pile cofferdam, walers, dowels & spirals
+        1: [0.1, deck(0.1) + 1.05, 0.0], // Twin A/H pylons, pot bearings, inspection traveler & hammerhead piers
+        2: [-5.45, deck(-5.45) - 0.22, route(-5.45) + 0.22], // Hollow twin-cell diaphragms, 6 PT ducts & rebar cage
+        3: [-3.2, deck(-3.2), route(-3.2)], // Box-girder deck, median barrier, joints & asphalt
+        4: [-1.6, deck(-1.6) + 1.45, route(-1.6)], // 64 stay cables, damper sleeves, saddles & luminaires
       },
       2: {
-        0: { focus: [-3.9, pNearTerrain - 0.38, pNearZ + 0.14], offset: [-4.1, 3.85, 6.0], fov: 30 },          // Excavated 6-pile portal pit, thrust block & footings
-        1: { focus: [-0.8, pNearTerrain + 1.15, 0.02], offset: [-7.4, 3.6, 10.2], fov: 34 },                   // Twin A-frame suspension portals & saddle piers
-        2: { focus: [-5.55, pCutY - 0.08, pCutZ + 0.18], offset: [-4.0, 2.35, 5.4], fov: 30 },                 // DN-1800 X-Ray casing, ring stiffeners & PT anchors
-        3: { focus: [-1.8, pNearTerrain + 0.52, 0.02], offset: [-6.4, 3.0, 8.6], fov: 32 },                    // Twin DN-1800 mains, flanges & catwalk grating deck
-        4: { focus: [-2.6, pNearTerrain + 1.25, 0.05], offset: [-8.4, 3.7, 11.2], fov: 34 },                   // 3D Warren truss, catenary cables & valve manifold
+        0: [-3.9, pNearTerrain - 0.38, pNearZ + 0.14], // Excavated 6-pile portal pit, thrust block & footings
+        1: [-0.8, pNearTerrain + 1.15, 0.02], // Twin A-frame suspension portals & saddle piers
+        2: [-5.55, pCutY - 0.08, pCutZ + 0.18], // DN-1800 X-Ray casing, ring stiffeners & PT anchors
+        3: [-1.8, pNearTerrain + 0.52, 0.02], // Twin DN-1800 mains, flanges & catwalk grating deck
+        4: [-2.6, pNearTerrain + 1.25, 0.05], // 3D Warren truss, catenary cables & valve manifold
       },
       3: {
-        0: { focus: [-2.35, -0.25, -0.95], offset: [5.0, 3.35, -6.2], fov: 30 },                               // Baffled stilling basin, 6-pile pit & grout curtain
-        1: { focus: [-1.1, 1.45, 0.15], offset: [12.4, 5.8, -14.8], fov: 36, rightNdc: 0.36, upNdc: 0.01 },    // Double-curvature arch monoliths, intake tower & spillway piers
-        2: { focus: [-3.65, 1.15, 0.12], offset: [4.5, 2.2, -5.3], fov: 30 },                                  // Upper/lower galleries, penstock rings & rock anchors
-        3: { focus: [0.0, 1.72, -0.15], offset: [6.8, 3.4, -8.0], fov: 32 },                                   // Ogee spillway chute, training walls & crest deck
-        4: { focus: [-0.95, 1.68, -0.55], offset: [7.4, 3.6, -8.6], fov: 33 },                                 // Radial Tainter gates, hoist crane gantry & powerhouse
+        0: [-2.35, -0.25, -0.95], // Baffled stilling basin, 6-pile pit & grout curtain
+        1: [-1.1, 1.45, 0.15], // Double-curvature arch monoliths, intake tower & spillway piers
+        2: [-3.65, 1.15, 0.12], // Upper/lower galleries, penstock rings & rock anchors
+        3: [0.0, 1.72, -0.15], // Ogee spillway chute, training walls & crest deck
+        4: [-0.95, 1.68, -0.55], // Radial Tainter gates, hoist crane gantry & powerhouse
       },
       4: {
-        0: { focus: [2.55, bldgBaseY - 0.55, 2.25], offset: [-4.1, 3.65, 5.8], fov: 30 },                      // Excavated 6-caisson pit & terraced hillside podium
-        1: { focus: [3.8, bldgBaseY + 1.85, 1.2], offset: [-6.2, 3.0, 8.4], fov: 33 },                         // Central RC shear core, 6F columns & moment girders
-        2: { focus: [2.75, bldgBaseY + 1.35, 1.95], offset: [-3.9, 2.1, 5.1], fov: 30 },                       // Coupled shear-core seismic rebar & PT slab tendons
-        3: { focus: [3.8, bldgBaseY + 1.85, 1.2], offset: [-6.0, 3.25, 8.2], fov: 33 },                        // 6 PT floor slabs & column drop-panel capitals
-        4: { focus: [3.95, bldgBaseY + 2.05, 1.2], offset: [-6.6, 3.25, 8.9], fov: 34 },                       // Curtain wall, sunshade louvers & rooftop solar canopy
+        0: [2.55, bldgBaseY - 0.55, 2.25], // Excavated 6-caisson pit & terraced hillside podium
+        1: [3.8, bldgBaseY + 1.85, 1.2], // Central RC shear core, 6F columns & moment girders
+        2: [2.75, bldgBaseY + 1.35, 1.95], // Coupled shear-core seismic rebar & PT slab tendons
+        3: [3.8, bldgBaseY + 1.85, 1.2], // 6 PT floor slabs & column drop-panel capitals
+        4: [3.95, bldgBaseY + 2.05, 1.2], // Curtain wall, sunshade louvers & rooftop solar canopy
       },
     };
 
-    // Cardless #platform capability cameras driving the live background 3D stage on the open right-hand side
-    const platformFocusSpecs: Record<
-      PlatformCameraMode,
-      Record<number, { focus: [number, number, number]; offset: [number, number, number]; fov: number }>
-    > = {
-      profile: {
-        0: { focus: [rMidX - 0.4, roadGrade(rMidX) - 0.1, roadZ(rMidX)], offset: [-1.4, 2.35, 15.8], fov: 34 },
-        1: { focus: [-0.6, deck(-0.6) + 0.55, 0.0], offset: [-1.8, 1.95, 19.8], fov: 35 },
-        2: { focus: [-0.9, pNearTerrain + 0.95, 0.0], offset: [-1.3, 2.25, 16.4], fov: 34 },
-        3: { focus: [0.0, 1.35, 0.2], offset: [1.4, 2.4, -15.8], fov: 34 },
-        4: { focus: [3.8, bldgBaseY + 1.65, 1.2], offset: [-1.2, 2.0, 13.8], fov: 34 },
-      },
-      workspace: {
-        0: { focus: [rMidX - 0.8, roadGrade(rMidX) + 0.55, roadZ(rMidX)], offset: [-7.8, 5.2, 12.6], fov: 35 },
-        1: { focus: [-1.8, deck(-1.8) + 0.95, 0.0], offset: [-9.8, 5.4, 15.6], fov: 36 },
-        2: { focus: [-1.8, pNearTerrain + 1.35, 0.0], offset: [-8.6, 5.4, 13.2], fov: 35 },
-        3: { focus: [-0.5, 1.85, 0.0], offset: [9.4, 5.8, -11.4], fov: 35 },
-        4: { focus: [3.6, bldgBaseY + 2.35, 1.25], offset: [-7.4, 4.8, 11.6], fov: 35 },
-      },
-      boq: {
-        0: { focus: [rMidX - 0.6, roadGrade(rMidX) - 0.2, roadZ(rMidX)], offset: [-4.8, 13.2, 10.6], fov: 35 },
-        1: { focus: [-0.8, deck(-0.8) - 0.4, 0.0], offset: [-5.8, 15.2, 12.4], fov: 36 },
-        2: { focus: [-1.2, pNearTerrain + 0.4, 0.0], offset: [-5.2, 13.6, 10.8], fov: 35 },
-        3: { focus: [0.0, 1.15, 0.2], offset: [5.4, 13.8, -10.8], fov: 35 },
-        4: { focus: [3.6, bldgBaseY + 1.2, 1.2], offset: [-4.6, 12.6, 10.2], fov: 35 },
-      },
+    const workspaceFocusSpecs: Record<number, { focus: [number, number, number]; offset: [number, number, number] }> = {
+      0: { focus: [rMidX - 0.8, roadGrade(rMidX) + 0.55, roadZ(rMidX)], offset: [-7.8, 5.2, 12.6] },
+      1: { focus: [-1.8, deck(-1.8) + 0.95, 0.0], offset: [-9.8, 5.4, 15.6] },
+      2: { focus: [-1.8, pNearTerrain + 1.35, 0.0], offset: [-8.6, 5.4, 13.2] },
+      3: { focus: [-0.5, 1.85, 0.0], offset: [9.4, 5.8, -11.4] },
+      4: { focus: [3.6, bldgBaseY + 2.35, 1.25], offset: [-7.4, 4.8, 11.6] },
     };
 
     const spread = state.layerSpread ?? 0;
     const selectedTier = state.activeTier ?? null;
-    const tierSpec =
-      selectedTier !== null && spread > 0.08 ? tierFocusSpecs[state.system]?.[selectedTier] ?? null : null;
-    const tierPreset = tierSpec
-      ? frameRightStage(tierSpec.focus, tierSpec.offset, tierSpec.fov, tierSpec.rightNdc ?? 0.29, tierSpec.upNdc ?? 0.02)
+    const [lx, ly, lz] = inspectionTargets[state.system] ?? inspectionTargets[1];
+    const baseExplorerPose = state.structuralView ? (inspectionPoses[state.system] ?? inspectionPoses[1]) : [-8, 13, 22];
+    const [baseX, baseY, baseZ] = baseExplorerPose;
+    const explorerFov = THREE.MathUtils.clamp(42 + (1 - aspect) * 36, 42, 64);
+    const tierTarget = selectedTier !== null && spread > 0.08 ? tierTargets[state.system]?.[selectedTier] : undefined;
+    const workspaceSpec = !tierTarget && state.workspaceOverview
+      ? workspaceFocusSpecs[state.system] ?? workspaceFocusSpecs[1]
       : null;
-
-    const platformSpec =
-      !tierPreset && state.platformMode
-        ? platformFocusSpecs[state.platformMode]?.[state.system] ?? platformFocusSpecs[state.platformMode]?.[1] ?? null
-        : null;
-    const platformPreset = platformSpec
-      ? frameRightStage(platformSpec.focus, platformSpec.offset, platformSpec.fov, 0.26, 0.02)
+    const workspacePreset = workspaceSpec
+      ? frameRightStage(workspaceSpec.focus, workspaceSpec.offset, explorerFov, 0.26, 0.02)
       : null;
-
-    const activePreset = tierPreset ?? platformPreset;
-
-    const baseExplorerPose = state.structuralView ? (inspectionPoses[state.system] ?? inspectionPoses[1]) : [-8, 13, 22, 38];
-    const explorerPose = activePreset
-      ? activePreset.pos
-      : [
-          baseExplorerPose[0],
-          baseExplorerPose[1] + spread * 1.35,
-          baseExplorerPose[2] + (baseExplorerPose[2] < 0 ? -spread * 1.25 : spread * 1.25),
-          baseExplorerPose[3] + spread * 1.8,
-        ];
+    const explorerPose = [baseX, baseY, baseZ, explorerFov];
     const current = state.topDown ? [0, 32, 2.5, 42] : s === 5 ? explorerPose : (poses[s] ?? poses[7]);
     const previous = state.storytelling ? (poses[Math.max(0, s - 1)] ?? current) : current;
     const transition = state.storytelling ? smooth01(state.progress / 0.42) : 1;
     const [x, y, z, fov] = current.map((v, i) => THREE.MathUtils.lerp(previous[i], v, transition));
-    const driftScale = tierPreset ? 0.35 : 1;
+    const driftScale = s === 5 ? 0 : 1;
     const drift = state.reduced || state.paused ? 0 : Math.sin(ambientTime.current * 0.12) * 0.14 * driftScale;
     const camSign = z < 0 ? -1 : 1;
 
@@ -721,21 +706,43 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       y + (state.reduced ? 0 : -pointer.current.y * 0.22 * driftScale),
       z + (state.reduced ? 0 : pointer.current.y * 0.24 * driftScale)
     );
-    camera.position.lerp(targetCamera, ease);
 
     if (state.topDown) {
       targetLook.set(-1.5, 0.5, 0);
     } else if (s === 5) {
-      if (activePreset) {
-        targetLook.set(activePreset.look[0], activePreset.look[1], activePreset.look[2]);
-      } else {
-        const [lx, ly, lz] = inspectionTargets[state.system] ?? inspectionTargets[1];
-        const sideShift = state.system === 3 ? spread * 0.72 : -spread * 0.72;
-        targetLook.set(lx + sideShift, ly + spread * 0.65, lz);
+      targetLook.set(lx, ly, lz);
+      const framingDistance = targetCamera.distanceTo(targetLook);
+      if (tierTarget) {
+        targetLook.set(
+          THREE.MathUtils.lerp(lx, tierTarget[0], 0.18),
+          THREE.MathUtils.lerp(ly, tierTarget[1], 0.18),
+          THREE.MathUtils.lerp(lz, tierTarget[2], 0.18)
+        );
+      } else if (workspacePreset) {
+        const orbitBlend = 0.3;
+        targetLook.set(
+          THREE.MathUtils.lerp(lx, workspacePreset.look[0], orbitBlend),
+          THREE.MathUtils.lerp(ly, workspacePreset.look[1], orbitBlend),
+          THREE.MathUtils.lerp(lz, workspacePreset.look[2], orbitBlend)
+        );
+        targetCamera.set(
+          THREE.MathUtils.lerp(baseX, workspacePreset.pos[0], orbitBlend),
+          THREE.MathUtils.lerp(baseY, workspacePreset.pos[1], orbitBlend),
+          THREE.MathUtils.lerp(baseZ, workspacePreset.pos[2], orbitBlend)
+        );
       }
+      targetCamera.sub(targetLook).setLength(framingDistance).add(targetLook);
     } else {
       targetLook.set(s === 7 ? -1 : s === 0 || s === 12 ? -3 : -2.5, 1.8, 0);
     }
+    // Opposite-bank views need a cut; interpolating across the river takes the camera through the model.
+    const oppositeBankSwitch = s === 5 && state.system !== currentSystem &&
+      camera.position.z * targetCamera.z < 0;
+    previousSystem.current = state.system;
+    const cut = initialFrame || fadedSwitch || oppositeBankSwitch;
+    const ease = state.reduced || cut ? 1 : 1 - Math.exp(-frameDelta * 3.2);
+    const terrainEase = s === 5 && !state.reduced && !initialFrame ? 1 - Math.exp(-frameDelta * 3.4) : ease;
+    camera.position.lerp(targetCamera, ease);
     lookAt.current.lerp(targetLook, ease);
     camera.lookAt(lookAt.current);
     const perspective = camera as THREE.PerspectiveCamera;
@@ -761,13 +768,14 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       );
       material.uniforms.uTopDown.value = THREE.MathUtils.lerp(material.uniforms.uTopDown.value, state.topDown ? 1 : 0, ease);
       material.uniforms.uData.value = THREE.MathUtils.lerp(material.uniforms.uData.value, s === 6 ? 1 : 0, ease);
-      material.uniforms.uRoad.value = THREE.MathUtils.lerp(material.uniforms.uRoad.value, s === 5 && state.system === 0 ? 1 : 0, ease);
+      // Start reshaping as the old model fades and continue through the camera handoff.
+      material.uniforms.uRoad.value = THREE.MathUtils.lerp(material.uniforms.uRoad.value, s === 5 && requestedState.system === 0 ? 1 : 0, terrainEase);
       material.uniforms.uBridge.value = THREE.MathUtils.lerp(
         material.uniforms.uBridge.value,
-        (s >= 4 && s !== 5) || (s === 5 && state.system === 1) ? 1 : 0,
-        ease
+        (s >= 4 && s !== 5) || (s === 5 && requestedState.system === 1) ? 1 : 0,
+        terrainEase
       );
-      material.uniforms.uDam.value = THREE.MathUtils.lerp(material.uniforms.uDam.value, s === 5 && state.system === 3 ? 1 : 0, ease);
+      material.uniforms.uDam.value = THREE.MathUtils.lerp(material.uniforms.uDam.value, s === 5 && requestedState.system === 3 ? 1 : 0, terrainEase);
       const rMidX = Math.sin(roadZ(0) * 0.24) * 1.5;
       const rFx = rMidX - 4.78;
       const rFz = roadZ(rFx);
@@ -781,11 +789,10 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       };
       const [sx, sz, sr, sf] = socketMap[activeSys] ?? socketMap[1];
       (material.uniforms.uSocket.value as THREE.Vector4).set(sx, sz, sr, sf);
-      material.uniforms.uSocketMix.value = THREE.MathUtils.lerp(
-        material.uniforms.uSocketMix.value,
-        state.structure && !state.topDown && (s === 5 || s >= 4 || s === 0) ? 1 : 0,
-        ease
-      );
+      const socketEnabled = state.structure && !state.topDown && (s >= 4 || s === 0);
+      material.uniforms.uSocketMix.value = s === 5
+        ? (socketEnabled ? modelOpacity : 0)
+        : THREE.MathUtils.lerp(material.uniforms.uSocketMix.value, socketEnabled ? 1 : 0, ease);
       material.uniforms.uReveal.value = intro;
       ground.current.visible = state.terrain;
       const relief = s === 1 ? THREE.MathUtils.lerp(1, 0.14, transition) : s === 2 ? THREE.MathUtils.lerp(0.14, 1, transition) : 1;
@@ -793,6 +800,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       if (groundShadow.current) {
         groundShadow.current.visible = state.terrain;
         groundShadow.current.scale.y = ground.current.scale.y;
+        resources.shadowMat.opacity = 0.18 * modelOpacity;
       }
     }
 
@@ -807,10 +815,10 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       const rawReveal = THREE.MathUtils.lerp(
         ref.current.userData.reveal ?? (i === type ? 1 : 0),
         target > 0 ? 1 : 0,
-        state.reduced ? 1 : 1 - Math.exp(-frameDelta * 5.6)
+        state.reduced || cut ? 1 : 1 - Math.exp(-frameDelta * 5.6)
       );
-      const reveal = target === 0 && rawReveal < 0.03 ? 0 : rawReveal;
-      ref.current.userData.reveal = reveal;
+      ref.current.userData.reveal = target === 0 && rawReveal < 0.03 ? 0 : rawReveal;
+      const reveal = ref.current.userData.reveal * modelOpacity;
       ref.current.scale.y = 1;
       ref.current.visible = reveal > 0.008;
 
@@ -862,11 +870,16 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
             ? 0
             : (tier - selectedTier) * 0.46 * spread
           : (explodeSteps[tier] ?? 0) * spread;
-        const targetAlpha = isIsolated ? (tier === selectedTier ? 1 : 0.1) : 1;
+        const included = state.assembledTiers?.includes(tier) ?? true;
+        const targetAlpha = isIsolated && tier !== selectedTier ? 0.1 : 1;
 
         group.position.y = THREE.MathUtils.lerp(group.position.y, targetOffsetY, tierEase);
-        const curAlpha = THREE.MathUtils.lerp(group.userData.curAlpha ?? 1, targetAlpha, tierEase);
+        // Fade new layers in, but remove future layers before rendering the current step.
+        const curAlpha = included
+          ? THREE.MathUtils.lerp(group.userData.curAlpha ?? 1, targetAlpha, tierEase)
+          : 0;
         group.userData.curAlpha = curAlpha;
+        group.visible = curAlpha > 0.01;
 
         materials.forEach((material) => {
           material.userData.baseOpacity ??= material.opacity;
@@ -918,7 +931,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       });
     }
     if (boundary.current) {
-      boundary.current.visible = overlays.boundary || state.platformMode === "boq";
+      boundary.current.visible = overlays.boundary;
       boundary.current.scale.y = ground.current?.scale.y ?? 1;
       const edgeMesh = boundary.current.children[0] as THREE.Mesh;
       edgeMesh.geometry.setDrawRange(0, Math.floor((s === 1 ? smooth01((state.progress - 0.1) / 0.6) : 1) * 160) * 6);
@@ -928,8 +941,20 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
       nodes.current.scale.y = ground.current?.scale.y ?? 1;
     }
     if (riverMesh.current) riverMesh.current.visible = state.hydrology;
-    if (riverShadow.current) riverShadow.current.visible = state.hydrology;
-    if ((!state.paused && !state.reduced) || (!state.reduced && elapsed < 5) || performance.now() < settleUntil.current) invalidate();
+    if (riverShadow.current) {
+      riverShadow.current.visible = state.hydrology;
+      (riverShadow.current.material as THREE.ShadowMaterial).opacity = 0.24 * modelOpacity;
+    }
+    if (reservoir.current) {
+      const damGrade = resources.mat.uniforms.uDam.value;
+      reservoir.current.visible = state.hydrology && damGrade > 0.002;
+      resources.reservoirMat.uniforms.uTime.value = ambientTime.current;
+      resources.reservoirMat.uniforms.uOpacity.value = 0.94 * damGrade;
+      for (const shoreline of reservoir.current.children.slice(1) as THREE.Mesh[]) {
+        (shoreline.material as THREE.MeshBasicMaterial).opacity = 0.65 * damGrade;
+      }
+    }
+    if (fade < 1 || (!state.paused && !state.reduced) || (!state.reduced && elapsed < 5) || performance.now() < settleUntil.current) invalidate();
   });
 
   return (
@@ -954,7 +979,7 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
 
       {/* Architectural White Contoured + TIN Wireframe Terrain + Synced Displaced Shadow Receiver */}
       <mesh ref={ground} geometry={resources.geo} material={resources.mat} />
-      <mesh ref={groundShadow} geometry={resources.geo} material={resources.shadowMat} receiveShadow visible={state.terrain} />
+      <mesh ref={groundShadow} geometry={resources.geo} material={resources.shadowMat} receiveShadow visible={requestedState.terrain} />
 
       {/* River Channel + Projected Structural Cast Shadow across the Water (just like reference image!) */}
       <mesh ref={riverMesh} geometry={resources.river} material={resources.waterMat} />
@@ -990,14 +1015,15 @@ function Landscape({ state, pointer }: { state: TerrainState; pointer: React.Ref
 
       <group ref={dam}>
         <DamStructure />
-        <group visible={state.hydrology && state.system === 3}>
-          <mesh geometry={resources.reservoir} material={resources.waterMat} />
-          {resources.waterBoundary.map((g, i) => (
-            <mesh key={i} geometry={g}>
-              <meshBasicMaterial color={SCENE.waterEdge} transparent opacity={0.65} side={THREE.DoubleSide} />
-            </mesh>
-          ))}
-        </group>
+      </group>
+
+      <group ref={reservoir} visible={false}>
+        <mesh geometry={resources.reservoir} material={resources.reservoirMat} />
+        {resources.waterBoundary.map((g, i) => (
+          <mesh key={i} geometry={g}>
+            <meshBasicMaterial color={SCENE.waterEdge} transparent depthWrite={false} opacity={0.65} side={THREE.DoubleSide} />
+          </mesh>
+        ))}
       </group>
 
       <group ref={building}>
@@ -1066,7 +1092,7 @@ export default function EngineeringTerrain({
         shadows="soft"
         frameloop="demand"
         dpr={[1, 2]}
-        camera={{ position: [-10.6, 7.25, 13.9], fov: 34, near: 0.1, far: 120 }}
+        camera={{ position: [-14.2, 9.1, 18.9], fov: 42, near: 0.1, far: 120 }}
         gl={{
           antialias: true,
           alpha: true,

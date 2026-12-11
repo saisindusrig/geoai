@@ -21,7 +21,7 @@ it('does not silently turn a cleared numeric draft into zero or permit Save',asy
 it('saves only confirmed rows and exports only the saved selected scenario',async()=>{
  m.put.mockImplementation((_p:string,body:{line_items:typeof row[]})=>Promise.resolve({...estimate(),line_items:body.line_items}));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');
  fireEvent.change(quantity(),{target:{value:'3.5'}});expect(screen.getByRole('button',{name:'Export saved CSV'})).toBeDisabled();fireEvent.blur(quantity());fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));
- await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('BOQ saved',{variant:'success'}));expect(m.put).toHaveBeenCalledWith('/api/projects/31/estimates/1/line-items',{line_items:[{...row,quantity:3.5,amount:0}]});
+ await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('BOQ saved',{variant:'success'}));expect(m.put).toHaveBeenCalledWith('/api/projects/31/estimates/1/line-items',{line_items:[{...row,quantity:3.5,amount:87.5}]});
  expect(screen.getByRole('button',{name:'Export saved CSV'})).toBeEnabled();expect(screen.getByRole('button',{name:'Export saved CSV'})).toHaveAttribute('data-path','/api/projects/31/exports/csv?scenario_id=1');
 });
 it('retains an editable draft after a rejected Save and blocks mismatched acknowledgments',async()=>{
@@ -39,4 +39,21 @@ it('does not let a delayed Save overwrite a newly opened project',async()=>{
 });
 it('keeps unsaved edits when a scenario cannot be opened',async()=>{
  vi.spyOn(window,'confirm').mockReturnValue(true);m.select.mockRejectedValue(new Error('SYNTHETIC unavailable scenario'));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'7'}});fireEvent.blur(quantity());fireEvent.change(screen.getByTitle('Select a design scenario'),{target:{value:'2'}});await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('SYNTHETIC unavailable scenario',{variant:'error'}));expect(quantity()).toHaveValue('7');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeEnabled();
+});
+
+it('reconciles line extensions and allowances while editing the BOQ', async () => {
+ const estimateRow = { ...row, quantity: 1, rate: 1, amount: 1 };
+ m.get.mockResolvedValue({ ...estimate(), line_items: [estimateRow], total_cost_estimate: 1.16 });
+ render(<EstimatePage />);
+ await screen.findByText(row.item_name);
+ const rate = screen.getByLabelText(`Rate · ${row.item_name} (INR/m3)`);
+ fireEvent.change(rate, { target: { value: '1.005' } });
+ fireEvent.blur(rate);
+ expect(screen.getByText('Manual override')).toBeVisible();
+ expect(screen.getByText('Planning total').parentElement).toHaveTextContent('1.17');
+ expect(screen.getAllByText('1.01').length).toBeGreaterThan(0);
+ fireEvent.change(rate, { target: { value: '0' } });
+ fireEvent.blur(rate);
+ expect(screen.getByText('Partial planning total')).toBeVisible();
+ expect(screen.getByText(/1 item has a quantity and a zero rate/)).toBeVisible();
 });

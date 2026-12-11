@@ -1,12 +1,12 @@
 import {describe, expect, it, vi, afterEach} from "vitest";
-import {validateCadMesh,loadCadMeshes,cadBufferGeometry} from "./cad-mesh";
+import {validateCadMesh,loadCadMeshes,cadBufferGeometry,getCadMeshCacheStats,clearCadMeshMemoryCache} from "./cad-mesh";
 import {applyTransformDelta, defaultTransformSettings} from "./editor-transform";
 import * as THREE from "three";
 import type {EditableModelComponent,EditableModelDocument} from "./types";
 import {webcrypto} from "node:crypto";
 
 describe("CAD render boundary", () => {
-  afterEach(()=>vi.unstubAllGlobals());
+  afterEach(()=>{vi.unstubAllGlobals();clearCadMeshMemoryCache();});
   const mesh={positions:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]],units:"m"};
   async function reference(){
     const bytes=new TextEncoder().encode(JSON.stringify(mesh));
@@ -24,6 +24,7 @@ describe("CAD render boundary", () => {
     const buffer=cadBufferGeometry(geometry);
     expect(Array.from(buffer.getAttribute("position").array)).toEqual([-.5,-.5,0,.5,-.5,0,-.5,.5,0]);
     expect(Array.from(buffer.index!.array)).toEqual([0,1,2]);
+    expect(getCadMeshCacheStats()).toEqual({count:1,bytes:3*3*4 + 3*4});
     buffer.dispose();
     fetch.mockResolvedValue(new Response(null,{status:403}));
     await expect(loadCadMeshes(document)).rejects.toThrow(/unauthorized/);

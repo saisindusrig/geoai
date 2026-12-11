@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
-import { RotateCcw, ScanEye, X } from "lucide-react";
+import { Box, BrickWall, Layers, Ban, MoveVertical, MoveHorizontal, RotateCcw, ScanEye, X } from "lucide-react";
 
 import type { AnalysisClip } from "@/lib/editor-clipping";
 import { cn } from "@/lib/utils";
@@ -15,11 +15,19 @@ interface SectionXrayPopoverProps {
   onPreviewClipChange?: (clip: AnalysisClip | null) => void;
 }
 
-const XRAY_OPTIONS: Array<{ id: XrayMode; label: string; title: string }> = [
-  { id: "off", label: "Solid", title: "Standard solid rendering" },
-  { id: "concrete", label: "X-Ray Concrete", title: "Make concrete translucent to inspect rebar cages & PT ducts" },
-  { id: "envelope", label: "Ghost Envelope", title: "Fade cladding, glazing, roofing & barriers" },
+const XRAY_OPTIONS: Array<{ id: XrayMode; label: string; title: string; icon: typeof Box }> = [
+  { id: "off", label: "Solid", icon: Box, title: "Standard solid rendering" },
+  { id: "concrete", label: "X-Ray Concrete", icon: BrickWall, title: "Make concrete translucent to inspect rebar cages & PT ducts" },
+  { id: "envelope", label: "Ghost Envelope", icon: Layers, title: "Fade cladding, glazing, roofing & barriers" },
 ];
+
+const CUTAWAY_OPTIONS = [
+  { mode: "off", label: "Off", icon: Ban, title: "Show the whole model" },
+  { mode: "horizontal", label: "Horizontal", icon: MoveVertical, title: "Move the cut up or down" },
+  { mode: "vertical", label: "Vertical", icon: MoveHorizontal, title: "Move the cut along the model's X axis" },
+] as const;
+
+const modeButtonClassName = "flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md border border-border bg-background-secondary px-1 py-1 text-[10px] font-medium text-foreground-secondary hover:bg-muted aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary";
 
 export default function SectionXrayPopover({
   boundsX,
@@ -28,6 +36,7 @@ export default function SectionXrayPopover({
 }: SectionXrayPopoverProps) {
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const setXrayMode = useProjectStore((s) => s.setXrayMode);
+  const undergroundView = useProjectStore((s) => s.undergroundView);
   const groundOpacity = useProjectStore((s) => s.groundOpacity);
   const setGroundOpacity = useProjectStore((s) => s.setGroundOpacity);
   const viewportClip = useProjectStore((s) => s.viewportClip);
@@ -44,10 +53,13 @@ export default function SectionXrayPopover({
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
   }, []);
 
+  const subsurfaceActive = undergroundView || groundOpacity < 1;
+  const automaticOpacity = undergroundView && groundOpacity === 1;
+  const opacityLabel = automaticOpacity ? "Auto" : `${Math.round(groundOpacity * 100)}%`;
   const activeClip = dragClip ?? viewportClip;
   const activeCount =
     (xrayMode !== "off" ? 1 : 0) +
-    (groundOpacity < 0.999 ? 1 : 0) +
+    (subsurfaceActive ? 1 : 0) +
     (viewportClip.mode !== "off" ? 1 : 0);
 
   const commitClip = (clip: AnalysisClip) => {
@@ -91,22 +103,29 @@ export default function SectionXrayPopover({
     return () => observer.disconnect();
   }, []);
 
-  const zMin = Number(boundsZ[0].toFixed(1));
-  const zMax = Number(Math.max(boundsZ[0] + 1, boundsZ[1]).toFixed(1));
-  const xMin = Number(boundsX[0].toFixed(1));
-  const xMax = Number(Math.max(boundsX[0] + 1, boundsX[1]).toFixed(1));
-  const zVal = activeClip.mode === "horizontal" ? activeClip.value : Number(((zMin + zMax) / 2).toFixed(1));
-  const xVal = activeClip.mode === "vertical" ? activeClip.value : Number(((xMin + xMax) / 2).toFixed(1));
+  const cutawayMode = activeClip.mode;
+  const hasSlice = cutawayMode === "horizontal" || cutawayMode === "vertical";
+  const sliceBounds = cutawayMode === "horizontal" ? boundsZ : boundsX;
+  const sliceMin = Number(sliceBounds[0].toFixed(1));
+  const sliceMax = Number(Math.max(sliceBounds[0] + 1, sliceBounds[1]).toFixed(1));
+  const slicePosition = Math.max(sliceMin, Math.min(sliceMax, activeClip.value));
+  const chooseCutaway = (mode: (typeof CUTAWAY_OPTIONS)[number]["mode"]) => {
+    if (mode === cutawayMode) return;
+    const [min, max] = mode === "horizontal" ? boundsZ : boundsX;
+    const value = mode === "off" ? 0 : Number(((min + max) / 2).toFixed(1));
+    commitClip({ mode, value, size: 50 });
+  };
 
   const dockCardSlot = typeof document !== "undefined" ? document.getElementById("workspace-dock-card-slot") : null;
   const opensUp = slot?.dataset?.popoverPlacement === "top";
   const card = open ? (
     <div
       {...panelProps}
+      data-workspace-popup="section-xray"
       role="region"
       aria-label="Section & X-Ray controls"
       className={cn(
-        "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
         !dockCardSlot && (opensUp ? "absolute bottom-full left-0 z-50 mb-2" : "absolute top-full left-0 z-50 mt-2"),
       )}
     >
@@ -119,7 +138,7 @@ export default function SectionXrayPopover({
           <button
             type="button"
             aria-label="Reset Section & X-Ray"
-            title="Reset X-Ray and cutaway"
+            title="Reset X-Ray, cutaway, and ground opacity"
             onClick={handleReset}
             className="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           >
@@ -139,146 +158,92 @@ export default function SectionXrayPopover({
 
       <div className="space-y-2">
         <div className="space-y-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="text-[11px] font-semibold text-foreground">
             X-Ray Transparency
           </p>
-          <div className="grid grid-cols-3 gap-1">
-            {XRAY_OPTIONS.map((opt) => (
+          <div className="grid grid-cols-3 gap-1.5">
+            {XRAY_OPTIONS.map(({ id, label, title, icon: Icon }) => (
               <button
-                key={opt.id}
+                key={id}
                 type="button"
-                aria-pressed={xrayMode === opt.id}
-                title={opt.title}
-                onClick={() => setXrayMode(opt.id)}
-                className={cn(
-                  "flex min-h-7 items-center justify-center rounded-lg border px-1.5 py-1 text-center text-[10px] leading-tight font-medium transition-colors",
-                  xrayMode === opt.id
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-white text-foreground hover:bg-muted/50",
-                )}
+                aria-pressed={xrayMode === id}
+                title={title}
+                onClick={() => setXrayMode(id)}
+                className={modeButtonClassName}
               >
-                {opt.label}
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
               </button>
             ))}
           </div>
         </div>
 
         <div className="space-y-1.5 border-t border-border pt-1.5">
-          <div className="flex items-center justify-between">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Section Cutaway
-            </p>
-            {activeClip.mode !== "off" && (
+          <p className="text-[11px] font-semibold text-foreground">Section cutaway</p>
+          <div role="group" aria-label="Section cutaway direction" className="grid grid-cols-3 gap-1.5">
+            {CUTAWAY_OPTIONS.map(({ mode, label, icon: Icon, title }) => (
               <button
+                key={mode}
                 type="button"
-                onClick={() => commitClip({ mode: "off", value: 0, size: 50 })}
-                className="text-[10px] font-medium text-primary hover:underline"
+                aria-pressed={cutawayMode === mode}
+                title={title}
+                onClick={() => chooseCutaway(mode)}
+                className={modeButtonClassName}
               >
-                Clear slice
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
               </button>
-            )}
+            ))}
           </div>
-
-          <label className="grid grid-cols-[minmax(0,1fr)_64px] items-center gap-2">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className={activeClip.mode === "horizontal" ? "font-semibold text-primary" : "font-medium text-foreground"}>
-                Horizontal Z-slice
+          {hasSlice && (
+            <label className="block text-[11px]">
+              <span className="flex items-center justify-between">
+                <span className="font-medium">Cut position</span>
+                <span className="font-mono text-primary">{slicePosition.toFixed(1)} m</span>
               </span>
-              <span className={cn(
-                "rounded px-1.5 py-0.5 font-mono text-[10px]",
-                activeClip.mode === "horizontal"
-                  ? "bg-primary/15 font-semibold text-primary"
-                  : "text-muted-foreground",
-              )}>
-                {activeClip.mode === "horizontal" ? `${zVal.toFixed(1)} m` : "Off"}
+              <input
+                type="range"
+                aria-label="Cut position"
+                aria-valuetext={`${slicePosition.toFixed(1)} metres`}
+                min={sliceMin}
+                max={sliceMax}
+                step={0.1}
+                value={slicePosition}
+                onChange={(event) => handleSliderInput(cutawayMode, Number(event.target.value))}
+                onPointerUp={(event) => {
+                  if (dragClip) commitClip({ mode: cutawayMode, value: Number(event.currentTarget.value), size: 50 });
+                }}
+                className="h-5 w-full cursor-pointer accent-primary"
+              />
+              <span aria-hidden="true" className="flex justify-between text-[10px] text-muted-foreground">
+                <span>{cutawayMode === "horizontal" ? "Bottom" : "Min X"}</span>
+                <span>{cutawayMode === "horizontal" ? "Top" : "Max X"}</span>
               </span>
-            </div>
-            <input
-              type="range"
-              aria-label="Horizontal Z-slice"
-              min={zMin}
-              max={zMax}
-              step={0.1}
-              value={zVal}
-              onChange={(e) => handleSliderInput("horizontal", Number(e.target.value))}
-              onPointerUp={(e) => commitClip({ mode: "horizontal", value: Number(e.currentTarget.value), size: 50 })}
-              className="h-1.5 w-full cursor-pointer accent-primary"
-            />
-          </label>
-
-          <label className="grid grid-cols-[minmax(0,1fr)_64px] items-center gap-2">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className={activeClip.mode === "vertical" ? "font-semibold text-primary" : "font-medium text-foreground"}>
-                Longitudinal X-slice
-              </span>
-              <span className={cn(
-                "rounded px-1.5 py-0.5 font-mono text-[10px]",
-                activeClip.mode === "vertical"
-                  ? "bg-primary/15 font-semibold text-primary"
-                  : "text-muted-foreground",
-              )}>
-                {activeClip.mode === "vertical" ? `${xVal.toFixed(1)} m` : "Off"}
-              </span>
-            </div>
-            <input
-              type="range"
-              aria-label="Longitudinal X-slice"
-              min={xMin}
-              max={xMax}
-              step={0.1}
-              value={xVal}
-              onChange={(e) => handleSliderInput("vertical", Number(e.target.value))}
-              onPointerUp={(e) => commitClip({ mode: "vertical", value: Number(e.currentTarget.value), size: 50 })}
-              className="h-1.5 w-full cursor-pointer accent-primary"
-            />
-          </label>
+            </label>
+          )}
+          {(cutawayMode === "box" || cutawayMode === "terrain") && (
+            <p className="text-[10px] text-muted-foreground">{cutawayMode === "box" ? "Box" : "Terrain"} cut active</p>
+          )}
         </div>
 
         <div className="space-y-1.5 border-t border-border pt-1.5">
-          <div className="flex items-center justify-between">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Ground opacity
-            </div>
-            <span className={cn(
-              "rounded px-1.5 py-0.5 font-mono text-[10px]",
-              groundOpacity < 0.999 ? "bg-primary/15 font-semibold text-primary" : "text-muted-foreground",
-            )}>
-              {groundOpacity >= 0.999 ? "100% Solid" : `${Math.round(groundOpacity * 100)}% Underground`}
+          <label className="block space-y-0.5 text-[11px]">
+            <span className="flex items-center justify-between">
+              <span className="font-medium">Ground opacity</span>
+              <span className="font-mono text-primary">{opacityLabel}</span>
             </span>
-          </div>
-          <input
-            type="range"
-            aria-label="Ground Opacity (Subsurface)"
-            min={0.15}
-            max={1}
-            step={0.01}
-            value={groundOpacity}
-            onChange={(e) => setGroundOpacity(Number(e.target.value))}
-            className="h-1.5 w-full cursor-pointer accent-primary"
-          />
-          <div className="flex items-center gap-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={() => setGroundOpacity(0.28)}
-              className={cn(
-                "flex-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors",
-                Math.abs(groundOpacity - 0.28) < 0.03
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-white text-foreground hover:bg-muted/50"
-              )}
-            >
-              Inspect Piles / Subsurface
-            </button>
-            {groundOpacity < 0.999 && (
-              <button
-                type="button"
-                onClick={() => setGroundOpacity(1.0)}
-                className="rounded-lg border border-border bg-white px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-              >
-                Solid
-              </button>
-            )}
-          </div>
+            <input
+              type="range"
+              aria-label="Ground Opacity (Subsurface)"
+              aria-valuetext={opacityLabel}
+              min={0.1}
+              max={1}
+              step={0.01}
+              value={automaticOpacity ? 0.35 : groundOpacity}
+              onChange={(event) => setGroundOpacity(Number(event.target.value))}
+              className="h-1.5 w-full cursor-pointer accent-primary"
+            />
+          </label>
         </div>
       </div>
     </div>
@@ -287,19 +252,19 @@ export default function SectionXrayPopover({
     <div className="relative flex items-center">
       <button
         type="button"
-
         aria-label="Section & X-Ray"
         title="Section & X-Ray"
         {...triggerProps}
-          onClick={toggle}
+        onClick={toggle}
         className={cn(
-          "relative grid size-7 cursor-pointer place-items-center rounded-lg border transition-colors",
+          "workspace-dock-panel-trigger relative flex size-7 items-center justify-center rounded-lg border transition-colors",
           activeCount > 0 || open
             ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
             : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]",
         )}
       >
-        <ScanEye className="size-3.5" aria-hidden="true" />
+        <ScanEye className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="workspace-dock-trigger-label hidden">Section &amp; X-Ray</span>
         {activeCount > 0 && (
           <span className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />
         )}

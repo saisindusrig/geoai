@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import BrandLogo from "@/components/brand/BrandLogo";
 import { appEntryPath, loginPath } from "@/lib/auth-routes";
 import BrandWordmark from "./BrandWordmark";
-import type { PlatformCameraMode, TerrainState } from "./EngineeringTerrain";
+import type { TerrainState } from "./EngineeringTerrain";
 import "./engineering-home.css";
 
 const Terrain = dynamic(() => import("./EngineeringTerrain"), {
@@ -34,104 +34,47 @@ export type AssetSystemId = 1 | 0 | 2 | 3 | 4;
 const SYSTEMS: {
   id: AssetSystemId;
   name: string;
-  spec: string;
-  boq: string;
-  datum: string;
-  clearance: string;
   structureSummary: string;
-  concreteSteel: string;
-  earthwork: string;
 }[] = [
   {
     id: 1,
     name: "Bridge",
-    spec: "SPAN 240m · EL +142.5m · Box-Girder & 6-Pile X-Ray",
-    boq: "15.80 Cr INR",
-    datum: "0+000 to 0+360 · Main Span 240m · Crest EL +142.5m",
-    clearance: "52.8m valley clearance · 1.6% parabolic vertical grade",
     structureSummary: "Twin-cell PT box-girder, A/H concrete pylons & 6-pile cofferdams",
-    concreteSteel: "5,369 m³ concrete · 1,718 t rebar & stay cables",
-    earthwork: "5,184 m³ cofferdam & abutment cut/fill",
   },
   {
     id: 0,
     name: "Road",
-    spec: "ARCH 110m · EL +118.4m · 5-Layer Pavement & Arch X-Ray",
-    boq: "11.40 Cr INR",
-    datum: "0+000 to 0+320 · Arch Span 110m · Deck EL +118.4m",
-    clearance: "31.4m gorge clearance · 2.4% highway corridor grade",
     structureSummary: "Twin parabolic RC box-arch ribs, precast I-girders & MSE walls",
-    concreteSteel: "3,840 m³ concrete · 912 t rebar & PT tendons",
-    earthwork: "8,620 m³ corridor benching & MSE fill",
   },
   {
     id: 2,
     name: "Pipeline",
-    spec: "SPAN 165m · DN 1800 · Twin Main & Truss X-Ray",
-    boq: "9.25 Cr INR",
-    datum: "0+000 to 0+280 · Clear Span 165m · Portal EL +126.8m",
-    clearance: "24.6m floodway clearance · 0.8% hydraulic gradient",
     structureSummary: "Twin DN-1800 steel mains, 3D Warren truss & A-frame portals",
-    concreteSteel: "1,920 m³ thrust concrete · 1,340 t casing & truss steel",
-    earthwork: "3,410 m³ anchor block & trench excavation",
   },
   {
     id: 3,
     name: "Dam",
-    spec: "CREST 210m · HWL +184.0m · Monolith & Penstock X-Ray",
-    boq: "46.50 Cr INR",
-    datum: "Crest 210m · HWL +184.0m · Tailwater EL +118.0m",
-    clearance: "66.0m hydraulic head · 4-bay radial Tainter ogee spillway",
     structureSummary: "Double-curvature arch-gravity monoliths, galleries & steel penstock",
-    concreteSteel: "28,450 m³ mass concrete · 3,680 t rebar, gates & anchors",
-    earthwork: "14,900 m³ keyway trench & stilling basin rock cut",
   },
   {
     id: 4,
     name: "Building",
-    spec: "48m × 32m · EL +156.0m · 6F Shear-Core & PT Slab X-Ray",
-    boq: "18.60 Cr INR",
-    datum: "48m × 32m footprint · 6 Stories · Roof EL +156.0m",
-    clearance: "Stepped hillside podium · 4.2m typical structural floor-to-floor",
     structureSummary: "Coupled RC shear-wall core, moment girders, PT slabs & caissons",
-    concreteSteel: "6,480 m³ structural concrete · 1,490 t rebar & PT tendons",
-    earthwork: "6,740 m³ hillside podium benching & caisson spoil",
   },
 ];
 
-const SHOWCASE_VIEWS: {
-  id: 0 | 1 | 2;
-  label: string;
-  mode: PlatformCameraMode;
-  badge: string;
-}[] = [
-  {
-    id: 0,
-    label: "Site & Longitudinal Profiles",
-    mode: "profile",
-    badge: "Longitudinal Profile · Terrain & Clearance",
-  },
-  {
-    id: 1,
-    label: "5-Layer 3D Workspace",
-    mode: "workspace",
-    badge: "5-Layer BIM Workspace · Exploded Cutaway",
-  },
-  {
-    id: 2,
-    label: "Live Preliminary BOQ",
-    mode: "boq",
-    badge: "Survey Takeoff & Synced Prelim. BOQ",
-  },
-];
+const LAST_MODEL_KEY = "struvocivil.home.model";
 
 const FIVE_TIERS = [
-  { id: "subsurface", name: "Subsurface & Foundations", detail: "Cofferdams, 6-pile caps, helical cages, starter dowels & cut/fill" },
-  { id: "core", name: "Primary Structural Core", detail: "Pylons, arch ribs, pot bearings, moment girders & monoliths" },
-  { id: "rebar", name: "Internal Rebar & PT Ducts", detail: "Hollow diaphragms, 3D rebar cages, galleries & draped PT tendons" },
-  { id: "decks", name: "Decks & Slabs", detail: "Box-girders, I-girders, PT drop-panel slabs & wearing courses" },
-  { id: "envelope", name: "Outer Envelope", detail: "Stay cables, trusses, Tainter gates, louvers & solar canopies" },
+  { id: 0, name: "Subsurface & Foundations", detail: "Cofferdams, 6-pile caps, helical cages, starter dowels & cut/fill" },
+  { id: 2, name: "Internal Rebar & PT Ducts", detail: "Hollow diaphragms, 3D rebar cages, galleries & draped PT tendons" },
+  { id: 1, name: "Primary Structural Core", detail: "Pylons, arch ribs, pot bearings, moment girders & monoliths" },
+  { id: 4, name: "Outer Envelope", detail: "Stay cables, trusses, Tainter gates, louvers & solar canopies" },
+  { id: 3, name: "Decks & Slabs", detail: "Box-girders, I-girders, PT drop-panel slabs & wearing courses" },
 ];
+
+const INSPECTION_LABELS = [...FIVE_TIERS.map(({ name }) => name), "5-Layer 3D Workspace"];
+const WORKSPACE_TAB = FIVE_TIERS.length;
 
 const FAQS = [
   [
@@ -179,20 +122,20 @@ function Launch({ small = false, label = "Launch StruvoCivil" }: { small?: boole
 export default function HomePage() {
   const root = useRef<HTMLDivElement>(null);
   const intelligenceRef = useRef<HTMLElement>(null);
-  const platformRef = useRef<HTMLElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const faqRef = useRef<HTMLElement>(null);
   const lastScrollTierRef = useRef<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const modalRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [stagePast, setStagePast] = useState(false);
-  const [inPlatform, setInPlatform] = useState(false);
-  const [platformInteracted, setPlatformInteracted] = useState(false);
-  const [layerSpread, setLayerSpread] = useState(0);
+  const [faqReached, setFaqReached] = useState(false);
   const [compact, setCompact] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const initialModel = useRef<number | null>(null);
   const [systemIndex, setSystemIndex] = useState(0);
-  const [showcaseIndex, setShowcaseIndex] = useState<0 | 1 | 2>(0);
+  const [sceneReady, setSceneReady] = useState(false);
   const [activeTier, setActiveTier] = useState<number | null>(null);
   const [videoOpen, setVideoOpen] = useState(false);
   const [reduced, setReduced] = useState(false);
@@ -205,10 +148,40 @@ export default function HomePage() {
         section.scrollIntoView({ behavior: "instant" });
       }
     };
-    restoreSection();
+    const reload = (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
+    if (reload) {
+      if (initialModel.current === null) {
+        let previous = 0;
+        try {
+          const stored = Number(sessionStorage.getItem(LAST_MODEL_KEY));
+          if (Number.isInteger(stored) && stored >= 0 && stored < SYSTEMS.length) previous = stored;
+        } catch {
+          // The preview still works when browser storage is unavailable.
+        }
+        const candidate = Math.floor(Math.random() * (SYSTEMS.length - 1));
+        initialModel.current = candidate >= previous ? candidate + 1 : candidate;
+      }
+      setSystemIndex(initialModel.current);
+      if (window.location.hash && window.location.hash !== "#top") {
+        window.history.replaceState(window.history.state, "", "#top");
+      }
+      root.current?.scrollTo({ top: 0, behavior: "instant" });
+    } else {
+      restoreSection();
+    }
+    setSceneReady(true);
     window.addEventListener("popstate", restoreSection);
     return () => window.removeEventListener("popstate", restoreSection);
   }, []);
+
+  useEffect(() => {
+    if (!sceneReady) return;
+    try {
+      sessionStorage.setItem(LAST_MODEL_KEY, String(systemIndex));
+    } catch {
+      // Model selection does not depend on browser storage.
+    }
+  }, [sceneReady, systemIndex]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -220,102 +193,96 @@ export default function HomePage() {
     const syncMobile = () => setCompact(mobile.matches);
     syncMobile();
     mobile.addEventListener("change", syncMobile);
+    const staticLayout = window.matchMedia("(max-width: 960px), (max-height: 680px)");
 
     const syncVisibility = () => setPageHidden(document.hidden);
     syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
 
     const container = root.current;
-    const smoothstep = (edge0: number, edge1: number, x: number) => {
-      const t = Math.min(1, Math.max(0, (x - edge0) / Math.max(1, edge1 - edge0)));
-      return t * t * (3 - 2 * t);
-    };
-    const onScroll = () => {
-      if (!container) return;
+    let scrollFrame: number | null = null;
+    const measureSections = () => {
+      if (!container) return null;
       const scrollTop = container.scrollTop;
-      setScrolled(scrollTop > 16);
       const vh = container.clientHeight || window.innerHeight || 800;
-
-      const intelEl = intelligenceRef.current;
-      const platEl = platformRef.current;
       const containerRectTop = container.getBoundingClientRect().top;
-      const intelRect = intelEl?.getBoundingClientRect();
-      const hasIntelLayout = Boolean(intelRect && intelRect.height > 0);
-      const intelTop = hasIntelLayout ? intelRect!.top - containerRectTop + scrollTop : vh * 0.92;
-      const intelHeight = hasIntelLayout ? intelRect!.height : vh * 1.9;
-      const intelBottom = intelTop + intelHeight;
+      const intelRect = intelligenceRef.current?.getBoundingClientRect();
+      const hasIntelLayout = intelRect && intelRect.height > 0;
+      const intelTop = hasIntelLayout ? intelRect.top - containerRectTop + scrollTop : vh * 0.92;
+      const intelBottom = intelTop + (hasIntelLayout ? intelRect.height : vh * 3.15);
+      const faqRect = faqRef.current?.getBoundingClientRect();
+      const faqTop = faqRect && faqRect.height > 0 ? faqRect.top - containerRectTop + scrollTop : intelBottom;
+      const stickyHeight = stickyRef.current?.offsetHeight || vh - 64;
+      return { vh, intelTop, intelBottom, faqTop, stickyHeight };
+    };
+    let sections = measureSections();
 
-      const platRect = platEl?.getBoundingClientRect();
-      const hasPlatLayout = Boolean(platRect && platRect.height > 0);
-      const platTop = hasPlatLayout ? platRect!.top - containerRectTop + scrollTop : intelBottom;
-      const platHeight = hasPlatLayout ? platRect!.height : vh * 0.95;
-      const platBottom = platTop + platHeight;
+    const updateScroll = () => {
+      if (!container || !sections) return;
+      const { vh, intelTop, intelBottom, faqTop, stickyHeight } = sections;
+      const scrollTop = container.scrollTop;
+      const intelStart = intelTop - 72;
+      // Hold the first step through small reverse scrolls at the sticky boundary.
+      const intelExit = intelStart - 64;
+      const autoAdvance = !staticLayout.matches && !media.matches;
+      const pastWalkthrough = scrollTop >= faqTop - 72;
+      setScrolled(scrollTop > 16);
+      setStagePast(pastWalkthrough);
+      setFaqReached(scrollTop + vh >= faqTop);
 
-      const intelScrollStart = Math.max(80, intelTop - vh * 0.18);
-      const intelScrollEnd = Math.max(intelScrollStart + 120, intelBottom - vh * 0.88);
-
-      // Auto-reset to default full-page assembled 3D hero view whenever rolling back to the first page (#top)
-      if (scrollTop < Math.max(60, intelTop - vh * 0.48)) {
+      if (scrollTop < intelTop - vh * 0.48 || pastWalkthrough ||
+          (scrollTop < intelExit && lastScrollTierRef.current !== null)) {
         lastScrollTierRef.current = null;
-        setActiveTier((prev) => (prev !== null ? null : prev));
-        setInPlatform((prev) => (prev ? false : prev));
-        setPlatformInteracted((prev) => (prev ? false : prev));
-      } else if (scrollTop >= intelScrollStart && scrollTop <= intelScrollEnd) {
-        // Automatically cycle through all 5 BIM layers (01 -> 05) as the user scrolls through #intelligence
-        const progress = Math.min(0.9999, Math.max(0, (scrollTop - intelScrollStart) / (intelScrollEnd - intelScrollStart)));
-        const scrollTier = Math.floor(progress * 5);
+        setActiveTier(null);
+      } else if (autoAdvance && (scrollTop >= intelStart || lastScrollTierRef.current !== null)) {
+        // Give the assembled deck and the workspace their own steps before the panel unpins.
+        const stickyTravel = Math.max(1, intelBottom - stickyHeight - 64 - intelStart);
+        const progress = Math.max(0, scrollTop - intelStart) / stickyTravel;
+        const scrollTier = Math.min(WORKSPACE_TAB, Math.floor(progress * INSPECTION_LABELS.length));
         if (lastScrollTierRef.current !== scrollTier) {
           lastScrollTierRef.current = scrollTier;
           setActiveTier(scrollTier);
         }
-        setInPlatform((prev) => (prev ? false : prev));
-        setPlatformInteracted((prev) => (prev ? false : prev));
-      } else {
-        if (scrollTop > intelScrollEnd + vh * 0.14) {
-          lastScrollTierRef.current = null;
-          setActiveTier((prev) => (prev !== null ? null : prev));
-        }
-        const nowInPlatform = scrollTop >= platTop - vh * 0.44 && scrollTop <= platBottom - vh * 0.12;
-        setInPlatform((prev) => (prev !== nowInPlatform ? nowInPlatform : prev));
-        if (!nowInPlatform) {
-          setPlatformInteracted((prev) => (prev ? false : prev));
-        }
       }
-
-      // Drive 5-layer vertical separation on the single background 3D model as user scrolls into #intelligence
-      const spreadIn = smoothstep(Math.max(40, intelTop - vh * 0.68), Math.max(120, intelTop - vh * 0.08), scrollTop);
-      const spreadOut = 1 - smoothstep(intelBottom - vh * 0.42, intelBottom + vh * 0.04, scrollTop);
-      const rawSpread = spreadIn * spreadOut;
-      const quantizedSpread = rawSpread < 0.01 ? 0 : rawSpread > 0.99 ? 1 : Number(rawSpread.toFixed(2));
-      setLayerSpread((prev) => (Math.abs(prev - quantizedSpread) >= 0.01 ? quantizedSpread : prev));
-
-      // Keep background 3D terrain 100% unblurred through #top, #intelligence, AND #platform;
-      // engage frosted scroll-blur veil only when scrolling past #platform down into #faq
-      setStagePast(scrollTop > platBottom - vh * 0.02);
-
-      const fogIn = smoothstep(platBottom - vh * 0.46, platBottom - vh * 0.08, scrollTop);
-      const fogSettle = 1 - smoothstep(platBottom - vh * 0.06, platBottom + vh * 0.35, scrollTop) * 0.68;
-      const fogOpacity = fogIn * fogSettle * 0.86;
-      const glass = smoothstep(platBottom - vh * 0.36, platBottom - vh * 0.02, scrollTop);
-
-      container.style.setProperty("--fog-opacity", fogOpacity.toFixed(3));
-      container.style.setProperty("--fog-shift", `${((1 - fogIn) * 6).toFixed(2)}%`);
-      container.style.setProperty("--canvas-blur", `${(glass * 10).toFixed(1)}px`);
-      container.style.setProperty("--terrain-blur", `${(glass * 36).toFixed(1)}px`);
-      container.style.setProperty("--terrain-sat", `${(100 + glass * 40).toFixed(0)}%`);
-      container.style.setProperty("--terrain-bright", `${(100 + glass * 4).toFixed(1)}%`);
-      container.style.setProperty("--glass-top", (glass * 0.72).toFixed(3));
-      container.style.setProperty("--glass-bot", (glass * 0.84).toFixed(3));
-      container.style.setProperty("--glass-sheen", (glass * 0.52).toFixed(3));
     };
-    onScroll();
+    const onScroll = () => {
+      if (scrollFrame !== null) return;
+      scrollFrame = window.requestAnimationFrame(() => {
+        scrollFrame = null;
+        updateScroll();
+      });
+    };
+    const onLayoutChange = () => {
+      sections = measureSections();
+      onScroll();
+    };
+    const onMotionLayoutChange = () => {
+      if (lastScrollTierRef.current !== null) {
+        lastScrollTierRef.current = null;
+        setActiveTier(null);
+      }
+      onLayoutChange();
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onLayoutChange);
+    for (const element of [container, intelligenceRef.current, stickyRef.current, faqRef.current, container?.querySelector("#top")]) {
+      if (element) observer?.observe(element);
+    }
+    updateScroll();
+    staticLayout.addEventListener("change", onMotionLayoutChange);
+    media.addEventListener("change", onMotionLayoutChange);
+    window.addEventListener("resize", onLayoutChange);
     container?.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
       media.removeEventListener("change", syncReduced);
+      media.removeEventListener("change", onMotionLayoutChange);
+      staticLayout.removeEventListener("change", onMotionLayoutChange);
       mobile.removeEventListener("change", syncMobile);
       document.removeEventListener("visibilitychange", syncVisibility);
       container?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onLayoutChange);
+      observer?.disconnect();
+      if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame);
     };
   }, []);
 
@@ -330,17 +297,11 @@ export default function HomePage() {
   }, [videoOpen]);
 
   const activeSystem = SYSTEMS[systemIndex];
-  const activeShowcase = SHOWCASE_VIEWS[showcaseIndex];
-  const activePlatformMode: PlatformCameraMode | null =
-    activeTier === null && (inPlatform || platformInteracted) ? activeShowcase.mode : null;
-  const effectiveSpread =
-    activeTier !== null
-      ? Math.max(layerSpread, 1)
-      : activePlatformMode === "workspace"
-      ? 1
-      : activePlatformMode !== null
-      ? 0
-      : layerSpread;
+  const selectedInspection = activeTier ?? 0;
+  const showingWorkspace = activeTier === WORKSPACE_TAB;
+  const assembledTiers = activeTier !== null && !showingWorkspace
+    ? FIVE_TIERS.slice(0, activeTier + 1).map(({ id }) => id)
+    : undefined;
   const sceneState: TerrainState = {
     stage: 5,
     progress: 1,
@@ -353,9 +314,10 @@ export default function HomePage() {
     structure: true,
     alignment: true,
     hydrology: true,
-    layerSpread: effectiveSpread,
-    activeTier,
-    platformMode: activePlatformMode,
+    layerSpread: showingWorkspace ? 1 : 0,
+    activeTier: activeTier === null ? null : FIVE_TIERS[activeTier]?.id ?? null,
+    assembledTiers,
+    workspaceOverview: showingWorkspace,
     paused: compact || pageHidden || stagePast,
     reduced,
     palette: "natural",
@@ -367,14 +329,9 @@ export default function HomePage() {
       ref={root}
       className="geo-home"
       data-motion-paused={reduced}
-      onPointerMove={(e) => {
-        pointer.current = { x: e.clientX / window.innerWidth - 0.5, y: e.clientY / window.innerHeight - 0.5 };
-      }}
     >
       <div className="geo-global-terrain" aria-hidden="true">
-        <Terrain state={sceneState} pointer={pointer} />
-        <div className="geo-fog-cloud" />
-        <div className="geo-scroll-blur-veil" />
+        {sceneReady && <Terrain state={sceneState} pointer={pointer} />}
       </div>
 
       <header className={`geo-nav ${scrolled ? "geo-nav-solid" : ""}`}>
@@ -384,8 +341,6 @@ export default function HomePage() {
             aria-label="StruvoCivil home"
             onClick={() => {
               setActiveTier(null);
-              setInPlatform(false);
-              setPlatformInteracted(false);
             }}
           >
             <BrandWordmark size="nav" decorative />
@@ -393,7 +348,6 @@ export default function HomePage() {
 
           <nav className="geo-nav-links" aria-label="Homepage">
             <Link href="#intelligence">Intelligence</Link>
-            <Link href="#platform">Platform</Link>
             <Link href="#faq">FAQ</Link>
             <Link href="/about">About</Link>
           </nav>
@@ -418,10 +372,10 @@ export default function HomePage() {
         {mobileMenuOpen && (
           <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
             <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</Link>
-            <Link href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</Link>
             <Link href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</Link>
             <Link href="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
+            <Link className="geo-drawer-launch" href={appEntryPath("/projects/new")}>Launch StruvoCivil</Link>
           </nav>
         )}
       </header>
@@ -434,12 +388,7 @@ export default function HomePage() {
               <h1>
                 Design civil infrastructure on <em>real terrain.</em>
               </h1>
-              <p className="geo-hero-sub">
-                Site pin to 3D BIM concept model &amp; synced preliminary BOQ — inspect bridges, roads, pipelines, dams,
-                and structural frames with non-destructive 5-Layer X-Ray cutaways.
-              </p>
               <div className="geo-hero-actions">
-                <Launch />
                 <button
                   type="button"
                   className="geo-walkthrough-trigger"
@@ -451,26 +400,6 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="geo-hero-stage" aria-label="Interactive terrain preview">
-              <div className="geo-hero-dock" aria-label="3D terrain controls">
-                <div className="geo-system-pills" role="tablist" aria-label="Infrastructure system">
-                  {SYSTEMS.map((sys, idx) => (
-                    <button
-                      key={sys.name}
-                      id={`system-tab-${idx}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === systemIndex}
-                      onClick={() => {
-                        setSystemIndex(idx);
-                      }}
-                    >
-                      {sys.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -479,189 +408,80 @@ export default function HomePage() {
             id="intelligence"
             ref={intelligenceRef}
             className="geo-spotlight-section geo-intelligence-scroll-section"
-            aria-label="Think-First Site Intelligence and 5-Layer X-Ray"
+            aria-labelledby="intelligence-heading"
           >
-            <div className="geo-intelligence-sticky">
+            <div ref={stickyRef} className="geo-intelligence-sticky">
               <div className="geo-spotlight-left-blur" aria-hidden="true" />
               <div className="geo-spotlight-grid">
                 <div className="geo-spotlight-copy">
-                  <h2>Think-First Site Intelligence &amp; 5-Layer X-Ray</h2>
-                  <p>
-                    Scroll to step through all five structural BIM layers, or select any tier below to isolate
-                    foundations, primary cores, internal 3D rebar &amp; post-tensioning ducts, decks, or outer envelopes
-                    across all five assets.
-                  </p>
+                  <h2 id="intelligence-heading">Built layer by layer</h2>
 
-                  <div className="geo-tier-list" role="list" aria-label="5-Tier Structural Inspection">
-                    {FIVE_TIERS.map((tier, idx) => (
+                  <div
+                    className="geo-platform-bullets"
+                    role="tablist"
+                    aria-label="5-layer structural inspection"
+                    aria-orientation="vertical"
+                    onKeyDown={(event) => {
+                      const count = INSPECTION_LABELS.length;
+                      const next = event.key === "Home" ? 0
+                        : event.key === "End" ? count - 1
+                        : event.key === "ArrowDown" ? (selectedInspection + 1) % count
+                        : event.key === "ArrowUp" ? (selectedInspection + count - 1) % count
+                        : null;
+                      if (next === null) return;
+                      event.preventDefault();
+                      setActiveTier(next);
+                      document.getElementById(`inspection-tab-${next}`)?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {INSPECTION_LABELS.map((label, index) => (
                       <button
-                        key={tier.id}
+                        key={label}
+                        id={`inspection-tab-${index}`}
                         type="button"
-                        aria-pressed={activeTier === idx}
-                        className={`geo-tier-item ${activeTier === idx ? "is-active" : ""}`}
-                        onClick={() => setActiveTier((prev) => (prev === idx ? null : idx))}
+                        role="tab"
+                        aria-selected={selectedInspection === index}
+                        aria-controls="inspection-panel"
+                        tabIndex={selectedInspection === index ? 0 : -1}
+                        className="geo-platform-bullet"
+                        onClick={() => setActiveTier(index)}
                       >
-                        <span className="geo-tier-index">0{idx + 1}</span>
-                        <div>
-                          <strong>{tier.name}</strong>
-                          <span>{tier.detail}</span>
+                        <span className="geo-bullet-dot" aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div id="inspection-panel" role="tabpanel" aria-labelledby={`inspection-tab-${selectedInspection}`} className="geo-platform-ledger">
+                    {selectedInspection === WORKSPACE_TAB ? (
+                      <>
+                        <div className="geo-platform-ledger-row">
+                          <span>Active 3D BIM workspace</span>
+                          <strong>{activeSystem.structureSummary}</strong>
                         </div>
-                      </button>
-                    ))}
+                        <div className="geo-platform-ledger-row">
+                          <span>Non-destructive inspection</span>
+                          <strong>Exploded layers · Section cutaway &amp; X-Ray</strong>
+                        </div>
+                        <div className="geo-platform-ledger-row">
+                          <span>Export formats</span>
+                          <strong>3D GLB · GeoJSON Alignment · PDF Report</strong>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="geo-platform-ledger-row">
+                        <span>Layer components</span>
+                        <strong>{FIVE_TIERS[selectedInspection].detail}</strong>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="geo-spotlight-stage" aria-label="5-Layer live 3D BIM stage controls">
-                  <div className="geo-hero-dock">
-                    <div className="geo-bim-asset-pills" role="group" aria-label="Switch 5-layer 3D asset">
-                      {SYSTEMS.map((sys, idx) => (
-                        <button
-                          key={sys.name}
-                          type="button"
-                          aria-pressed={idx === systemIndex}
-                          className={idx === systemIndex ? "is-active" : ""}
-                          onClick={() => {
-                            setSystemIndex(idx);
-                          }}
-                        >
-                          {sys.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           </section>
 
-          <section
-            id="platform"
-            ref={platformRef}
-            className="geo-spotlight-section geo-platform-stage-section"
-            aria-label="From terrain context to preliminary BOQ"
-          >
-            <div className="geo-spotlight-left-blur" aria-hidden="true" />
-            <div className="geo-spotlight-grid">
-              <div className="geo-spotlight-copy">
-                <h2>From terrain context to preliminary BOQ.</h2>
-                <p>Everything needed to evaluate alignments, clearances, and quantities before detailed design.</p>
-
-                <div
-                  className="geo-platform-bullets"
-                  role="tablist"
-                  aria-label="Platform capabilities"
-                  onKeyDown={(e) => {
-                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                    e.preventDefault();
-                    const next = (
-                      e.key === "ArrowDown" || e.key === "ArrowRight"
-                        ? (showcaseIndex + 1) % 3
-                        : (showcaseIndex + 2) % 3
-                    ) as 0 | 1 | 2;
-                    setShowcaseIndex(next);
-                    setActiveTier(null);
-                    setPlatformInteracted(true);
-                    document.getElementById(`platform-tab-${next}`)?.focus();
-                  }}
-                >
-                  {SHOWCASE_VIEWS.map((item) => (
-                    <button
-                      key={item.id}
-                      id={`platform-tab-${item.id}`}
-                      type="button"
-                      role="tab"
-                      tabIndex={showcaseIndex === item.id ? 0 : -1}
-                      aria-selected={showcaseIndex === item.id}
-                      aria-controls={`platform-panel-${item.id}`}
-                      className="geo-platform-bullet"
-                      onClick={() => {
-                        setShowcaseIndex(item.id);
-                        setActiveTier(null);
-                        setPlatformInteracted(true);
-                      }}
-                    >
-                      <span className="geo-bullet-dot" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  id={`platform-panel-${activeShowcase.id}`}
-                  role="tabpanel"
-                  aria-labelledby={`platform-tab-${activeShowcase.id}`}
-                  className="geo-platform-ledger"
-                >
-                  {activeShowcase.id === 0 ? (
-                    <>
-                      <div className="geo-platform-ledger-row">
-                        <span>Station &amp; vertical datum</span>
-                        <strong>{activeSystem.datum}</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Corridor grade &amp; clearance</span>
-                        <strong>{activeSystem.clearance}</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Terrain survey mesh</span>
-                        <strong>Live TIN triangulation &amp; elevation contours</strong>
-                      </div>
-                    </>
-                  ) : activeShowcase.id === 1 ? (
-                    <>
-                      <div className="geo-platform-ledger-row">
-                        <span>Active 3D BIM workspace</span>
-                        <strong>{activeSystem.structureSummary}</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Non-destructive inspection</span>
-                        <strong>5 exploded tiers · Section cutaway &amp; X-Ray</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Downstream deliverables</span>
-                        <strong>3D GLB · GeoJSON Alignment · PDF Report</strong>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="geo-platform-ledger-row">
-                        <span>Structural concrete &amp; steel</span>
-                        <strong>{activeSystem.concreteSteel}</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Earthwork cut / fill</span>
-                        <strong>{activeSystem.earthwork}</strong>
-                      </div>
-                      <div className="geo-platform-ledger-row">
-                        <span>Synced preliminary BOQ</span>
-                        <strong className="geo-platform-boq-value">{activeSystem.boq}</strong>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="geo-spotlight-stage" aria-label="Live 3D platform stage controls">
-                <div className="geo-hero-dock">
-                  <div className="geo-bim-asset-pills" role="group" aria-label="Switch platform 3D asset">
-                    {SYSTEMS.map((sys, idx) => (
-                      <button
-                        key={sys.name}
-                        type="button"
-                        aria-pressed={idx === systemIndex}
-                        className={idx === systemIndex ? "is-active" : ""}
-                        onClick={() => setSystemIndex(idx)}
-                      >
-                        {sys.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section id="faq" className="geo-faq-section">
+          <section id="faq" ref={faqRef} className="geo-faq-section">
             <div className="geo-faq-layout">
               <div className="geo-faq-intro">
                 <h2>Frequently Asked Questions</h2>
@@ -720,6 +540,36 @@ export default function HomePage() {
         </div>
       </main>
 
+      <div className="geo-model-dock" hidden={videoOpen || faqReached}>
+        <div
+          className="geo-system-pills"
+          role="tablist"
+          aria-label="Infrastructure system"
+          onKeyDown={(event) => {
+            const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+            if (offset === 0 && event.key !== "Home" && event.key !== "End") return;
+            event.preventDefault();
+            const next = event.key === "Home" ? 0 : event.key === "End" ? SYSTEMS.length - 1 :
+              (systemIndex + offset + SYSTEMS.length) % SYSTEMS.length;
+            setSystemIndex(next);
+            event.currentTarget.querySelectorAll("button")[next]?.focus();
+          }}
+        >
+          {SYSTEMS.map((system, index) => (
+            <button
+              key={system.id}
+              type="button"
+              role="tab"
+              aria-selected={index === systemIndex}
+              tabIndex={index === systemIndex ? 0 : -1}
+              onClick={() => setSystemIndex(index)}
+            >
+              {system.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <footer className="geo-footer">
         <div className="geo-footer-grid">
           <div className="geo-footer-brand">
@@ -735,7 +585,6 @@ export default function HomePage() {
             <h3>Navigation</h3>
             <nav aria-label="Footer navigation">
               <Link href="#intelligence">Intelligence</Link>
-              <Link href="#platform">Platform</Link>
               <Link href="#faq">FAQ</Link>
               <Link href="/about">About</Link>
             </nav>

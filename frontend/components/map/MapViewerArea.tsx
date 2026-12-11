@@ -514,12 +514,12 @@ export default function MapViewerArea({
       <div className="workspace-coordinate-readout pointer-events-none absolute z-20 flex items-center gap-2 text-xs font-semibold text-white">
         {presentationView === "model" ? (
           <div className="workspace-coordinate-chip pointer-events-auto flex items-center gap-1.5 px-2">
-            <span className="size-1.5 rounded-full bg-[#5eead4]" aria-hidden="true" />
-            <span className="text-[11px] font-medium text-white">3D Model View</span>
+            <span className="workspace-coordinate-dot size-1.5 rounded-full bg-[#5eead4]" aria-hidden="true" />
+            <span className="text-[11px] font-medium">3D Model View</span>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}
-              className="ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#5eead4] transition-colors hover:bg-white/25"
+              className="workspace-coordinate-action ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#5eead4] transition-colors hover:bg-white/25"
             >
               Site View
             </button>
@@ -531,7 +531,7 @@ export default function MapViewerArea({
             title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
             className="workspace-coordinate-chip pointer-events-auto flex cursor-pointer items-center gap-1.5 px-2 transition-colors"
           >
-            <LocateFixed className="size-3.5 text-[#5eead4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />
+            <LocateFixed className="workspace-coordinate-icon size-3.5 text-[#5eead4]" aria-hidden="true" />
             <span className="font-data tracking-tight">
               {(() => {
                 const lat = mapCursor?.lngLat?.[1] ?? mapCenter[1];
@@ -550,12 +550,12 @@ export default function MapViewerArea({
           const scale = computeScaleBar(mapCursor?.metersPerPixel ?? 0);
           if (!scale) return null;
           return (
-            <div aria-label={`Map scale ${scale.label}`} className="workspace-coordinate-chip pointer-events-none flex items-center gap-1.5 px-2">
+            <div aria-label={`Map scale ${scale.label}`} className="workspace-coordinate-chip workspace-scale-chip pointer-events-none flex items-center gap-1.5 px-2">
               <div
                 style={{ width: scale.widthPx }}
-                className="h-1.5 border-x-2 border-b-2 border-white/90 shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                className="h-1.5 border-x-2 border-b-2 border-current"
               />
-              <span className="font-data text-[10px] tracking-tight text-white/95">{scale.label}</span>
+              <span className="font-data text-[10px] tracking-tight">{scale.label}</span>
             </div>
           );
         })()}

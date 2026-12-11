@@ -93,25 +93,23 @@ describe("white SaaS homepage", () => {
     }
   });
 
-  it("switches cardless platform 3D modes and opens/closes the walkthrough video modal", () => {
+  it("opens the exploded workspace from Intelligence and toggles the walkthrough video", () => {
     const { container } = render(<HomePage />);
-    expect(container.querySelector("#platform .geo-bim-inspector")).toBeNull();
-    expect(container.querySelector("#platform .geo-showcase-media")).toBeNull();
-    expect(container.querySelector("#use-cases")).toBeNull();
-    expect(screen.queryByText("Built for civil infrastructure teams.")).toBeNull();
+    expect(container.querySelector("#platform")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Platform" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Site & Longitudinal Profiles" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Live Preliminary BOQ" })).toBeNull();
 
     const workspaceTab = screen.getByRole("tab", { name: "5-Layer 3D Workspace" });
     fireEvent.click(workspaceTab);
     expect(workspaceTab).toHaveAttribute("aria-selected", "true");
-    expect(state().platformMode).toBe("workspace");
+    expect(state().workspaceOverview).toBe(true);
     expect(state().layerSpread).toBe(1);
-
-    const boqTab = screen.getByRole("tab", { name: "Live Preliminary BOQ" });
-    fireEvent.click(boqTab);
-    expect(boqTab).toHaveAttribute("aria-selected", "true");
-    expect(state().platformMode).toBe("boq");
-    expect(state().layerSpread).toBe(0);
-    expect(screen.getByRole("tabpanel")).toBeInTheDocument();
+    expect(workspaceTab.closest("section")).toHaveAttribute("id", "intelligence");
+    expect(screen.getByRole("tabpanel", { name: "5-Layer 3D Workspace" })).toHaveTextContent("Active 3D BIM workspace");
+    fireEvent.keyDown(workspaceTab, { key: "Home" });
+    expect(screen.getByRole("tab", { name: "Subsurface & Foundations" })).toHaveFocus();
+    expect(state().assembledTiers).toEqual([0]);
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Walkthrough$/i })[0]);
     const dialog = screen.getByRole("dialog", { name: /StruvoCivil product walkthrough/i });
@@ -120,66 +118,111 @@ describe("white SaaS homepage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("renders cardless 5-tier spotlight and platform above FAQ, resets to full view on scroll to top, and blurs only past platform", () => {
+  it("paces the X-Ray walkthrough through the workspace and pauses at the FAQ", async () => {
     const { container } = render(<HomePage />);
-    const intelligenceHeading = screen.getByText("Think-First Site Intelligence & 5-Layer X-Ray");
-    const platformHeading = screen.getByText("From terrain context to preliminary BOQ.");
+    const intelligenceHeading = screen.getByRole("heading", { name: "Built layer by layer" });
+    const faqHeading = screen.getByRole("heading", { name: "Frequently Asked Questions" });
     expect(
-      intelligenceHeading.compareDocumentPosition(platformHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+      intelligenceHeading.compareDocumentPosition(faqHeading) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
-    // No card / inspector frame or spec badge cards rendered inside #top, #intelligence, or #platform
+    // No card / inspector frame or spec badge cards rendered inside #top or #intelligence
     expect(container.querySelector("#intelligence .geo-bim-inspector")).toBeNull();
-    expect(container.querySelector("#platform .geo-bim-inspector")).toBeNull();
     expect(container.querySelector(".geo-hero-spec-badge")).toBeNull();
     expect(state().activeTier).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Subsurface & Foundations/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Subsurface & Foundations" }));
     expect(state().activeTier).toBe(0);
-    expect(state().layerSpread).toBe(1);
+    expect(state().assembledTiers).toEqual([0]);
+    expect(state().layerSpread).toBe(0);
     expect(screen.queryByRole("button", { name: "All 5 Layers" })).toBeNull();
 
-    const assetGroup = screen.getByRole("group", { name: "Switch 5-layer 3D asset" });
-    const damBtn = Array.from(assetGroup.querySelectorAll("button")).find((b) => b.textContent === "Dam")!;
-    fireEvent.click(damBtn);
+    fireEvent.click(screen.getByRole("tab", { name: "Outer Envelope" }));
+    expect(state().activeTier).toBe(4);
+    expect(state().assembledTiers).toEqual([0, 2, 1, 4]);
+    expect(state().layerSpread).toBe(0);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Dam" }));
     expect(state().system).toBe(3);
 
-    // Scroll through #intelligence (vh = 900 -> intelTop = 828, intelBottom = 2538, platTop = 2538, platBottom = 3393):
-    // background 3D model stays unblurred (0.0px) and automatically selects layers 01 -> 05 as user scrolls
     const rootDiv = container.querySelector(".geo-home") as HTMLDivElement;
     Object.defineProperty(rootDiv, "clientHeight", { value: 900, configurable: true });
-    Object.defineProperty(rootDiv, "scrollTop", { value: 700, configurable: true, writable: true });
-    fireEvent.scroll(rootDiv);
-    expect(rootDiv.style.getPropertyValue("--canvas-blur")).toBe("0.0px");
-    expect(state().layerSpread).toBe(1);
-    expect(state().activeTier).toBe(0);
+    Object.defineProperty(rootDiv, "scrollTop", { value: 0, configurable: true, writable: true });
+    const intelligence = container.querySelector("#intelligence") as HTMLElement;
+    const sticky = intelligence.querySelector(".geo-intelligence-sticky") as HTMLElement;
+    const faq = container.querySelector("#faq") as HTMLElement;
+    vi.spyOn(intelligence, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, 828 - rootDiv.scrollTop, 1582, 2835));
+    vi.spyOn(faq, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, 3663 - rootDiv.scrollTop, 1582, 900));
+    Object.defineProperty(sticky, "offsetHeight", { value: 836 });
+    const scrollTo = async (position: number) => {
+      rootDiv.scrollTop = position;
+      fireEvent.scroll(rootDiv);
+      await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      });
+    };
+    fireEvent(window, new Event("resize"));
+    await scrollTo(0);
 
-    rootDiv.scrollTop = 1200;
-    fireEvent.scroll(rootDiv);
-    expect(state().activeTier).toBe(2);
-
-    rootDiv.scrollTop = 1650;
-    fireEvent.scroll(rootDiv);
-    expect(state().activeTier).toBe(4);
-
-    // Roll back up to first page (#top): automatically resets activeTier to null, platformMode to null, and layerSpread to 0
-    rootDiv.scrollTop = 0;
-    fireEvent.scroll(rootDiv);
+    await scrollTo(700);
     expect(state().activeTier).toBeNull();
-    expect(state().platformMode).toBeNull();
+
+    await scrollTo(900);
+    expect(state().activeTier).toBe(0);
+    expect(state().assembledTiers).toEqual([0]);
+
+    await scrollTo(730);
+    expect(state().assembledTiers).toEqual([0]);
+    await scrollTo(680);
+    expect(state().assembledTiers).toBeUndefined();
+    await scrollTo(760);
+    expect(state().assembledTiers).toEqual([0]);
+
+    await scrollTo(1220);
+    expect(state().activeTier).toBe(2);
+    expect(state().assembledTiers).toEqual([0, 2]);
+
+    await scrollTo(1550);
+    expect(state().activeTier).toBe(1);
+    expect(state().assembledTiers).toEqual([0, 2, 1]);
+
+    await scrollTo(1900);
+    expect(state().activeTier).toBe(4);
+    expect(state().assembledTiers).toEqual([0, 2, 1, 4]);
+
+    await scrollTo(2250);
+    expect(state().activeTier).toBe(3);
+    expect(state().assembledTiers).toEqual([0, 2, 1, 4, 3]);
     expect(state().layerSpread).toBe(0);
-    expect(rootDiv.style.getPropertyValue("--canvas-blur")).toBe("0.0px");
 
-    // Scroll down into #platform: still 0.0px blur and drives live background 3D platformMode
-    rootDiv.scrollTop = 2750;
-    fireEvent.scroll(rootDiv);
-    expect(rootDiv.style.getPropertyValue("--canvas-blur")).toBe("0.0px");
-    expect(state().platformMode).toBe("profile");
+    const workspace = screen.getByRole("tab", { name: "5-Layer 3D Workspace" });
+    expect(workspace).toHaveAttribute("aria-selected", "false");
 
-    // Scroll past #platform into #faq: frosted blur veil engages
-    rootDiv.scrollTop = 3500;
-    fireEvent.scroll(rootDiv);
-    expect(rootDiv.style.getPropertyValue("--canvas-blur")).toBe("10.0px");
+    await scrollTo(2500);
+    expect(workspace).toHaveAttribute("aria-selected", "true");
+    expect(state().workspaceOverview).toBe(true);
+    expect(state().layerSpread).toBe(1);
+    expect(screen.getByRole("tablist", { name: "Infrastructure system" })).toBeVisible();
+
+    await scrollTo(2900);
+    expect(workspace).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tablist", { name: "Infrastructure system" })).toBeNull();
+    expect(state().paused).toBe(false);
+
+    await scrollTo(2700);
+    expect(screen.getByRole("tablist", { name: "Infrastructure system" })).toBeVisible();
+
+    await scrollTo(3800);
+    expect(state().paused).toBe(true);
+    expect(screen.queryByRole("tablist", { name: "Infrastructure system" })).toBeNull();
+
+    await scrollTo(0);
+    expect(state().activeTier).toBeNull();
+    expect(state().workspaceOverview).toBe(false);
+    expect(state().layerSpread).toBe(0);
+    expect(state().paused).toBe(false);
 
     expect(screen.getByText(/not certified engineering designs/i)).toBeInTheDocument();
   });

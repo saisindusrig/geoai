@@ -62,6 +62,12 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   outline-offset: 2px;
 }
 
+.geo-dashboard-hub [role="dialog"] input:focus {
+  border-color: var(--hub-teal);
+  outline: none;
+  box-shadow: none;
+}
+
 .geo-dashboard-hub svg {
   flex-shrink: 0;
 }
@@ -292,18 +298,24 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   border: 1px solid rgba(15, 23, 42, 0.06);
   border-radius: 12px;
   color: var(--hub-muted);
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .hub-search:focus-within {
   background: var(--hub-bg);
-  border-color: rgba(15, 118, 110, 0.35);
-  box-shadow: 0 4px 16px -4px rgba(15, 118, 110, 0.14);
+  border-color: var(--hub-teal);
 }
 
 .geo-dashboard-hub .hub-search input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+}
+
+@media (forced-colors: active) {
+  .geo-dashboard-hub [role="dialog"] input:focus,
+  .hub-search:focus-within {
+    border-color: Highlight;
+  }
 }
 
 .hub-search input {
@@ -662,10 +674,6 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 .hub-filter-tabs {
   display: inline-flex;
   gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--hub-line);
-  border-radius: var(--radius-button, 8px);
-  background: var(--hub-stage);
 }
 
 .hub-filter-tabs button {
@@ -677,10 +685,9 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-filter-tabs button[aria-pressed="true"] {
-  background: var(--hub-bg);
+  background: var(--hub-teal-soft);
   color: var(--hub-teal);
   font-weight: 600;
-  box-shadow: var(--hub-shadow-sm);
 }
 
 .hub-folder-chip {

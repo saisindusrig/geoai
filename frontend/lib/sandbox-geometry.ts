@@ -144,5 +144,14 @@ export function releaseComponentObject(root: THREE.Object3D) {
   });
 }
 
+/** Map a structural utilization ratio (0..1+) to a standard engineering heatmap hex color. */
+export function utilizationHeatmapHex(utilization: number): string {
+  if (!Number.isFinite(utilization)) return "#64748B";
+  if (utilization < 0.60) return "#10B981"; // Emerald: comfortable reserve
+  if (utilization <= 0.85) return "#F59E0B"; // Amber: normal design range
+  if (utilization <= 1.00) return "#F97316"; // Orange: near capacity
+  return "#EF4444"; // Crimson: over-utilized / FAIL
+}
+
 /** Rotation used only by the grid renderer: ENU -> Three east/up/south. */
 export const ENU_TO_GRID = new THREE.Matrix4().makeRotationX(-Math.PI / 2);

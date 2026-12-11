@@ -226,8 +226,8 @@ export default function BottomSummaryBar({
             </div>
           );
         })}
-        {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="workspace-dock-search-slot flex min-w-0 flex-1 items-center gap-2" />}
       </div>
+      {onDockLeftContainerChange && <div ref={onDockLeftContainerChange} className="workspace-dock-search-slot flex min-w-0 items-center" />}
       <div className="workspace-dock-controls flex shrink-0 items-center justify-end gap-2" role="group" aria-label="Viewport controls">
         {onDockCenterContainerChange && <div ref={onDockCenterContainerChange} className="workspace-dock-scene flex shrink-0 items-center gap-1" />}
         {onDockRightContainerChange && <div ref={onDockRightContainerChange} className="workspace-dock-display flex shrink-0 items-center gap-1.5" />}

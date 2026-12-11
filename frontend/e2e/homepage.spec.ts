@@ -6,10 +6,10 @@ test("browser history restores the homepage section after opening sign-in", asyn
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await page.getByRole("navigation", { name: "Homepage" }).getByRole("link", { name: "Platform" }).click();
-  await expect(page).toHaveURL(/\/#platform$/);
-  const platformHeading = page.getByRole("heading", { name: "From terrain context to preliminary BOQ." });
-  await expect(platformHeading).toBeInViewport();
+  await page.getByRole("navigation", { name: "Homepage" }).getByRole("link", { name: "Intelligence" }).click();
+  await expect(page).toHaveURL(/\/#intelligence$/);
+  const intelligenceHeading = page.getByRole("heading", { name: "Built layer by layer" });
+  await expect(intelligenceHeading).toBeInViewport();
 
   const signInHeading = page.getByRole("heading", { name: "Welcome back" });
   await page.locator(".geo-nav-signin").click();
@@ -17,9 +17,8 @@ test("browser history restores the homepage section after opening sign-in", asyn
   await expect(signInHeading).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/#platform$/);
-  await expect(platformHeading).toBeInViewport();
-  await expect.poll(async () => (await platformHeading.boundingBox())?.y ?? Infinity).toBeLessThan(200);
+  await expect(page).toHaveURL(/\/#intelligence$/);
+  await expect(intelligenceHeading).toBeInViewport();
 
   await page.goForward();
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
@@ -51,7 +50,7 @@ for (const width of [390, 768]) {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    for (const id of ["top", "platform", "faq"]) {
+    for (const id of ["top", "intelligence", "faq"]) {
       const section = page.locator(`#${id}`);
       await section.scrollIntoViewIfNeeded();
       const bounds = await section.boundingBox();

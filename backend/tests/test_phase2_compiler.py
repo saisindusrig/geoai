@@ -98,7 +98,10 @@ def test_bridge_box_girder_has_all_5_tiers_and_batched_rebar():
     assert {"piles", "pile_caps", "abutments", "piers", "pier_caps", "bearings", "concrete", "rebar_cages", "pt_ducts", "deck", "asphalt", "barriers"}.issubset(layers)
 
     rebar_objs = [o for o in objs if o["layer"] == "rebar_cages"]
-    assert 1 <= len(rebar_objs) <= 12, "Rebar should be batched per assembly, not exploded into hundreds of tiny bars"
+    total_rebar_segments = sum(len((o.get("metadata") or {}).get("batched_segments") or []) for o in rebar_objs)
+    assert 1 <= len(rebar_objs) <= 250 and total_rebar_segments > len(rebar_objs) * 8, (
+        "Rebar should be batched per structural member/cage assembly, not exploded into thousands of unbatched objects"
+    )
     assert all(isinstance((o.get("metadata") or {}).get("batched_segments"), list) and len(o["metadata"]["batched_segments"]) >= 4 for o in rebar_objs)
 
 

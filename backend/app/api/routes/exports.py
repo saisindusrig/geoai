@@ -129,7 +129,14 @@ def export_model_ifc(
     digest = document_digest(revision)
     captured = deepcopy(revision.document_json)
     _enforce_export(db, user, project_id, "export.glb", request=request)
-    data = generate_ifc(captured, project_name=project.name or f"Project {project_id}", revision_id=revision.id)
+    data = generate_ifc(
+        captured,
+        project_name=project.name or f"Project {project_id}",
+        revision_id=revision.id,
+        fallback_lat=project.origin_lat if project.origin_lat is not None else project.center_lat,
+        fallback_lng=project.origin_lng if project.origin_lng is not None else project.center_lng,
+        fallback_elev_m=project.offset_h_m,
+    )
     return Response(
         data,
         media_type="application/x-step",
@@ -157,13 +164,16 @@ def export_model_dxf(
     user: User = Depends(get_current_user),
 ):
     """Export an immutable editable-model revision as an AutoCAD-compatible 3D DXF."""
-    get_owned_project(project_id, db, user.id)
+    project = get_owned_project(project_id, db, user.id)
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     revision = query.filter(ModelRevision.id == revision_id).first() if revision_id is not None else query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
         raise HTTPException(404, "No editable model revision is available")
     _enforce_export(db, user, project_id, "export.glb", request=request)
-    data = generate_dxf(document_to_geometry_spec(deepcopy(revision.document_json)))
+    data = generate_dxf(
+        document_to_geometry_spec(deepcopy(revision.document_json)),
+        project_name=project.name or f"Project {project_id}",
+    )
     return Response(
         data,
         media_type="application/dxf",
@@ -361,11 +371,21 @@ def export_pdf(
     captured_scenario = detached(scenario, ("id", "design_output_json", "assumptions_json"))
     captured_analysis = detached(_latest_analysis(db, project_id), ("area_sqm", "perimeter_m", "elevation_min_m", "elevation_max_m", "slope_percent_estimate"))
     captured_estimate = detached(latest_estimate(db, project_id), ("line_items_json",))
+    eng_audit = None
+    try:
+        from app.api.routes.engineering_audit import _latest_revision_and_context
+        from app.services.design.code_checks import run_engineering_code_audit
+        _rev, _arch, _dims, _comps, _sha = _latest_revision_and_context(db, project_id)
+        if _comps:
+            eng_audit = run_engineering_code_audit(_comps, archetype=_arch, dims=_dims)
+    except Exception:
+        eng_audit = None
     data = build_pdf(
         captured_project, captured_analysis, captured_scenario, captured_estimate,
         validation=deepcopy(validation),
         report_context={"mode":"latest_saved", "project_id":project_id, "scenario_id":captured_scenario.id if captured_scenario else None,
                         "model_revision_id":"not bound", "scope":"project planning state; independent inputs, not an atomic model snapshot"},
+        engineering_audit=eng_audit,
     )
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f"attachment; filename=report_project_{project_id}_latest_saved.pdf",

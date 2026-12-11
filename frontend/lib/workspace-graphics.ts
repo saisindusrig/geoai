@@ -1,22 +1,55 @@
+import type { LocalHardwareProfile } from "./local-hardware";
+
 /** Presentation-only settings. Never stored in a model or sent to an API. */
 export type GraphicsQuality = "auto" | "high" | "balanced" | "performance";
 export type GraphicsContextState = "ready" | "lost" | "recovering";
-export function graphicsSettings(quality: GraphicsQuality, width: number, height: number) {
+
+export function resolveEffectiveQuality(
+  quality: GraphicsQuality,
+  hardware?: LocalHardwareProfile | null,
+): Exclude<GraphicsQuality, "auto"> {
+  if (quality !== "auto") return quality;
+  return hardware?.recommendedQuality ?? "balanced";
+}
+
+export function graphicsSettings(
+  quality: GraphicsQuality,
+  width: number,
+  height: number,
+  hardware?: LocalHardwareProfile | null,
+) {
   const area = Math.max(1, width) * Math.max(1, height);
+  if (quality === "auto" && hardware) {
+    const resolved = hardware.recommendedQuality;
+    const areaScale = Math.max(0.65, Math.min(1, Math.sqrt(1_400_000 / area)));
+    if (resolved === "performance") {
+      return { scale: Math.min(0.75, areaScale), shadows: false, fxaa: false };
+    }
+    if (resolved === "high") {
+      return { scale: Math.max(1, Math.min(1.25, areaScale * 1.15)), shadows: true, fxaa: true };
+    }
+    return { scale: areaScale, shadows: false, fxaa: false };
+  }
   const scale = quality === "high" ? 1.25 : quality === "performance" ? 0.65
     : quality === "balanced" ? 1 : Math.max(0.65, Math.min(1, Math.sqrt(1_400_000 / area)));
   return { scale, shadows: quality === "high", fxaa: quality === "high" };
 }
 
 /** World terrain and 3D tileset LOD thresholds (presentation-only). */
-export function terrainLodSettings(quality: GraphicsQuality) {
-  if (quality === "high") {
-    return { globeMaxScreenSpaceError: 0.75, tilesetMaxScreenSpaceError: 2, globeTileCacheSize: 1000 };
+export function terrainLodSettings(
+  quality: GraphicsQuality,
+  hardware?: LocalHardwareProfile | null,
+) {
+  const effective = quality === "auto" && hardware ? hardware.recommendedQuality : quality;
+  if (effective === "high") {
+    const cacheSize = hardware?.memoryTier === "high" ? 1200 : 1000;
+    return { globeMaxScreenSpaceError: 0.75, tilesetMaxScreenSpaceError: 2, globeTileCacheSize: cacheSize };
   }
-  if (quality === "performance") {
+  if (effective === "performance") {
     return { globeMaxScreenSpaceError: 3.5, tilesetMaxScreenSpaceError: 10, globeTileCacheSize: 200 };
   }
-  return { globeMaxScreenSpaceError: 1.25, tilesetMaxScreenSpaceError: 4, globeTileCacheSize: 500 };
+  const balancedCache = hardware?.memoryTier === "high" ? 750 : hardware?.memoryTier === "low" ? 250 : 500;
+  return { globeMaxScreenSpaceError: 1.25, tilesetMaxScreenSpaceError: 4, globeTileCacheSize: balancedCache };
 }
 type GraphicsViewer = {
   canvas: HTMLCanvasElement; resolutionScale: number; useBrowserRecommendedResolution: boolean;
@@ -24,13 +57,20 @@ type GraphicsViewer = {
   scene: { requestRenderMode: boolean; maximumRenderTimeChange: number; requestRender(): void;
     postProcessStages?: { fxaa?: { enabled: boolean } } };
 };
-export function bindWorkspaceGraphics(viewer: GraphicsViewer, quality: () => GraphicsQuality,
-  context: (state: GraphicsContextState) => void, restored: () => void) {
+export function bindWorkspaceGraphics(
+  viewer: GraphicsViewer,
+  quality: () => GraphicsQuality,
+  context: (state: GraphicsContextState) => void,
+  restored: () => void,
+  hardware?: () => LocalHardwareProfile | null,
+) {
   let disposed = false, lost = false;
   const canvas = viewer.canvas;
   const update = () => {
     if (disposed || lost || viewer.isDestroyed()) return;
-    const mode = quality(), settings = graphicsSettings(mode, canvas.clientWidth, canvas.clientHeight);
+    const mode = quality();
+    const hw = hardware?.() ?? null;
+    const settings = graphicsSettings(mode, canvas.clientWidth, canvas.clientHeight, hw);
     // Bound actual drawing-buffer resolution independently of devicePixelRatio.
     viewer.useBrowserRecommendedResolution = true;
     viewer.resolutionScale = settings.scale;
@@ -38,6 +78,7 @@ export function bindWorkspaceGraphics(viewer: GraphicsViewer, quality: () => Gra
     if (viewer.scene.postProcessStages?.fxaa) viewer.scene.postProcessStages.fxaa.enabled = settings.fxaa;
     viewer.resize(); viewer.scene.requestRender();
     canvas.dataset.graphicsQuality = mode;
+    canvas.dataset.graphicsEffectiveQuality = resolveEffectiveQuality(mode, hw);
     canvas.dataset.graphicsScale = settings.scale.toFixed(3);
   };
   const onLost = (event: Event) => {

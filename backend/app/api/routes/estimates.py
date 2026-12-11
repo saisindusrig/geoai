@@ -1,4 +1,5 @@
 import math
+from decimal import InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -7,6 +8,7 @@ from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user_id
 from app.db.models import DesignScenario, QuantityEstimate
 from app.db.session import get_db
+from app.services.calculations.cost import cost_summary, line_amount
 
 router = APIRouter(prefix="/api/projects/{project_id}/estimates", tags=["estimates"])
 
@@ -23,6 +25,12 @@ def latest_estimate(db: Session, project_id: int, scenario_id: int | None = None
 
 
 def estimate_out(e: QuantityEstimate) -> dict:
+    rows = e.line_items_json or []
+    currencies = {(row.get("currency") or "INR").upper() for row in rows}
+    try:
+        summary = cost_summary(rows) if rows and len(currencies) == 1 else None
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        summary = None
     return {
         "id": e.id,
         "design_scenario_id": e.design_scenario_id,
@@ -37,7 +45,8 @@ def estimate_out(e: QuantityEstimate) -> dict:
         "pipe_length_m": e.pipe_length_m,
         "pipe_diameter_mm": e.pipe_diameter_mm,
         "total_cost_estimate": e.total_cost_estimate,
-        "line_items": e.line_items_json or [],
+        "line_items": rows,
+        "cost_summary": summary,
         "created_at": e.created_at,
         "disclaimer": DISCLAIMER,
     }
@@ -86,7 +95,8 @@ def update_line_items(
     if not isinstance(line_items, list) or len(line_items) > 10000:
         raise HTTPException(422, "Body must contain 'line_items' list")
     validated = []
-    for item in line_items:
+    previous_rows = estimate.line_items_json or []
+    for index, item in enumerate(line_items):
         if not isinstance(item, dict):
             raise HTTPException(422, "Each BOQ row must be an object")
         for field in ('quantity', 'rate'):
@@ -97,15 +107,30 @@ def update_line_items(
                 valid = False
             if not valid:
                 raise HTTPException(422, "BOQ quantity and rate must be finite, non-negative numbers")
-        amount = float(item['quantity']) * float(item['rate'])
-        if not math.isfinite(amount):
-            raise HTTPException(422, "BOQ amount is outside the supported numeric range")
-        validated.append({**item, 'amount': round(amount, 2)})
-    line_items = validated
-    direct = sum(li["amount"] for li in line_items)
-    if not math.isfinite(direct) or not math.isfinite(direct * 1.16):
-        raise HTTPException(422, "BOQ total is outside the supported numeric range")
-    estimate.line_items_json = line_items
-    estimate.total_cost_estimate = round(direct * 1.16, 2)  # contingency + soft costs
+        try:
+            amount = line_amount(item["quantity"], item["rate"])
+            if not math.isfinite(amount):
+                raise InvalidOperation
+        except (InvalidOperation, OverflowError):
+            raise HTTPException(422, "BOQ amount is outside the supported numeric range") from None
+        currency = item.get("currency")
+        if currency is not None and not isinstance(currency, str):
+            raise HTTPException(422, "BOQ currency must be text")
+        row = {**item, "amount": amount}
+        previous = previous_rows[index] if index < len(previous_rows) else None
+        if previous and previous.get("item_code") == row.get("item_code") and previous.get("rate") != row["rate"]:
+            row["rate_source"] = "manual_override"
+        validated.append(row)
+    currencies = {(row.get("currency") or "INR").upper() for row in validated}
+    if len(currencies) > 1:
+        raise HTTPException(422, "BOQ rows must use the same currency")
+    try:
+        summary = cost_summary(validated)
+        if not math.isfinite(summary["total_medium"]):
+            raise InvalidOperation
+    except (InvalidOperation, OverflowError):
+        raise HTTPException(422, "BOQ total is outside the supported numeric range") from None
+    estimate.line_items_json = validated
+    estimate.total_cost_estimate = summary["total_medium"]
     db.commit()
     return estimate_out(estimate)

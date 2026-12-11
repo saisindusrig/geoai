@@ -685,8 +685,20 @@ def execute(name, arguments, db, owner, request):
             'cableComponents': layers.get('cables', 0),
         }
         from app.services.design.bbs_and_clash import check_internal_rebar_clearances, generate_bar_bending_schedule
+        from app.services.design.steel_fabrication import (
+            check_steel_connections_and_load_path,
+            generate_steel_fabrication_schedule,
+            has_structural_steel,
+        )
         rebar_clearance = check_internal_rebar_clearances(comps)
         bbs_summary = generate_bar_bending_schedule(comps)
+        steel_fab = None
+        steel_audit = None
+        if has_structural_steel(comps):
+            steel_fab = generate_steel_fabrication_schedule(comps)
+            steel_audit = check_steel_connections_and_load_path(comps)
+            for s_iss in steel_audit.get('issues', [])[:3]:
+                issues.append(s_iss['detail'])
         if rebar_clearance.get('cover_violations'):
             issues.extend(rebar_clearance['cover_violations'][:3])
         if rebar_clearance.get('pt_rebar_clashes', 0) > 0:
@@ -704,16 +716,18 @@ def execute(name, arguments, db, owner, request):
             'engineeringAudit': engineering_audit,
             'rebarClearanceAudit': rebar_clearance,
             'barBendingSchedule': bbs_summary,
+            'steelFabricationSchedule': steel_fab,
+            'steelConnectionAudit': steel_audit,
             'currentParameters': {k: v for k, v in scen_params.items() if k not in ('design_spec', 'engineering_brief')},
             'archetype': meta.get('archetype') or (spec_meta or {}).get('archetype'),
             'hasEngineeringBrief': bool(brief),
             'siteMetrics': _site_metrics(p),
             'issues': issues,
-            'note': 'Complete mathematical engineering audit, rebar/PT clearance check, and Bar Bending Schedule (BBS) are included above. Do NOT paginate list_saved_components unless inspecting one specific component ID.',
+            'note': 'Complete mathematical engineering audit, rebar/PT clearance check, Bar Bending Schedule (BBS), and Steel Fabrication Schedule / 3D connection audit (when steel is present) are included above. Do NOT paginate list_saved_components unless inspecting one specific component ID.',
         }
     if name == 'run_structural_check':
-        import math
         from app.db.models import DesignScenario
+        from app.services.design.code_checks import DesignBasisConfig, run_engineering_code_audit
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
@@ -725,108 +739,32 @@ def execute(name, arguments, db, owner, request):
         meta = rev.document_json.get('metadata') or {}
         scen_params = (scen.input_parameters_json if scen else {}) or {}
         spec_meta = meta.get('design_spec') or scen_params.get('design_spec') or {}
-        dims_meta = spec_meta.get('dimensions') or {}
-        archetype = meta.get('archetype') or spec_meta.get('archetype') or ('building_rcc_frame' if p.project_type == 'building' else 'bridge_i_girder')
+        dims_meta = dict(spec_meta.get('dimensions') or {})
+        for k_src, k_dst in (('floors', 'floors'), ('width_m', 'width_m'), ('depth_m', 'depth_m'), ('deck_width_m', 'width_m'), ('pier_spacing_m', 'span_length_m'), ('clearance_m', 'clearance_m'), ('height_m', 'height_m')):
+            if k_dst not in dims_meta and scen_params.get(k_src) is not None:
+                dims_meta[k_dst] = scen_params[k_src]
+        archetype = meta.get('archetype') or spec_meta.get('archetype') or scen_params.get('archetype') or ('building_rcc_frame' if p.project_type == 'building' else 'bridge_i_girder')
+        comps = rev.document_json.get('components') or rev.document_json.get('objects') or []
         is_building = archetype in ('building_rcc_frame', 'building_steel_frame', 'industrial_truss_shed') or p.project_type == 'building'
-        is_retaining_or_dam = archetype in ('retaining_wall',) or p.project_type in ('retaining_wall', 'dam')
-        if is_building:
-            floors = max(1, int(dims_meta.get('floors') or scen_params.get('floors') or 5))
-            bay_x = float(dims_meta.get('bay_spacing_x_m') or scen_params.get('bay_spacing_m') or 6.0)
-            bay_y = float(dims_meta.get('bay_spacing_y_m') or scen_params.get('bay_spacing_m') or 6.0)
-            width_m = float(dims_meta.get('width_m') or scen_params.get('width_m') or 24.0)
-            depth_m = float(dims_meta.get('depth_m') or scen_params.get('depth_m') or 18.0)
-            live_kpa = min(float(args.live_load_kpa), 10.0) if float(args.live_load_kpa) == 12.0 else float(args.live_load_kpa)
-            trib_area = bay_x * bay_y
-            n_ed_kn = round(floors * trib_area * (8.5 + live_kpa) * 1.35, 1)
-            col_side_m = 0.55 if floors >= 8 else (0.48 if floors >= 5 else 0.40)
-            n_rd_kn = round((col_side_m ** 2) * 22000.0, 1)
-            axial_util = round(n_ed_kn / max(1.0, n_rd_kn), 3)
-            beam_span = max(bay_x, bay_y)
-            beam_d = max(0.45, round(beam_span / 12.0, 2))
-            w_beam = (8.5 + live_kpa) * min(bay_x, bay_y) * 0.65 * 1.35
-            m_ed_knm = round(w_beam * (beam_span ** 2) / 10.0, 1)
-            m_rd_knm = round(0.35 * (beam_d ** 2) * 3600.0, 1)
-            beam_util = round(m_ed_knm / max(1.0, m_rd_knm), 3)
-            e_kpa = 2.8e7
-            i_m4 = max(0.004, 0.35 * (beam_d ** 3) / 12.0)
-            defl_mm = round(((3.0 * (w_beam / 1.35) * (beam_span ** 4)) / (384.0 * e_kpa * i_m4)) * 1000.0, 1)
-            allow_defl_mm = round((beam_span * 1000.0) / 360.0, 1)
-            defl_util = round(defl_mm / max(1.0, allow_defl_mm), 3)
-            total_bldg_kn = floors * width_m * depth_m * (9.0 + live_kpa)
-            raft_area = max(20.0, width_m * depth_m * (1.05 if floors >= 5 else 0.48))
-            q_ed_kpa = round(total_bldg_kn / raft_area, 1)
-            bearing_util = round(q_ed_kpa / float(args.soil_bearing_kpa), 3)
-            checks = [
-                {'check': 'Interior Column Axial Load (N_Ed / N_Rd)', 'demand': f'{n_ed_kn} kN', 'capacity': f'{n_rd_kn} kN', 'utilization': axial_util, 'status': 'PASS' if axial_util <= 0.85 else ('WARNING' if axial_util <= 1.0 else 'FAIL')},
-                {'check': 'Typical Bay Beam Flexure (M_Ed / M_Rd)', 'demand': f'{m_ed_knm} kN·m', 'capacity': f'{m_rd_knm} kN·m', 'utilization': beam_util, 'status': 'PASS' if beam_util <= 0.85 else ('WARNING' if beam_util <= 1.0 else 'FAIL')},
-                {'check': 'Bay Serviceability Deflection', 'demand': f'{defl_mm} mm', 'capacity': f'{allow_defl_mm} mm (L/360)', 'utilization': defl_util, 'status': 'PASS' if defl_util <= 0.90 else ('WARNING' if defl_util <= 1.0 else 'FAIL')},
-                {'check': 'Foundation Bearing Pressure (Assumed Soil)', 'demand': f'{q_ed_kpa} kPa', 'capacity': f'{args.soil_bearing_kpa} kPa', 'utilization': bearing_util, 'status': 'PASS' if bearing_util <= 0.90 else ('WARNING' if bearing_util <= 1.0 else 'FAIL')},
-            ]
-        elif is_retaining_or_dam:
-            wall_h = float(dims_meta.get('height_m') or scen_params.get('height_m') or 8.0)
-            base_w = max(wall_h * 0.72, float(dims_meta.get('width_m') or wall_h * 0.75))
-            ka_gamma = 9.81 if p.project_type == 'dam' else 6.0
-            h_ed_kn = round(0.5 * ka_gamma * (wall_h ** 2), 1)
-            w_conc_kn = round(0.55 * base_w * wall_h * 24.0, 1)
-            h_rd_kn = round(w_conc_kn * 0.60, 1)
-            slide_util = round((h_ed_kn * 1.5) / max(1.0, h_rd_kn), 3)
-            m_overturn = round(h_ed_kn * (wall_h / 3.0), 1)
-            m_resist = round(w_conc_kn * (base_w * 0.62), 1)
-            overturn_util = round((m_overturn * 2.0) / max(1.0, m_resist), 3)
-            q_ed_kpa = round((w_conc_kn / max(1.0, base_w)) * 1.35, 1)
-            bearing_util = round(q_ed_kpa / float(args.soil_bearing_kpa), 3)
-            checks = [
-                {'check': 'Base Sliding Stability (FS >= 1.5)', 'demand': f'{h_ed_kn} kN', 'capacity': f'{h_rd_kn} kN', 'utilization': slide_util, 'status': 'PASS' if slide_util <= 0.90 else ('WARNING' if slide_util <= 1.0 else 'FAIL')},
-                {'check': 'Overturning Stability (FS >= 2.0)', 'demand': f'{m_overturn} kN·m', 'capacity': f'{m_resist} kN·m', 'utilization': overturn_util, 'status': 'PASS' if overturn_util <= 0.90 else ('WARNING' if overturn_util <= 1.0 else 'FAIL')},
-                {'check': 'Toe Foundation Bearing Pressure', 'demand': f'{q_ed_kpa} kPa', 'capacity': f'{args.soil_bearing_kpa} kPa', 'utilization': bearing_util, 'status': 'PASS' if bearing_util <= 0.90 else ('WARNING' if bearing_util <= 1.0 else 'FAIL')},
-            ]
-        else:
-            span_len = float(dims_meta.get('span_length_m') or scen_params.get('pier_spacing_m') or 30.0)
-            width_m = float(dims_meta.get('width_m') or scen_params.get('deck_width_m') or 12.0)
-            clearance_m = float(dims_meta.get('clearance_m') or scen_params.get('clearance_m') or 5.5)
-            girder_d = max(1.1, min(3.4, round(span_len / 20.0, 2)))
-            if archetype == 'bridge_truss':
-                girder_d = max(2.6, min(5.8, round(span_len / 12.0, 2)))
-            elif archetype == 'bridge_box_girder':
-                girder_d = max(1.4, min(3.8, round(span_len / 22.0, 2)))
-            elif archetype == 'bridge_cable_stayed':
-                girder_d = max(1.6, min(3.0, round(span_len / 42.0, 2)))
-            dead_kpa = 0.42 * 25.0 + girder_d * 4.5 + 2.5
-            total_udl_kn_m = (dead_kpa + float(args.live_load_kpa)) * width_m
-            moment_factor = 0.35 if archetype == 'bridge_cable_stayed' else (0.55 if archetype == 'bridge_arch' else 0.80)
-            m_ed_knm = round(moment_factor * total_udl_kn_m * (span_len ** 2) / 8.0, 1)
-            v_ed_kn = round(0.55 * total_udl_kn_m * span_len, 1)
-            m_rd_knm = round(max(1.0, width_m * (girder_d ** 2) * 3200.0), 1)
-            v_rd_kn = round(max(1.0, width_m * girder_d * 650.0), 1)
-            bending_util = round(m_ed_knm / m_rd_knm, 3)
-            shear_util = round(v_ed_kn / v_rd_kn, 3)
-            e_kpa = 3.2e7
-            i_m4 = max(0.05, width_m * (girder_d ** 3) / 16.0)
-            defl_factor = 1.2 if archetype == 'bridge_cable_stayed' else 3.5
-            defl_m = (defl_factor * total_udl_kn_m * (span_len ** 4)) / (384.0 * e_kpa * i_m4)
-            defl_mm = round(defl_m * 1000.0, 1)
-            allow_defl_mm = round((span_len * 1000.0) / (800.0 if 'bridge' in archetype or 'flyover' in archetype else 360.0), 1)
-            defl_util = round(defl_mm / max(1.0, allow_defl_mm), 3)
-            pier_load_kn = total_udl_kn_m * span_len + clearance_m * 120.0
-            footing_area = max(12.0, 5.2 * max(5.0, width_m * 0.85))
-            q_ed_kpa = round(pier_load_kn / footing_area, 1)
-            bearing_util = round(q_ed_kpa / float(args.soil_bearing_kpa), 3)
-            checks = [
-                {'check': 'Flexural Bending (M_Ed / M_Rd)', 'demand': f'{m_ed_knm} kN·m', 'capacity': f'{m_rd_knm} kN·m', 'utilization': bending_util, 'status': 'PASS' if bending_util <= 0.85 else ('WARNING' if bending_util <= 1.0 else 'FAIL')},
-                {'check': 'Shear Resistance (V_Ed / V_Rd)', 'demand': f'{v_ed_kn} kN', 'capacity': f'{v_rd_kn} kN', 'utilization': shear_util, 'status': 'PASS' if shear_util <= 0.85 else ('WARNING' if shear_util <= 1.0 else 'FAIL')},
-                {'check': 'Serviceability Deflection', 'demand': f'{defl_mm} mm', 'capacity': f'{allow_defl_mm} mm (L/800)', 'utilization': defl_util, 'status': 'PASS' if defl_util <= 0.90 else ('WARNING' if defl_util <= 1.0 else 'FAIL')},
-                {'check': 'Substructure Bearing Pressure (Assumed Soil)', 'demand': f'{q_ed_kpa} kPa', 'capacity': f'{args.soil_bearing_kpa} kPa', 'utilization': bearing_util, 'status': 'PASS' if bearing_util <= 0.90 else ('WARNING' if bearing_util <= 1.0 else 'FAIL')},
-            ]
-        overall = 'FAIL' if any(c['status'] == 'FAIL' for c in checks) else ('WARNING' if any(c['status'] == 'WARNING' for c in checks) else 'PASS')
+        live_kpa = min(float(args.live_load_kpa), 10.0) if (is_building and float(args.live_load_kpa) == 12.0) else float(args.live_load_kpa)
+        cfg = DesignBasisConfig(
+            soil_sbc_kpa=float(args.soil_bearing_kpa),
+            live_load_kpa=live_kpa,
+        )
+        audit_out = run_engineering_code_audit(comps, archetype=archetype, dims=dims_meta, config=cfg)
         return {
             'projectId': p.id,
             'revisionId': rev.id,
             'archetype': archetype,
-            'classification': 'PRELIMINARY_CONCEPT_CHECK',
-            'overallStatus': overall,
-            'maxUtilization': max(c['utilization'] for c in checks),
-            'checks': checks,
-            'note': 'Preliminary concept-level capacity check using assumed material/soil properties. Detailed FEA and PE sign-off required before construction.',
+            'classification': 'CODE_BASED_3D_STIFFNESS_AUDIT',
+            'overallStatus': audit_out['overallStatus'],
+            'maxUtilization': audit_out['maxUtilization'],
+            'designBasis': audit_out['designBasis'],
+            'solverSummary': audit_out['solverSummary'],
+            'checks': audit_out['checks'],
+            'steelFabricationSchedule': audit_out['steelFabricationSchedule'],
+            'steelConnectionAudit': audit_out['steelConnectionAudit'],
+            'note': audit_out['disclaimer'],
         }
     if name == 'compare_scenarios':
         from app.db.models import DesignScenario, Estimate

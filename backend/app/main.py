@@ -218,3 +218,7 @@ from app.api.routes import runtime_diagnostics
 app.include_router(runtime_diagnostics.router)
 from app.api.routes import site_assistant
 app.include_router(site_assistant.router)
+from app.api.routes import engineering_audit
+app.include_router(engineering_audit.router)
+from app.api.routes import bim_coordination
+app.include_router(bim_coordination.router)

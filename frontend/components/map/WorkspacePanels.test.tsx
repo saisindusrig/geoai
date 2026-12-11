@@ -64,22 +64,32 @@ function scene() {
   return { viewer, Cesium };
 }
 describe("scene and sunlight panel", () => {
-  it("enables lighting and shadows with the sun preset without resetting terrain scale", () => {
+  it("shows all controls together and keeps realistic rendering when changing sun settings", () => {
     const { viewer, Cesium } = scene();
     render(<SunStudyControls viewer={viewer as unknown as import("cesium").Viewer} Cesium={Cesium as unknown as typeof import("cesium")} longitude={77} latitude={12} buildingsAvailable terrainAvailable />);
-    fireEvent.click(screen.getByRole("button", { name: "Scene / Sun study" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Sun" }));
-    fireEvent.click(screen.getByRole("button", { name: "Enable sun lighting & shadows" }));
+    fireEvent.click(screen.getByRole("button", { name: "Map environment" }));
+    expect(screen.queryByRole("group", { name: "Map appearance" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Contours" })).toBeVisible();
     expect(viewer.scene.globe).toMatchObject({ enableLighting: true });
     expect(viewer.imageryLayers.get()).toMatchObject({ saturation: 1, brightness: 1 });
-    expect(viewer).toMatchObject({ shadows: true });
     expect(viewer.scene.verticalExaggeration).toBe(2);
-    fireEvent.click(screen.getByRole("tab", { name: "Sun" }));
-    fireEvent.click(screen.getByRole("button", { name: "Play day" }));
-    expect(viewer.clock.shouldAnimate).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("button", { name: "Flood water level" })).toBeVisible();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Sun timezone")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Play day" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sun shadows" }));
+    expect(viewer).toMatchObject({ shadows: false });
+    expect(viewer.scene.globe).toMatchObject({ enableLighting: true });
+    expect(viewer.imageryLayers.get()).toMatchObject({ saturation: 1, brightness: 1 });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sun shadows" }));
+    expect(viewer).toMatchObject({ shadows: true });
+    const slider = screen.getByRole("slider", { name: "Sun time of day" });
+    fireEvent.change(slider, { target: { value: "720" } });
+    const noon = viewer.clock.currentTime;
+    fireEvent.change(slider, { target: { value: "780" } });
+    expect(slider).toHaveAttribute("aria-valuetext", "13:00");
+    expect(Date.parse(viewer.clock.currentTime) - Date.parse(noon)).toBe(3600000);
     expect(viewer.clock.shouldAnimate).toBe(false);
-    expect(viewer.clock.currentTime).toBe("2026-10-03T09:30:00.000Z");
   });
 
   it("makes loading failures visible on the Scene tab and supports retry", async () => {

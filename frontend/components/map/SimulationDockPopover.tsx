@@ -38,11 +38,13 @@ const STAGE_INFO: Array<{
   { index: 5, label: "Stage 5 · Envelope & Finishes", detail: "Barriers, asphalt, cladding & MEP", boqPct: 100 },
 ];
 
-const FLOOD_PRESETS: Array<{ label: string; offsetM: number }> = [
-  { label: "Normal Flow", offsetM: 0.0 },
-  { label: "50-Yr Flood +3.0 m", offsetM: 3.0 },
-  { label: "100-Yr HFL +5.5 m", offsetM: 5.5 },
-];
+const FLOOD_OFFSETS = [0, 3, 5.5] as const;
+
+const toolButtonClassName = "flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md border border-border bg-background-secondary px-1 py-1 text-[10px] font-medium text-foreground-secondary hover:bg-muted aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary";
+
+function formatOffset(offset: number) {
+  return `${offset > 0 ? "+" : ""}${offset.toFixed(1)} m`;
+}
 
 export function resolveFreeboardBadge(freeboardM: number | null, waterElevationM?: number) {
   if (freeboardM === null || !Number.isFinite(freeboardM)) {
@@ -102,7 +104,25 @@ export default function SimulationDockPopover({
 
 
   const stage = STAGE_INFO[constructionPhaseIndex] ?? STAGE_INFO[5];
+  const sequenceActive = simMode === "4d";
+  const sequencePlaying = sequenceActive && isPlaying4D;
+  const sequenceComplete = sequenceActive && stage.index === STAGE_INFO.length - 1;
   const active = simMode !== "none" || floodEnabled || gradingPreviewEnabled;
+  const selectStage = (index: number) => {
+    if (!sequenceActive) setSimMode("4d");
+    setIsPlaying4D(false);
+    setConstructionPhaseIndex(index);
+  };
+  const togglePlayback = () => {
+    if (sequencePlaying) {
+      setIsPlaying4D(false);
+      return;
+    }
+    if (!sequenceActive) setSimMode("4d");
+    if (!sequenceActive || sequenceComplete) setConstructionPhaseIndex(0);
+    setIsPlaying4D(true);
+  };
+
   const freeboardBadge = resolveFreeboardBadge(
     floodFreeboardStatus?.freeboardM ?? null,
     floodFreeboardStatus?.waterElevationM,
@@ -113,9 +133,10 @@ export default function SimulationDockPopover({
     <div
       {...panelProps}
       role="dialog"
-      aria-label="4D Sequencing & Simulators"
+      aria-label="Engineering Simulators"
+      data-workspace-popup="simulation"
       className={cn(
-        "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
         !dockCardSlot && (placement === "top" ? "absolute bottom-10 left-0 z-50" : "absolute top-10 left-0 z-50"),
       )}
     >
@@ -152,209 +173,117 @@ export default function SimulationDockPopover({
               </div>
             </div>
 
-            {/* Simulator Tabs */}
-            <div className="mb-2 grid grid-cols-3 gap-1 rounded-lg bg-muted/70 p-0.5">
-              <button
-                type="button"
-                aria-pressed={activeTab === "4d"}
-                onClick={() => setActiveTab("4d")}
-                className={cn(
-                  "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-                  activeTab === "4d"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                4D Sequence
-              </button>
-              <button
-                type="button"
-                aria-pressed={activeTab === "flood"}
-                onClick={() => setActiveTab("flood")}
-                className={cn(
-                  "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-                  activeTab === "flood"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                Flood HFL
-              </button>
-              <button
-                type="button"
-                aria-pressed={activeTab === "grading"}
-                onClick={() => setActiveTab("grading")}
-                className={cn(
-                  "rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-                  activeTab === "grading"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                Cut &amp; Fill
-              </button>
+            <div role="group" aria-label="Simulator" className="mb-2 grid grid-cols-3 gap-1.5">
+              {([
+                ["4d", "4D Sequence", Clapperboard],
+                ["flood", "Flood HFL", Waves],
+                ["grading", "Cut & Fill", Mountain],
+              ] as const).map(([mode, label, Icon]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={activeTab === mode}
+                  onClick={() => setActiveTab(mode)}
+                  className={toolButtonClassName}
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {/* TAB 1: 4D Construction Sequencing & Driver-Eye Fly-Through */}
             {activeTab === "4d" && (
-              <div className="space-y-3">
-                <div className="rounded-lg border border-border bg-muted/30 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      4D Construction Sequencing
-                    </span>
-                    <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                      {stage.boqPct}% BOQ
-                    </span>
-                  </div>
-
+              <section aria-label="Construction sequence" className="space-y-2 border-t border-border pt-2">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-semibold text-foreground">{stage.label}</div>
-                    <div className="text-[10px] text-muted-foreground">{stage.detail}</div>
+                    <h3 className="text-[11px] font-semibold">{stage.label}</h3>
+                    <p className="text-[10px] text-muted-foreground">{stage.detail}</p>
                   </div>
-
-                  <input
-                    type="range"
-                    aria-label="4D Construction Stage"
-                    min={0}
-                    max={5}
-                    step={1}
-                    value={constructionPhaseIndex}
-                    onChange={(e) => {
-                      if (simMode !== "4d") setSimMode("4d");
-                      setIsPlaying4D(false);
-                      setConstructionPhaseIndex(Number(e.target.value));
-                    }}
-                    className="h-1.5 w-full cursor-pointer accent-primary"
-                  />
-
-                  <div className="flex items-center justify-between font-mono text-[9px] text-muted-foreground">
-                    {STAGE_INFO.map((s) => (
-                      <button
-                        key={s.index}
-                        type="button"
-                        onClick={() => {
-                          if (simMode !== "4d") setSimMode("4d");
-                          setIsPlaying4D(false);
-                          setConstructionPhaseIndex(s.index);
-                        }}
-                        className={cn(
-                          "rounded px-1 py-0.5",
-                          constructionPhaseIndex === s.index && simMode === "4d"
-                            ? "bg-primary text-primary-foreground font-semibold"
-                            : "hover:text-foreground"
-                        )}
-                      >
-                        S{s.index}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (simMode !== "4d") {
-                          setSimMode("4d");
-                          setConstructionPhaseIndex(0);
-                          setIsPlaying4D(true);
-                        } else {
-                          setIsPlaying4D(!isPlaying4D);
-                        }
-                      }}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
-                    >
-                      {simMode === "4d" && isPlaying4D ? (
-                        <>
-                          <Pause className="size-3" />
-                          <span>Pause 4D</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="size-3" />
-                          <span>{simMode === "4d" ? "Play 4D" : "Start 4D Sequence"}</span>
-                        </>
-                      )}
-                    </button>
-                    {simMode === "4d" && (
-                      <button
-                        type="button"
-                        onClick={resetSimulation}
-                        className="rounded-lg border border-border bg-white px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:bg-muted"
-                      >
-                        Exit 4D
-                      </button>
-                    )}
-                  </div>
+                  <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{stage.boqPct}% BOQ</span>
                 </div>
-              </div>
-            )}
-
-            {/* TAB 2: Flood & High-Water Level (HFL) Simulator */}
-            {activeTab === "flood" && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    <Waves className="size-3" />
-                    <span>Flood &amp; High-Water Level (HFL)</span>
-                  </div>
+                <input
+                  type="range"
+                  aria-label="4D Construction Stage"
+                  aria-valuetext={stage.label}
+                  min={0}
+                  max={STAGE_INFO.length - 1}
+                  step={1}
+                  value={stage.index}
+                  onChange={(event) => selectStage(Number(event.target.value))}
+                  className="h-4 w-full cursor-pointer accent-primary"
+                />
+                <div role="group" aria-label="Jump to construction stage" className="grid grid-cols-6 gap-1">
+                  {STAGE_INFO.map(({ index, label }) => (
+                    <button
+                      key={index}
+                      type="button"
+                      aria-label={label}
+                      aria-pressed={stage.index === index}
+                      title={label}
+                      onClick={() => selectStage(index)}
+                      className="min-h-6 rounded border border-border bg-background-secondary font-mono text-[10px] text-muted-foreground hover:bg-muted aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:font-semibold aria-pressed:text-primary"
+                    >
+                      {index}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setFloodEnabled(!floodEnabled)}
-                    className={cn(
-                      "rounded-lg border px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      floodEnabled
-                        ? "border-sky-600 bg-sky-600 text-white"
-                        : "border-border bg-white text-muted-foreground hover:text-foreground"
-                    )}
+                    onClick={togglePlayback}
+                    className="flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
                   >
-                    {floodEnabled ? "Water On" : "Water Off"}
+                    {sequencePlaying ? <Pause className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
+                    {sequencePlaying ? "Pause 4D" : !sequenceActive ? "Start 4D Sequence" : sequenceComplete ? "Replay 4D" : "Resume 4D"}
                   </button>
+                  {sequenceActive && (
+                    <button type="button" onClick={resetSimulation} className="min-h-8 rounded-md border border-border px-2.5 text-[11px] font-medium hover:bg-muted">
+                      Exit 4D
+                    </button>
+                  )}
                 </div>
+              </section>
+            )}
 
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-foreground">Water Level Offset</span>
-                    <span className="font-mono text-[10px] text-foreground">
-                      {floodOffsetM >= 0 ? `+${floodOffsetM.toFixed(1)}` : floodOffsetM.toFixed(1)} m
-                    </span>
-                  </div>
+            {activeTab === "flood" && (
+              <section aria-label="Flood preview" className="space-y-2 border-t border-border pt-2">
+                <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold">
+                  <span>Show flood water</span>
+                  <input type="checkbox" className="environment-switch" checked={floodEnabled} onChange={(event) => setFloodEnabled(event.target.checked)} />
+                </label>
+                <label className="block">
+                  <span className="flex justify-between text-[11px]">
+                    <span className="font-medium">Water level offset</span>
+                    <span className="font-mono text-primary">{formatOffset(floodOffsetM)}</span>
+                  </span>
                   <input
                     type="range"
                     aria-label="Flood Water Level Offset"
+                    aria-valuetext={formatOffset(floodOffsetM)}
                     min={-1}
                     max={10}
                     step={0.1}
                     value={floodOffsetM}
-                    onChange={(e) => {
+                    onChange={(event) => {
                       if (!floodEnabled) setFloodEnabled(true);
-                      setFloodOffsetM(Number(e.target.value));
+                      setFloodOffsetM(Number(event.target.value));
                     }}
-                    className="h-1.5 w-full cursor-pointer accent-sky-600"
+                    className="h-5 w-full cursor-pointer accent-primary"
                   />
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span>-1.0 m</span>
-                    <span>+10.0 m</span>
-                  </div>
                 </label>
-
-                <div className="grid grid-cols-3 gap-1">
-                  {FLOOD_PRESETS.map((preset) => (
+                <div role="group" aria-label="Flood offset presets" className="grid grid-cols-3 gap-1.5">
+                  {FLOOD_OFFSETS.map((offset) => (
                     <button
-                      key={preset.label}
+                      key={offset}
                       type="button"
+                      aria-pressed={floodEnabled && Math.abs(floodOffsetM - offset) < 0.05}
                       onClick={() => {
                         setFloodEnabled(true);
-                        setFloodOffsetM(preset.offsetM);
+                        setFloodOffsetM(offset);
                       }}
-                      className={cn(
-                        "rounded-lg border px-1.5 py-1.5 text-[10px] font-medium transition-colors",
-                        floodEnabled && Math.abs(floodOffsetM - preset.offsetM) < 0.05
-                          ? "border-sky-500/40 bg-sky-500/15 text-sky-700"
-                          : "border-border bg-white text-muted-foreground hover:text-foreground"
-                      )}
+                      className="min-h-7 rounded-md border border-border bg-background-secondary text-[11px] font-medium hover:bg-muted aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
                     >
-                      {preset.label}
+                      {formatOffset(offset)}
                     </button>
                   ))}
                 </div>
@@ -379,88 +308,58 @@ export default function SimulationDockPopover({
                     <span>{freeboardBadge.text}</span>
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
-            {/* TAB 3: 3D Earthwork Cut & Fill Grading Preview */}
             {activeTab === "grading" && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    <Mountain className="size-3" />
-                    <span>3D Earthwork Cut &amp; Fill</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setGradingPreviewEnabled(!gradingPreviewEnabled)}
-                    className={cn(
-                      "rounded-lg border px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      gradingPreviewEnabled
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-white text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {gradingPreviewEnabled ? "Grading On" : "Grading Off"}
-                  </button>
-                </div>
+              <section aria-label="Grading preview" className="space-y-2 border-t border-border pt-2">
+                <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold">
+                  <span>Show grading preview</span>
+                  <input type="checkbox" className="environment-switch" checked={gradingPreviewEnabled} onChange={(event) => setGradingPreviewEnabled(event.target.checked)} />
+                </label>
 
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-foreground">Target Datum Offset</span>
-                    <span className="flex items-center gap-1.5">
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <label htmlFor="grading-datum-offset" className="font-medium">Target datum offset</label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-primary">{formatOffset(targetDatumOffsetM)}</span>
                       {Math.abs(targetDatumOffsetM) > 0.05 && (
                         <button
                           type="button"
                           onClick={() => setTargetDatumOffsetM(0)}
+                          aria-label="Reset datum offset to zero"
                           className="text-[10px] font-medium text-primary hover:underline"
                         >
-                          0.0 m
+                          Zero
                         </button>
                       )}
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                        {targetDatumOffsetM >= 0
-                          ? `+${targetDatumOffsetM.toFixed(1)}`
-                          : targetDatumOffsetM.toFixed(1)}{" "}
-                        m
-                      </span>
-                    </span>
+                    </div>
                   </div>
                   <input
+                    id="grading-datum-offset"
                     type="range"
                     aria-label="Target Grading Datum Offset"
+                    aria-valuetext={formatOffset(targetDatumOffsetM)}
                     min={-6}
                     max={6}
                     step={0.1}
                     value={targetDatumOffsetM}
-                    onChange={(e) => {
+                    onChange={(event) => {
                       if (!gradingPreviewEnabled) setGradingPreviewEnabled(true);
-                      setTargetDatumOffsetM(Number(e.target.value));
+                      setTargetDatumOffsetM(Number(event.target.value));
                     }}
-                    className="h-1.5 w-full cursor-pointer accent-primary"
+                    className="h-5 w-full cursor-pointer accent-primary"
                   />
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span>-6.0 m (Cut)</span>
-                    <span>+6.0 m (Fill)</span>
+                  <div aria-hidden="true" className="flex justify-between text-[10px] text-muted-foreground">
+                    <span>More cut</span>
+                    <span>More fill</span>
                   </div>
-                </label>
-
-                <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
-                  <span className="text-[11px] font-medium text-foreground">
-                    Cut / Fill Heatmap
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowCutFillHeatmap(!showCutFillHeatmap)}
-                    className={cn(
-                      "rounded-lg border px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      showCutFillHeatmap
-                        ? "border-primary/30 bg-primary/15 text-primary"
-                        : "border-border bg-white text-muted-foreground"
-                    )}
-                  >
-                    {showCutFillHeatmap ? "On" : "Off"}
-                  </button>
                 </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium">Cut / Fill heatmap</span>
+                  <input type="checkbox" className="environment-switch" checked={showCutFillHeatmap} onChange={(event) => setShowCutFillHeatmap(event.target.checked)} />
+                </label>
 
                 {gradingPreviewEnabled && gradingMetrics && (
                   <div
@@ -492,7 +391,7 @@ export default function SimulationDockPopover({
                   </div>
                 )}
 
-                {showCutFillHeatmap && (
+                {gradingPreviewEnabled && showCutFillHeatmap && (
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <span className="inline-block size-2 rounded-full bg-rose-500" /> Cut
@@ -505,9 +404,8 @@ export default function SimulationDockPopover({
                     </span>
                   </div>
                 )}
-              </div>
+              </section>
             )}
-
           </div>
   ) : null;
 
@@ -518,16 +416,17 @@ export default function SimulationDockPopover({
           type="button"
           {...triggerProps}
           onClick={toggle}
-          aria-label="4D Sequencing"
-          title="4D Sequencing, Flood HFL & Cut/Fill Grading"
+          aria-label="Simulators"
+          title="Engineering Simulators"
           className={cn(
-            "relative flex size-7 items-center justify-center rounded-lg border transition-colors",
+            "workspace-dock-panel-trigger relative flex size-7 items-center justify-center rounded-lg border transition-colors",
             active || open
               ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
               : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]"
           )}
         >
-          <Clapperboard className="size-3.5" />
+          <Clapperboard className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="workspace-dock-trigger-label hidden">Simulators</span>
           {active && (
             <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#0f766e]" />
           )}

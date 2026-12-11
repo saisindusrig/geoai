@@ -77,9 +77,9 @@ it("groups layers into the 5 canonical engineering tiers and supports search & r
   expect(screen.getByRole("button", { name: "Column NW" })).toBeVisible();
   fireEvent.change(screen.getByLabelText("Search scene components"), { target: { value: "" } });
 
-  fireEvent.click(screen.getByRole("button", { name: "selected" }));
+  fireEvent.change(screen.getByLabelText("Component filter"), { target: { value: "selected" } });
   expect(screen.queryByRole("button", { name: "Column SE" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "all" }));
+  fireEvent.change(screen.getByLabelText("Component filter"), { target: { value: "all" } });
 
   fireEvent.click(screen.getByRole("button", { name: "Hide Column NW" }));
   expect(screen.getByText("4/6")).toBeVisible();
@@ -95,8 +95,10 @@ it("supports quick presets (Hide Envelope, Isolate Structural Core, Foundation +
   // Display X-Ray must never mark the editable document dirty
   expect(view.container.firstElementChild).toHaveAttribute("data-dirty", "false");
 
+  fireEvent.click(screen.getByText("Options", { exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Hide Envelope" }));
   expect(screen.getByText("4/6")).toBeVisible();
+  fireEvent.click(screen.getByText("Options", { exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "Foundation + Rebar" }));
   expect(screen.getByText("2/6")).toBeVisible();
 });

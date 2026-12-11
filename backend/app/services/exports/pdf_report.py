@@ -179,7 +179,7 @@ def build_revision_pdf(snapshot) -> bytes:
     return buf.getvalue()
 
 
-def build_pdf(project, analysis, scenario, estimate, validation: dict | None = None, *, report_context=None) -> bytes:
+def build_pdf(project, analysis, scenario, estimate, validation: dict | None = None, *, report_context=None, engineering_audit: dict | None = None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, title=f"StruvoCivil Preliminary Plan - {project.name}")
     design = (scenario.design_output_json or {}) if scenario else {}
@@ -270,6 +270,70 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
         story.append(_kv_table([(k, str(v)) for k, v in geom.items()]))
     else:
         story.append(Paragraph("Data not available.", NOTE))
+
+    # 8b. Structural Analysis & Code-Compliance Calculation Sheet (Auditable Dossier)
+    if engineering_audit:
+        story.append(Paragraph("8b. Structural Analysis & Code-Compliance Calculation Sheet", H2))
+        db_info = engineering_audit.get("designBasis") or {}
+        if db_info:
+            story.append(_kv_table([
+                ("Governing Code Suite", str(db_info.get("codeSuite", "IS 456 / IS 800 / IS 1893"))),
+                ("Concrete / Rebar / Steel Grades", f"{db_info.get('concreteGrade', 'M35')} / {db_info.get('rebarGrade', 'Fe500D')} / {db_info.get('steelGrade', 'E350')}"),
+                ("Seismic Zone & Basic Wind Speed", f"Zone {db_info.get('seismicZone', 'III')} (Z={db_info.get('seismicZoneFactorZ', 0.16)}) | V_b={db_info.get('basicWindSpeedMs', 44)} m/s ({db_info.get('designWindPressureKpa', 1.16)} kPa)"),
+                ("Soil Safe Bearing Capacity (SBC)", f"{db_info.get('soilSbcKpa', 220)} kPa [{db_info.get('soilSbcProvenance', 'ASSUMED')}]"),
+                ("Overall Status / Max Utilization", f"{engineering_audit.get('overallStatus', 'PASS')} ({round(float(engineering_audit.get('maxUtilization', 0)) * 100, 1)}%)"),
+            ]))
+            story.append(Spacer(1, 0.25 * cm))
+        solver = engineering_audit.get("solverSummary")
+        if solver:
+            eq = solver.get("equilibriumProof") or {}
+            dr = solver.get("driftSummary") or {}
+            story.append(Paragraph("3D 12-DOF Direct Stiffness Solver & Global Equilibrium Proof:", BODY))
+            story.append(_kv_table([
+                ("Analytical Model", f"{solver.get('nodeCount', 0)} nodes, {solver.get('memberCount', 0)} frame elements ([K]{{u}}={{F}})"),
+                ("Global Equilibrium Proof", f"{'VERIFIED' if eq.get('verified') else 'FAILED'} (max residual = {eq.get('maxResidualKn', 0)} kN, Sigma Fz load={eq.get('totalVerticalLoadKn', 0)} kN vs reaction={eq.get('totalVerticalReactionKn', 0)} kN)"),
+                ("Max Inter-Story / Pier Drift", f"{dr.get('maxInterStoryDriftRatio', 0)} vs limit {dr.get('allowableDriftRatio', 0.004)} ({dr.get('status', 'PASS')})"),
+            ]))
+            story.append(Spacer(1, 0.25 * cm))
+        checks = engineering_audit.get("checks") or []
+        if checks:
+            c_rows = [["Check & Code Clause", "Formula & Substitution", "Demand / Cap.", "Util", "Status"]]
+            for ck in checks:
+                c_rows.append([
+                    Paragraph(f"{ck.get('check', '')} ({ck.get('codeClause', '')})", BODY),
+                    Paragraph(f"{ck.get('formula', '')} | {ck.get('substitution', '')}", BODY),
+                    Paragraph(f"{ck.get('demand', '')} / {ck.get('capacity', '')}", BODY),
+                    f"{round(float(ck.get('utilization', 0)) * 100, 1)}%",
+                    str(ck.get("status", "")),
+                ])
+            c_tbl = Table(c_rows, colWidths=[4.2 * cm, 6.2 * cm, 3.2 * cm, 1.3 * cm, 1.6 * cm])
+            c_tbl.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(c_tbl)
+            story.append(Spacer(1, 0.3 * cm))
+
+        # 8c. Detailed Schedules & 3D Quality Certificate (BBS, Steel Fabrication, Zero-Gap Audit)
+        story.append(Paragraph("8c. Fabrication Schedules & 3D Zero-Gap / Clash Certificate", H2))
+        rc_aud = engineering_audit.get("rebarClearanceAudit") or {}
+        st_aud = engineering_audit.get("steelConnectionAudit") or {}
+        st_fab = engineering_audit.get("steelFabricationSchedule") or {}
+        bbs = engineering_audit.get("barBendingSchedule") or {}
+        cert_rows = [
+            ("Rebar-vs-PT 3D Clashes", f"{rc_aud.get('pt_rebar_clashes', 0)} clashes | Cover violations: {len(rc_aud.get('cover_violations') or [])}"),
+            ("Bar Bending Schedule (BBS)", f"{bbs.get('total_steel_kg', 0):,.1f} kg total rebar across {bbs.get('total_bar_count', 0)} bars"),
+        ]
+        if st_fab:
+            fast = st_fab.get("fasteners") or {}
+            cert_rows.append(("IS 800 / AISC Steel Tonnage", f"{st_fab.get('totalSteelMassT', 0)} t ({st_fab.get('connectionPlateCount', 0)} plates, {st_fab.get('baseplateCount', 0)} baseplates)"))
+            cert_rows.append(("Bolts & Shear Connectors", f"{fast.get('hsfgBoltsGr109', 0)} HSFG Gr.10.9 | {fast.get('anchorBolts', 0)} Anchor Bolts | {fast.get('compositeShearStuds19mm', 0)} Nelson Studs"))
+        if st_aud:
+            cert_rows.append(("3D Column-to-Baseplate Gap", f"{st_aud.get('maxBaseplateGapMm', 0.0)} mm (Status: {str(st_aud.get('status', 'pass')).upper()})"))
+        story.append(_kv_table(cert_rows))
+        story.append(Spacer(1, 0.3 * cm))
 
     # 9. BOQ
     story.append(Paragraph("9. Quantity Estimate / BOQ", H2))

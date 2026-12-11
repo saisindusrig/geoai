@@ -43,10 +43,8 @@ for (const width of [1280, 1600]) test(`workflow and camera controls ${width}`, 
   await assistantButton.click();
   await expect(page.getByRole("complementary", { name: "StruvoCivil Assistant" })).toBeVisible();
   await page.getByRole("button", { name: "Close site assistant" }).click();
-  await expect(gizmo.getByRole("button")).toHaveCount(6);
-  await expect(gizmo.getByRole("button", { name: "Negative Z axis view" })).toBeDisabled();
-  await gizmo.getByRole("button", { name: "Positive Z axis view" }).click();
-  await page.waitForTimeout(1000);
+  await expect(gizmo.getByRole("button")).toHaveCount(4);
+  await expect(gizmo.getByRole("button", { name: "Negative Z axis view" })).toHaveCount(0);
   await gizmo.getByRole("button", { name: "Positive X axis view" }).click();
   await page.waitForTimeout(1000);
   await page.screenshot({ path: `../docs/workspace-placement/workspace-${width}.png` });

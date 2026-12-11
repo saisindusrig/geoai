@@ -171,11 +171,57 @@ def refine_polyline_for_vertical_ramps(
         in_entry = st0 < ramp_len_m
         in_exit = st1 > (total_length_m - ramp_len_m)
         if (in_entry or in_exit) and seg_st > max_ramp_step_m:
-            n_sub = max(2, min(24, math.ceil(seg_st / max_ramp_step_m)))
+            n_sub = max(2, min(48, math.ceil(seg_st / max_ramp_step_m)))
             for k in range(1, n_sub):
                 t = k / n_sub
                 out.append((x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
         out.append((x1, y1))
+    return out
+
+
+def insert_station_breakpoints(
+    points: list[tuple[float, float]],
+    total_length_m: float,
+    break_stations: list[float],
+    *,
+    max_seg_m: float = 16.0,
+) -> list[tuple[float, float]]:
+    """Split polyline at exact pier/pylon support chainages and subdivide long chords so straight girder segments meet every bearing with 0.0mm vertical chord error."""
+    if len(points) < 2 or total_length_m <= 1e-3:
+        return list(points)
+    xy_total = polyline_length_xy(points)
+    if xy_total <= 1e-3:
+        return list(points)
+
+    scale = total_length_m / xy_total
+    targets = sorted({round(max(0.0, min(total_length_m, float(s))), 4) for s in break_stations if 0.05 < float(s) < total_length_m - 0.05})
+    out: list[tuple[float, float]] = [points[0]]
+    cum_st = 0.0
+    for i in range(len(points) - 1):
+        x0, y0 = points[i]
+        x1, y1 = points[i + 1]
+        seg_xy = math.hypot(x1 - x0, y1 - y0)
+        if seg_xy < 1e-6:
+            continue
+        seg_st = seg_xy * scale
+        st0 = cum_st
+        st1 = cum_st + seg_st
+        cum_st = st1
+
+        # Collect mandatory station breakpoints inside (st0, st1), then subdivide any sub-interval > max_seg_m
+        inner = [s for s in targets if st0 + 0.05 < s < st1 - 0.05]
+        sub_bounds = [st0] + inner + [st1]
+        for b_idx in range(len(sub_bounds) - 1):
+            sa = sub_bounds[b_idx]
+            sb = sub_bounds[b_idx + 1]
+            sub_len = sb - sa
+            n_sub = max(1, min(64, math.ceil(sub_len / max(4.0, max_seg_m))))
+            for k in range(1, n_sub + 1):
+                st_k = sa + (sb - sa) * (k / n_sub)
+                tk = (st_k - st0) / seg_st
+                pt_k = (x0 + tk * (x1 - x0), y0 + tk * (y1 - y0))
+                if math.hypot(pt_k[0] - out[-1][0], pt_k[1] - out[-1][1]) >= 1e-3:
+                    out.append(pt_k)
     return out
 
 

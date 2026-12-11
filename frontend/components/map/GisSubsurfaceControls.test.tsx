@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -53,26 +53,26 @@ describe("Subsurface & GIS display controls", () => {
     expect(useProjectStore.getState().satelliteOpacity).toBe(0);
   });
 
-  it("lets SectionXrayPopover toggle Inspect Piles / Subsurface and adjust ground opacity", async () => {
+  it("adjusts ground opacity and returns underground view to solid ground from the slider", async () => {
     render(<SectionXrayPopover boundsX={[-20, 20]} boundsZ={[-10, 20]} />);
     await userEvent.click(screen.getByRole("button", { name: "Section & X-Ray" }));
 
-    const pilesButton = screen.getByRole("button", { name: "Inspect Piles / Subsurface" });
-    await userEvent.click(pilesButton);
-    expect(useProjectStore.getState().groundOpacity).toBe(0.28);
-
-    const slider = screen.getByLabelText("Ground Opacity (Subsurface)");
+    expect(screen.queryByRole("button", { name: "Inspect Piles / Subsurface" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Solid ground" })).not.toBeInTheDocument();
+    const slider = screen.getByRole("slider", { name: "Ground Opacity (Subsurface)" });
     fireEvent.change(slider, { target: { value: "0.45" } });
     expect(useProjectStore.getState().groundOpacity).toBe(0.45);
-
-    const solidButtons = screen.getAllByRole("button", { name: "Solid" });
-    await userEvent.click(solidButtons[solidButtons.length - 1]);
+    fireEvent.change(slider, { target: { value: "1" } });
+    act(() => useProjectStore.getState().toggleUndergroundView());
+    expect(slider).toHaveAttribute("aria-valuetext", "Auto");
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(useProjectStore.getState().undergroundView).toBe(false);
     expect(useProjectStore.getState().groundOpacity).toBe(1);
   });
 
   it("supports Reality Capture 3DGS / LiDAR controls and Drone DEM tab in GisLayersPopover", async () => {
     render(<GisLayersPopover projectId={16} centerLat={12.9716} centerLng={77.5946} />);
-    await userEvent.click(screen.getByRole("button", { name: "GIS & 3D context layers" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reality Capture & DEM" }));
 
     const urlInput = screen.getByLabelText("3D Tileset URL");
     await userEvent.type(urlInput, "https://example.com/splats/tileset.json");
@@ -83,6 +83,10 @@ describe("Subsurface & GIS display controls", () => {
     expect(rc.tilesetUrl).toBe("https://example.com/splats/tileset.json");
     expect(rc.anchorLat).toBe(12.9716);
     expect(rc.anchorLng).toBe(77.5946);
+
+    await userEvent.click(screen.getByRole("button", { name: "Local file" }));
+    expect(useProjectStore.getState().realityCapture).toMatchObject({ enabled: true, sourceType: "tileset" });
+    await userEvent.click(screen.getByRole("button", { name: "3D Tiles URL" }));
 
     const pointSlider = screen.getByLabelText("LiDAR Point Size");
     fireEvent.change(pointSlider, { target: { value: "6" } });

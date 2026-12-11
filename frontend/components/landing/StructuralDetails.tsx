@@ -1080,7 +1080,7 @@ const PIPE_CUT_R = -4.5;
 const PIPE_TOWER_L = -3.9;
 const PIPE_TOWER_R = 3.9;
 
-function pipeElevation(x: number) {
+export function pipeElevation(x: number) {
   const z = alignmentZ(x);
   const ty = terrainHeight(x, z);
   if (Math.abs(x) <= PIPE_TOWER_R) {
@@ -1657,13 +1657,16 @@ export function DamStructure() {
     }
 
     // Cantilevered Crest Roadway, Corbel Brackets, Parapet Light Poles & Asphalt Strip
-    for (let x = -8.2; x < 8.2; x += 0.68) {
-      const mx = x + 0.34;
+    const crestPanelCount = 25;
+    const crestPanelLength = 17 / crestPanelCount;
+    for (let panel = 0; panel < crestPanelCount; panel++) {
+      const x = -8.5 + panel * crestPanelLength;
+      const mx = x + crestPanelLength / 2;
       if (mx > DAM_CUT_L + 0.2 && mx < DAM_CUT_R - 0.2) continue;
       const z1 = damCurveZ(x);
-      const z2 = damCurveZ(x + 0.68);
+      const z2 = damCurveZ(x + crestPanelLength);
       const mz = (z1 + z2) * 0.5;
-      const yaw = Math.atan2(z2 - z1, 0.68);
+      const yaw = Math.atan2(z2 - z1, crestPanelLength);
       crest.push(
         { center: [mx, 2.6, mz], size: [0.7, 0.12, 0.66], rotation: [0, -yaw, 0] },
         { center: [mx, 2.71, mz + 0.29], size: [0.7, 0.12, 0.07], rotation: [0, -yaw, 0] },
@@ -1672,7 +1675,7 @@ export function DamStructure() {
         { center: [mx, 2.46, mz - 0.34], size: [0.12, 0.18, 0.2], rotation: [0, -yaw, 0] }
       );
       asphalt.push({ center: [mx, 2.67, mz], size: [0.7, 0.025, 0.46], rotation: [0, -yaw, 0] });
-      if (Math.round((x + 8.2) / 0.68) % 3 === 0 && Math.abs(mx) > 1.9) {
+      if (panel % 3 === 0 && Math.abs(mx) > 1.9) {
         arms.push(
           { center: [mx, 2.98, mz - 0.29], size: [0.025, 0.44, 0.025] },
           { center: [mx, 3.2, mz - 0.2], size: [0.04, 0.025, 0.18] }

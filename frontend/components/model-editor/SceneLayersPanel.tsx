@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
-import { Box, ChevronDown, Eye, EyeOff, Folder, FolderOpen, Layers3, Lock, ScanEye, Search, Unlock, X } from "lucide-react";
+import { Box, ChevronDown, ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Folder, FolderOpen, Layers3, Lock, RotateCcw, ScanEye, Search, Unlock, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
@@ -24,15 +24,21 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
   const setVisibilityBeforeIsolation=useCallback((values:Record<string,boolean>|null)=>setIsolation(values?{scope,values}:null),[scope]);
   const editsBlocked=!!(editor.inspectorPending||editor.loading||editor.saving||editor.platformPreview||editor.aiPreview||editor.comparison);
   const [rangeAnchor, setRangeAnchor] = useState<string | null>(null);
-  const filterRef = useRef<HTMLDetailsElement>(null);
   const actionsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const closeMenus = (target: EventTarget | null) => {
-      if (filterRef.current?.open && (!target || !filterRef.current.contains(target as Node))) filterRef.current.open = false;
-      if (actionsRef.current?.open && (!target || !actionsRef.current.contains(target as Node))) actionsRef.current.open = false;
+    const onPointerDown = (event: PointerEvent) => {
+      const options = actionsRef.current;
+      if (options?.open && event.target instanceof Node && !options.contains(event.target)) {
+        options.open = false;
+      }
     };
-    const onPointerDown = (e: PointerEvent) => closeMenus(e.target);
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenus(null); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const options = actionsRef.current;
+      if (event.key !== "Escape" || !options?.open) return;
+      const focusedInside = options.contains(document.activeElement);
+      options.open = false;
+      if (focusedInside) options.querySelector("summary")?.focus();
+    };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
@@ -131,17 +137,47 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
     }).map(c => c.id));
     if (ids.size) isolate(ids);
   };
-  const TIER_SHORT_LABELS: Record<typeof ENGINEERING_TIER_ORDER[number], string> = {
-    subsurface_foundation: "01 Subsurface",
-    primary_structural_core: "02 Core",
-    internal_structural_detail: "03 Rebar & PT",
-    decks_slabs: "04 Decks",
-    outer_envelope_finishes: "05 Envelope",
-  };
   const isolateTier = (tier: typeof ENGINEERING_TIER_ORDER[number]) => {
     const ids = new Set(doc.components.filter(c => classifyComponentTier(c) === tier).map(c => c.id));
     if (ids.size) isolate(ids);
   };
+
+  const expandAll = () => {
+    setExpanded(Object.fromEntries(groups.map(([category]) => [category, true])));
+    setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true])));
+  };
+  const collapseAll = () => {
+    setExpanded({});
+    setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, false])));
+  };
+  const closeOptions = () => {
+    const options = actionsRef.current;
+    if (!options) return;
+    options.open = false;
+    options.querySelector("summary")?.focus();
+  };
+  const presets = [
+    ["Hide Envelope", hideEnvelope],
+    ["Isolate Structural Core", isolateCore],
+    ["Foundation + Rebar", isolateFoundationRebar],
+  ] as const;
+  const selectionActions = [
+    { label: "Select matching", run: () => editor.selectMany(groups.flatMap(([, items]) => items.map(item => item.id))) },
+    { label: "Clear selection", run: () => editor.selectMany([]), requiresSelection: true },
+    { label: "Show selected", run: () => changeGroup(new Set(editor.selectedIds), { visible: true }), requiresSelection: true, mutates: true },
+    { label: "Inspect selected", run: () => window.dispatchEvent(new Event("geoai:selection-inspect")), requiresSelection: true },
+    { label: "Focus selected", run: () => window.dispatchEvent(new Event("geoai:fit-selection")), requiresSelection: true },
+    { label: "Hide selected", run: () => changeGroup(new Set(editor.selectedIds), { visible: false }), requiresSelection: true, mutates: true },
+    { label: "Lock selected", run: () => changeGroup(new Set(editor.selectedIds), { locked: true }), requiresSelection: true, mutates: true },
+    { label: "Unlock selected", run: () => changeGroup(new Set(editor.selectedIds), { locked: false }), requiresSelection: true, mutates: true },
+    { label: "Isolate selected", run: () => isolate(new Set(editor.selectedIds)), requiresSelection: true, mutates: true },
+  ];
+  const visibilityTools = [
+    { label: "Show all", icon: Eye, run: showAll, disabled: editsBlocked || visibleCount === doc.components.length },
+    { label: "Expand all layers", icon: ChevronsUpDown, run: expandAll },
+    { label: "Collapse all layers", icon: ChevronsDownUp, run: collapseAll },
+    ...(visibilityBeforeIsolation ? [{ label: "Restore previous visibility", icon: RotateCcw, run: restoreVisibility, disabled: editsBlocked }] : []),
+  ];
 
   return <div className="workspace-layer-explorer flex min-h-full flex-col" aria-label="Scene layer explorer">
     <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-card">
@@ -169,74 +205,81 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
           {onClose && <button type="button" aria-label="Close inspector" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>}
         </div>
       </header>
-      <div className="workspace-layer-options space-y-2 px-2.5 py-2">
-      {editsBlocked&&<p role="status" className="text-xs text-amber-600">Finish pending edits before changing layers.</p>}
-      <div className="flex items-center gap-1.5">
-        <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-7 border-border bg-background pl-8 pr-7 text-xs" />{query && <button aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground"><X className="size-3" /></button>}</div>
-        <details ref={filterRef} className="relative">
-          <summary aria-label="Component filter" className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/70">
-            <span className="capitalize">{filter}</span>
-            <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          </summary>
-          <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-border bg-card p-1 shadow-xl">
-            {(['all', 'selected', 'visible', 'hidden', 'locked'] as const).map(v => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={filter === v}
-                onClick={event => { setFilter(v); event.currentTarget.closest("details")?.removeAttribute("open"); }}
-                className={cn("flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs capitalize transition-colors", filter === v ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted/60")}
-              >
-                <span>{v}</span>
-                {filter === v && <span className="text-[10px]">✓</span>}
+      <div className="workspace-layer-options grid gap-1.5 px-2.5 pb-2">
+        {editsBlocked && <p role="status" className="text-xs text-amber-600">Finish pending edits before changing layers.</p>}
+        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-1.5">
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-9 border-border bg-background pl-8 pr-7 text-xs" />
+            {query && (
+              <button type="button" aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-muted">
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="relative">
+            <select aria-label="Component filter" value={filter} onChange={event => setFilter(event.target.value)} className="h-9 w-full appearance-none rounded-md border border-border bg-background pl-2 pr-5 text-xs font-medium">
+              <option value="all">All layers</option>
+              <option value="selected">Selected</option>
+              <option value="visible">Visible</option>
+              <option value="hidden">Hidden</option>
+              <option value="locked">Locked</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div className="workspace-layer-actions flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-0.5" role="group" aria-label="Layer visibility and tree controls">
+            {visibilityTools.map(({ label, icon: Icon, run, disabled }) => (
+              <button key={label} type="button" aria-label={label} title={label} disabled={disabled} onClick={run} className="workspace-layer-tool grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">
+                <Icon className="size-3.5" aria-hidden="true" />
               </button>
             ))}
           </div>
-        </details>
-      </div>
-      <div className="workspace-layer-actions flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]"><button className="flex items-center gap-1 text-muted-foreground hover:text-primary" onClick={showAll}><Eye className="size-3" />Show all</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded(Object.fromEntries(groups.map(([category]) => [category, true]))); setExpandedFolders(Object.fromEntries(folders.map(([folder]) => [folder, true]))); }}>Expand</button><button className="text-muted-foreground hover:text-primary" onClick={() => { setExpanded({}); setExpandedFolders({}); }}>Collapse</button><details ref={actionsRef} className="relative ml-auto"><summary className="cursor-pointer font-medium text-primary">Actions</summary><div className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-lg border border-border bg-card p-1 shadow-xl">{([
-        ["Select matching", () => editor.selectMany(groups.flatMap(([, items]) => items.map(item => item.id)))],
-        ["Clear selection", () => editor.selectMany([])],
-        ["Show selected", () => changeGroup(new Set(editor.selectedIds), { visible: true })],
-        ["Inspect selected", () => window.dispatchEvent(new Event("geoai:selection-inspect"))],
-        ["Focus selected", () => window.dispatchEvent(new Event("geoai:fit-selection"))],
-        ["Hide selected", () => changeGroup(new Set(editor.selectedIds), { visible: false })],
-        ["Lock selected", () => changeGroup(new Set(editor.selectedIds), { locked: true })],
-        ["Unlock selected", () => changeGroup(new Set(editor.selectedIds), { locked: false })],
-        ["Isolate selected", () => isolate(new Set(editor.selectedIds))],
-      ] as const).map(([label, action]) => <button key={label} disabled={label.endsWith("selected") && !editor.selectedIds.length} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-muted/60 disabled:opacity-35" onClick={event => { action(); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{label}</button>)}</div></details></div>
-      {visibilityBeforeIsolation && <button className="text-[11px] font-medium text-primary" onClick={restoreVisibility}>Restore previous visibility</button>}
-      <div className="flex flex-wrap gap-1.5 text-[10px]" aria-label="Engineering layer presets">
-        <button type="button" className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-muted-foreground hover:border-primary/40 hover:text-primary" onClick={hideEnvelope}>Hide Envelope</button>
-        <button type="button" className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-muted-foreground hover:border-primary/40 hover:text-primary" onClick={isolateCore}>Isolate Structural Core</button>
-        <button type="button" className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-muted-foreground hover:border-primary/40 hover:text-primary" onClick={isolateFoundationRebar}>Foundation + Rebar</button>
-      </div>
-      <div className="grid grid-cols-5 gap-1 text-[9.5px]" aria-label="5-Layer BIM quick isolate">
-        {ENGINEERING_TIER_ORDER.map((tier) => {
-          const tierItems = doc.components.filter(c => classifyComponentTier(c) === tier);
-          const active = tierItems.length > 0 && tierItems.every(c => c.visible) && visibleCount === tierItems.length;
-          return (
-            <button
-              key={tier}
-              type="button"
-              disabled={tierItems.length === 0 || editsBlocked}
-              aria-pressed={active}
-              title={`Isolate ${ENGINEERING_TIER_LABELS[tier]} (${tierItems.length})`}
-              onClick={() => active ? showAll() : isolateTier(tier)}
-              className={cn(
-                "truncate rounded-md border px-1 py-1 text-center font-medium transition-colors disabled:opacity-35",
-                active
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
-              )}
-            >
-              {TIER_SHORT_LABELS[tier]}
-            </button>
-          );
-        })}
-      </div>
-      {editor.selectedIds.some(id=>!groups.some(([,items])=>items.some(c=>c.id===id)))&&<button className="text-[11px] text-primary" onClick={()=>{setQuery('');setFilter('selected');}}>Reveal selection · outside current filter</button>}
-      {!!editor.selectedIds.length && <div className="flex items-center justify-between text-[11px] font-medium text-primary"><span>{editor.selectedIds.length} selected</span><button className="hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }))}>Locate</button></div>}
+
+          <details ref={actionsRef} className="relative">
+            <summary className="workspace-layer-tool flex h-7 cursor-pointer list-none items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground hover:bg-muted [&::-webkit-details-marker]:hidden">
+              Options
+              <ChevronDown className="size-3 text-muted-foreground" aria-hidden="true" />
+            </summary>
+            <div className="workspace-layer-menu absolute right-0 top-full z-20 mt-1 max-h-[min(50dvh,20rem)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-lg">
+              <div role="group" aria-label="Engineering layer presets">
+                <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">Presets</div>
+                {presets.map(([label, run]) => (
+                  <button type="button" key={label} disabled={editsBlocked} onClick={() => { run(); closeOptions(); }}>{label}</button>
+                ))}
+              </div>
+              <div role="group" aria-label="5-Layer BIM quick isolate" className="mt-1 border-t border-border pt-1">
+                <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">Isolate layer</div>
+                {ENGINEERING_TIER_ORDER.map(tier => {
+                  const items = doc.components.filter(component => classifyComponentTier(component) === tier);
+                  const active = items.length > 0 && items.every(component => component.visible) && visibleCount === items.length;
+                  return (
+                    <button key={tier} type="button" disabled={!items.length || editsBlocked} aria-pressed={active} onClick={() => {
+                      if (active) showAll();
+                      else isolateTier(tier);
+                      closeOptions();
+                    }}>
+                      {ENGINEERING_TIER_LABELS[tier]}
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="group" aria-label="Selection actions" className="mt-1 border-t border-border pt-1">
+                <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">Selection</div>
+                {selectionActions.map(({ label, run, requiresSelection, mutates }) => (
+                  <button key={label} type="button" disabled={(requiresSelection && !editor.selectedIds.length) || (mutates && editsBlocked)} onClick={() => { run(); closeOptions(); }}>{label}</button>
+                ))}
+              </div>
+            </div>
+          </details>
+        </div>
+
+        {editor.selectedIds.some(id => !groups.some(([, items]) => items.some(component => component.id === id))) && (
+          <button type="button" className="justify-self-start text-[11px] text-primary" onClick={() => { setQuery(""); setFilter("selected"); }}>Reveal selection</button>
+        )}
+        {!!editor.selectedIds.length && <div className="flex items-center justify-between border-t border-border pt-1.5 text-[11px] text-muted-foreground"><span>{editor.selectedIds.length} selected</span><button type="button" className="font-medium text-primary hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: editor.selectedIds[0] }))}>Locate</button></div>}
       </div>
     </div>
     <div className="workspace-layer-list flex-1 space-y-2 p-2.5">

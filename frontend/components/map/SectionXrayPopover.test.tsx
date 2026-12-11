@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SectionXrayPopover from "./SectionXrayPopover";
 import { resolveComponentDisplayAlpha } from "@/lib/sandbox-cesium";
@@ -42,13 +42,23 @@ describe("SectionXrayPopover & alpha rules", () => {
     render(<SectionXrayPopover boundsX={[-30, 30]} boundsZ={[-5, 25]} onPreviewClipChange={onPreview} />);
     fireEvent.click(screen.getByRole("button", { name: "Section & X-Ray" }));
 
-    const zSlider = screen.getByLabelText("Horizontal Z-slice");
+    expect(screen.queryByRole("slider", { name: "Cut position" })).not.toBeInTheDocument();
+    const directions = within(screen.getByRole("group", { name: "Section cutaway direction" }));
+    fireEvent.click(directions.getByRole("button", { name: "Horizontal" }));
+    const zSlider = screen.getByRole("slider", { name: "Cut position" });
     fireEvent.change(zSlider, { target: { value: "8.5" } });
     expect(onPreview).toHaveBeenCalledWith({ mode: "horizontal", value: 8.5, size: 50 });
 
     fireEvent.pointerUp(zSlider);
     expect(useProjectStore.getState().viewportClip).toEqual({ mode: "horizontal", value: 8.5, size: 50 });
     expect(onPreview).toHaveBeenLastCalledWith(null);
+
+    fireEvent.click(directions.getByRole("button", { name: "Vertical" }));
+    expect(useProjectStore.getState().viewportClip).toMatchObject({ mode: "vertical", value: 0 });
+    expect(screen.getByRole("slider", { name: "Cut position" })).toHaveAttribute("min", "-30");
+    fireEvent.click(directions.getByRole("button", { name: "Off" }));
+    expect(useProjectStore.getState().viewportClip.mode).toBe("off");
+    expect(screen.queryByRole("slider", { name: "Cut position" })).not.toBeInTheDocument();
   });
 
   it("keeps rebar_cages opaque while making concrete translucent in X-Ray Concrete mode", () => {

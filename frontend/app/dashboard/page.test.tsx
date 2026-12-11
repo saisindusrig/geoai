@@ -137,6 +137,15 @@ describe("compact project dashboard", () => {
     expect(continued.getByRole("link", { name: "Open workspace" })).toHaveAttribute("href", "/projects/2/workspace");
     expect(screen.getByRole("heading", { name: "Recent projects" })).toBeInTheDocument();
   });
+  it("links project actions to Estimate and Report directly", async () => {
+    vi.mocked(api.get).mockImplementation(async url => url === "/api/projects" ? projects : []);
+    render(<DashboardPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Project options for Latest study" }));
+    const card = screen.getByRole("button", { name: "Project options for Latest study" }).closest("article")!;
+    expect(within(card).getByRole("link", { name: "View BOQ & Estimate" })).toHaveAttribute("href", "/projects/2/estimate");
+    expect(within(card).getByRole("link", { name: "Export Report" })).toHaveAttribute("href", "/projects/2/report");
+  });
+
   it("preserves project search and folder filtering", async () => {
     vi.mocked(api.get).mockImplementation(async url => url === "/api/projects" ? projects : [{ id: 7, name: "Water studies" }]);
     render(<DashboardPage />);

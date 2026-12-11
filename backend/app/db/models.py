@@ -553,6 +553,49 @@ class AuditLog(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class BimCoordinationIssue(Base):
+    __tablename__ = "bim_coordination_issues"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
+    revision_id = Column(Integer, nullable=True, index=True)
+    clash_key = Column(String(64), nullable=False, index=True)
+    title = Column(String(280), nullable=False)
+    description = Column(Text, nullable=True)
+    discipline_a = Column(String(16), nullable=False, default="STR")
+    discipline_b = Column(String(16), nullable=False, default="MEP")
+    clash_type = Column(String(32), nullable=False, default="hard")  # hard | clearance | duplicate | manual
+    severity = Column(String(24), nullable=False, default="major")  # critical | major | minor
+    status = Column(String(32), nullable=False, default="open", index=True)  # open | in_review | resolved | approved_exception
+    assigned_to = Column(String(120), nullable=True)
+    component_a_id = Column(String(180), nullable=False, default="")
+    component_b_id = Column(String(180), nullable=False, default="")
+    component_a_name = Column(String(220), nullable=True)
+    component_b_name = Column(String(220), nullable=True)
+    centroid_xyz_json = Column(JSON, nullable=True)
+    penetration_mm = Column(Float, nullable=False, default=0.0)
+    viewpoint_json = Column(JSON, nullable=True)
+    comments_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class FederatedModel(Base):
+    __tablename__ = "federated_models"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    discipline = Column(String(16), nullable=False, default="MEP", index=True)  # STR | ARCH | MEP | DET | GEO
+    source_filename = Column(String(260), nullable=True)
+    offset_xyz_json = Column(JSON, nullable=True)
+    rotation_z_deg = Column(Float, nullable=False, default=0.0)
+    component_count = Column(Integer, nullable=False, default=0)
+    components_json = Column(JSON, nullable=False)
+    visible = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 # Core tables are deliberate: foundation persistence has no behavioral ORM
 # services yet. Existing terrain/models remain the sole authority.
 from app.db.stage1_schema_v1 import register, install_guards

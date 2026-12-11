@@ -3,7 +3,7 @@ import BrandLogo from "@/components/brand/BrandLogo";
 
 const FOOTER_LINKS = {
   Product: [
-    { label: "Platform", href: "/#platform" },
+    { label: "Intelligence", href: "/#intelligence" },
     { label: "Workflow", href: "/#how-it-works" },
     { label: "Launch Platform", href: "/projects/new" },
   ],

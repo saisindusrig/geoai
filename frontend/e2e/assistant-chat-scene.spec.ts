@@ -86,7 +86,7 @@ for (const mode of ["token-free", "configured-world"] as const) test(`low-angle 
     await expect(canvas).toHaveAttribute("data-terrain-source", "loaded-terrain", { timeout: 60000 });
     await expect.poll(async () => Number(await canvas.getAttribute("data-camera-surface-floor")), { timeout: 60000 }).toBeGreaterThan(20);
   } else await expect(canvas).toHaveAttribute("data-terrain-source", "ellipsoid-reference");
-  await expect(page.getByRole("button", { name: "Negative Z axis view" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Negative Z axis view" })).toHaveCount(0);
   await page.getByRole("button", { name: "Positive X axis view" }).click();
   await expect.poll(async () => Math.abs(JSON.parse(await canvas.getAttribute("data-scene-camera") || "{}").pitch + Math.PI / 36), { timeout: 15000 }).toBeLessThan(.06);
   const bounds = (await canvas.boundingBox())!;

@@ -219,7 +219,26 @@ def document_to_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
         rotation = _vec3(transform.get("rotation_deg"), [0, 0, 0])
         scale = _vec3(transform.get("scale"), [1, 1, 1])
         kind = geometry.get("kind")
-        common: dict[str, Any] = {"name": component["id"], "layer": component.get("category") or "misc"}
+        common: dict[str, Any] = {
+            "name": component["id"],
+            "layer": component.get("category") or "misc",
+        }
+        comp_display_name = component.get("name")
+        if isinstance(comp_display_name, str) and comp_display_name and comp_display_name != component["id"]:
+            common["component_name"] = comp_display_name
+        mat_dict = component.get("material")
+        if isinstance(mat_dict, dict):
+            hex_col = str(mat_dict.get("color") or "").strip()
+            if len(hex_col) == 7 and hex_col.startswith("#"):
+                try:
+                    r_c = int(hex_col[1:3], 16)
+                    g_c = int(hex_col[3:5], 16)
+                    b_c = int(hex_col[5:7], 16)
+                    layer_rgba = classify_layer(str(common["layer"])).rgba
+                    if (r_c, g_c, b_c) != (layer_rgba[0], layer_rgba[1], layer_rgba[2]):
+                        common["rgba"] = [r_c, g_c, b_c, layer_rgba[3]]
+                except ValueError:
+                    pass
         if component.get("structural_tier"):
             common["structural_tier"] = component["structural_tier"]
         if component.get("layer_group"):

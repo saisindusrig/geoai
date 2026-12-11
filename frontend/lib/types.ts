@@ -533,6 +533,7 @@ export interface CostSummary {
   contingency_percent: number;
   contingency: number;
   design_survey_approval: number;
+  design_survey_approval_percent?: number;
   total_low: number;
   total_medium: number;
   total_high: number;
@@ -549,6 +550,7 @@ export interface LineItem {
   amount: number;
   assumption: string;
   currency?: string;
+  rate_source?: string;
 }
 
 export interface QuantityEstimate {
@@ -566,6 +568,7 @@ export interface QuantityEstimate {
   pipe_diameter_mm: number;
   total_cost_estimate: number;
   line_items: LineItem[];
+  cost_summary?: CostSummary | null;
   created_at: string;
 }
 

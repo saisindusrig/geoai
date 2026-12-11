@@ -3,7 +3,8 @@ import { readPlatform, platformMembers } from "./parametric-platform";
 import type * as CesiumTypes from "cesium";
 import type { EditableModelComponent, EditableModelDocument } from "@/lib/types";
 import type { XrayMode } from "@/stores/projectStore";
-import { componentObject, releaseComponentObject } from "@/lib/sandbox-geometry";
+import { useProjectStore } from "@/stores/projectStore";
+import { componentObject, releaseComponentObject, utilizationHeatmapHex } from "@/lib/sandbox-geometry";
 import { clipGeometry, clipPlanes, type AnalysisClip } from "./editor-clipping";
 import {
   componentRole,
@@ -13,12 +14,19 @@ import {
 } from "./component-presentation";
 import { displayMaterial } from "./display-material";
 
-const INTERNAL_LAYERS = new Set(["rebar_cages", "pt_ducts", "gusset_plates"]);
+const INTERNAL_LAYERS = new Set([
+  "rebar_cages",
+  "pt_ducts",
+  "gusset_plates",
+  "bolts_fasteners",
+  "shear_studs",
+  "base_plates",
+]);
 const STEEL_LAYERS = new Set(["steel", "trusses", "bracing", "cables", "bearings", "girders", "diaphragms", "railings", "lighting"]);
 const CONCRETE_LAYERS = new Set([
   "piers", "pier_caps", "columns", "column", "beams", "beam", "shear_core", "core",
   "deck", "slabs", "slab", "cantilevers", "stairs", "ramps", "pile_caps", "footings",
-  "raft", "plinth_beams", "abutments", "wingwalls", "concrete", "foundation", "foundations", "blinding", "manhole",
+  "raft", "plinth_beams", "abutments", "wingwalls", "concrete", "foundation", "foundations", "blinding", "grout_pad", "manhole",
 ]);
 const ENVELOPE_LAYERS = new Set(["cladding", "glazing", "facade", "roofing", "barriers", "barrier", "asphalt", "road", "markings", "shoulder", "railings"]);
 
@@ -34,7 +42,7 @@ export function resolveComponentDisplayAlpha(
   }
   const cat = component.category.toLowerCase();
   if (xrayMode === "concrete") {
-    if (INTERNAL_LAYERS.has(cat) || STEEL_LAYERS.has(cat)) return 1.0;
+    if (INTERNAL_LAYERS.has(cat) || STEEL_LAYERS.has(cat) || Boolean(component.metadata?.steel_profile)) return 1.0;
     if (CONCRETE_LAYERS.has(cat) || component.material_family === "concrete") return 0.22;
     if (ENVELOPE_LAYERS.has(cat)) return 0.16;
     if (cat === "excavation" || cat === "grading") return 0.15;
@@ -84,6 +92,12 @@ function createComponentShaderAppearance(
 }
 
 function componentInstanceSignature(component: EditableModelComponent): string | null {
+  if (
+    Array.isArray(component.metadata?.batched_segments) ||
+    Array.isArray(component.metadata?.segments)
+  ) {
+    return null;
+  }
   const g = component.geometry;
   const layerGroup = component.layer_group || component.category;
   const mat = component.material_family || "concrete";
@@ -204,10 +218,22 @@ export function buildSandboxMapPrimitives(
   const spheres: CesiumTypes.BoundingSphere[] = [];
   const planes = clip ? clipPlanes(clip) : [];
 
+  const storeState = useProjectStore.getState();
+  const clashFocus = !ghost ? storeState.activeClashFocus : null;
+  const renderComponents =
+    !ghost && storeState.federatedComponents.length > 0
+      ? [
+          ...doc.components,
+          ...storeState.federatedComponents.filter(
+            (fc) => !doc.components.some((dc) => dc.id === fc.id),
+          ),
+        ]
+      : doc.components;
+
   // Identify repeated identical-geometry groups (count >= 4) for single-draw-call GPU instancing
   const signatureCounts = new Map<string, number>();
   if (!ghost && planes.length === 0) {
-    for (const component of doc.components) {
+    for (const component of renderComponents) {
       if (!component.visible || component.geometry.kind === "asset_instance") continue;
       const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
       if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
@@ -225,7 +251,7 @@ export function buildSandboxMapPrimitives(
   };
   const instancedBuckets = new Map<string, InstancedGroupBucket>();
 
-  for (const component of doc.components) {
+  for (const component of renderComponents) {
     if (!component.visible || component.geometry.kind === "asset_instance") continue;
     const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
     if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
@@ -235,17 +261,47 @@ export function buildSandboxMapPrimitives(
     const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
     const finish = displayMaterial(component);
     const catLower = component.category.toLowerCase();
-    const visualMetal = /Steel|Connection|Stair/.test(finish.finish) || /truss|cable|steel|bearing|railing|lighting/.test(catLower);
+    const visualMetal =
+      /Steel|Connection|Stair/.test(finish.finish) ||
+      /truss|cable|steel|bearing|railing|lighting|gusset|base_plate|bolt|fastener|shear_stud/.test(catLower) ||
+      Boolean(component.metadata?.steel_profile);
     const visualGlazed = /glaz|cladding|curtain|glass/.test(catLower) || component.material_family === "glass";
-    const base = Cesium.Color.fromCssColorString(ghost ? "#8ca79f" : component.metadata?.source==='assistant_supervised_primitive' ? '#E879F9' : finish.color);
-    const rawAlpha = resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
-    const alpha = isActive4dFront ? Math.min(rawAlpha, 0.92) : rawAlpha;
-    const activeBase = isActive4dFront
+    const isClashA =
+      !!clashFocus &&
+      (component.id === clashFocus.componentAId || component.name === clashFocus.componentAId);
+    const isClashB =
+      !!clashFocus &&
+      !isClashA &&
+      (component.id === clashFocus.componentBId || component.name === clashFocus.componentBId);
+    const hmEntry = storeState.heatmapMode && !clashFocus
+      ? (storeState.componentUtilizations[component.name] ?? storeState.componentUtilizations[component.id])
+      : undefined;
+    const baseHex = ghost
+      ? "#8ca79f"
+      : isClashA
+        ? "#EF4444"
+        : isClashB
+          ? "#F59E0B"
+          : hmEntry
+            ? utilizationHeatmapHex(hmEntry.utilization)
+            : component.metadata?.source === "assistant_supervised_primitive"
+              ? "#E879F9"
+              : finish.color;
+    const base = Cesium.Color.fromCssColorString(baseHex);
+    const rawAlpha = clashFocus
+      ? isClashA || isClashB
+        ? 1.0
+        : 0.12
+      : storeState.heatmapMode && !hmEntry && (ENVELOPE_LAYERS.has(catLower) || component.structural_tier === "outer_envelope_finishes")
+        ? 0.18
+        : resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
+    const alpha = isActive4dFront && !clashFocus ? Math.min(rawAlpha, 0.92) : rawAlpha;
+    const activeBase = isActive4dFront && !clashFocus
       ? Cesium.Color.lerp(base, Cesium.Color.fromCssColorString("#f59e0b"), 0.28, new Cesium.Color())
       : base;
-    const color = (selected.includes(component.id) && !ghost ? Cesium.Color.lerp(activeBase,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : activeBase).withAlpha(alpha);
+    const color = (selected.includes(component.id) && !ghost && !clashFocus ? Cesium.Color.lerp(activeBase,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : activeBase).withAlpha(alpha);
 
-    const sig = !ghost && planes.length === 0 && !selected.includes(component.id)
+    const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB
       ? componentInstanceSignature(component)
       : null;
     if (sig && (signatureCounts.get(sig) ?? 0) >= 4) {
@@ -415,6 +471,44 @@ export function buildSandboxMapPrimitives(
       polyline:{positions:[world(...a),world(...b)],width:2,material:Cesium.Color.fromCssColorString("#a9dcff"),depthFailMaterial:Cesium.Color.fromCssColorString("#a9dcff")},
       label:{text:`${name} ${Number(value.toFixed(3))} m`,font:"500 12px sans-serif",fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.BLACK.withAlpha(0.8),pixelOffset:new Cesium.Cartesian2(name === "Width" ? 40 : name === "Deck height" ? -45 : 0,name === "Deck height" ? 12 : -16),distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,Math.max(l,w,h)*16),disableDepthTestDistance:Infinity}});
   }
+  if (clashFocus) {
+    const localPt = new THREE.Vector3(
+      clashFocus.centroid[0],
+      clashFocus.centroid[1],
+      clashFocus.centroid[2],
+    ).applyMatrix4(heading);
+    const worldClashPt = Cesium.Matrix4.multiplyByPoint(
+      enu,
+      new Cesium.Cartesian3(localPt.x, localPt.y, localPt.z),
+      new Cesium.Cartesian3(),
+    );
+    const penSuffix =
+      typeof clashFocus.penetrationMm === "number" && clashFocus.penetrationMm > 0
+        ? ` · ${clashFocus.penetrationMm.toFixed(1)} mm`
+        : "";
+    entities.add({
+      id: `bim-clash-marker:${clashFocus.issueId}`,
+      position: worldClashPt,
+      point: {
+        pixelSize: 13,
+        color: Cesium.Color.fromCssColorString("#EF4444"),
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 2.5,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+      label: {
+        text: `${clashFocus.label || `CLASH #${clashFocus.issueId}`}${penSuffix}`,
+        font: "600 12px sans-serif",
+        fillColor: Cesium.Color.WHITE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString("#7F1D1D").withAlpha(0.9),
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+  }
+
   return {
     collection,
     bounds: spheres.length ? Cesium.BoundingSphere.fromBoundingSpheres(spheres) : null,

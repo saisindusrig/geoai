@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-export function NumberField({ label, caption = label, value, onChange, onPendingChange, onLiveChange, step = 0.1, positive = false, min, hideLabel = false, disabled = false, inputClassName }: { label: string; caption?: string; value: number; onChange: (value: number) => void; onPendingChange?: (pending: boolean) => void; onLiveChange?: (value: number | null) => void; step?: number; positive?: boolean; min?: number; hideLabel?: boolean; disabled?: boolean; inputClassName?: string }) {
-  const displayValue = (v:number) => Number(v.toFixed(6)).toString();
+export function NumberField({ label, caption = label, value, onChange, onPendingChange, onLiveChange, step = 0.1, positive = false, min, hideLabel = false, disabled = false, inputClassName, preservePrecision = false }: { label: string; caption?: string; value: number; onChange: (value: number) => void; onPendingChange?: (pending: boolean) => void; onLiveChange?: (value: number | null) => void; step?: number; positive?: boolean; min?: number; hideLabel?: boolean; disabled?: boolean; inputClassName?: string; preservePrecision?: boolean }) {
+  const displayValue = (v:number) => preservePrecision ? String(v) : Number(v.toFixed(6)).toString();
   const [draft, setDraft] = useState(displayValue(value));
   const [touched,setTouched]=useState(false);
   const [error, setError] = useState<string | null>(null);

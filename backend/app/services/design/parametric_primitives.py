@@ -841,10 +841,18 @@ def build_bearing_pedestal_and_shear_keys(
     deck_w: float,
     bearing_h: float,
     *,
+    bearing_offsets: list[float] | None = None,
+    girder_pitch_deg: float = 0.0,
+    ped_h: float = 0.22,
+    include_shear_keys: bool = True,
     rotation_z_deg: float = 0.0,
     include_rebar: bool = True,
 ) -> list[dict[str, Any]]:
-    """Raised reinforced bearing pedestals, steel jacking pads, and concrete seismic shear keys/stoppers at a pier/abutment seat."""
+    """Zero-gap bridge bearing load-path stack under EVERY girder/chord centerline:
+    RC pedestal -> 30mm non-shrink epoxy grout pad -> steel masonry plate -> 4xM30 anchor bolts/nuts/washers
+    -> Pot-PTFE guided-sliding bearing -> pitch-matched bevelled steel sole plate -> 4xM24 HSFG girder flange bolts,
+    plus pier-cap-flush hydraulic jacking pads and elastomeric-buffered concrete seismic shear keys.
+    """
     cx, cy, seat_z = seat_center
     rad = math.radians(rotation_z_deg)
     c, s = math.cos(rad), math.sin(rad)
@@ -856,91 +864,270 @@ def build_bearing_pedestal_and_shear_keys(
             round(seat_z + lz, 3),
         )
 
-    ped_h = 0.22
+    offsets = list(bearing_offsets) if bearing_offsets else [-deck_w * 0.26, deck_w * 0.26]
     objs: list[dict[str, Any]] = []
-    for b_i, b_sign in enumerate((-1.0, 1.0)):
-        by_off = b_sign * (deck_w * 0.26)
-        # 1. Raised reinforced concrete bearing pedestal under bearing
-        ped_center = world_pt(0.0, by_off, -ped_h * 0.5)
-        objs.append(
-            prim_box(
-                f"{prefix}_pedestal_{b_i+1}",
-                "pier_caps",
-                ped_center,
-                (1.15, 1.15, ped_h),
-                rotation_z_deg=rotation_z_deg,
-                meta={"bearing_pedestal": True},
-            )
-        )
-        if include_rebar:
+    grout_h = 0.030
+    masonry_h = 0.035
+    sole_h = 0.045
+    pot_top_lz = max(grout_h + masonry_h + 0.055, bearing_h - sole_h)
+
+    for b_i, by_off in enumerate(offsets):
+        # 1. Raised reinforced concrete bearing pedestal seated flush on pier cap / abutment / crossbeam top (lz = -ped_h .. 0.0)
+        if ped_h >= 0.05:
+            ped_center = world_pt(0.0, by_off, -ped_h * 0.5)
             objs.append(
-                build_rebar_mat(
-                    f"{prefix}_pedestal_rebar_{b_i+1}",
+                prim_box(
+                    f"{prefix}_pedestal_{b_i+1}",
+                    "pier_caps",
                     ped_center,
-                    (1.15, 1.15, ped_h),
+                    (1.02, 1.02, ped_h),
                     rotation_z_deg=rotation_z_deg,
-                    cover_m=0.04,
-                    max_bars_per_dir=4,
-                    double_layer=False,
+                    meta={"bearing_pedestal": True, "z_bottom": round(seat_z - ped_h, 4), "z_top": round(seat_z, 4)},
                 )
             )
-        # 2. Multi-layer pot / elastomeric bearing assembly (masonry plate + cylindrical bearing + top sole plate)
+            if include_rebar and ped_h >= 0.14:
+                objs.append(
+                    build_rebar_mat(
+                        f"{prefix}_pedestal_rebar_{b_i+1}",
+                        ped_center,
+                        (1.02, 1.02, ped_h),
+                        rotation_z_deg=rotation_z_deg,
+                        cover_m=0.04,
+                        max_bars_per_dir=4,
+                        double_layer=False,
+                    )
+                )
+
+        # 2. 30mm non-shrink epoxy bearing grout pad seated dead-flush on pedestal top (lz = 0.0 .. 0.030)
+        objs.append(
+            prim_box(
+                f"{prefix}_bearing_grout_{b_i+1}",
+                "grout_pad",
+                world_pt(0.0, by_off, grout_h * 0.5),
+                (0.88, 0.88, grout_h),
+                rotation_z_deg=rotation_z_deg,
+                quantity_included=False,
+                meta={"bearing_grout_pad": True},
+            )
+        )
+
+        # 3. Lower steel masonry bearing plate (lz = 0.030 .. 0.065) + 4xM30 holding-down anchor bolts, washers & hex nuts
         objs.append(
             prim_box(
                 f"{prefix}_bearing_masonry_plate_{b_i+1}",
                 "base_plates",
-                world_pt(0.0, by_off, 0.025),
-                (0.86, 0.86, 0.05),
+                world_pt(0.0, by_off, grout_h + masonry_h * 0.5),
+                (0.82, 0.82, masonry_h),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"bearing_masonry_plate": True},
+                meta={"bearing_masonry_plate": True, "steel_plate_kg": round(0.82 * 0.82 * masonry_h * 7850.0, 1)},
             )
         )
+        m_top = grout_h + masonry_h
+        anc_segs: list[dict[str, Any]] = []
+        embed_lz = -min(0.20, max(0.10, ped_h * 0.85))
+        for lx_a in (-0.33, 0.33):
+            for ly_a in (-0.33, 0.33):
+                # M30 threaded anchor bolt embedded into RC pedestal
+                anc_segs.append({
+                    "kind": "cylinder",
+                    "start": list(world_pt(lx_a, by_off + ly_a, embed_lz)),
+                    "end": list(world_pt(lx_a, by_off + ly_a, m_top + 0.052)),
+                    "radius_m": 0.016,
+                })
+                # Hardened washer + heavy hex nut flush on masonry plate
+                anc_segs.append({
+                    "kind": "cylinder",
+                    "start": list(world_pt(lx_a, by_off + ly_a, m_top)),
+                    "end": list(world_pt(lx_a, by_off + ly_a, m_top + 0.030)),
+                    "radius_m": 0.028,
+                })
+        objs.append(
+            prim_box(
+                f"{prefix}_bearing_anchor_bolts_{b_i+1}",
+                "bolts_fasteners",
+                world_pt(0.0, by_off, (embed_lz + m_top + 0.05) * 0.5),
+                (0.80, 0.80, (m_top + 0.05) - embed_lz),
+                rotation_z_deg=rotation_z_deg,
+                quantity_included=False,
+                meta={
+                    "batched_segments": anc_segs,
+                    "anchor_bolt_group": True,
+                    "bolt_count": 4,
+                    "bolt_dia_mm": 30,
+                    "bolt_grade": "ASTM F1554 Gr.8.8",
+                    "fastener_spec": "M30×350 ASTM F1554 Gr.8.8 Bearing Masonry-Plate Anchor Bolt + Heavy Hex Nut & Washer",
+                    "fastener_role": "Pot-PTFE Bearing Masonry Plate Holding-Down Anchorage",
+                    "pretension_kn": 225,
+                    "nut_washer_sets": 8,
+                },
+            )
+        )
+
+        # 4. Pot-PTFE cylindrical guided-sliding bearing body + stainless sliding plate
         objs.append(
             prim_cylinder(
                 f"{prefix}_bearing_{b_i+1}",
                 "bearings",
-                world_pt(0.0, by_off, 0.05),
-                world_pt(0.0, by_off, max(0.14, bearing_h - 0.05)),
-                0.34,
-                meta={"elastomeric_bearing": True},
+                world_pt(0.0, by_off, m_top),
+                world_pt(0.0, by_off, pot_top_lz),
+                0.31,
+                meta={"elastomeric_bearing": True, "pot_ptfe_bearing": True, "girder_offset_m": round(by_off, 3)},
             )
         )
+
+        # 5. Bevelled / tapered upper steel sole plate matching girder_pitch_deg so top meets girder soffit at lz = bearing_h with 0.0mm gap
+        sole_len = 0.78
+        sole_w = 0.72
+        # dz_half along +lx: pitch_deg = -degrees(atan2(dz, L)) => dz/dx = -tan(radians(girder_pitch_deg))
+        dz_half = -0.5 * sole_len * math.tan(math.radians(max(-8.0, min(8.0, girder_pitch_deg))))
+        if abs(dz_half) > 0.002:
+            # Extruded along transverse Y (width sole_w); profile u = lx, v = lz relative to pot_top_lz
+            sole_bot = 0.0
+            sole_top_neg = max(0.018, (bearing_h - pot_top_lz) - dz_half)
+            sole_top_pos = max(0.018, (bearing_h - pot_top_lz) + dz_half)
+            sole_poly = [
+                (-sole_len * 0.5, sole_bot),
+                (sole_len * 0.5, sole_bot),
+                (sole_len * 0.5, sole_top_pos),
+                (-sole_len * 0.5, sole_top_neg),
+            ]
+            objs.append(
+                prim_extrusion(
+                    f"{prefix}_bearing_sole_plate_{b_i+1}",
+                    "base_plates",
+                    sole_poly,
+                    sole_w,
+                    center=world_pt(0.0, by_off, pot_top_lz),
+                    rotation_deg=(90.0, 0.0, rotation_z_deg),
+                    quantity_included=False,
+                    meta={"bearing_sole_plate": True, "tapered_wedge_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * 7850.0, 1)},
+                )
+            )
+        else:
+            objs.append(
+                prim_box(
+                    f"{prefix}_bearing_sole_plate_{b_i+1}",
+                    "base_plates",
+                    world_pt(0.0, by_off, (pot_top_lz + bearing_h) * 0.5),
+                    (sole_len, sole_w, max(0.025, bearing_h - pot_top_lz)),
+                    rotation_z_deg=rotation_z_deg,
+                    quantity_included=False,
+                    meta={"bearing_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * 7850.0, 1)},
+                )
+            )
+
+        # 6. 4xM24 HSFG Gr.10.9 sole-plate-to-girder bottom-flange clamping bolts + hex nuts & washers
+        sole_bolts: list[dict[str, Any]] = []
+        for lx_s in (-0.25, 0.25):
+            dz_local = (lx_s / (0.5 * sole_len)) * dz_half
+            for ly_s in (-0.17, 0.17):
+                sole_bolts.append({
+                    "kind": "cylinder",
+                    "start": list(world_pt(lx_s, by_off + ly_s, pot_top_lz - 0.012)),
+                    "end": list(world_pt(lx_s, by_off + ly_s, bearing_h + dz_local + 0.052)),
+                    "radius_m": 0.014,
+                })
+                sole_bolts.append({
+                    "kind": "cylinder",
+                    "start": list(world_pt(lx_s, by_off + ly_s, bearing_h + dz_local + 0.026)),
+                    "end": list(world_pt(lx_s, by_off + ly_s, bearing_h + dz_local + 0.048)),
+                    "radius_m": 0.023,
+                })
         objs.append(
             prim_box(
-                f"{prefix}_bearing_sole_plate_{b_i+1}",
-                "base_plates",
-                world_pt(0.0, by_off, max(0.16, bearing_h - 0.025)),
-                (0.82, 0.82, 0.05),
+                f"{prefix}_bearing_sole_bolts_{b_i+1}",
+                "bolts_fasteners",
+                world_pt(0.0, by_off, bearing_h),
+                (0.62, 0.48, 0.14),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"bearing_sole_plate": True},
+                meta={
+                    "batched_segments": sole_bolts,
+                    "hsfg_bolt_group": True,
+                    "bolt_count": 4,
+                    "bolt_dia_mm": 24,
+                    "bolt_grade": "HSFG Gr.10.9",
+                    "fastener_spec": "M24×110 HSFG Gr.10.9 Sole-Plate-to-Girder Flange Clamping Bolt + Nut & 2 Washers",
+                    "fastener_role": "Bearing Top Sole Plate to Girder Bottom Flange Connection",
+                    "pretension_kn": 220,
+                    "nut_washer_sets": 12,
+                },
             )
         )
-        # 3. Recessed steel jacking pad adjacent to bearing for future bearing replacement
+
+    # 7. Pier-cap-flush steel hydraulic jacking pads & transverse concrete seismic shear keys with elastomeric buffers
+    max_off = max(abs(y) for y in offsets) if offsets else deck_w * 0.26
+    for j_i, b_sign in enumerate((-1.0, 1.0)):
+        j_off = b_sign * max(0.75, max_off - 0.88)
         objs.append(
             prim_box(
-                f"{prefix}_jacking_pad_{b_i+1}",
+                f"{prefix}_jacking_pad_{j_i+1}",
                 "base_plates",
-                world_pt(0.0, by_off - b_sign * 0.95, 0.02),
-                (0.55, 0.55, 0.04),
+                world_pt(0.0, j_off, -ped_h + 0.02),
+                (0.52, 0.52, 0.04),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"jacking_pocket": True},
+                meta={"jacking_pocket": True, "steel_plate_kg": round(0.52 * 0.52 * 0.04 * 7850.0, 1)},
             )
         )
-        # 4. Concrete seismic shear key / transverse stopper at outer edge of pier cap
-        sk_off = b_sign * (deck_w * 0.40)
-        objs.append(
-            prim_box(
-                f"{prefix}_seismic_shear_key_{b_i+1}",
-                "pier_caps",
-                world_pt(0.0, sk_off, 0.28),
-                (0.75, 0.45, 0.62),
-                rotation_z_deg=rotation_z_deg,
-                meta={"seismic_shear_key": True},
+        if include_shear_keys:
+            sk_off = b_sign * min(deck_w * 0.46, max_off + 0.72)
+            sk_h = ped_h + bearing_h + 0.34
+            sk_cz = -ped_h + sk_h * 0.5
+            objs.append(
+                prim_box(
+                    f"{prefix}_seismic_shear_key_{j_i+1}",
+                    "pier_caps",
+                    world_pt(0.0, sk_off, sk_cz),
+                    (0.78, 0.46, sk_h),
+                    rotation_z_deg=rotation_z_deg,
+                    meta={"seismic_shear_key": True, "z_bottom": round(seat_z - ped_h, 4)},
+                )
             )
-        )
+            # Neoprene elastomeric seismic buffer pad facing outer girder + 4xM24 anchor dowels
+            buf_y = sk_off - b_sign * 0.25
+            objs.append(
+                prim_box(
+                    f"{prefix}_shear_key_buffer_{j_i+1}",
+                    "bearings",
+                    world_pt(0.0, buf_y, bearing_h + 0.14),
+                    (0.62, 0.045, 0.32),
+                    rotation_z_deg=rotation_z_deg,
+                    quantity_included=False,
+                    meta={"seismic_buffer_pad": True},
+                )
+            )
+            sk_bolts: list[dict[str, Any]] = []
+            for lx_k in (-0.20, 0.20):
+                for lz_k in (bearing_h + 0.04, bearing_h + 0.24):
+                    sk_bolts.append({
+                        "kind": "cylinder",
+                        "start": list(world_pt(lx_k, sk_off - b_sign * 0.29, lz_k)),
+                        "end": list(world_pt(lx_k, sk_off + b_sign * 0.05, lz_k)),
+                        "radius_m": 0.014,
+                    })
+            objs.append(
+                prim_box(
+                    f"{prefix}_shear_key_bolts_{j_i+1}",
+                    "bolts_fasteners",
+                    world_pt(0.0, buf_y, bearing_h + 0.14),
+                    (0.55, 0.36, 0.32),
+                    rotation_z_deg=rotation_z_deg,
+                    quantity_included=False,
+                    meta={
+                        "batched_segments": sk_bolts,
+                        "anchor_bolt_group": True,
+                        "bolt_count": 4,
+                        "bolt_dia_mm": 24,
+                        "bolt_grade": "ASTM F1554 Gr.8.8",
+                        "fastener_spec": "M24×320 Gr.8.8 Seismic Buffer Plate Epoxy Anchor Bolt + Hex Nut & Washer",
+                        "fastener_role": "Seismic Shear-Key Elastomeric Buffer Retainer Anchorage",
+                        "pretension_kn": 140,
+                        "nut_washer_sets": 8,
+                    },
+                )
+            )
     return objs
 
 
@@ -963,11 +1150,43 @@ def build_modular_expansion_joint(
             round(cz + lz, 3),
         )
 
-    return [
+    objs = [
         prim_box(f"{prefix}_edge_beam_a", "expansion_joints", world_pt(-0.14, 0.0, 0.01), (0.10, deck_w, 0.14), rotation_z_deg=rotation_z_deg, quantity_included=False, meta={"modular_expansion_joint": True}),
         prim_box(f"{prefix}_seal_strip", "expansion_joints", world_pt(0.0, 0.0, 0.02), (0.16, deck_w, 0.08), rotation_z_deg=rotation_z_deg, quantity_included=False, meta={"modular_expansion_joint": True}),
         prim_box(f"{prefix}_edge_beam_b", "expansion_joints", world_pt(0.14, 0.0, 0.01), (0.10, deck_w, 0.14), rotation_z_deg=rotation_z_deg, quantity_included=False, meta={"modular_expansion_joint": True}),
     ]
+    # Welded Ø16x220mm sinuous anchor loop studs & M12 leveling screws anchoring both expansion-joint edge beams into concrete
+    n_studs_side = max(6, min(18, int(deck_w // 0.85)))
+    stud_segs: list[dict[str, Any]] = []
+    for si in range(n_studs_side):
+        ly = -deck_w * 0.44 + (deck_w * 0.88) * (si / max(1, n_studs_side - 1))
+        for side_x in (-1.0, 1.0):
+            stud_segs.append({
+                "kind": "cylinder",
+                "start": list(world_pt(side_x * 0.14, ly, -0.04)),
+                "end": list(world_pt(side_x * 0.34, ly, -0.14)),
+                "radius_m": 0.010,
+            })
+    objs.append(
+        prim_box(
+            f"{prefix}_anchor_studs",
+            "bolts_fasteners",
+            world_pt(0.0, 0.0, -0.08),
+            (0.72, deck_w * 0.92, 0.18),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={
+                "batched_segments": stud_segs,
+                "composite_shear_studs": True,
+                "stud_count": len(stud_segs),
+                "stud_dia_mm": 16,
+                "bolt_grade": "ISO 13918 Fe 500 Weldable Anchor Loop",
+                "fastener_spec": "Ø16×220mm Welded Expansion-Joint Anchor Loop Stud + M12 Leveling Screw",
+                "fastener_role": "Modular Expansion-Joint Edge-Beam Concrete Anchorage",
+            },
+        )
+    )
+    return objs
 
 
 def build_approach_slab_and_embankment(
@@ -978,6 +1197,7 @@ def build_approach_slab_and_embankment(
     deck_w: float,
     outward_dir_x: float,
     *,
+    shelf_top_z: float | None = None,
     rotation_z_deg: float = 0.0,
     include_rebar: bool = True,
 ) -> list[dict[str, Any]]:
@@ -1019,13 +1239,15 @@ def build_approach_slab_and_embankment(
             )
         )
 
-    # Abutment dirt-wall (backwall) + approach-slab support corbel bracket
+    # Abutment dirt-wall (ballast backwall rising flush from abutment bearing shelf up to deck_top_z) + approach-slab corbel
+    dw_bot = shelf_top_z if shelf_top_z is not None else (deck_top_z - 1.45)
+    dw_h = max(1.1, deck_top_z - dw_bot)
     objs.append(
         prim_box(
             f"{prefix}_dirt_wall",
             "abutments",
-            world_pt(sign * 0.92, 0.0, deck_top_z - 0.55),
-            (0.42, deck_w + 0.4, 1.1),
+            world_pt(sign * 0.92, 0.0, dw_bot + dw_h * 0.5),
+            (0.52, deck_w + 0.6, dw_h),
             rotation_z_deg=rotation_z_deg,
             meta={"abutment_dirt_wall": True},
         )
@@ -1034,8 +1256,8 @@ def build_approach_slab_and_embankment(
         prim_box(
             f"{prefix}_approach_corbel",
             "abutments",
-            world_pt(sign * 1.28, 0.0, deck_top_z - 0.56),
-            (0.45, deck_w - 0.4, 0.38),
+            world_pt(sign * 1.36, 0.0, deck_top_z - 0.56),
+            (0.46, deck_w - 0.4, 0.38),
             rotation_z_deg=rotation_z_deg,
             meta={"approach_slab_corbel": True},
         )
@@ -1238,11 +1460,13 @@ def build_sculpted_hammerhead_pier_cap(
     depth_center: float = 1.35,
     depth_tip: float = 0.65,
     *,
+    min_flat_half_width: float | None = None,
     rotation_z_deg: float = 0.0,
 ) -> dict[str, Any]:
-    """Sculpted tapered-soffit hammerhead pier cap (deepest over pier columns, tapering smoothly to wing tips)."""
+    """Sculpted tapered-soffit hammerhead pier cap whose flat bottom soffit table spans fully across outer pier column capitals (0mm gap)."""
     hw = cap_w * 0.5
-    mid_w = hw * 0.48
+    req_flat = float(min_flat_half_width) if min_flat_half_width is not None else hw * 0.64
+    mid_w = min(max(0.5, hw - 0.18), max(hw * 0.64, req_flat))
     top_v = depth_center * 0.42
     bot_c = top_v - depth_center
     bot_t = top_v - depth_tip
@@ -1261,7 +1485,12 @@ def build_sculpted_hammerhead_pier_cap(
         thickness_x,
         center=center,
         rotation_deg=(90.0, 0.0, 90.0 + rotation_z_deg),
-        meta={"sculpted_hammerhead_cap": True},
+        meta={
+            "sculpted_hammerhead_cap": True,
+            "flat_soffit_half_w_m": round(mid_w, 3),
+            "z_top": round(center[2] + top_v, 4),
+            "z_soffit": round(center[2] + bot_c, 4),
+        },
     )
 
 
@@ -1273,8 +1502,9 @@ def build_chamfered_pier_column(
     radius_m: float = 0.80,
     *,
     rotation_z_deg: float = 0.0,
+    include_cap_bolts: bool = True,
 ) -> list[dict[str, Any]]:
-    """Chamfered octagonal pier column shaft + flared capital collar + river cutwater base plinth."""
+    """Chamfered octagonal pier column shaft + flared capital collar + grouted cap shear ring & 8xM28 anchor dowels + river cutwater plinth."""
     cx, cy = center_xy
     h = max(0.6, z_top - z_bottom)
 
@@ -1284,11 +1514,394 @@ def build_chamfered_pier_column(
 
     plinth_h = min(0.65, h * 0.16)
     cap_h = min(0.55, h * 0.14)
-    return [
+    objs = [
         # Main chamfered octagonal pier shaft
-        prim_extrusion(f"{prefix}_col", "piers", _oct(radius_m), h, center=(cx, cy, (z_bottom + z_top) * 0.5), rotation_z_deg=rotation_z_deg, meta={"chamfered_octagonal_pier": True}),
+        prim_extrusion(
+            f"{prefix}_col",
+            "piers",
+            _oct(radius_m),
+            h,
+            center=(cx, cy, (z_bottom + z_top) * 0.5),
+            rotation_z_deg=rotation_z_deg,
+            meta={"chamfered_octagonal_pier": True, "z_bottom": round(z_bottom, 4), "z_top": round(z_top, 4)},
+        ),
         # Tapered river cutwater / scour base collar plinth
         prim_extrusion(f"{prefix}_plinth", "piers", _oct(radius_m * 1.24), plinth_h, center=(cx, cy, z_bottom + plinth_h * 0.5), rotation_z_deg=rotation_z_deg, meta={"pier_cutwater_plinth": True}),
-        # Flared architectural pier capital under hammerhead cap
-        prim_extrusion(f"{prefix}_capital", "piers", _oct(radius_m * 1.20), cap_h, center=(cx, cy, z_top - cap_h * 0.5), rotation_z_deg=rotation_z_deg, meta={"pier_flared_capital": True}),
+        # Flared architectural pier capital seated dead-flush under hammerhead cap soffit (z_top)
+        prim_extrusion(
+            f"{prefix}_capital",
+            "piers",
+            _oct(radius_m * 1.20),
+            cap_h,
+            center=(cx, cy, z_top - cap_h * 0.5),
+            rotation_z_deg=rotation_z_deg,
+            meta={"pier_flared_capital": True, "z_top": round(z_top, 4)},
+        ),
     ]
+    if include_cap_bolts:
+        # Steel/grouted column-head confinement collar plate + 8xM28 high-tensile threaded dowel couplers locking column into pier cap & pile cap
+        dowel_segs: list[dict[str, Any]] = []
+        r_ring = radius_m * 0.82
+        for k_ang in range(8):
+            ang = math.radians(k_ang * 45.0 + rotation_z_deg)
+            bx = round(cx + r_ring * math.cos(ang), 3)
+            by = round(cy + r_ring * math.sin(ang), 3)
+            dowel_segs.append({
+                "kind": "cylinder",
+                "start": [bx, by, round(z_top - 0.36, 3)],
+                "end": [bx, by, round(z_top + 0.42, 3)],
+                "radius_m": 0.018,
+            })
+            # Mechanical threaded bar coupler sleeve at column-to-cap interface
+            dowel_segs.append({
+                "kind": "cylinder",
+                "start": [bx, by, round(z_top - 0.045, 3)],
+                "end": [bx, by, round(z_top + 0.045, 3)],
+                "radius_m": 0.028,
+            })
+        objs.append(
+            prim_box(
+                f"{prefix}_cap_dowels",
+                "bolts_fasteners",
+                (cx, cy, round(z_top + 0.03, 3)),
+                (radius_m * 1.8, radius_m * 1.8, 0.78),
+                rotation_z_deg=rotation_z_deg,
+                quantity_included=False,
+                meta={
+                    "batched_segments": dowel_segs,
+                    "anchor_bolt_group": True,
+                    "bolt_count": 8,
+                    "bolt_dia_mm": 28,
+                    "bolt_grade": "ISO 15835 Gr.500 / B500B Threaded Bar Coupler",
+                    "fastener_spec": "M28 Mechanical Rebar Coupler + High-Tensile Column-to-Pier-Cap Anchor Dowel",
+                    "fastener_role": "Pier Column Capital to Hammerhead Pier-Cap Moment/Shear Continuity",
+                    "nut_washer_sets": 8,
+                },
+            )
+        )
+    return objs
+
+
+def build_pier_drainage_assembly(
+    prefix: str,
+    pier_xy: tuple[float, float],
+    deck_top_z: float,
+    pier_cap_soffit_z: float,
+    ground_z: float,
+    deck_w: float,
+    col_off: float,
+    col_radius: float = 0.80,
+    *,
+    side_sign: float = 1.0,
+    rotation_z_deg: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Clamped bridge deck-to-pier storm drainage system (ZERO floating pipes):
+    deck gutter scupper hopper -> sloped lateral collector pipe under cantilever & pier cap
+    -> vertical downpipe routed flush down pier column outer face -> galvanized U-bolt pipe-clamp brackets
+    with 2xM12 stainless anchor screws every 2.0m -> 45-deg bottom splash discharge shoe.
+    """
+    px, py = pier_xy
+    sgn = 1.0 if side_sign >= 0 else -1.0
+    rad = math.radians(rotation_z_deg)
+    c, s = math.cos(rad), math.sin(rad)
+
+    def world_pt(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        return (
+            round(px + lx * c - ly * s, 3),
+            round(py + lx * s + ly * c, 3),
+            round(lz, 3),
+        )
+
+    y_scupper = sgn * (deck_w * 0.5 - 0.62)
+    y_col_face = sgn * (col_off + col_radius)
+    y_pipe = sgn * (col_off + col_radius + 0.13)
+    z_hopper_bot = deck_top_z - 0.52
+    z_elbow = min(z_hopper_bot - 0.15, pier_cap_soffit_z - 0.18)
+    z_shoe_top = ground_z + 0.55
+
+    objs: list[dict[str, Any]] = [
+        # 1. Cast-iron deck gutter scupper grate & collector hopper box beneath deck edge
+        prim_cylinder(
+            f"{prefix}_scupper_inlet",
+            "drainage",
+            world_pt(0.0, y_scupper, z_hopper_bot),
+            world_pt(0.0, y_scupper, deck_top_z + 0.01),
+            0.095,
+            quantity_included=False,
+            meta={"deck_scupper": True},
+        ),
+        # 2. Sloped Ø160mm lateral collector pipe routing rainwater inward under pier cap soffit to pier column face
+        prim_cylinder(
+            f"{prefix}_collector_pipe",
+            "drainage",
+            world_pt(0.0, y_scupper, z_hopper_bot),
+            world_pt(0.0, y_pipe, z_elbow),
+            0.085,
+            quantity_included=False,
+            meta={"drainage_collector_pipe": True},
+        ),
+    ]
+    if z_elbow > z_shoe_top + 0.25:
+        # 3. Vertical Ø160mm downpipe running flush down pier column shaft + 45-deg bottom discharge elbow
+        objs.append(
+            prim_cylinder(
+                f"{prefix}_downpipe",
+                "drainage",
+                world_pt(0.0, y_pipe, z_shoe_top),
+                world_pt(0.0, y_pipe, z_elbow),
+                0.085,
+                meta={"clamped_pier_downpipe": True},
+            )
+        )
+        objs.append(
+            prim_cylinder(
+                f"{prefix}_splash_shoe",
+                "drainage",
+                world_pt(0.0, y_pipe, z_shoe_top),
+                world_pt(0.0, y_pipe + sgn * 0.32, ground_z + 0.22),
+                0.085,
+                quantity_included=False,
+                meta={"drainage_discharge_shoe": True},
+            )
+        )
+
+        # 4. Galvanized steel U-bolt stand-off pipe-clamp brackets + 2xM12 A4-80 stainless expansion anchor screws every ~2.0m
+        run_h = z_elbow - z_shoe_top
+        n_clamps = max(2, min(16, int(run_h // 2.0) + 1))
+        clamp_segs: list[dict[str, Any]] = []
+        for ci in range(n_clamps):
+            zc = z_shoe_top + 0.25 + (max(0.1, run_h - 0.45)) * (ci / max(1, n_clamps - 1))
+            # Stand-off bracket plate bridging column concrete face to pipe centerline
+            clamp_segs.append({
+                "kind": "box",
+                "center": list(world_pt(0.0, 0.5 * (y_col_face + y_pipe), zc)),
+                "size": [0.22, abs(y_pipe - y_col_face) + 0.04, 0.045],
+                "rotation_z_deg": rotation_z_deg,
+            })
+            # Circular U-bolt strap collar embracing the Ø160mm downpipe
+            clamp_segs.append({
+                "kind": "cylinder",
+                "start": list(world_pt(0.0, y_pipe, zc - 0.025)),
+                "end": list(world_pt(0.0, y_pipe, zc + 0.025)),
+                "radius_m": 0.105,
+            })
+            # 2xM12 stainless expansion anchor screws + hex nuts embedded into pier column shaft
+            for lx_s in (-0.075, 0.075):
+                clamp_segs.append({
+                    "kind": "cylinder",
+                    "start": list(world_pt(lx_s, y_col_face - sgn * 0.08, zc)),
+                    "end": list(world_pt(lx_s, y_col_face + sgn * 0.045, zc)),
+                    "radius_m": 0.009,
+                })
+        # Also 1 under-soffit collector hanger strap + 2xM12 expansion screws into pier cap soffit
+        y_mid_coll = 0.5 * (y_scupper + y_pipe)
+        z_mid_coll = 0.5 * (z_hopper_bot + z_elbow)
+        clamp_segs.append({
+            "kind": "cylinder",
+            "start": list(world_pt(0.0, y_mid_coll, z_mid_coll)),
+            "end": list(world_pt(0.0, y_mid_coll, pier_cap_soffit_z + 0.04)),
+            "radius_m": 0.014,
+        })
+        total_m12_screws = (n_clamps + 1) * 2
+        objs.append(
+            prim_box(
+                f"{prefix}_pipe_clamps",
+                "bolts_fasteners",
+                world_pt(0.0, y_pipe, 0.5 * (z_shoe_top + z_elbow)),
+                (0.28, 0.35, max(0.5, run_h)),
+                rotation_z_deg=rotation_z_deg,
+                quantity_included=False,
+                meta={
+                    "batched_segments": clamp_segs,
+                    "pipe_clamp_fasteners": True,
+                    "clamp_bracket_count": n_clamps + 1,
+                    "bolt_count": total_m12_screws,
+                    "bolt_dia_mm": 12,
+                    "bolt_grade": "ISO 3506 A4-80 Stainless",
+                    "fastener_spec": "M12×110 A4-80 Stainless Wedge Anchor Screw + Galvanized U-Bolt Pipe Clamp",
+                    "fastener_role": "Storm-Drainage Downpipe & Collector Bracket Fastening to Pier Column",
+                    "pretension_kn": 28,
+                    "nut_washer_sets": total_m12_screws * 2,
+                },
+            )
+        )
+    return objs
+
+
+def build_guardrail_stanchion_assembly(
+    prefix: str,
+    base_xyz: tuple[float, float, float],
+    *,
+    rotation_z_deg: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Bridge parapet guardrail stanchion post seated flush on NJ barrier top table with 150x150x12mm steel baseplate,
+    4xM16 chemical anchor bolts/nuts, and 2xM10 rail saddle clamp screws.
+    """
+    bx, by, bz = base_xyz
+    rad = math.radians(rotation_z_deg)
+    c, s = math.cos(rad), math.sin(rad)
+
+    def world_pt(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        return (round(bx + lx * c - ly * s, 3), round(by + lx * s + ly * c, 3), round(bz + lz, 3))
+
+    bolt_segs: list[dict[str, Any]] = []
+    # 4xM16 chemical anchor bolts at corners of 150x150mm baseplate
+    for lx_b in (-0.055, 0.055):
+        for ly_b in (-0.055, 0.055):
+            bolt_segs.append({
+                "kind": "cylinder",
+                "start": list(world_pt(lx_b, ly_b, -0.11)),
+                "end": list(world_pt(lx_b, ly_b, 0.028)),
+                "radius_m": 0.010,
+            })
+    # 2xM10 saddle clamp screws securing mid-rail (+0.13m) and top handrail (+0.37m)
+    for rz_c in (0.13, 0.37):
+        bolt_segs.append({
+            "kind": "cylinder",
+            "start": list(world_pt(0.0, -0.052, rz_c)),
+            "end": list(world_pt(0.0, 0.052, rz_c)),
+            "radius_m": 0.008,
+        })
+    return [
+        prim_box(
+            f"{prefix}_baseplate",
+            "base_plates",
+            (bx, by, round(bz + 0.007, 3)),
+            (0.16, 0.16, 0.014),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={"guardrail_baseplate": True, "steel_plate_kg": round(0.16 * 0.16 * 0.014 * 7850.0, 2)},
+        ),
+        prim_cylinder(
+            prefix,
+            "railings",
+            (bx, by, round(bz + 0.014, 3)),
+            (bx, by, round(bz + 0.42, 3)),
+            0.038,
+            quantity_included=False,
+            meta={"guardrail_post": True},
+        ),
+        prim_box(
+            f"{prefix}_bolts",
+            "bolts_fasteners",
+            (bx, by, round(bz + 0.14, 3)),
+            (0.16, 0.16, 0.48),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={
+                "batched_segments": bolt_segs,
+                "anchor_bolt_group": True,
+                "bolt_count": 4,
+                "clamp_screw_count": 2,
+                "bolt_dia_mm": 16,
+                "bolt_grade": "ISO 898-1 Gr.8.8 HDG",
+                "fastener_spec": "M16×160 Gr.8.8 HDG Parapet Chemical Anchor Bolt + Nut & M10 Rail Saddle Screws",
+                "fastener_role": "Guardrail Stanchion Baseplate & Handrail Clamp Fastening",
+                "pretension_kn": 65,
+                "nut_washer_sets": 10,
+            },
+        ),
+    ]
+
+
+def build_bridge_light_pole_assembly(
+    prefix: str,
+    base_xyz: tuple[float, float, float],
+    *,
+    side_sign: float = 1.0,
+    rotation_z_deg: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Barrier-top bridge street-light mast with compact barrier-matched steel saddle baseplate (zero overhang),
+    4 welded gusset ribs, 4xM20 Gr.8.8 anchor bolts + double leveling nuts, mast-arm flange bolts & LED luminaire.
+    """
+    lx, ly, bz = base_xyz
+    sgn = 1.0 if side_sign >= 0 else -1.0
+    rad = math.radians(rotation_z_deg)
+    c, s = math.cos(rad), math.sin(rad)
+
+    def world_pt(px_l: float, py_l: float, pz_l: float) -> tuple[float, float, float]:
+        return (round(lx + px_l * c - py_l * s, 3), round(ly + px_l * s + py_l * c, 3), round(bz + pz_l, 3))
+
+    bolt_segs: list[dict[str, Any]] = []
+    # 4xM20 anchor bolts + double leveling/lock hex nuts on 260x200mm barrier-top baseplate
+    for px_b in (-0.095, 0.095):
+        for py_b in (-0.072, 0.072):
+            bolt_segs.append({
+                "kind": "cylinder",
+                "start": list(world_pt(px_b, py_b, -0.22)),
+                "end": list(world_pt(px_b, py_b, 0.055)),
+                "radius_m": 0.012,
+            })
+            bolt_segs.append({
+                "kind": "cylinder",
+                "start": list(world_pt(px_b, py_b, 0.022)),
+                "end": list(world_pt(px_b, py_b, 0.046)),
+                "radius_m": 0.020,
+            })
+    # 4 vertical triangular/plate gusset stiffener ribs welded between pole shaft and saddle baseplate
+    for gx_b in (-0.085, 0.085):
+        bolt_segs.append({
+            "kind": "box",
+            "center": list(world_pt(gx_b, 0.0, 0.095)),
+            "size": [0.06, 0.014, 0.15],
+            "rotation_z_deg": rotation_z_deg,
+        })
+    arm_end = world_pt(0.0, -sgn * 1.45, 5.42)
+    return [
+        prim_box(
+            f"{prefix}_baseplate",
+            "base_plates",
+            (lx, ly, round(bz + 0.011, 3)),
+            (0.26, 0.20, 0.022),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={"light_pole_baseplate": True, "steel_plate_kg": round(0.26 * 0.20 * 0.022 * 7850.0, 2)},
+        ),
+        prim_box(
+            f"{prefix}_anchor_bolts",
+            "bolts_fasteners",
+            (lx, ly, round(bz + 0.02, 3)),
+            (0.26, 0.20, 0.36),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={
+                "batched_segments": bolt_segs,
+                "anchor_bolt_group": True,
+                "bolt_count": 4,
+                "clamp_screw_count": 4,
+                "bolt_dia_mm": 20,
+                "bolt_grade": "ASTM F1554 Gr.8.8 HDG",
+                "fastener_spec": "M20×300 Gr.8.8 HDG Light-Mast Anchor Bolt + Double Leveling Hex Nuts & 4×M12 Arm Clamp Screws",
+                "fastener_role": "Lighting Mast Saddle Baseplate & Luminaire Arm Fastening",
+                "pretension_kn": 105,
+                "nut_washer_sets": 12,
+            },
+        ),
+        prim_cylinder(f"{prefix}_pole", "lighting", (lx, ly, round(bz + 0.022, 3)), (lx, ly, round(bz + 5.25, 3)), 0.088),
+        prim_cylinder(f"{prefix}_arm", "lighting", (lx, ly, round(bz + 5.05, 3)), arm_end, 0.055),
+        prim_box(
+            f"{prefix}_luminaire",
+            "lighting",
+            (arm_end[0], arm_end[1], round(arm_end[2] - 0.06, 3)),
+            (0.28, 0.56, 0.13),
+            rotation_z_deg=rotation_z_deg,
+            quantity_included=False,
+            meta={"led_luminaire": True},
+        ),
+    ]
+
+
+# Re-export LOD 400 structural steel primitives & connection assemblies
+from app.services.design.steel_primitives import (  # noqa: E402, F401
+    build_beam_column_connection,
+    build_channel_section,
+    build_column_baseplate_assembly,
+    build_composite_shear_studs,
+    build_floor_beam_girder_connection,
+    build_i_section_member,
+    build_plate_girder_field_splice,
+    build_plate_girder_stiffeners_and_crossframe,
+    build_pylon_cable_saddle_box,
+    build_stay_cable_deck_anchorage,
+    build_truss_node_gusset,
+)

@@ -31,13 +31,13 @@ for (const viewport of [{ width: 1280, height: 768 }, { width: 1547, height: 893
     await page.setViewportSize(viewport);
     await page.route("**/api/geocode/map-runtime-config", route => route.fulfill({ json: { cesium_ion_token: null, google_maps_api_key: null } }));
     await page.goto("/projects/5/workspace");
-    await expect(page.getByRole("button", { name: "Scene / Sun study", exact: true })).toBeVisible({ timeout: 60000 });
+    await expect(page.getByRole("button", { name: "Map environment", exact: true })).toBeVisible({ timeout: 60000 });
     await expect(page.locator("#workspace-header-save-slot button")).toBeVisible();
 
     const layers = page.getByRole("tab", { name: "Layers", exact: true });
     await layers.click();
     await expect(page.getByLabel("Search scene components")).toBeVisible();
-    const scene = page.getByRole("button", { name: "Scene / Sun study", exact: true });
+    const scene = page.getByRole("button", { name: "Map environment", exact: true });
     await scene.click();
     await expectCompactViewportCard(page);
     await page.keyboard.press("Escape");
@@ -90,8 +90,8 @@ for (const viewport of [{ width: 1280, height: 768 }, { width: 1547, height: 893
     expect(sceneBox!.x).toBeGreaterThan(railBox!.x + railBox!.width);
     expect(sceneBox!.x + sceneBox!.width).toBeLessThan(canvasBox!.x + canvasBox!.width);
     expect(sceneBox!.y).toBeGreaterThanOrEqual(canvasBox!.y);
-    const simulation = page.getByRole("button", { name: "4D Sequencing", exact: true });
-    for (const name of ["Section & X-Ray", "GIS & 3D context layers", "Graphics quality"]) {
+    const simulation = page.getByRole("button", { name: "Simulators", exact: true });
+    for (const name of ["Section & X-Ray", "Reality Capture & DEM", "Graphics quality"]) {
       await page.getByRole("button", { name, exact: true }).click();
       await expectCompactViewportCard(page);
     }

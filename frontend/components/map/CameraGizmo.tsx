@@ -4,11 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@/stores/projectStore";
 
-const axes = [
-  { name: "X", heading: 270, pitch: 0 },
-  { name: "Y", heading: 180, pitch: 0 },
-  { name: "Z", heading: 0, pitch: -90 },
-] as const;
+const axisHeadings = [270, 180] as const;
 
 export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
   viewer: Viewer; Cesium: typeof import("cesium"); longitude: number; latitude: number;
@@ -43,11 +39,10 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
     return viewer.scene.postRender.addEventListener(update);
   }, [viewer, Cesium]);
 
-  const orient = (axis: number, positive: boolean) => {
+  const orient = (axis: 0 | 1, positive: boolean) => {
     if (viewer.isDestroyed()) return;
-    const selected = axes[axis];
-    const heading = selected.heading + (positive || axis === 2 ? 0 : 180);
-    const pitch = axis === 2 && !positive ? 90 : axis !== 2 && !canInspectBottom ? -5 : selected.pitch;
+    const heading = axisHeadings[axis] + (positive ? 0 : 180);
+    const pitch = canInspectBottom ? 0 : -5;
     if (viewer.canvas?.dataset?.navigationMode) {
       window.dispatchEvent(new CustomEvent("geoai:orient-view", { detail: { heading, pitch } }));
       return;
@@ -116,16 +111,13 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
   };
 
   const cardinalBtn =
-    "absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[10px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary";
-
-  const isTopView = pitchDeg <= -65;
-  const isBottomView = pitchDeg >= 65;
+    "absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[10px] font-semibold [text-shadow:0_1px_2px_#020617,0_0_3px_#020617] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white";
 
   return (
     <div
       role="group"
       aria-label="Camera orientation gizmo"
-      className="pointer-events-auto absolute right-3 top-3 z-40 flex flex-col items-center gap-1.5 select-none"
+      className="workspace-camera-compass pointer-events-auto absolute right-3 top-3 z-40 select-none"
     >
       {/* Slim Interactive Rotating Compass Dial (drag to orbit) */}
       <div
@@ -134,15 +126,15 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
         onPointerUp={handleDialPointerUp}
         onPointerCancel={handleDialPointerUp}
         title={`Heading ${((headingDeg % 360) + 360) % 360}° · Pitch ${pitchDeg}° · Drag to orbit`}
-        className="relative size-[84px] cursor-grab rounded-full border border-border/90 bg-white/90 shadow-lg backdrop-blur-md active:cursor-grabbing"
+        className="relative size-[var(--workspace-compass-size,84px)] cursor-grab rounded-full bg-transparent active:cursor-grabbing"
       >
-        <svg viewBox="0 0 84 84" className="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-          <circle cx="42" cy="42" r="38" fill="none" stroke="#e2e8f0" strokeWidth="1" />
-          <circle cx="42" cy="42" r="19" fill="none" stroke="#cbd5e1" strokeDasharray="2 2.5" strokeWidth="1" />
+        <svg viewBox="0 0 84 84" className="pointer-events-none absolute inset-0 size-full drop-shadow-[0_1px_2px_#020617]" aria-hidden="true">
+          <circle cx="42" cy="42" r="38" fill="none" stroke="#f8fafc" strokeWidth="1" opacity="0.8" />
+          <circle cx="42" cy="42" r="19" fill="none" stroke="#f8fafc" opacity="0.6" strokeDasharray="2 2.5" strokeWidth="1" />
           <g transform={`rotate(${-headingDeg} 42 42)`}>
             {/* Crisp North & South Compass Needle */}
-            <polygon points="42,21 45.5,42 38.5,42" fill="#0f766e" />
-            <polygon points="42,63 45.5,42 38.5,42" fill="#cbd5e1" />
+            <polygon points="42,21 45.5,42 38.5,42" fill="#5eead4" />
+            <polygon points="42,63 45.5,42 38.5,42" fill="#e2e8f0" />
             <circle cx="42" cy="42" r="2.5" fill="#ffffff" stroke="#0f766e" strokeWidth="1.25" />
           </g>
         </svg>
@@ -152,7 +144,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           title="North (+Y) view"
           aria-label="Positive Y axis view"
           onClick={() => orient(1, true)}
-          className={cn(cardinalBtn, "bg-[#f0fdfa] text-[#0f766e] hover:bg-[#ccfbf1]")}
+          className={cn(cardinalBtn, "text-teal-200")}
           style={cardinalPos(0)}
         >
           N
@@ -162,7 +154,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           title="East (+X) view"
           aria-label="Positive X axis view"
           onClick={() => orient(0, true)}
-          className={cn(cardinalBtn, "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
+          className={cn(cardinalBtn, "text-white")}
           style={cardinalPos(90)}
         >
           E
@@ -172,7 +164,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           title="South (−Y) view"
           aria-label="Negative Y axis view"
           onClick={() => orient(1, false)}
-          className={cn(cardinalBtn, "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
+          className={cn(cardinalBtn, "text-white")}
           style={cardinalPos(180)}
         >
           S
@@ -182,47 +174,13 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           title="West (−X) view"
           aria-label="Negative X axis view"
           onClick={() => orient(0, false)}
-          className={cn(cardinalBtn, "text-slate-600 hover:bg-slate-100 hover:text-slate-900")}
+          className={cn(cardinalBtn, "text-white")}
           style={cardinalPos(270)}
         >
           W
         </button>
       </div>
 
-      {/* Slim TOP / BTM Segmented Control */}
-      <div className="grid w-24 grid-cols-2 gap-0.5 rounded-lg border border-border/90 bg-white/95 p-0.5 shadow-md backdrop-blur-md">
-        <button
-          type="button"
-          title={`Top (+Z) view · Pitch ${pitchDeg}°`}
-          aria-label="Positive Z axis view"
-          aria-pressed={isTopView}
-          onClick={() => orient(2, true)}
-          className={cn(
-            "min-h-7 rounded-md text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-            isTopView
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-foreground hover:bg-primary/10 hover:text-primary",
-          )}
-        >
-          Top
-        </button>
-        <button
-          type="button"
-          disabled={!canInspectBottom}
-          title={canInspectBottom ? "Bottom (−Z) view" : "Lower Ground Opacity or enable Underground View to inspect from below"}
-          aria-label="Negative Z axis view"
-          aria-pressed={isBottomView}
-          onClick={() => orient(2, false)}
-          className={cn(
-            "min-h-7 rounded-md text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40",
-            isBottomView
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          Bottom
-        </button>
-      </div>
     </div>
   );
 }

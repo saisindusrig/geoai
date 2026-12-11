@@ -161,6 +161,8 @@ def run_autonomous_verify_and_repair(
         "issues": issues,
         "rebarClearanceAudit": inspect_res.get("rebarClearanceAudit"),
         "barBendingSchedule": inspect_res.get("barBendingSchedule"),
+        "steelFabricationSchedule": inspect_res.get("steelFabricationSchedule"),
+        "steelConnectionAudit": inspect_res.get("steelConnectionAudit"),
         "phases": phases,
         "repairsTriggered": repair_result is not None,
         "repairActions": repair_actions,

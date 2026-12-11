@@ -30,7 +30,7 @@ describe("4D Construction Sequencing, Flood HFL & Cut/Fill Grading", () => {
 
   it("controls 4D sequencing stages, playback, and exit cleanly", async () => {
     render(<SimulationDockPopover hasPath />);
-    await userEvent.click(screen.getByRole("button", { name: "4D Sequencing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Simulators" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Start 4D Sequence" }));
     expect(useProjectStore.getState().simMode).toBe("4d");
@@ -41,6 +41,11 @@ describe("4D Construction Sequencing, Flood HFL & Cut/Fill Grading", () => {
     fireEvent.change(slider, { target: { value: "2" } });
     expect(useProjectStore.getState().constructionPhaseIndex).toBe(2);
     expect(screen.getByText("54% BOQ")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: /Stage 5/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Replay 4D" }));
+    expect(useProjectStore.getState().constructionPhaseIndex).toBe(0);
+    expect(useProjectStore.getState().isPlaying4D).toBe(true);
 
     await userEvent.click(screen.getByRole("button", { name: "Exit 4D" }));
     expect(useProjectStore.getState().simMode).toBe("none");
@@ -54,10 +59,10 @@ describe("4D Construction Sequencing, Flood HFL & Cut/Fill Grading", () => {
     expect(resolveFreeboardBadge(-0.45).tone).toBe("danger");
 
     render(<SimulationDockPopover hasPath />);
-    await userEvent.click(screen.getByRole("button", { name: "4D Sequencing" }));
+    await userEvent.click(screen.getByRole("button", { name: "Simulators" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Flood HFL" }));
-    await userEvent.click(screen.getByRole("button", { name: "100-Yr HFL +5.5 m" }));
+    await userEvent.click(screen.getByRole("button", { name: "+5.5 m" }));
     expect(useProjectStore.getState().floodEnabled).toBe(true);
     expect(useProjectStore.getState().floodOffsetM).toBe(5.5);
 
@@ -73,7 +78,7 @@ describe("4D Construction Sequencing, Flood HFL & Cut/Fill Grading", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Cut & Fill" }));
-    await userEvent.click(screen.getByRole("button", { name: "Grading Off" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show grading preview" }));
     expect(useProjectStore.getState().gradingPreviewEnabled).toBe(true);
 
     const datumSlider = screen.getByLabelText("Target Grading Datum Offset");

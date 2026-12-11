@@ -270,6 +270,7 @@ export function resetGlobeTranslucency(viewer: any) {
   const globe = viewer?.scene?.globe;
   if (!globe?.translucency) return;
   globe.translucency.enabled = false;
+  globe.translucency.frontFaceAlphaByDistance = undefined;
   globe.translucency.frontFaceAlpha = 1;
   globe.translucency.backFaceAlpha = 1;
 }

@@ -81,7 +81,7 @@ export default function NewProjectDialog({
         </button>
       </div>
       <label className="mt-4 block text-sm font-medium text-[#475569]">Project name
-        <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15 focus-visible:outline-none" />
+        <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white" />
       </label>
       <p className="mt-2.5 text-xs text-[#64748b]">Structure type is detected automatically from your workspace prompt.</p>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}

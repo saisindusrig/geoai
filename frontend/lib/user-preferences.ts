@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 export type UnitSystem = "metric" | "imperial";
 export type CurrencyCode = "INR" | "USD" | "EUR" | "GBP";
 export type CodeStandard = "IS_456" | "ACI_318" | "EUROCODE";
-export type GraphicsQuality = "auto" | "high" | "low";
+export type GraphicsQuality = "auto" | "high" | "balanced" | "performance";
 export type ContingencyPct = 5 | 10 | 15;
 export type AssistantDetail = "concise" | "detailed";
 export type ConcreteGrade = "M20" | "M25" | "M30" | "M35";
@@ -22,6 +22,8 @@ export type UserPreferences = {
   showMapLabels: boolean;
   autoSnapTerrain: boolean;
   showGridHelper: boolean;
+  enableLocalWorkers: boolean;
+  enableLocalAssetCache: boolean;
   assistantDetail: AssistantDetail;
 };
 
@@ -45,6 +47,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showMapLabels: true,
   autoSnapTerrain: true,
   showGridHelper: true,
+  enableLocalWorkers: true,
+  enableLocalAssetCache: true,
   assistantDetail: "concise",
 };
 
@@ -67,6 +71,12 @@ function safeReadJson<T extends Record<string, unknown>>(key: string, fallback: 
   }
 }
 
+function normalizeGraphicsQuality(value: unknown): GraphicsQuality {
+  if (value === "high" || value === "balanced" || value === "performance") return value;
+  if (value === "low") return "performance";
+  return "auto";
+}
+
 export function readUserPreferences(): UserPreferences {
   const raw = safeReadJson<UserPreferences>(PREFS_KEY, DEFAULT_USER_PREFERENCES);
   return {
@@ -76,18 +86,23 @@ export function readUserPreferences(): UserPreferences {
     contingencyPct: raw.contingencyPct === 5 || raw.contingencyPct === 15 ? raw.contingencyPct : 10,
     concreteGrade: raw.concreteGrade === "M20" || raw.concreteGrade === "M30" || raw.concreteGrade === "M35" ? raw.concreteGrade : "M25",
     steelGrade: raw.steelGrade === "Fe415" || raw.steelGrade === "Fe550" ? raw.steelGrade : "Fe500",
-    graphicsQuality: raw.graphicsQuality === "high" || raw.graphicsQuality === "low" ? raw.graphicsQuality : "auto",
+    graphicsQuality: normalizeGraphicsQuality(raw.graphicsQuality),
     showMapLabels: typeof raw.showMapLabels === "boolean" ? raw.showMapLabels : true,
     autoSnapTerrain: typeof raw.autoSnapTerrain === "boolean" ? raw.autoSnapTerrain : true,
     showGridHelper: typeof raw.showGridHelper === "boolean" ? raw.showGridHelper : true,
+    enableLocalWorkers: typeof raw.enableLocalWorkers === "boolean" ? raw.enableLocalWorkers : true,
+    enableLocalAssetCache: typeof raw.enableLocalAssetCache === "boolean" ? raw.enableLocalAssetCache : true,
     assistantDetail: raw.assistantDetail === "detailed" ? "detailed" : "concise",
   };
 }
+
+export const USER_PREFS_UPDATED_EVENT = "struvocivil:user-prefs-updated";
 
 export function writeUserPreferences(next: UserPreferences): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(USER_PREFS_UPDATED_EVENT, { detail: next }));
   } catch {
     // Ignore storage quota errors in private browsing
   }

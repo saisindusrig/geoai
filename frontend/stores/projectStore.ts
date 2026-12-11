@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { AccuracyTier, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobStatus, Project } from "@/lib/types";
+import type { AccuracyTier, EditableModelComponent, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobStatus, Project } from "@/lib/types";
 
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { extractDesignMeshLayers } from "@/lib/design-mesh-layers";
@@ -46,6 +46,25 @@ export type Scene3DLayerVisibility = Record<Scene3DLayerKey, boolean>;
 export type MeasureUnit = "m" | "ft";
 
 export type XrayMode = "off" | "concrete" | "envelope";
+
+export interface ComponentUtilizationEntry {
+  utilization: number;
+  status: string;
+  governingCombo?: string;
+  N_kn?: number;
+  V_kn?: number;
+  M_knm?: number;
+  codeClause?: string;
+}
+
+export interface ActiveClashFocus {
+  issueId: number;
+  componentAId: string;
+  componentBId: string;
+  centroid: [number, number, number];
+  penetrationMm?: number;
+  label?: string;
+}
 export type Context3dMode = "off" | "osm" | "google";
 export type SatelliteLayerId = "none" | "sentinel2" | "worldcover" | "nasa_gibs" | "bhuvan";
 export type PointCloudColorMode = "rgb" | "elevation";
@@ -346,6 +365,14 @@ interface ProjectState {
   toggleDesignMeshLayer: (layerId: string) => void;
   xrayMode: XrayMode;
   setXrayMode: (mode: XrayMode) => void;
+  heatmapMode: boolean;
+  setHeatmapMode: (enabled: boolean) => void;
+  componentUtilizations: Record<string, ComponentUtilizationEntry>;
+  setComponentUtilizations: (map: Record<string, ComponentUtilizationEntry>) => void;
+  activeClashFocus: ActiveClashFocus | null;
+  setActiveClashFocus: (focus: ActiveClashFocus | null) => void;
+  federatedComponents: EditableModelComponent[];
+  setFederatedComponents: (components: EditableModelComponent[]) => void;
   groundOpacity: number;
   setGroundOpacity: (opacity: number) => void;
   context3dMode: Context3dMode;
@@ -427,7 +454,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
     xrayMode: "off", groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
-    siteHistoryUndo: [], siteHistoryRedo: [],
+    siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
   }),
   activeTool: "select",
   setActiveTool: (activeTool) =>
@@ -717,9 +744,17 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     })),
   xrayMode: "off",
   setXrayMode: (xrayMode) => set({ xrayMode }),
+  heatmapMode: false,
+  setHeatmapMode: (heatmapMode) => set({ heatmapMode }),
+  componentUtilizations: {},
+  setComponentUtilizations: (componentUtilizations) => set({ componentUtilizations }),
+  activeClashFocus: null,
+  setActiveClashFocus: (activeClashFocus) => set({ activeClashFocus }),
+  federatedComponents: [],
+  setFederatedComponents: (federatedComponents) => set({ federatedComponents }),
   groundOpacity: 1.0,
   setGroundOpacity: (groundOpacity) =>
-    set({ groundOpacity: Math.min(1, Math.max(0.1, Number.isFinite(groundOpacity) ? groundOpacity : 1)) }),
+    set({ undergroundView: false, groundOpacity: Math.min(1, Math.max(0.1, Number.isFinite(groundOpacity) ? groundOpacity : 1)) }),
   context3dMode: "off",
   setContext3dMode: (context3dMode) => set({ context3dMode }),
   satelliteLayer: "none",
@@ -834,5 +869,5 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setInstancedTreesEnabled: (instancedTreesEnabled) => set({ instancedTreesEnabled }),
   viewportClip: DEFAULT_CLIP,
   setViewportClip: (viewportClip) => set({ viewportClip }),
-  resetViewportInspection: () => set({ xrayMode: "off", groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
+  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
 }));

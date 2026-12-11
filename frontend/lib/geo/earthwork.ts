@@ -1,3 +1,5 @@
+import { runBoundaryGridInWorker } from "@/lib/workers/geometry-worker-client";
+
 const EARTH_RADIUS_M = 6_378_137;
 
 function haversineDistanceM(a: [number, number], b: [number, number]): number {
@@ -86,6 +88,21 @@ export function generateBoundaryGrid(
     }
   }
   return { points, cellAreaM2 };
+}
+
+/**
+ * Offloads dense boundary grid generation (>20x20) to the local geometry Web Worker
+ * when available, falling back seamlessly to synchronous generation.
+ */
+export async function generateBoundaryGridAsync(
+  ring: [number, number][],
+  gridSize = 10,
+): Promise<{ points: [number, number][]; cellAreaM2: number }> {
+  if (gridSize <= 20) {
+    return generateBoundaryGrid(ring, gridSize);
+  }
+  const workerResult = await runBoundaryGridInWorker(ring, gridSize);
+  return workerResult ?? generateBoundaryGrid(ring, gridSize);
 }
 
 export interface CutFillSummary {

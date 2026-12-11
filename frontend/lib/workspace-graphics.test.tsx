@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { bindWorkspaceGraphics, graphicsSettings, terrainLodSettings, type GraphicsQuality } from "./workspace-graphics";
+import {
+  bindWorkspaceGraphics,
+  graphicsSettings,
+  resolveEffectiveQuality,
+  terrainLodSettings,
+  type GraphicsQuality,
+} from "./workspace-graphics";
+import type { LocalHardwareProfile } from "./local-hardware";
 afterEach(()=>vi.unstubAllGlobals());
 it("bounds visual resolution without a device identifier or geometry input",()=>{
  expect(graphicsSettings("balanced",1280,900)).toEqual({scale:1,shadows:false,fxaa:false});
@@ -32,4 +39,14 @@ it("redraws quality and resize changes, recovers context and cleans subscription
  canvas.dispatchEvent(new Event("webglcontextrestored"));expect(restored).toHaveBeenCalledTimes(1);
  binding.dispose();canvas.dispatchEvent(new Event("webglcontextrestored"));window.dispatchEvent(new Event("resize"));
  expect(restored).toHaveBeenCalledTimes(1);expect(disconnect).toHaveBeenCalledTimes(1);expect(viewer.resize).toHaveBeenCalledTimes(calls);
+});
+it("scales auto quality and LOD using detected local hardware capabilities",()=>{
+ const highHw:LocalHardwareProfile={cpuCores:12,workerPoolSize:4,deviceMemoryGb:32,memoryTier:"high",gpuVendor:"NVIDIA",gpuRenderer:"NVIDIA GeForce RTX 4080",gpuTier:"discrete",maxTextureSize:32768,webgl2:true,webgpu:true,meshCacheBudgetBytes:512*1024*1024,indexedDbCacheBudgetBytes:250*1024*1024,recommendedQuality:"high"};
+ const lowHw:LocalHardwareProfile={cpuCores:2,workerPoolSize:1,deviceMemoryGb:4,memoryTier:"low",gpuVendor:"Google",gpuRenderer:"Google SwiftShader",gpuTier:"software",maxTextureSize:4096,webgl2:true,webgpu:false,meshCacheBudgetBytes:128*1024*1024,indexedDbCacheBudgetBytes:64*1024*1024,recommendedQuality:"performance"};
+ expect(resolveEffectiveQuality("auto",highHw)).toBe("high");
+ expect(resolveEffectiveQuality("auto",lowHw)).toBe("performance");
+ expect(graphicsSettings("auto",1280,900,highHw)).toMatchObject({shadows:true,fxaa:true});
+ expect(graphicsSettings("auto",1280,900,lowHw)).toMatchObject({shadows:false,fxaa:false});
+ expect(terrainLodSettings("auto",highHw).globeTileCacheSize).toBe(1200);
+ expect(terrainLodSettings("auto",lowHw).globeTileCacheSize).toBe(200);
 });
