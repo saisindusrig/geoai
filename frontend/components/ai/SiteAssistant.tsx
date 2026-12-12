@@ -15,7 +15,35 @@ import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
 
-const FLASH = "zai-org/GLM-5.3-Flash";
+const DEFAULT_NEBIUS_MODEL = "moonshotai/Kimi-K3.1-Pro";
+const DEFAULT_NEBIUS_MODELS = [
+  DEFAULT_NEBIUS_MODEL,
+  "zai-org/GLM-5.3-Flash",
+  "zai-org/GLM-5.4",
+  "zai-org/GLM-5.3",
+  "deepseek-ai/DeepSeek-V4-Pro-0813",
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "nvidia/Nemotron-3.5-Super-VL",
+  "nvidia/Nemotron-3-Ultra-550b-a55b",
+];
+
+function formatNebiusModel(id: string): { label: string; tag: string } {
+  const short = id.includes("/") ? id.split("/", 2)[1] : id;
+  if (id === DEFAULT_NEBIUS_MODEL) return { label: "Kimi K3.1 Pro", tag: "Flagship" };
+  if (id === "zai-org/GLM-5.4") return { label: "GLM-5.4", tag: "Flagship" };
+  if (id === "zai-org/GLM-5.3-Flash") return { label: "GLM-5.3-Flash", tag: "Fast" };
+  if (id === "zai-org/GLM-5.3") return { label: "GLM-5.3", tag: "Pro" };
+  if (short.includes("-VL")) return { label: short, tag: "Vision" };
+  const lower = short.toLowerCase();
+  if (lower.includes("flash") || lower.includes("lightning") || lower.includes("nano") || lower.includes("small")) {
+    return { label: short, tag: "Fast" };
+  }
+  if (lower.includes("pro") || lower.includes("ultra") || lower.includes("405b")) {
+    return { label: short, tag: "Pro" };
+  }
+  return { label: short, tag: "Nebius" };
+}
+
 const emptyContext: AssistantContext = { project_id: null, revision_id: null, selected_ids: [], dirty: false };
 
 export default function SiteAssistant() {
@@ -23,7 +51,7 @@ export default function SiteAssistant() {
   const projectId = Number(path?.match(/^\/projects\/(\d+)/)?.[1]) || null;
   const [editorContext, setEditorContext] = useState<AssistantContext>(emptyContext);
   const context = editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
-  const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(FLASH);
+  const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_NEBIUS_MODEL);
   const [reasoningMode, setReasoningMode] = useState<"balanced" | "deep">("deep");
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
   const [triggerSlot, setTriggerSlot] = useState<HTMLElement | null>(null);
@@ -261,9 +289,16 @@ export default function SiteAssistant() {
     const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
-    controller.current = new AbortController(); const timeout = window.setTimeout(() => controller.current?.abort(), 115000);
+    controller.current = new AbortController();
+    let idleTimeout = window.setTimeout(() => controller.current?.abort(), 180000);
+    const maxTimeout = window.setTimeout(() => controller.current?.abort(), 600000);
+    const resetIdleTimeout = () => {
+      window.clearTimeout(idleTimeout);
+      idleTimeout = window.setTimeout(() => controller.current?.abort(), 180000);
+    };
     try {
       await sendAssistant(body, event => {
+        resetIdleTimeout();
         if (activeScope.current !== scope) return;
         if (event.type === "task" && event.task) {
           const task = event.task;
@@ -303,7 +338,7 @@ export default function SiteAssistant() {
       setError(controller.current?.signal.aborted ? "Response stopped or timed out. Usage may be unknown and remains reserved. Refresh history or Retry manually; no automatic request is sent." : e instanceof Error ? e.message : "Inference failed. Retry manually.");
       if (e instanceof AssistantRequestError) setStatus(old => ({ ...old, enabled: false, state: e.availability, code: e.code, message: e.message }));
     } }
-    finally { clearTimeout(timeout); sending.current = false; setBusy(false); }
+    finally { clearTimeout(idleTimeout); clearTimeout(maxTimeout); sending.current = false; setBusy(false); }
   };
   const navigate = async (result: ToolResult) => {
     let projectName = result.projectName;
@@ -625,7 +660,7 @@ export default function SiteAssistant() {
               </div>
               <div ref={modelMenuRef} className="relative min-w-0">
                 <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => setModel(e.target.value)} className="sr-only">
-                  {(status?.models || [FLASH, "zai-org/GLM-5.3"]).map(m => <option key={m} value={m}>{m === FLASH ? "GLM-5.3-Flash" : "GLM-5.3"}</option>)}
+                  {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map(m => <option key={m} value={m}>{formatNebiusModel(m).label}</option>)}
                 </select>
                 <button
                   type="button"
@@ -633,17 +668,16 @@ export default function SiteAssistant() {
                   aria-haspopup="listbox"
                   aria-expanded={modelMenuOpen}
                   onClick={() => setModelMenuOpen((o) => !o)}
-                  title={model === FLASH ? "GLM-5.3-Flash" : "GLM-5.3"}
-                  className="inline-flex !min-h-0 h-7 max-w-[126px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-[#cbd5e1] disabled:opacity-50"
+                  title={model}
+                  className="inline-flex !min-h-0 h-7 max-w-[140px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-[#cbd5e1] disabled:opacity-50"
                 >
-                  <span className="truncate">{model === FLASH ? "GLM-5.3-Flash" : "GLM-5.3"}</span>
+                  <span className="truncate">{formatNebiusModel(model).label}</span>
                   <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-muted-foreground" />
                 </button>
                 {modelMenuOpen && (
-                  <div role="listbox" aria-label="Model options" className="absolute bottom-9 left-0 z-30 w-44 rounded-xl border border-border bg-white p-1.5 shadow-lg">
-                    {(status?.models || [FLASH, "zai-org/GLM-5.3"]).map((m) => {
-                      const label = m === FLASH ? "GLM-5.3-Flash" : "GLM-5.3";
-                      const tag = m === FLASH ? "Fast" : "Pro";
+                  <div role="listbox" aria-label="Model options" className="absolute bottom-9 left-0 z-30 max-h-72 w-60 overflow-y-auto rounded-xl border border-border bg-white p-1.5 shadow-lg">
+                    {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map((m) => {
+                      const { label, tag } = formatNebiusModel(m);
                       const active = model === m;
                       return (
                         <button
@@ -655,10 +689,10 @@ export default function SiteAssistant() {
                             setModel(m);
                             setModelMenuOpen(false);
                           }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
                         >
                           <span className="truncate">{label}</span>
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
                         </button>
                       );
                     })}

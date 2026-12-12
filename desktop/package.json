@@ -1,0 +1,21 @@
+{
+  "name": "struvocivil-desktop",
+  "version": "0.1.1",
+  "description": "StruvoCivil civil and structural engineering workspace",
+  "author": "StruvoCivil",
+  "private": true,
+  "main": "shell/main.cjs",
+  "scripts": {
+    "build:workspace": "node scripts/build-workspace.cjs",
+    "build:backend": "powershell -NoProfile -File scripts/build-backend.ps1",
+    "dev": "node scripts/stage-backend.cjs && electron .",
+    "pack:win": "electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never",
+    "installer:win": "electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never",
+    "store:win": "electron-builder --config electron-builder.config.cjs --win msix --x64 --publish never",
+    "release:win": "npm run build:workspace && npm run build:backend && electron-builder --config electron-builder.config.cjs --win nsis msix --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "27.0.0-alpha.17"
+  }
+}

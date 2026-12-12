@@ -3,9 +3,10 @@ from pydantic import BaseModel,ConfigDict,Field
 from typing import Literal
 from app.core.config import settings
 from app.services.ai import nebius
+from app.services.assistant.accounting import MODELS as ALL_NEBIUS_MODELS
 from app.services.design.opensees_benchmark import digest
 
-MODELS={'zai-org/GLM-5.3':(1.40,4.40),'zai-org/GLM-5.3-Flash':(.15,.50)}
+MODELS=dict(ALL_NEBIUS_MODELS)
 PRICE_SOURCE='https://nebius.com/services/token-factory/models/glm-models-inference'
 LIMITATIONS=['Isolated linear axial column only','Explicit declared solid rectangular section only','Prescribed axial spring, not soil or footing design','Connections, foundations, bending, buckling and code checks unsupported','No safety approval or automatic model modifications']
 FIELDS=['material_name','material_source','elastic_modulus_pa','section_kind','section_width_m','section_depth_m','section_source','compression_n','load_source','support_kind','support_stiffness_n_per_m','support_source','isolated_axial_only']
@@ -134,7 +135,7 @@ async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
     start=time.monotonic()
     if usage_sink is not None:usage_sink.append({'inference_requested':True,'requested_model':model,'estimated_cost_usd':reserve,'usage_status':'REQUEST_STARTED_USAGE_UNKNOWN'})
     token=nebius.AGENT_BUDGET_RESERVED.set(True)
-    try:body=await nebius._request('POST','chat/completions',model=model,timeout=120,payload=request,limit=1000000)
+    try:body=await nebius._request('POST','chat/completions',model=model,timeout=180,payload=request,limit=1000000)
     finally:nebius.AGENT_BUDGET_RESERVED.reset(token)
     import json
     choice=body['choices'][0];usage=body.get('usage',{})

@@ -34,6 +34,14 @@ const PHASE_TOKENS: Record<Exclude<(typeof PHASES)[number], "all">, string[]> = 
   finishing: ["finishing", "safety", "barrier", "parapet", "lighting", "railing", "paint", "facade", "signage"],
 };
 
+const RATE_SOURCE_LABELS: Record<string, string> = {
+  rate_library: "Rate library",
+  planning_default: "Planning default",
+  manual_override: "Manual override",
+  unit_mismatch: "Unit mismatch",
+  unpriced: "Unpriced",
+};
+
 function serializeBoqBaseline(list: LineItem[]): string {
   return JSON.stringify(list.map((i) => ({ c: i.item_code, q: Number(i.quantity), r: Number(i.rate) })));
 }
@@ -142,10 +150,14 @@ function EstimateContent({projectId}:{projectId:number}) {
   const planningTotal = directCost + contingency + designAllowance;
   const totalSteelKg = (estimate?.steel_kg ?? 0) + (estimate?.rebar_kg ?? 0);
   const unpricedCount = items.filter((item) => item.quantity > 0 && item.rate === 0).length;
-  const currency = items[0]?.currency?.toUpperCase() || estimate?.cost_summary?.currency || "INR";
+  const currency = (items[0]?.currency || estimate?.cost_summary?.currency || summaryStats.currency || "INR").toUpperCase();
   const mixedCurrency = items.some((item) => (item.currency || "INR").toUpperCase() !== currency);
-  const recordedTotalDiffers = estimate && !dirty &&
+  const recordedTotalDiffers = estimate && items.length > 0 && !dirty &&
     lineMinorUnits(estimate.total_cost_estimate) !== planningTotal;
+
+  const currentTotal = mixedCurrency || unpricedCount || !estimate
+    ? undefined
+    : items.length ? fromMinorUnits(planningTotal) : estimate.total_cost_estimate;
 
   const updateItem = (i: number, field: "quantity" | "rate", value: number) => {
     setItems((previous) => previous.map((item, index) => {
@@ -156,6 +168,10 @@ function EstimateContent({projectId}:{projectId:number}) {
       const nextItem = { ...item, [field]: value };
       if (rateSource === undefined) delete nextItem.rate_source;
       else nextItem.rate_source = rateSource;
+      if (field === "rate") {
+        nextItem.rate_region = value === original?.rate ? original.rate_region : undefined;
+        nextItem.rate_updated_at = value === original?.rate ? original.rate_updated_at : undefined;
+      }
       return { ...nextItem, amount: fromMinorUnits(lineMinorUnits(nextItem.quantity, nextItem.rate)) };
     }));
   };
@@ -186,7 +202,7 @@ function EstimateContent({projectId}:{projectId:number}) {
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
   return (
-    <ProjectResultShell projectId={projectId} maxWidth="max-w-none" stats={summaryStats}>
+    <ProjectResultShell projectId={projectId} maxWidth="max-w-none" stats={{ ...summaryStats, totalCost: currentTotal, currency }}>
       <ResultPageHeader
         title="Material Estimation & BOQ"
         subtitle="Preliminary quantity takeoff and bill of quantities for the selected design scenario."
@@ -257,6 +273,11 @@ function EstimateContent({projectId}:{projectId:number}) {
             <h2 id="planning-cost-heading" className="mb-2 text-sm font-semibold">Planning cost{!mixedCurrency && ` · ${currency}`}</h2>
             {mixedCurrency ? (
               <p role="alert" className="text-sm text-warning-text">Rows use multiple currencies. A combined total requires rates in one currency.</p>
+            ) : items.length === 0 ? (
+              <div>
+                <MetricCard label="Recorded planning total" value={formatBoqAmount(estimate.total_cost_estimate)} highlight />
+                <p className="mt-2 text-xs text-muted-foreground">This estimate has a saved total and no itemized BOQ.</p>
+              </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <MetricCard label="Direct BOQ subtotal" value={formatBoqAmount(fromMinorUnits(directCost))} />
@@ -277,7 +298,7 @@ function EstimateContent({projectId}:{projectId:number}) {
             )}
           </section>
 
-          <GlassCard className="overflow-hidden">
+          <GlassCard className="estimate-boq @container/estimate-boq overflow-clip">
             <div className="border-b border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Bill of quantities</h3>
@@ -286,8 +307,8 @@ function EstimateContent({projectId}:{projectId:number}) {
                 </p>
               </div>
             </div>
-            <TableScrollRegion label="BOQ line items">
-              <table className="data-table w-full min-w-[900px]">
+            <TableScrollRegion label="BOQ line items" className="@[900px]/estimate-boq:overflow-visible">
+              <table className="data-table w-full min-w-[900px]" style={{ overflow: "visible" }}>
                 <thead>
                   <tr>
                     {["Code", "Item", "Category", "Qty", "Unit", "Rate / unit", "Rate source", mixedCurrency ? "Amount" : `Amount (${currency})`].map((h, i) => (
@@ -301,7 +322,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                   {filteredRows.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-xs text-muted-foreground">
-                        No BOQ line items in this phase. Select &ldquo;All Phases&rdquo; to view all items.
+                        {items.length ? "No BOQ line items match this phase." : "No itemized BOQ is saved for this estimate."}
                       </td>
                     </tr>
                   ) : filteredRows.map(({ item, index: idx, minorUnits }) => {
@@ -330,7 +351,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                         <td className="text-right">
                           <NumberField
                             disabled={saving}
-                            label={`Rate · ${item.item_name} (${item.currency || currency}/${item.unit})`}
+                            label={`Rate · ${item.item_name} (${item.currency || "INR"}/${item.unit})`}
                             hideLabel
                             preservePrecision
                             min={0}
@@ -341,12 +362,9 @@ function EstimateContent({projectId}:{projectId:number}) {
                           />
                         </td>
                         <td className="text-[10px] text-muted-foreground">
-                          {item.quantity > 0 && item.rate === 0 ? "Zero rate" : ({
-                            rate_library: "Rate library",
-                            planning_default: "Planning default",
-                            manual_override: "Manual override",
-                            unpriced: "Unpriced",
-                          } as Record<string, string>)[item.rate_source ?? ""] ?? item.rate_source ?? "Legacy rate"}
+                          {RATE_SOURCE_LABELS[item.rate_source ?? ""] ?? item.rate_source ?? (item.quantity > 0 && item.rate === 0 ? "Unpriced" : "Legacy rate")}
+                          {item.rate_region && <p>{item.rate_region}</p>}
+                          {item.rate_updated_at && <p>Updated {item.rate_updated_at.slice(0, 10)}</p>}
                         </td>
                         <td className="text-right font-medium font-data">
                           {formatBoqAmount(fromMinorUnits(minorUnits))}{mixedCurrency && ` ${item.currency || "INR"}`}

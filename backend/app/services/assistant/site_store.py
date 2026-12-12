@@ -215,7 +215,7 @@ def reserve_next(owner,task_id,quote,task):
         row=db.execute('SELECT * FROM tasks WHERE id=? AND owner=?',(task_id,owner)).fetchone()
         if not row or row['status']!='RUNNING':raise HTTPException(409,'Task is not active')
         stored=json.loads(row['payload'])
-        if len(stored.get('requests',[]))>=4:raise HTTPException(409,'Continuation limit reached')
+        if len(stored.get('requests',[]))>=6:raise HTTPException(409,'Continuation limit reached')
         _enforce(db,owner,quote['reserved_usd'],quote['tokens'],new_turn=False)
         task['requests'].append(quote)
         task['reserved_usd']=_money(row['reserved'],quote['reserved_usd'])

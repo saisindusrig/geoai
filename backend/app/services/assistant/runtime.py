@@ -17,7 +17,7 @@ from app.services.assistant.tools import ToolContext, execute, describe_tools, L
 from app.services.assistant.tool_boundary import validate_calls
 from app.services.assistant.decomposition_compatibility import require_compatible
 
-FLOW_TIMEOUT_SECONDS = 120
+FLOW_TIMEOUT_SECONDS = 240
 
 ACTIVE={"QUEUED","CLASSIFYING","READING_CONTEXT","RUNNING","PROPOSING","VALIDATING"}
 from app.services.assistant.prompts import SYSTEM

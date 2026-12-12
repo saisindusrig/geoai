@@ -120,6 +120,8 @@ def update_line_items(
         previous = previous_rows[index] if index < len(previous_rows) else None
         if previous and previous.get("item_code") == row.get("item_code") and previous.get("rate") != row["rate"]:
             row["rate_source"] = "manual_override"
+            row.pop("rate_region", None)
+            row.pop("rate_updated_at", None)
         validated.append(row)
     currencies = {(row.get("currency") or "INR").upper() for row in validated}
     if len(currencies) > 1:

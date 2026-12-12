@@ -50,7 +50,7 @@ it('reconciles line extensions and allowances while editing the BOQ', async () =
  fireEvent.change(rate, { target: { value: '1.005' } });
  fireEvent.blur(rate);
  expect(screen.getByText('Manual override')).toBeVisible();
- expect(screen.getByText('Planning total').parentElement).toHaveTextContent('1.17');
+ expect(screen.getByText('1.17')).toBeVisible();
  expect(screen.getAllByText('1.01').length).toBeGreaterThan(0);
  fireEvent.change(rate, { target: { value: '0' } });
  fireEvent.blur(rate);

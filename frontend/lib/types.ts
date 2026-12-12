@@ -551,6 +551,8 @@ export interface LineItem {
   assumption: string;
   currency?: string;
   rate_source?: string;
+  rate_region?: string;
+  rate_updated_at?: string;
 }
 
 export interface QuantityEstimate {

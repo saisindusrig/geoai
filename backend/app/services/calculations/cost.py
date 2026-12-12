@@ -11,30 +11,30 @@ DESIGN_SURVEY_APPROVAL_PERCENT = 6.0  # placeholder for soft costs
 RANGE_LOW_FACTOR = 0.85
 RANGE_HIGH_FACTOR = 1.30
 
-DEFAULT_FALLBACK_RATES: dict[str, float] = {
-    "CONC-M10-PCC": 5200.0,
-    "CONC-M25": 7500.0,
-    "CONC-M35": 8500.0,
-    "CONC-M40": 9500.0,
-    "CONC-PILE": 9200.0,
-    "STEEL-FE500": 75.0,
-    "STEEL-STRUCT": 95.0,
-    "PT-STRAND": 185.0,
-    "CEMENT-BAG": 420.0,
-    "EXC-SOIL": 250.0,
-    "BACKFILL": 180.0,
-    "FORMWORK": 650.0,
-    "ASPHALT": 11000.0,
-    "PIPE-RCC-600": 2200.0,
-    "PIPE-HDPE-300": 1400.0,
-    "BEDDING-SAND": 900.0,
-    "ROAD-BASE": 1800.0,
-    "BARRIER": 3500.0,
-    "DRAIN-PVC": 850.0,
-    "GLAZING-CW": 4200.0,
-    "CLADDING-AL": 2800.0,
-    "ROOF-SHEET": 1450.0,
-    "LIGHT-POLE": 38000.0,
+DEFAULT_FALLBACK_RATES: dict[str, tuple[str, float]] = {
+    "CONC-M10-PCC": ("m3", 5200.0),
+    "CONC-M25": ("m3", 7500.0),
+    "CONC-M35": ("m3", 8500.0),
+    "CONC-M40": ("m3", 9500.0),
+    "CONC-PILE": ("m3", 9200.0),
+    "STEEL-FE500": ("kg", 75.0),
+    "STEEL-STRUCT": ("kg", 95.0),
+    "PT-STRAND": ("kg", 185.0),
+    "CEMENT-BAG": ("bag", 420.0),
+    "EXC-SOIL": ("m3", 250.0),
+    "BACKFILL": ("m3", 180.0),
+    "FORMWORK": ("sqm", 650.0),
+    "ASPHALT": ("m3", 11000.0),
+    "PIPE-RCC-600": ("m", 2200.0),
+    "PIPE-HDPE-300": ("m", 1400.0),
+    "BEDDING-SAND": ("m3", 900.0),
+    "ROAD-BASE": ("m3", 1800.0),
+    "BARRIER": ("m", 3500.0),
+    "DRAIN-PVC": ("m", 850.0),
+    "GLAZING-CW": ("sqm", 4200.0),
+    "CLADDING-AL": ("sqm", 2800.0),
+    "ROOF-SHEET": ("sqm", 1450.0),
+    "LIGHT-POLE": ("nos", 38000.0),
 }
 
 
@@ -55,22 +55,52 @@ def line_amount(quantity: float, rate: float) -> float:
     return float(money(decimal_value(quantity) * decimal_value(rate)))
 
 
+def normalized_unit(unit: str) -> str:
+    unit = unit.strip().lower().replace("²", "2").replace("³", "3")
+    return {
+        "m2": "sqm", "sq m": "sqm", "m^2": "sqm",
+        "cu m": "m3", "cum": "m3", "m^3": "m3",
+        "no": "nos", "each": "nos", "ea": "nos", "bags": "bag",
+    }.get(unit, unit)
+
+
 def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list[dict]:
     """Build each extension from the quantity and rate recorded on that row."""
     line_items = []
     for q in quantities:
         rate_item = rates.get(q["item_code"])
         fallback_rate = DEFAULT_FALLBACK_RATES.get(q["item_code"])
-        rate = rate_item.rate if rate_item else fallback_rate or 0.0
+        unit = normalized_unit(q["unit"])
+        metadata = {}
+        currency = rate_item.currency if rate_item else "INR"
+        rate = 0.0
+        source = "unpriced"
+        if rate_item:
+            if normalized_unit(rate_item.unit) == unit:
+                rate = rate_item.rate
+                source = "rate_library"
+                if rate_item.region:
+                    metadata["rate_region"] = rate_item.region
+                if rate_item.updated_at:
+                    metadata["rate_updated_at"] = rate_item.updated_at.isoformat()
+            else:
+                source = "unit_mismatch"
+        elif fallback_rate:
+            rate_unit, default_rate = fallback_rate
+            if rate_unit == unit:
+                rate = default_rate
+                source = "planning_default"
+            else:
+                source = "unit_mismatch"
         quantity = float(money(decimal_value(q["quantity"])))
-        source = "rate_library" if rate_item else "planning_default" if fallback_rate else "unpriced"
         line_items.append(
             {
                 **q,
+                **metadata,
                 "quantity": quantity,
                 "rate": rate,
                 "rate_source": source,
-                "currency": rate_item.currency if rate_item else "INR",
+                "currency": currency,
                 "amount": line_amount(quantity, rate),
             }
         )

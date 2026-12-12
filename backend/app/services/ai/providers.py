@@ -18,7 +18,7 @@ from app.services.ai import nebius
 logger = logging.getLogger(__name__)
 
 ProviderName = Literal["nebius", "ollama", "openai", "anthropic", "mock", "mock-fallback", "fallback"]
-PLANNER_TIMEOUT_SECONDS = 45
+PLANNER_TIMEOUT_SECONDS = 120
 OPENAI_PLANNER_MODEL = "gpt-4o-mini"
 ANTHROPIC_PLANNER_MODEL = "claude-sonnet-4-20250514"
 

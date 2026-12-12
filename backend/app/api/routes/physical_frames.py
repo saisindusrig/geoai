@@ -3,7 +3,7 @@ import json,hashlib
 from datetime import datetime,timezone
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException,Response
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,field_validator
 from sqlalchemy.orm import Session
 from app.db.models import ModelRevision,EngineeringAnalysis
 from app.db.session import get_db
@@ -25,7 +25,13 @@ class Prepare(BaseModel):
  model_config=ConfigDict(extra='forbid')
  model_revision_id:int=Field(gt=0)
  provider:Literal['mock','nebius']
- model:Literal['zai-org/GLM-5.3-Flash','zai-org/GLM-5.3']
+ model:str=Field(default='zai-org/GLM-5.3-Flash',min_length=3,max_length=120)
+
+ @field_validator('model')
+ @classmethod
+ def _validate_model(cls,v:str)->str:
+  if v not in agent.MODELS:raise ValueError('Unsupported Nebius model')
+  return v
  component_ids:list[str]=Field(min_length=3,max_length=3)
  allow_rigid_offsets:bool=False
 class Authorize(BaseModel):

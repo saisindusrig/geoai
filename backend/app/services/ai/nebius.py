@@ -17,8 +17,8 @@ class NebiusError(ValueError):
 
 async def completion(system: str, user: str, *, json_mode: bool = True) -> str:
     try:
-        # Preserve the legacy building planner's 90-second budget through the same resolver.
-        config = resolve(timeout=90)
+        # Preserve the building planner's budget through the same resolver.
+        config = resolve(timeout=180)
         if not config.api_key or not config.model:
             raise NebiusError("Configure NEBIUS_API_KEY and NEBIUS_CHAT_MODEL on the backend.")
         body = await _request("POST", "chat/completions", model=config.model, timeout=config.timeout,

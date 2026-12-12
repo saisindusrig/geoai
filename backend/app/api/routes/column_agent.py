@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime,timezone
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException
-from pydantic import BaseModel,ConfigDict,Field,ValidationError
+from pydantic import BaseModel,ConfigDict,Field,ValidationError,field_validator
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.models import EngineeringAnalysis,ModelRevision
@@ -25,7 +25,13 @@ class Prepare(BaseModel):
     model_revision_id:int=Field(gt=0)
     component_id:str=Field(min_length=1,max_length=150)
     provider:Literal['mock','nebius']
-    model:Literal['zai-org/GLM-5.3','zai-org/GLM-5.3-Flash']
+    model:str=Field(default='zai-org/GLM-5.3-Flash',min_length=3,max_length=120)
+
+    @field_validator('model')
+    @classmethod
+    def _validate_model(cls,value:str)->str:
+        if value not in agent.MODELS:raise ValueError('Unsupported Nebius model')
+        return value
 
 class Authorize(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -73,7 +79,7 @@ async def invoke(stage,payload,model,provider,pid,rid,db,user):
         ledger=None
         if provider=='nebius':
             if not agent.availability()['cloud_inference_enabled']:raise HTTPException(403,'Cloud inference budget is not approved or backend configuration is unavailable')
-            remaining=min(settings.ENGINEERING_AI_BUDGET_USD,10)-spent
+            remaining=min(settings.ENGINEERING_AI_BUDGET_USD,50)-spent
             reserve=agent.reservation(stage,payload,model)
             if remaining<=reserve:raise HTTPException(403,'Approved inference budget cannot cover the conservative request reservation')
             # Persist reservation BEFORE the network request; failed/unknown requests retain it.
@@ -127,8 +133,14 @@ class ReviewRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
     model_revision_id:int=Field(gt=0)
     provider:Literal['mock','nebius']
-    model:Literal['zai-org/GLM-5.3','zai-org/GLM-5.3-Flash']
+    model:str=Field(default='zai-org/GLM-5.3-Flash',min_length=3,max_length=120)
     request:str=Field(default='Review this structure, identify a possible load path, missing engineering inputs and supported analysis scope. Suggest improvements for review only.',min_length=1,max_length=2000)
+
+    @field_validator('model')
+    @classmethod
+    def _validate_review_model(cls,value:str)->str:
+        if value not in agent.MODELS:raise ValueError('Unsupported Nebius model')
+        return value
 
 def project_context(project_id,revision_id,db,user):
     from app.services.design.editable_model import validate_document

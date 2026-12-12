@@ -3,7 +3,7 @@
 import csv
 import io
 
-COLUMNS = ["item_code", "item_name", "category", "quantity", "unit", "rate", "amount", "assumption", "currency", "rate_source"]
+COLUMNS = ["item_code", "item_name", "category", "quantity", "unit", "rate", "amount", "assumption", "currency", "rate_source", "rate_region", "rate_updated_at"]
 
 
 def _cell(value):
