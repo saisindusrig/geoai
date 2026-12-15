@@ -63,44 +63,58 @@ def search_universal_component_library(
     limit: int = 20,
 ) -> dict[str, Any]:
     """Search across all 9 Universal Component Library domains and the 775-entry Coverage Registry."""
+    import re
+
     dom_norm = (domain or "all").strip().lower()
     target_domains = ALL_DOMAINS if dom_norm == "all" else (dom_norm,) if dom_norm in ALL_DOMAINS else ALL_DOMAINS
-    tokens = [t for t in (query or "").strip().lower().split() if t]
+    stop_words = {"and", "or", "the", "for", "of", "with", "a", "an", "on", "in", "to"}
+    raw_tokens = [t for t in re.split(r"[\s,/_-]+", (query or "").strip().lower()) if t]
+    tokens = [t for t in raw_tokens if t not in stop_words] or raw_tokens
 
-    matched: list[dict[str, Any]] = []
+    exact_matched: list[dict[str, Any]] = []
+    partial_scored: list[tuple[int, dict[str, Any]]] = []
     for dom in target_domains:
         for entry in _domain_items(dom):
             variants = entry.get("variants") or []
-            if tokens:
-                hay = " ".join(
-                    [
-                        dom,
-                        str(entry.get("catalog_id") or ""),
-                        str(entry.get("name") or ""),
-                        str(entry.get("family") or ""),
-                        str(entry.get("profile") or ""),
-                        " ".join(str(s) for s in (entry.get("standards") or [])),
-                        " ".join(f"{v.get('variant_id', '')} {v.get('label', '')}" for v in variants),
-                    ]
-                ).lower()
-                if not all(tok in hay for tok in tokens):
-                    continue
-            matched.append(
-                {
-                    "domain": dom,
-                    "catalog_id": entry["catalog_id"],
-                    "name": entry["name"],
-                    "family": entry.get("family"),
-                    "profile": entry.get("profile"),
-                    "standards": entry.get("standards") or [],
-                    "ifc_entity": entry.get("ifc_entity"),
-                    "variant_count": len(variants),
-                    "variants": [
-                        {"variant_id": v.get("variant_id"), "label": v.get("label")}
-                        for v in variants[:8]
-                    ],
-                }
-            )
+            item_dict = {
+                "domain": dom,
+                "catalog_id": entry["catalog_id"],
+                "name": entry["name"],
+                "family": entry.get("family"),
+                "profile": entry.get("profile"),
+                "standards": entry.get("standards") or [],
+                "ifc_entity": entry.get("ifc_entity"),
+                "variant_count": len(variants),
+                "variants": [
+                    {"variant_id": v.get("variant_id"), "label": v.get("label")}
+                    for v in variants[:5]
+                ],
+            }
+            if not tokens:
+                exact_matched.append(item_dict)
+                continue
+            hay = " ".join(
+                [
+                    dom,
+                    str(entry.get("catalog_id") or ""),
+                    str(entry.get("name") or ""),
+                    str(entry.get("family") or ""),
+                    str(entry.get("profile") or ""),
+                    " ".join(str(s) for s in (entry.get("standards") or [])),
+                    " ".join(f"{v.get('variant_id', '')} {v.get('label', '')}" for v in variants),
+                ]
+            ).lower()
+            hits = sum(1 for tok in tokens if tok in hay)
+            if hits == len(tokens):
+                exact_matched.append(item_dict)
+            elif hits > 0:
+                partial_scored.append((hits, item_dict))
+
+    if exact_matched:
+        matched = exact_matched
+    else:
+        partial_scored.sort(key=lambda pair: (-pair[0], pair[1]["catalog_id"]))
+        matched = [item for _, item in partial_scored]
 
     reg_payload = search_coverage_registry(query=query, limit=8) if tokens else {"entries": []}
     reg_matches = list(reg_payload.get("entries") or [])[:8] if isinstance(reg_payload, dict) else list(reg_payload)[:8]

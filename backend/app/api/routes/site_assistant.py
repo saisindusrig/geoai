@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import get_current_user_id
@@ -146,23 +146,25 @@ def status(user: int = Depends(get_current_user_id)):
     elif not enabled():
         state='DISABLED';code='CONFIGURATION_REQUIRED'
         message='AI assistant is not configured yet.'
-    elif usage['accounting_blocked']:
-        state='DISABLED';code='ACCOUNTING_REVIEW_REQUIRED';message='AI assistant is temporarily paused.'
-    elif usage['active_global']>=2 or usage['active_user']:
-        state='RATE_LIMITED';code='CONCURRENCY_LIMIT';message='Previous request is still running. Please wait.'
-    elif usage['recent_requests']>=10:
-        state='RATE_LIMITED';code='RATE_LIMITED';message='Too many requests. Please wait a moment.'
-    elif usage['daily_requests']>=settings.ASSISTANT_DAILY_REQUESTS:
-        state='RATE_LIMITED';code='DAILY_REQUEST_LIMIT'
-        message='Approved live-test limit reached: 3 of 3 turns used. No additional inference is approved.' if settings.ASSISTANT_DAILY_REQUESTS==3 else 'The configured daily request limit has been reached.'
-    elif usage['accounted_daily_tokens']>=settings.ASSISTANT_DAILY_TOKENS:
-        state='RATE_LIMITED';code='TOKEN_LIMIT';message='The configured token allowance has been reached.'
-    elif usage['accounted_usd']>=settings.ASSISTANT_BUDGET_USD:
-        state='RATE_LIMITED';code='BUDGET_LIMIT';message='The cumulative application budget, including reservations, has been reached. Estimates are not actual charges.'
+    elif not settings.is_nebius_local_unlimited:
+        if usage['accounting_blocked']:
+            state='DISABLED';code='ACCOUNTING_REVIEW_REQUIRED';message='AI assistant is temporarily paused.'
+        elif usage['active_global']>=2 or usage['active_user']:
+            state='RATE_LIMITED';code='CONCURRENCY_LIMIT';message='Previous request is still running. Please wait.'
+        elif usage['recent_requests']>=10:
+            state='RATE_LIMITED';code='RATE_LIMITED';message='Too many requests. Please wait a moment.'
+        elif usage['daily_requests']>=settings.ASSISTANT_DAILY_REQUESTS:
+            state='RATE_LIMITED';code='DAILY_REQUEST_LIMIT'
+            message='Approved live-test limit reached: 3 of 3 turns used. No additional inference is approved.' if settings.ASSISTANT_DAILY_REQUESTS==3 else 'The configured daily request limit has been reached.'
+        elif usage['accounted_daily_tokens']>=settings.ASSISTANT_DAILY_TOKENS:
+            state='RATE_LIMITED';code='TOKEN_LIMIT';message='The configured token allowance has been reached.'
+        elif usage['accounted_usd']>=settings.ASSISTANT_BUDGET_USD:
+            state='RATE_LIMITED';code='BUDGET_LIMIT';message='The cumulative application budget, including reservations, has been reached. Estimates are not actual charges.'
+    max_rounds = 100 if settings.is_nebius_local_unlimited else 12
     return {'provider':'nebius','enabled':enabled(),'canSend':state=='AVAILABLE','state':state,'code':code,
             'models':list(site_provider.MODELS),'defaultModel':DEFAULT_SITE_ASSISTANT_MODEL,'message':message,
             'usage':usage,'configuration':configuration,'actualCharges':'UNKNOWN','dailyTokenAllowance':settings.ASSISTANT_DAILY_TOKENS,
-            'requestAllowance':settings.ASSISTANT_DAILY_REQUESTS,'maxToolCalls':12,'maxProviderRequests':12,'automaticRetries':0}
+            'requestAllowance':settings.ASSISTANT_DAILY_REQUESTS,'maxToolCalls':max_rounds,'maxProviderRequests':max_rounds,'automaticRetries':0}
 
 
 @router.get('/history')
@@ -473,18 +475,34 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 if not tools or len(calls)>8:
                     raise ValueError('Bounded tool limit exceeded; no additional tools executed')
                 # Validate the entire batch before executing any member.
+                # For complex engineering blueprint/plan tools, feed Pydantic schema errors back to the
+                # model as a recoverable tool_result so the 12-round loop can self-correct instead of aborting.
+                _SELF_CORRECTABLE = ("propose_engineering_plan", "simulate_universal_blueprint", "synthesize_universal_structure")
                 parsed = []
                 for call in calls:
                     name = call['function']['name']
                     if name not in {tool['function']['name'] for tool in tools}:
                         raise ValueError('Model requested a non-allowlisted tool')
                     args = object_json(call['function']['arguments'])
-                    site_tools.REGISTRY[name][0].model_validate(args)
-                    parsed.append((call,name,args))
-                summarize = any(name in site_tools.REVIEW_REQUIRED or name.startswith("prepare_") or name == "propose_engineering_plan" for _,name,_ in parsed)
+                    validation_err = None
+                    try:
+                        site_tools.REGISTRY[name][0].model_validate(args)
+                    except ValidationError as exc:
+                        if name not in _SELF_CORRECTABLE:
+                            raise
+                        details = "; ".join(
+                            f"{'.'.join(str(p) for p in err.get('loc', ()))}: {err.get('msg', 'invalid')}"
+                            for err in exc.errors()[:5]
+                        )
+                        validation_err = f"Schema validation error in {name} — fix these exact fields and retry: {details[:600]}"
+                    parsed.append((call,name,args,validation_err))
+                summarize = any(
+                    verr is None and (name in site_tools.REVIEW_REQUIRED or name.startswith("prepare_") or name == "propose_engineering_plan")
+                    for _,name,_,verr in parsed
+                )
                 messages.append(response)
                 batch_step_indices: list[int] = []
-                for _, name, _ in parsed:
+                for _, name, _, _ in parsed:
                     step_items.append({
                         'id': f'r{round_index+1}_{len(step_items)+1}_{name}',
                         'tool': name,
@@ -493,14 +511,16 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     })
                     batch_step_indices.append(len(step_items) - 1)
                 yield record({'type':'step_plan','round':round_index+1,'maxRounds':site_store.MAX_ROUNDS,'steps':[dict(s) for s in step_items]})
-                yield record({'type':'plan','steps':[site_tools.REGISTRY[name][1] for _,name,_ in parsed],
+                yield record({'type':'plan','steps':[site_tools.REGISTRY[name][1] for _,name,_,_ in parsed],
                               'text':'Planned tools from the validated model request. Saving, file operations and analyses still require your explicit review in existing application tools.'})
-                for idx_call, (call,name,args) in enumerate(parsed):
+                for idx_call, (call,name,args,validation_err) in enumerate(parsed):
                     step_idx = batch_step_indices[idx_call]
                     step_items[step_idx]['status'] = 'in_progress'
                     yield record({'type':'step_plan','round':round_index+1,'maxRounds':site_store.MAX_ROUNDS,'steps':[dict(s) for s in step_items]})
                     yield record({'type':'tool_start','name':name})
                     try:
+                        if validation_err is not None:
+                            raise ValueError(validation_err)
                         raw=site_tools.dispatch_model_tool(name,args,db,user,payload)
                         if name=='build_master_structure' and isinstance(raw,dict):
                             for stage in raw.get('buildStages') or []:
@@ -523,7 +543,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         step_items[step_idx]['status'] = 'failed'
                     except (ValueError,HTTPException,KeyError,TypeError) as exc:
                         from app.services.assistant.workspace_tools import WorkspaceRejected
-                        safe_val_msg = str(exc) if isinstance(exc, ValueError) and len(str(exc)) <= 220 else None
+                        safe_val_msg = str(exc) if isinstance(exc, ValueError) and len(str(exc)) <= 650 else None
                         tool_result = {'type':'tool_result','name':name,'ok':False,'error':str(exc) if isinstance(exc,WorkspaceRejected) else (safe_val_msg or 'Tool rejected or saved context unavailable. Review current selection, permissions and evidence in the existing tool.')}
                         step_items[step_idx]['status'] = 'failed'
                     yield record(tool_result)
