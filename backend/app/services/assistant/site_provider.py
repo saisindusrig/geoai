@@ -1,6 +1,7 @@
 """Nebius-only streaming transport. No fallback, retries, or model escalation."""
 import asyncio
 import json
+from app.services.ai.strict_json import object_json
 import hashlib
 import codecs
 import logging
@@ -24,14 +25,17 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
     if model not in MODELS:
         raise ValueError('Unsupported Nebius model')
     effort = reasoning_effort if reasoning_effort in ('low', 'medium', 'high') else 'medium'
-    body = {'model':model,'messages':messages,'max_tokens':MAX_OUTPUT,'stream':True,
-            'stream_options':{'include_usage':True},'temperature':.1}
+    is_kimi = model.startswith('moonshotai/')
+    body = {'model':model,'messages':messages,'max_tokens':4096 if model=='zai-org/GLM-5.3-Flash' else MAX_OUTPUT,'stream':True,
+            'stream_options':{'include_usage':True},'temperature':.25 if is_kimi else .1}
     if include_reasoning_options:
-        body.update(frequency_penalty=0.35, presence_penalty=0.15, reasoning_effort=effort)
+        # Kimi K3 and GLM-5.4 can degenerate into synonym/{comma} loops under positive frequency_penalty
+        use_zero_penalties = is_kimi or model == 'zai-org/GLM-5.4'
+        body.update(frequency_penalty=0.0 if use_zero_penalties else 0.2, presence_penalty=0.0 if use_zero_penalties else 0.1, reasoning_effort=effort)
     if tools:
         body.update(tools=tools,tool_choice='auto')
     encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
-    if len(encoded)>MAX_INPUT_BYTES:
+    if len(encoded) > (80000 if model=="zai-org/GLM-5.3-Flash" else MAX_INPUT_BYTES):
         raise ValueError('Context exceeds the bounded provider request size')
     return body,encoded
 
@@ -67,18 +71,6 @@ async def sse_lines(response):
     if buffer:yield buffer.rstrip('\r')
 
 
-def _strip_images(messages):
-    cleaned = []
-    for m in messages:
-        c = m.get('content')
-        if isinstance(c, list):
-            text_parts = [p.get('text', '') for p in c if isinstance(p, dict) and p.get('type') == 'text']
-            cleaned.append({**m, 'content': '\n'.join(text_parts)})
-        else:
-            cleaned.append(m)
-    return cleaned
-
-
 async def _read_nebius_sse(response, model, calls, state):
     async for line in sse_lines(response):
         if not line.startswith('data:'):
@@ -87,7 +79,7 @@ async def _read_nebius_sse(response, model, calls, state):
         if data == '[DONE]':
             state['done'] = True
             break
-        event = json.loads(data)
+        event = object_json(data)
         if event.get('model') is not None:
             if event['model'] != model:
                 raise ProviderFailure('MODEL_MISMATCH', 'Nebius returned a different model. Inference blocked pending provider/accounting review.')
@@ -103,11 +95,7 @@ async def _read_nebius_sse(response, model, calls, state):
             if reasoning and isinstance(reasoning, str):
                 if not state['thinking_sent']:
                     state['thinking_sent'] = True
-                    yield {'type': 'progress', 'text': 'Deeply analyzing site geometry & structural engineering…'}
-                if len(state['thinking_text']) < 20000:
-                    chunk = reasoning[:20000 - len(state['thinking_text'])]
-                    state['thinking_text'] += chunk
-                    yield {'type': 'thinking', 'text': chunk}
+                    yield {'type': 'progress', 'text': 'Reviewing the request…'}
             content = delta.get('content')
             if content:
                 if not isinstance(content, str):
@@ -136,34 +124,30 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
     config = resolve(model=model, timeout=read_timeout)
     if config.base_url != 'https://api.tokenfactory.nebius.com/v1' or not config.api_key:
         raise ValueError('Nebius backend credentials or official endpoint unavailable')
-    has_images = any(isinstance(m.get('content'), list) for m in messages)
     _, encoded = request_body(messages, model, tools, reasoning_effort=reasoning_effort)
     calls = {}
-    state = {'text': '', 'thinking_text': '', 'finish': None, 'usage': None, 'done': False, 'returned_model': None, 'thinking_sent': False}
+    state = {'text': '', 'finish': None, 'usage': None, 'done': False, 'returned_model': None, 'thinking_sent': False}
     http_timeout = httpx.Timeout(connect=20.0, read=read_timeout, write=30.0, pool=20.0)
+    done = False
     async with asyncio.timeout(timeout_budget):
         async with httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client:
-            retry_compat = False
-            async with client.stream('POST', config.url('chat/completions'), headers={**config.headers(), 'Content-Type': 'application/json'}, content=encoded) as response:
-                if response.status_code in (400, 422):
-                    retry_compat = True
-                elif response.status_code != 200:
-                    err_body = (await response.aread()).decode('utf-8', errors='replace')[:500]
-                    logger.warning('Nebius chat/completions failed: status=%s model=%s body=%s', response.status_code, model, err_body)
-                    raise ProviderFailure('PROVIDER_RATE_LIMITED' if response.status_code == 429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if response.status_code == 429 else 'Nebius inference unavailable. Retry manually.')
-                else:
-                    async for ev in _read_nebius_sse(response, model, calls, state):
-                        yield ev
-            if retry_compat:
-                cleaned_msgs = _strip_images(messages) if has_images else messages
-                _, compat_encoded = request_body(cleaned_msgs, model, tools, reasoning_effort=reasoning_effort, include_reasoning_options=False)
-                async with client.stream('POST', config.url('chat/completions'), headers={**config.headers(), 'Content-Type': 'application/json'}, content=compat_encoded) as resp2:
-                    if resp2.status_code != 200:
-                        err_body2 = (await resp2.aread()).decode('utf-8', errors='replace')[:500]
-                        logger.warning('Nebius compat retry failed: status=%s model=%s body=%s', resp2.status_code, model, err_body2)
-                        raise ProviderFailure('PROVIDER_RATE_LIMITED' if resp2.status_code == 429 else 'PROVIDER_UNAVAILABLE', 'Nebius quota reached. Retry manually later.' if resp2.status_code == 429 else 'Nebius inference unavailable. Retry manually.')
-                    async for ev in _read_nebius_sse(resp2, model, calls, state):
-                        yield ev
+            for allow_reasoning in (True, False):
+                _, req_bytes = (
+                    (None, encoded)
+                    if allow_reasoning
+                    else request_body(messages, model, tools, reasoning_effort=reasoning_effort, include_reasoning_options=False)
+                )
+                async with client.stream('POST', config.url('chat/completions'), headers={**config.headers(), 'Content-Type': 'application/json'}, content=req_bytes) as response:
+                    if response.status_code == 400 and allow_reasoning:
+                        err_body = (await response.aread()).decode('utf-8', 'ignore')[:240]
+                        logger.warning("Nebius request returned 400 with reasoning options (%s); retrying without reasoning options", err_body)
+                        continue
+                    if response.status_code != 200:
+                        logger.warning("Nebius request failed status=%s", response.status_code)
+                        raise ProviderFailure("PROVIDER_RATE_LIMITED" if response.status_code == 429 else "PROVIDER_UNAVAILABLE", "Inference unavailable. Retry manually.")
+                    async for event in _read_nebius_sse(response, model, calls, state):
+                        yield event
+                    break
     done = state['done']
     returned_model = state['returned_model']
     finish = state['finish']
@@ -177,6 +161,7 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
     if not done or finish not in ('stop','tool_calls') or (not text.strip() and not calls):
         raise ValueError('Nebius response incomplete or empty. Retry manually.')
     ordered = [calls[i] for i in sorted(calls)]
-    if (finish=='tool_calls' and not ordered) or (ordered and (finish!='tool_calls' or any(not c['id'] or len(c['id'])>128 for c in ordered) or len({c['id'] for c in ordered})!=len(ordered))):
+    valid_tool_finish = finish == 'tool_calls' or (done and finish == 'stop')
+    if (finish=='tool_calls' and not ordered) or (ordered and (not valid_tool_finish or any(not c['id'] or len(c['id'])>128 for c in ordered) or len({c['id'] for c in ordered})!=len(ordered))):
         raise ValueError('Invalid native tool response')
     yield {'type':'completion','message':{'role':'assistant','content':text or None,**({'tool_calls':ordered} if ordered else {})},'usage':usage,'returned_model':returned_model}

@@ -148,13 +148,106 @@ def delete_project_history(owner: int, scope: int) -> None:
         db.execute('DELETE FROM tasks WHERE owner=? AND scope=?', (owner, scope))
 
 
-def history(owner, scope=None):
+def _resolved_thread_id(payload: dict, row_scope: int | None = None) -> str:
+    tid = payload.get('thread_id')
+    if isinstance(tid, str) and tid.strip():
+        return tid.strip()[:64]
+    req = payload.get('request') if isinstance(payload.get('request'), dict) else {}
+    sc = req.get('project_id') if req.get('project_id') is not None else (row_scope or 0)
+    return f'legacy-{sc or 0}'
+
+
+def _thread_title(tasks_for_thread: list[dict]) -> str:
+    for task in reversed(tasks_for_thread):
+        for ev in task.get('events') or []:
+            if isinstance(ev, dict):
+                res = ev.get('result') if ev.get('type') == 'tool_result' else ev.get('plan')
+                if isinstance(res, dict) and res.get('kind') == 'engineering_plan' and isinstance(res.get('title'), str) and res['title'].strip():
+                    return res['title'].strip()[:80]
+    first = tasks_for_thread[0] if tasks_for_thread else {}
+    req = first.get('request') if isinstance(first.get('request'), dict) else {}
+    msg = str(req.get('message') or '').strip()
+    if msg:
+        return (msg[:72] + '…') if len(msg) > 72 else msg
+    return 'Engineering Thread'
+
+
+def history(owner, scope=None, *, thread_id=None, include_archived=False):
     with connection() as db:
-        query='SELECT payload FROM tasks WHERE owner=? AND scope>=0'
+        query='SELECT scope, payload FROM tasks WHERE owner=? AND scope>=0'
         args=(owner,)
         if scope is not None:
             query+=' AND scope=?';args=(owner,scope)
-        return [json.loads(row['payload']) for row in db.execute(query+' ORDER BY started DESC LIMIT 30', args)][::-1]
+        rows = db.execute(query+' ORDER BY started DESC LIMIT 150', args).fetchall()
+        matched=[]
+        for row in rows:
+            payload=json.loads(row['payload'])
+            if not include_archived and payload.get('archived'):
+                continue
+            if thread_id is not None and _resolved_thread_id(payload, row['scope']) != thread_id:
+                continue
+            matched.append(payload)
+            if len(matched) >= 30:
+                break
+        return matched[::-1]
+
+
+def list_threads(owner, scope=None, *, include_archived=False):
+    with connection() as db:
+        query='SELECT id, scope, started, status, tokens, payload FROM tasks WHERE owner=? AND scope>=0'
+        args=(owner,)
+        if scope is not None:
+            query+=' AND scope=?';args=(owner,scope)
+        rows = db.execute(query+' ORDER BY started ASC', args).fetchall()
+        groups: dict[str, list[tuple[dict, int, float, str, int]]] = {}
+        for row in rows:
+            payload=json.loads(row['payload'])
+            if not include_archived and payload.get('archived'):
+                continue
+            tid = _resolved_thread_id(payload, row['scope'])
+            groups.setdefault(tid, []).append((payload, int(row['scope']), float(row['started']), str(row['status']), int(row['tokens'] or 0)))
+        summaries=[]
+        for tid, items in groups.items():
+            payloads=[it[0] for it in items]
+            has_plan=any(
+                isinstance(ev, dict) and ((ev.get('type') == 'engineering_plan') or (ev.get('type') == 'tool_result' and ev.get('ok') and isinstance(ev.get('result'), dict) and ev['result'].get('kind') == 'engineering_plan'))
+                for p in payloads for ev in (p.get('events') or [])
+            )
+            has_ver=any(
+                isinstance(ev, dict) and ((ev.get('type') == 'verification_report') or (ev.get('type') == 'tool_result' and ev.get('ok') and isinstance(ev.get('result'), dict) and ev['result'].get('kind') in ('universal_blueprint_simulation', 'universal_structure_synthesized')))
+                for p in payloads for ev in (p.get('events') or [])
+            )
+            summaries.append({
+                'thread_id': tid,
+                'project_id': items[-1][1],
+                'title': _thread_title(payloads),
+                'last_updated': items[-1][2],
+                'turn_count': len(items),
+                'last_status': items[-1][3],
+                'total_tokens': sum(it[4] for it in items),
+                'has_plan': has_plan,
+                'has_verification': has_ver,
+            })
+        summaries.sort(key=lambda s: s['last_updated'], reverse=True)
+        return summaries
+
+
+def archive_thread(owner: int, scope: int, thread_id: str) -> dict:
+    """Soft-archive a thread inside payload JSON without deleting accounting rows or altering reservations."""
+    now = time.time()
+    archived_count = 0
+    with connection() as db:
+        rows = db.execute('SELECT id, scope, payload FROM tasks WHERE owner=? AND scope=?', (owner, scope)).fetchall()
+        for row in rows:
+            payload = json.loads(row['payload'])
+            if _resolved_thread_id(payload, row['scope']) != thread_id:
+                continue
+            if not payload.get('archived'):
+                payload['archived'] = True
+                payload['archived_at'] = now
+                db.execute('UPDATE tasks SET payload=? WHERE id=? AND owner=?', (json.dumps(payload), row['id'], owner))
+                archived_count += 1
+    return {'threadId': thread_id, 'projectId': scope, 'archivedCount': archived_count, 'accountingPreserved': True}
 
 
 def reserve(owner, scope, task_id, model, amount, tokens, payload):
@@ -195,6 +288,8 @@ def snapshot(owner):
 
 
 def _enforce(db,owner,amount,tokens,*,new_turn):
+    if settings.is_nebius_local_unlimited:
+        return
     state=_snapshot(db,owner)
     code=None
     if state['accounting_blocked']:code='ACCOUNTING_REVIEW_REQUIRED'
@@ -218,7 +313,8 @@ def reserve_next(owner,task_id,quote,task):
         row=db.execute('SELECT * FROM tasks WHERE id=? AND owner=?',(task_id,owner)).fetchone()
         if not row or row['status']!='RUNNING':raise HTTPException(409,'Task is not active')
         stored=json.loads(row['payload'])
-        if len(stored.get('requests',[]))>=MAX_ROUNDS:raise HTTPException(409,'Continuation limit reached')
+        max_rounds = 100 if settings.is_nebius_local_unlimited else MAX_ROUNDS
+        if len(stored.get('requests',[]))>=max_rounds:raise HTTPException(409,'Continuation limit reached')
         _enforce(db,owner,quote['reserved_usd'],quote['tokens'],new_turn=False)
         task['requests'].append(quote)
         task['reserved_usd']=_money(row['reserved'],quote['reserved_usd'])
@@ -269,5 +365,5 @@ def _protected_backend(name,local):
         return local(*args,**kwargs)
     return dispatch
 
-for _name in ('history','snapshot','reserve','reserve_next','settle','finish'):
+for _name in ('history','list_threads','archive_thread','snapshot','reserve','reserve_next','settle','finish'):
     globals()[_name]=_protected_backend(_name,globals()[_name])

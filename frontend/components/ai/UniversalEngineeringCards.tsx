@@ -6,6 +6,7 @@ import {
   Circle,
   ClipboardList,
   Compass,
+  Flame,
   Layers,
   Loader2,
   Play,
@@ -15,10 +16,12 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
-import type {
-  EngineeringPlanArtifact,
-  StepPlanItem,
-  UniversalVerificationReport,
+import { useProjectStore } from "@/stores/projectStore";
+import {
+  openUniversalCatalogItem,
+  type EngineeringPlanArtifact,
+  type StepPlanItem,
+  type UniversalVerificationReport,
 } from "@/lib/site-assistant";
 
 function formatNumber(val: unknown, digits = 2, fallback = "—"): string {
@@ -120,11 +123,18 @@ export function EngineeringPlanCard({
   plan,
   busy = false,
   onApprove,
+  onRefine,
 }: {
   plan: EngineeringPlanArtifact;
   busy?: boolean;
   onApprove?: (approvePrompt: string) => void;
+  onRefine?: (refinePrompt: string) => void;
 }) {
+  const refineChips = [
+    { label: "Switch to pile caps", prompt: `Refine '${plan.title}' to use bored pile caps (geo.foundation.pile_cap) and re-draft the Engineering Plan.` },
+    { label: "Higher seismic / wind", prompt: `Refine '${plan.title}' for Seismic Zone IV and 47 m/s cyclonic wind load and re-draft the Engineering Plan.` },
+    { label: "Add RCC rebar & BBS", prompt: `Ensure '${plan.title}' includes explicit det.rebar.* RCC cages, 135-deg seismic stirrups, and BBS release checks.` },
+  ];
   return (
     <section
       aria-label="Engineering Plan Artifact"
@@ -209,8 +219,19 @@ export function EngineeringPlanCard({
                   <tr key={idx}>
                     <td className="px-2 py-1 font-medium text-foreground">{comp.role}</td>
                     <td className="px-2 py-1 font-mono text-[10px] text-primary">
-                      {comp.catalog_id}
-                      {comp.variant_id ? ` · ${comp.variant_id}` : ""}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openUniversalCatalogItem(comp.catalog_id, comp.variant_id ?? undefined)
+                        }
+                        title={`Inspect ${comp.catalog_id} in Universal Component Library`}
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-left underline decoration-dotted underline-offset-2 transition hover:bg-primary/10"
+                      >
+                        <span>
+                          {comp.catalog_id}
+                          {comp.variant_id ? ` · ${comp.variant_id}` : ""}
+                        </span>
+                      </button>
                     </td>
                     <td className="px-2 py-1 text-muted-foreground">{comp.rationale}</td>
                   </tr>
@@ -265,19 +286,37 @@ export function EngineeringPlanCard({
       )}
 
       {onApprove && plan.approvePrompt && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-          <span className="text-[10px] text-muted-foreground">
-            Zero DB changes yet. Approve to run 3D FEA &amp; build verified model.
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onApprove(plan.approvePrompt)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-50"
-          >
-            <Play className="size-3" aria-hidden="true" />
-            <span>Approve Plan &amp; Build 3D</span>
-          </button>
+        <div className="space-y-2 border-t border-border pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] text-muted-foreground">
+              Zero DB changes yet. Approve to run 3D FEA &amp; build verified model.
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onApprove(plan.approvePrompt)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Play className="size-3" aria-hidden="true" />
+              <span>Approve Plan &amp; Build 3D</span>
+            </button>
+          </div>
+          {onRefine && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] text-muted-foreground mr-0.5">Refine:</span>
+              {refineChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onRefine(chip.prompt)}
+                  className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-50"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -292,10 +331,16 @@ export function EngineeringPlanCard({
 export function VerificationSummaryCard({
   report,
   compact = false,
+  onFollowUp,
+  onExportDossier,
 }: {
   report: UniversalVerificationReport;
   compact?: boolean;
+  onFollowUp?: (prompt: string) => void;
+  onExportDossier?: () => void;
 }) {
+  const utilizationHeatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
+  const setUtilizationHeatmapEnabled = useProjectStore((s) => s.setUtilizationHeatmapEnabled);
   const summary = report.summary || {};
   const eq = report.equilibriumProof || {};
   const stab = report.stability || {};
@@ -359,6 +404,22 @@ export function VerificationSummaryCard({
           >
             {passed ? "FEA PASSED" : report.status || "NEEDS REVIEW"}
           </span>
+          {!compact && (
+            <button
+              type="button"
+              aria-pressed={utilizationHeatmapEnabled}
+              onClick={() => setUtilizationHeatmapEnabled(!utilizationHeatmapEnabled)}
+              title="Toggle display-only structural utilization DCR heatmap on 3D viewport (never dirties saved model)"
+              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                utilizationHeatmapEnabled
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-muted/60 text-foreground hover:border-primary/40 hover:text-primary"
+              }`}
+            >
+              <Flame className="size-3" aria-hidden="true" />
+              <span>FEA DCR Heatmap</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -438,7 +499,26 @@ export function VerificationSummaryCard({
                   return (
                     <tr key={idx}>
                       <td className="px-2 py-1 font-mono text-[10px]">#{row.iteration}</td>
-                      <td className="px-2 py-1 font-medium text-foreground">{target}</td>
+                      <td className="px-2 py-1 font-medium text-foreground">
+                        {row.member_id || row.target ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              window.dispatchEvent(
+                                new CustomEvent("geoai:locate-component", {
+                                  detail: row.member_id || row.target,
+                                }),
+                              )
+                            }
+                            title={`Focus camera on ${target} in 3D viewport`}
+                            className="underline decoration-dotted underline-offset-2 hover:text-primary"
+                          >
+                            {target}
+                          </button>
+                        ) : (
+                          target
+                        )}
+                      </td>
                       <td className="px-2 py-1 font-mono text-[10px] text-primary">{changeText}</td>
                       <td className="px-2 py-1 text-muted-foreground">{row.reason || "Code DCR / stability"}</td>
                     </tr>
@@ -478,6 +558,38 @@ export function VerificationSummaryCard({
               <li key={idx}>{w}</li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {!compact && (onFollowUp || onExportDossier) && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          {onFollowUp && (
+            <>
+              <button
+                type="button"
+                onClick={() => onFollowUp("Audit RCC rebar clearances, seismic hooks, and BBS readiness for this verified structure.")}
+                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+              >
+                Inspect rebar &amp; BBS
+              </button>
+              <button
+                type="button"
+                onClick={() => onFollowUp("Compare foundation and structural system cost/carbon tradeoffs for this site.")}
+                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+              >
+                Compare tradeoffs
+              </button>
+            </>
+          )}
+          {onExportDossier && (
+            <button
+              type="button"
+              onClick={onExportDossier}
+              className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+            >
+              Export dossier
+            </button>
+          )}
         </div>
       )}
 

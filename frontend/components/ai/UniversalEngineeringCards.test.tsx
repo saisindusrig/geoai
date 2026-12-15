@@ -6,11 +6,13 @@ import {
   VerificationSummaryCard,
 } from "./UniversalEngineeringCards";
 import { formatToolBadgeLabel } from "@/lib/assistant-presentation";
-import type {
-  EngineeringPlanArtifact,
-  StepPlanItem,
-  UniversalVerificationReport,
+import {
+  consumePendingCatalogSelection,
+  type EngineeringPlanArtifact,
+  type StepPlanItem,
+  type UniversalVerificationReport,
 } from "@/lib/site-assistant";
+import { useProjectStore } from "@/stores/projectStore";
 
 afterEach(cleanup);
 
@@ -132,9 +134,13 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(screen.getByText("Run 3D FEA & auto-sizing")).toBeInTheDocument();
   });
 
-  it("renders EngineeringPlanCard and triggers 1-click Approve Plan & Build 3D", () => {
+  it("renders EngineeringPlanCard and triggers 1-click Approve Plan & Build 3D, refine chips, and clickable catalog_id", () => {
     const onApprove = vi.fn();
-    render(<EngineeringPlanCard plan={samplePlan} onApprove={onApprove} />);
+    const onRefine = vi.fn();
+    const catalogListener = vi.fn();
+    window.addEventListener("geoai:open-catalog", catalogListener);
+
+    render(<EngineeringPlanCard plan={samplePlan} onApprove={onApprove} onRefine={onRefine} />);
 
     expect(screen.getByText("Sculptural Cat-Shaped Steel & Glass Pavilion")).toBeInTheDocument();
     expect(screen.getByText("Primary Steel Portal Arch Spine (SHS-150x150x6)")).toBeInTheDocument();
@@ -142,12 +148,31 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(screen.getByText(/ASSUMED_GEOTECH_DEFAULT/)).toBeInTheDocument();
     expect(screen.getByText(/Preliminary automated engineering calculation/)).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: /str_steel_hollow_section/i }));
+    expect(catalogListener).toHaveBeenCalledTimes(1);
+    expect((catalogListener.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      catalogId: "str_steel_hollow_section",
+      variantId: "SHS-150X150X6",
+    });
+    expect(consumePendingCatalogSelection()).toEqual({
+      catalogId: "str_steel_hollow_section",
+      variantId: "SHS-150X150X6",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to pile caps" }));
+    expect(onRefine).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole("button", { name: /Approve Plan & Build 3D/i }));
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onApprove).toHaveBeenCalledWith(samplePlan.approvePrompt);
+    window.removeEventListener("geoai:open-catalog", catalogListener);
   });
 
-  it("renders VerificationSummaryCard with Equilibrium, DCR, Deflection, Drift, Footing vs SBC, Auto-Sizing Diff & disclaimer", () => {
+  it("renders VerificationSummaryCard with Equilibrium, DCR, Deflection, Drift, Footing vs SBC, Auto-Sizing Diff, heatmap toggle, & locate dispatch", () => {
+    useProjectStore.getState().setUtilizationHeatmapEnabled(false);
+    const locateListener = vi.fn();
+    window.addEventListener("geoai:locate-component", locateListener);
+
     render(<VerificationSummaryCard report={sampleReport} />);
 
     expect(screen.getByText("Equilibrium: VERIFIED")).toBeInTheDocument();
@@ -161,5 +186,15 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(screen.getByText("CHS-60X4 → SHS-150X150X6")).toBeInTheDocument();
     expect(screen.getByText(/1240.5 kg/)).toBeInTheDocument();
     expect(screen.getByText(/Preliminary automated engineering calculation/)).toBeInTheDocument();
+
+    const heatmapBtn = screen.getByRole("button", { name: /FEA DCR Heatmap/i });
+    expect(heatmapBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(heatmapBtn);
+    expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "arch_rib_1" }));
+    expect(locateListener).toHaveBeenCalledTimes(1);
+    expect((locateListener.mock.calls[0][0] as CustomEvent).detail).toBe("arch_rib_1");
+    window.removeEventListener("geoai:locate-component", locateListener);
   });
 });

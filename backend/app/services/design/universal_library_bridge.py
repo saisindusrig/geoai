@@ -136,6 +136,57 @@ def search_universal_component_library(
     }
 
 
+def search_universal_component_library_batch(
+    *,
+    queries: list[str],
+    domain: str = "all",
+    limit: int = 8,
+) -> dict[str, Any]:
+    """Execute up to 8 Universal Component Library queries in one compact batched call."""
+    cleaned: list[str] = []
+    seen_q: set[str] = set()
+    for raw in queries:
+        q = str(raw or "").strip()
+        if q and q.lower() not in seen_q:
+            seen_q.add(q.lower())
+            cleaned.append(q)
+        if len(cleaned) >= 8:
+            break
+    if not cleaned:
+        return search_universal_component_library(query="", domain=domain, limit=limit)
+
+    per_query_limit = max(1, min(12, int(limit)))
+    results_by_query: dict[str, list[dict[str, Any]]] = {}
+    unique_items: dict[str, dict[str, Any]] = {}
+    for q in cleaned:
+        res = search_universal_component_library(query=q, domain=domain, limit=per_query_limit)
+        compact_rows: list[dict[str, Any]] = []
+        for it in res.get("items") or []:
+            compact_item = {
+                "domain": it.get("domain"),
+                "catalog_id": it.get("catalog_id"),
+                "name": it.get("name"),
+                "family": it.get("family"),
+                "ifc_entity": it.get("ifc_entity"),
+                "variants": (it.get("variants") or [])[:4],
+            }
+            compact_rows.append(compact_item)
+            cid = str(it.get("catalog_id") or "")
+            if cid and cid not in unique_items:
+                unique_items[cid] = compact_item
+        results_by_query[q] = compact_rows
+
+    return {
+        "domain": (domain or "all").strip().lower(),
+        "batchMode": True,
+        "queriesRun": cleaned,
+        "totalUnique": len(unique_items),
+        "totalMatched": len(unique_items),
+        "resultsByQuery": results_by_query,
+        "items": list(unique_items.values()),
+    }
+
+
 def _validate_vec3(vec: list[float] | tuple[float, float, float], label: str) -> tuple[float, float, float]:
     if len(vec) != 3:
         raise ValueError(f"{label} must have exactly 3 coordinates")

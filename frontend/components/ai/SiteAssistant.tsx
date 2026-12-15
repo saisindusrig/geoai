@@ -4,12 +4,13 @@ import { GenerationIssueCard } from "@/components/workspace/GenerationFeedback";
 
 import BrandLogo from "@/components/brand/BrandLogo";
 import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, BrainCircuit, ChevronDown, Eye, FileText, Image as ImageIcon, Maximize2, MessageSquare, Minimize2, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BrainCircuit, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { AssistantRequestError, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { AssistantRequestError, createImageThumbnail, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 
 import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/lib/workspace-assistant";
@@ -17,6 +18,8 @@ import ArchitecturalSiteCard from "./ArchitecturalSiteCard";
 import AssistantMarkdown from "./AssistantMarkdown";
 import DesktopProjectAgent from "./DesktopProjectAgent";
 import { ProposalReview, SavedCadInspection } from "./SavedCadInspection";
+import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
+import ToolActivityGroup, { PASSIVE_READ_TOOLS } from "./ToolActivityGroup";
 import { AntigravityStepChecklist, EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
@@ -51,6 +54,65 @@ function formatNebiusModel(id: string): { label: string; tag: string } {
   return { label: short, tag: "Nebius" };
 }
 
+const SELF_CORRECTABLE_TOOLS = new Set([
+  "propose_engineering_plan",
+  "simulate_universal_blueprint",
+  "synthesize_universal_structure",
+]);
+
+type ToolRenderSegment =
+  | { kind: "group"; events: AssistantEvent[]; promoted: AssistantEvent[]; selfCorrected: boolean; startIndex: number }
+  | { kind: "single"; event: AssistantEvent; index: number };
+
+function segmentToolEvents(toolEvents: AssistantEvent[]): ToolRenderSegment[] {
+  const succeededTools = new Set(
+    toolEvents.filter((e) => e.ok && e.name).map((e) => e.name as string),
+  );
+  const isTransientSelfCorrection = (ev: AssistantEvent) =>
+    !ev.ok && !!ev.name && SELF_CORRECTABLE_TOOLS.has(ev.name) && succeededTools.has(ev.name);
+
+  const segments: ToolRenderSegment[] = [];
+  let buffer: { ev: AssistantEvent; idx: number; transient: boolean }[] = [];
+
+  const flush = () => {
+    if (!buffer.length) return;
+    const hasTransient = buffer.some((b) => b.transient);
+    if (buffer.length >= 2 || hasTransient) {
+      const promoted = buffer
+        .map((b) => b.ev)
+        .filter(
+          (ev) =>
+            ev.ok &&
+            (ev.result?.kind === "architectural_site_analysis" ||
+              (ev.name === "analyze_site_context" && Boolean(ev.result?.architecturalAnalysis))),
+        );
+      segments.push({
+        kind: "group",
+        events: buffer.map((b) => b.ev),
+        promoted,
+        selfCorrected: hasTransient,
+        startIndex: buffer[0].idx,
+      });
+    } else {
+      segments.push({ kind: "single", event: buffer[0].ev, index: buffer[0].idx });
+    }
+    buffer = [];
+  };
+
+  toolEvents.forEach((ev, idx) => {
+    const transient = isTransientSelfCorrection(ev);
+    const passive = PASSIVE_READ_TOOLS.has(ev.name || "") && ev.result?.kind !== "review_proposal";
+    if (passive || transient) {
+      buffer.push({ ev, idx, transient });
+    } else {
+      flush();
+      segments.push({ kind: "single", event: ev, index: idx });
+    }
+  });
+  flush();
+  return segments;
+}
+
 const emptyContext: AssistantContext = { project_id: null, revision_id: null, selected_ids: [], dirty: false };
 
 export default function SiteAssistant() {
@@ -80,8 +142,16 @@ export default function SiteAssistant() {
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const modelButtonRef = useRef<HTMLButtonElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string; thumbUrl?: string } | null>(null);
+  const [includeMapWithAttachment, setIncludeMapWithAttachment] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{ name: string; mime: string; content: string } | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
+  const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
+  const threadsMenuRef = useRef<HTMLDivElement>(null);
+  const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [inspectorView, setInspectorView] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AssistantTask[]>([]), [events, setEvents] = useState<AssistantEvent[]>([]);
@@ -149,7 +219,20 @@ export default function SiteAssistant() {
   const [stopped, setStopped] = useState(false);
   const [retryAvailable, setRetryAvailable] = useState(false);
   const [outgoing, setOutgoing] = useState<string | null>(null);
-  const [width, setWidth] = useState(360);
+  const [width, setWidth] = useState(() => {
+    if (typeof window === "undefined") return 360;
+    try {
+      const stored = Number(window.localStorage.getItem("struvocivil.assistant.width"));
+      if (Number.isFinite(stored) && stored >= 320 && stored <= 720) return stored;
+    } catch { /* ignore storage errors */ }
+    return window.innerWidth >= 1280 ? 440 : 360;
+  });
+  const persistWidth = (next: number) => {
+    setWidth(next);
+    try {
+      window.localStorage.setItem("struvocivil.assistant.width", String(next));
+    } catch { /* ignore */ }
+  };
   const [cancelled, setCancelled] = useState<string[]>([]);
   const [previewPending, setPreviewPending] = useState(false);
   const historyRef = useRef<HTMLDivElement>(null);
@@ -201,6 +284,9 @@ export default function SiteAssistant() {
     scrollPosition.current = 0;
     setTasks([]);
     setEvents([]);
+    setThreadId(null);
+    setThreads([]);
+    setThreadsMenuOpen(false);
     setOutgoing(null);
     setError(null);
   }, [projectId]);
@@ -256,6 +342,9 @@ export default function SiteAssistant() {
       if (modelMenuRef.current && !modelMenuRef.current.contains(event.target as Node)) {
         setModelMenuOpen(false);
       }
+      if (threadsMenuRef.current && !threadsMenuRef.current.contains(event.target as Node)) {
+        setThreadsMenuOpen(false);
+      }
     };
     window.addEventListener("mousedown", closeTools);
     return () => window.removeEventListener("mousedown", closeTools);
@@ -264,13 +353,28 @@ export default function SiteAssistant() {
     if (!open || desktopProject) return;
     let active = true;
     setHistoryLoading(true);
-    const historyUrl = projectId ? `/api/assistant/history?project_id=${projectId}` : "/api/assistant/history";
-    void Promise.all([api.get<AssistantAvailability>("/api/assistant/status"), api.get<{ tasks: AssistantTask[] }>(historyUrl)])
-      .then(([s, h]) => { if (active) { setStatus(s); if (!sending.current) { setTasks(h.tasks); setError(null); } } })
+    const params = new URLSearchParams();
+    if (projectId) params.set("project_id", String(projectId));
+    if (threadId) params.set("thread_id", threadId);
+    const historyUrl = params.toString() ? `/api/assistant/history?${params.toString()}` : "/api/assistant/history";
+    const threadsReq = projectId
+      ? api.get<{ threads?: AssistantThreadSummary[] }>(`/api/assistant/threads?project_id=${projectId}`).catch(() => ({ threads: [] }))
+      : Promise.resolve({ threads: [] });
+    void Promise.all([api.get<AssistantAvailability>("/api/assistant/status"), api.get<{ tasks: AssistantTask[] }>(historyUrl), threadsReq])
+      .then(([s, h, th]) => {
+        if (!active) return;
+        setStatus(s);
+        if (!sending.current) {
+          const nextTasks = h.tasks || [];
+          setTasks(nextTasks);
+          setError(null);
+        }
+        if (Array.isArray(th?.threads)) setThreads(th.threads);
+      })
       .catch(e => { if (active) { setStatus(null); setTasks([]); setError(e instanceof Error ? e.message : "Assistant history unavailable."); } })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [open, projectId, desktopProject]);
+  }, [open, projectId, threadId, desktopProject]);
   useEffect(()=>{if(!open||desktopProject)return;let active=true;void api.get<{outcomes:(WorkspaceOutcome&{taskId:string})[]}>('/api/assistant/workspace/history').then(data=>{if(active)setWorkspaceOutcomes(old=>({...Object.fromEntries((data.outcomes||[]).map(o=>[`${o.taskId}:${o.actionId}`,o])),...old}));}).catch(()=>{});return()=>{active=false;};},[open,desktopProject]);
   const refreshAvailability = async () => {
     try { setStatus(await api.get<AssistantAvailability>("/api/assistant/status")); }
@@ -291,9 +395,14 @@ export default function SiteAssistant() {
           const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            setAttachedImage({ name: file.name, dataUrl: canvas.toDataURL("image/jpeg", 0.78) });
+            const fullUrl = canvas.toDataURL("image/jpeg", 0.78);
+            void createImageThumbnail(fullUrl).then((thumbUrl) => {
+              setAttachedImage({ name: file.name, dataUrl: fullUrl, thumbUrl: thumbUrl || undefined });
+              setIncludeMapWithAttachment(false);
+            });
           } else if (typeof reader.result === "string") {
             setAttachedImage({ name: file.name, dataUrl: reader.result });
+            setIncludeMapWithAttachment(false);
           }
         };
         if (typeof reader.result === "string") img.src = reader.result;
@@ -313,12 +422,14 @@ export default function SiteAssistant() {
     if (sending.current || workspaceProgress || !canSendAssistant(status)) return;
     setCurrentPrimitive(null);
     const scope = projectId;
+    const shouldCaptureViewport = includeView && (!attachedImage || includeMapWithAttachment);
     let capturedView: string | undefined;
-    if (!retry && includeView && path?.endsWith("/workspace")) {
+    if (!retry && shouldCaptureViewport && path?.endsWith("/workspace")) {
       window.dispatchEvent(new CustomEvent("geoai:capture-viewport", { detail: { onCapture: (url: string) => { capturedView = url; } } }));
     }
     const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
-    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
+    const activeThread = threadId;
+    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
     controller.current = new AbortController();
@@ -527,10 +638,29 @@ export default function SiteAssistant() {
               inputRef.current?.focus();
             }
           }}
+          onRefine={(refinePrompt) => {
+            if (!busy && !sending.current && canSendAssistant(status)) {
+              void request(false, refinePrompt);
+            } else {
+              setInput(refinePrompt);
+              inputRef.current?.focus();
+            }
+          }}
         />
       )}
       {event.ok && result?.kind === "universal_blueprint_simulation" && (
-        <VerificationSummaryCard report={result as unknown as UniversalVerificationReport} />
+        <VerificationSummaryCard
+          report={result as unknown as UniversalVerificationReport}
+          onFollowUp={(followPrompt) => {
+            if (!busy && !sending.current && canSendAssistant(status)) {
+              void request(false, followPrompt);
+            } else {
+              setInput(followPrompt);
+              inputRef.current?.focus();
+            }
+          }}
+          onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+        />
       )}
       {event.ok && result?.kind === "universal_structure_synthesized" && (
         <div className="assistant-metric-strip">
@@ -677,8 +807,74 @@ export default function SiteAssistant() {
           </div>
         </details>
       )}
-      {items.filter(e => e.type === "tool_result").map((e,i) => tool(e,`${scope}:${i}`))}
+      {segmentToolEvents(items.filter(e => e.type === "tool_result")).map((seg) =>
+        seg.kind === "group" ? (
+          <div key={`${scope}:grp:${seg.startIndex}`}>
+            <ToolActivityGroup events={seg.events} selfCorrected={seg.selfCorrected} />
+            {seg.promoted.map((ev, pIdx) => (
+              <ArchitecturalSiteCard
+                key={`${scope}:prom:${seg.startIndex}:${pIdx}`}
+                result={ev.result?.kind === "architectural_site_analysis" ? ev.result : { ...ev.result, ...ev.result?.architecturalAnalysis }}
+                busy={busy}
+                onSelectPrompt={(promptText) => {
+                  setInput(promptText);
+                  inputRef.current?.focus();
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          tool(seg.event, `${scope}:${seg.index}`)
+        ),
+      )}
     </>;
+  };
+  const latestStepPlanActive = [...events].reverse().find(e => e.type === "step_plan");
+  const activeRoundTag = busy && typeof latestStepPlanActive?.round === "number"
+    ? `R${latestStepPlanActive.round}/${latestStepPlanActive.maxRounds ?? 12}`
+    : null;
+  const slashMatches = useMemo(() => (busy ? [] : filterSlashCommands(input)), [busy, input]);
+  const startNewThread = () => {
+    setThreadId(`thread-${crypto.randomUUID().slice(0, 12)}`);
+    setTasks([]);
+    setEvents([]);
+    setOutgoing(null);
+    setError(null);
+    setAttachedImage(null);
+    setAttachedFile(null);
+    setThreadsMenuOpen(false);
+    setActionStatus("Started a new conversation thread. Previous threads remain saved.");
+    inputRef.current?.focus();
+  };
+  const archiveThreadItem = async (targetTid: string) => {
+    if (!projectId) return;
+    try {
+      await api.post(`/api/assistant/threads/${encodeURIComponent(targetTid)}/archive?project_id=${projectId}`, {});
+      const updated = threads.filter((t) => t.thread_id !== targetTid);
+      setThreads(updated);
+      if (threadId === targetTid || (!threadId && updated.length === 0)) {
+        startNewThread();
+      }
+    } catch {
+      setError("Could not archive thread.");
+    }
+  };
+  const executeSlashCommand = (cmd: SlashCommandItem) => {
+    setInput("");
+    setSlashIndex(0);
+    if (cmd.command === "/heatmap") {
+      const st = useProjectStore.getState();
+      st.setUtilizationHeatmapEnabled(!st.utilizationHeatmapEnabled);
+      setActionStatus(!st.utilizationHeatmapEnabled ? "Enabled 3D FEA DCR Heatmap (display only)." : "Disabled 3D FEA DCR Heatmap.");
+    } else if (cmd.command === "/export") {
+      downloadEngineeringDossier({ projectId, tasks });
+      setActionStatus("Downloaded Engineering Dossier (.md).");
+    } else if (cmd.command === "/new") {
+      startNewThread();
+    } else if (cmd.template) {
+      setInput(cmd.template);
+    }
+    inputRef.current?.focus();
   };
   const latest = tasks.at(-1);
   const blocked = !canSendAssistant(status);
@@ -711,7 +907,11 @@ export default function SiteAssistant() {
     {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={`site-assistant${docked ? " site-assistant-docked" : ""}${desktopProject ? "" : " assistant-chat"}`} data-busy={busy} style={{width}} onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      if (toolsMenuOpen) {
+      if (lightboxImage) {
+        setLightboxImage(null);
+      } else if (threadsMenuOpen) {
+        setThreadsMenuOpen(false);
+      } else if (toolsMenuOpen) {
         setToolsMenuOpen(false);
         toolsButtonRef.current?.focus();
       } else if (modelMenuOpen) {
@@ -721,11 +921,11 @@ export default function SiteAssistant() {
         setOpen(false);
       }
     }}>
-      <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={680} aria-valuenow={width} className="assistant-resizer"
-        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); setWidth(w => Math.max(320,Math.min(680,w+(e.key === "ArrowLeft" ? 24 : -24)))); } }}
+      <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={720} aria-valuenow={width} className="assistant-resizer"
+        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); const next = Math.max(320,Math.min(720,width+(e.key === "ArrowLeft" ? 24 : -24))); persistWidth(next); } }}
         onPointerDown={e => { resizeStart.current={x:e.clientX,width}; e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(680,resizeStart.current.width+(resizeStart.current.x-e.clientX)))); }}
-        onPointerUp={() => { resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
+        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(720,resizeStart.current.width+(resizeStart.current.x-e.clientX)))); }}
+        onPointerUp={() => { if (resizeStart.current) persistWidth(width); resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
       <header className="assistant-header">
         <div className="assistant-brand">
           <BrandLogo variant="icon" className="w-7 shrink-0 rounded-full" decorative />
@@ -735,12 +935,77 @@ export default function SiteAssistant() {
               <span aria-hidden="true" className={busy ? "assistant-dot busy" : "assistant-dot"} />
               <strong aria-label="Task status" className="truncate">{label}</strong>
             </span>
+            {activeRoundTag && (
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary tabular-nums">
+                {activeRoundTag}
+              </span>
+            )}
             <span className="sr-only" aria-label="AI availability">{availabilityLabel(status)}</span>
           </div>
         </div>
         <div className="assistant-header-actions">
           {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
-          <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => setWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+          {!desktopProject && (
+            <>
+              <button type="button" aria-label="New chat thread" title="New chat thread (/new)" disabled={busy} onClick={startNewThread}>
+                <MessageSquarePlus size={15} />
+              </button>
+              {projectId && (
+                <div ref={threadsMenuRef} className="relative">
+                  <button type="button" aria-label="Conversation threads" aria-expanded={threadsMenuOpen} title="Switch conversation thread" onClick={() => setThreadsMenuOpen((o) => !o)}>
+                    <History size={15} />
+                  </button>
+                  {threadsMenuOpen && (
+                    <div className="assistant-threads-menu" role="menu" aria-label="Project conversation threads">
+                      <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <span>Threads ({threads.length})</span>
+                        <button type="button" className="!w-auto !h-auto !min-h-0 text-primary hover:underline" onClick={startNewThread}>+ New</button>
+                      </div>
+                      {threads.length === 0 ? (
+                        <p className="px-2 py-2 text-[11px] text-muted-foreground">No saved threads yet on this project.</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {threads.map((th) => {
+                            const isCurrent = (threadId && th.thread_id === threadId) || (!threadId && threads[0]?.thread_id === th.thread_id);
+                            return (
+                              <div key={th.thread_id} className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-[11px] ${isCurrent ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}>
+                                <button
+                                  type="button"
+                                  className="!w-full !h-auto !min-h-0 !justify-start !text-left flex-1 truncate font-medium"
+                                  onClick={() => {
+                                    setThreadId(th.thread_id);
+                                    setThreadsMenuOpen(false);
+                                  }}
+                                >
+                                  <span className="block truncate">{th.title}</span>
+                                  <span className="block text-[9.5px] font-normal text-muted-foreground">
+                                    {th.turn_count} turn{th.turn_count === 1 ? "" : "s"}{th.has_plan ? " · Plan" : ""}{th.has_verification ? " · FEA" : ""}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Archive thread ${th.title}`}
+                                  title="Hide thread (keeps accounting history)"
+                                  className="!w-6 !h-6 !min-h-0 shrink-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => void archiveThreadItem(th.thread_id)}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              <button type="button" aria-label="Export engineering dossier" title="Export engineering dossier (.md)" disabled={!tasks.length} onClick={() => downloadEngineeringDossier({ projectId, tasks })}>
+                <Download size={15} />
+              </button>
+            </>
+          )}
+          <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => persistWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
           <button type="button" aria-label="Close site assistant" title="Close assistant" onClick={() => setOpen(false)}><X size={16} /></button>
         </div>
       </header>
@@ -765,17 +1030,106 @@ export default function SiteAssistant() {
               <div className="assistant-prompts">{["Analyze site & plan architecture", "Compare 3 site design options", "Design a cable-stayed bridge on this site", "Verify & auto-fix 3D model", "Analyze terrain & earthworks"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
               <p className="assistant-empty-note">Review engineering changes in the workspace before applying them.</p>
             </div>}
-            {tasks.map(task => <article key={task.id} className="assistant-turn">
-              <div className="assistant-user"><span className="sr-only">You</span><p>{task.request.message}</p></div>
+            {tasks.map(task => {
+              const userThumb = task.request.attached_image_thumb || task.request.attached_image;
+              const userImgName = task.request.attached_image_name || "Attached drawing";
+              const isStaleNotice = Boolean(
+                context.dirty ||
+                  task.request.project_id !== projectId ||
+                  (task.request.revision_id != null && context.revision_id != null && task.request.revision_id !== context.revision_id),
+              );
+              const isDegeneration = task.error_code === "PROVIDER_DEGENERATION" || /corrupted output tokens/i.test(task.error || "");
+              return <article key={task.id} className="assistant-turn">
+              <div className="assistant-user">
+                <span className="sr-only">You</span>
+                {userThumb && userThumb.startsWith("data:image/") && (
+                  <button
+                    type="button"
+                    aria-label={`Preview ${userImgName}`}
+                    className="assistant-user-thumb"
+                    onClick={() => setLightboxImage({ src: userThumb, name: userImgName })}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={userThumb} alt={userImgName} />
+                    <span className="max-w-[140px] truncate text-[10.5px] font-medium text-foreground">{userImgName}</span>
+                  </button>
+                )}
+                <p>{task.request.message}</p>
+              </div>
               <div className="assistant-answer">
                 <span className="assistant-speaker">StruvoCivil Assistant</span>
                 {response(task.events, task.reply, task.id)}
                 {task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
-                {(context.dirty || task.request.project_id !== projectId || (task.request.revision_id && context.revision_id && task.request.revision_id !== context.revision_id)) && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
+                {isStaleNotice && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
+                {!busy && (
+                  <div className="assistant-turn-actions">
+                    {task.reply && (
+                      <button
+                        type="button"
+                        className="assistant-turn-btn"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(task.reply).catch(() => {});
+                          setCopiedTaskId(task.id);
+                          window.setTimeout(() => setCopiedTaskId((c) => (c === task.id ? null : c)), 1800);
+                        }}
+                      >
+                        {copiedTaskId === task.id ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+                        <span>{copiedTaskId === task.id ? "Copied" : "Copy"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="assistant-turn-btn"
+                      onClick={() => {
+                        setInput(task.request.message);
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      <Pencil size={11} aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && (
+                      <>
+                        <button
+                          type="button"
+                          className="assistant-turn-btn"
+                          onClick={() => void request(false, task.request.message)}
+                        >
+                          <RotateCcw size={11} aria-hidden="true" />
+                          <span>Retry turn</span>
+                        </button>
+                        {isDegeneration && model !== "moonshotai/Kimi-K3.1-Pro" && (
+                          <button
+                            type="button"
+                            className="assistant-turn-btn !border-primary/40 !text-primary"
+                            onClick={() => {
+                              setModel("moonshotai/Kimi-K3.1-Pro");
+                              setInput(task.request.message);
+                              inputRef.current?.focus();
+                            }}
+                          >
+                            <span>Switch to Kimi K3.1 Pro</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-            </article>)}
+            </article>;
+            })}
             {outgoing && <article className="assistant-turn">
-              <div className="assistant-user"><span className="sr-only">You</span><p>{outgoing}</p></div>
+              <div className="assistant-user">
+                <span className="sr-only">You</span>
+                {attachedImage?.dataUrl?.startsWith("data:image/") && (
+                  <span className="assistant-user-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={attachedImage.thumbUrl || attachedImage.dataUrl} alt={attachedImage.name} />
+                    <span className="max-w-[140px] truncate text-[10.5px] font-medium text-foreground">{attachedImage.name}</span>
+                  </span>
+                )}
+                <p>{outgoing}</p>
+              </div>
               <div className="assistant-answer">
                 <span className="assistant-speaker">StruvoCivil Assistant</span>
                 {response(events)}
@@ -826,11 +1180,36 @@ export default function SiteAssistant() {
           {(attachedImage || attachedFile) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
               {attachedImage && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary">{attachedImage.dataUrl.startsWith("data:image/") ? <span aria-hidden="true" className="size-4 rounded bg-cover bg-center" style={{ backgroundImage: `url(${attachedImage.dataUrl})` }} /> : <ImageIcon size={12} aria-hidden="true" />}<span className="max-w-[150px] truncate">{attachedImage.name}</span><button type="button" aria-label="Remove attached image" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedImage(null)}><X size={11} /></button></span>}
+              {attachedImage && includeView && path?.endsWith("/workspace") && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/60 px-2 py-1 text-[10.5px] text-muted-foreground">
+                  <span>{includeMapWithAttachment ? "Map snap included" : "Drawing attached · Map snap paused"}</span>
+                  <button
+                    type="button"
+                    className="!min-h-0 font-semibold text-primary hover:underline"
+                    onClick={() => setIncludeMapWithAttachment((v) => !v)}
+                  >
+                    {includeMapWithAttachment ? "Pause map" : "Include map"}
+                  </button>
+                </span>
+              )}
               {attachedFile && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary"><FileText size={12} aria-hidden="true" /><span className="max-w-[150px] truncate">{attachedFile.name}</span><button type="button" aria-label="Remove attached file" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedFile(null)}><X size={11} /></button></span>}
             </div>
           )}
+          <SlashCommandPalette
+            commands={slashMatches}
+            activeIndex={slashIndex}
+            onSelect={executeSlashCommand}
+          />
           <label className="sr-only" htmlFor="site-assistant-input">Message StruvoCivil Assistant</label>
-          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} readOnly={busy} onChange={e => setInput(e.target.value)} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void request(); } }} placeholder="Ask about this project…" />
+          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} readOnly={busy} onChange={e => { setInput(e.target.value); setSlashIndex(0); }} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => {
+            if (slashMatches.length > 0) {
+              if (e.key === "ArrowDown") { e.preventDefault(); setSlashIndex((i) => (i + 1) % slashMatches.length); return; }
+              if (e.key === "ArrowUp") { e.preventDefault(); setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }
+              if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) { e.preventDefault(); executeSlashCommand(slashMatches[slashIndex] ?? slashMatches[0]); return; }
+              if (e.key === "Escape") { e.preventDefault(); setInput(""); return; }
+            }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void request(); }
+          }} placeholder="Ask about this project or type / for commands…" />
           <div className="assistant-compose-actions">
             <div className="assistant-compose-tools">
               <div ref={toolsMenuRef} className="relative">
@@ -963,6 +1342,26 @@ export default function SiteAssistant() {
           </div>
         </div>
       </form>
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview of ${lightboxImage.name}`}
+          className="assistant-lightbox"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-h-[85vh] max-w-[90vw] rounded-2xl border border-border bg-card p-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between gap-4">
+              <span className="truncate text-xs font-semibold text-foreground">{lightboxImage.name}</span>
+              <button type="button" aria-label="Close image preview" className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setLightboxImage(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={lightboxImage.src} alt={lightboxImage.name} className="max-h-[75vh] max-w-full rounded-lg object-contain" />
+          </div>
+        </div>
+      )}
       </>}
     </aside>}
   </>;

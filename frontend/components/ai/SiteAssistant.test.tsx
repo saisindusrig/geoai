@@ -17,10 +17,10 @@ it("announces pending history before showing an empty conversation and restores 
  const launcher = screen.getByRole("button", {name:"StruvoCivil Assistant"});
  launcher.focus(); fireEvent.click(launcher);
  expect(await screen.findByText("Loading conversation…")).toBeVisible();
- expect(screen.queryByRole("heading", {name:"How can I help?"})).toBeNull();
+ expect(screen.queryByRole("heading", {name:"What are you working on?"})).toBeNull();
  expect(screen.getByRole("textbox")).toHaveFocus();
  await act(async () => { finish({tasks:[]}); });
- expect(await screen.findByRole("heading", {name:"How can I help?"})).toBeVisible();
+ expect(await screen.findByRole("heading", {name:"What are you working on?"})).toBeVisible();
  fireEvent.keyDown(screen.getByRole("textbox"), {key:"Escape"});
  expect(screen.getByRole("button", {name:"StruvoCivil Assistant"})).toHaveFocus();
  expect(sendAssistant).not.toHaveBeenCalled();
@@ -122,4 +122,253 @@ it("renders specific tool action badges instead of generic fallback labels", asy
   expect(screen.getByText("Edited 3D model (revision 4)")).toBeVisible();
   expect(screen.getByText("Inspected 3D model")).toBeVisible();
   expect(screen.queryByText("Checked requested information")).toBeNull();
+});
+
+it("renders 0 to 100 percent progressive BIM layer card and drives layer-by-layer 3D reveal", async () => {
+  const { useProjectStore } = await import("@/stores/projectStore");
+  useProjectStore.getState().resetSimulation();
+  const buildEvent: AssistantEvent = {
+    type: "tool_result",
+    name: "build_master_structure",
+    ok: true,
+    result: {
+      kind: "master_build_0_to_100",
+      projectId: 1,
+      scenarioId: 42,
+      revisionId: 15,
+      masterStructureId: "STRUC-06-009",
+      structureLabel: "Cable-stayed bridge",
+      categoryTitle: "Bridges & Crossings",
+      jurisdiction: "IN",
+      componentCount: 18,
+      progressiveReveal: true,
+      buildStages: [
+        { stage_index: 0, progress_pct: 0, tier_key: "cleared_site", title: "Stage 0 · Site Setup & Design Brief", lod_range: "LOD 100", engineering_focus: "Brief synthesis", component_count: 0, cumulative_components: 0, sample_components: [] },
+        { stage_index: 1, progress_pct: 22, tier_key: "subsurface_foundation", title: "Layer 1 · Subsurface & Foundations", lod_range: "LOD 100 → 200", engineering_focus: "Piles & caps", component_count: 4, cumulative_components: 4, sample_components: ["Pile Group"] },
+        { stage_index: 2, progress_pct: 48, tier_key: "primary_structural_core", title: "Layer 2 · Primary Structural Core", lod_range: "LOD 300", engineering_focus: "Pylons & stay cables", component_count: 6, cumulative_components: 10, sample_components: ["Pylon"] },
+        { stage_index: 3, progress_pct: 68, tier_key: "internal_structural_detail", title: "Layer 3 · Internal Reinforcement & Hardware", lod_range: "LOD 350", engineering_focus: "Anchorages & cages", component_count: 3, cumulative_components: 13, sample_components: ["Rebar Cage"] },
+        { stage_index: 4, progress_pct: 86, tier_key: "decks_slabs", title: "Layer 4 · Decks, Slabs & Circulation", lod_range: "LOD 350", engineering_focus: "Deck segments", component_count: 3, cumulative_components: 16, sample_components: ["Bridge Deck"] },
+        { stage_index: 5, progress_pct: 100, tier_key: "outer_envelope_finishes", title: "Layer 5 · Outer Envelope, MEPF & Finishes", lod_range: "LOD 350 → 400", engineering_focus: "Barriers & lighting", component_count: 2, cumulative_components: 18, sample_components: ["Crash Barrier"] },
+      ],
+      boqSummary: { currency: "INR", estimatedCostLocal: 12500000, totalVolumeM3: 940, totalMassTons: 2250 },
+      engineeringReview: { jurisdiction: "IN", overallStatus: "PROVISIONAL", missingInputs: [{ field: "soil_bearing_kpa", impact: "Provisional SBC" }], checksCount: 2, signoffStatus: "PENDING" },
+    },
+  };
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [{ ...task, events: [buildEvent] }] },
+  );
+  await open();
+  await screen.findByText("Cable-stayed bridge");
+  expect(screen.getByText("0%")).toBeVisible();
+  expect(screen.getByText("100%")).toBeVisible();
+  expect(screen.getByText(/Layer 2 · Primary Structural Core/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Layer 2 · Primary Structural Core/).closest("button")!);
+  expect(useProjectStore.getState().simMode).toBe("4d");
+  expect(useProjectStore.getState().constructionPhaseIndex).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Replay 0→100%" }));
+  expect(useProjectStore.getState().isPlaying4D).toBe(true);
+  expect(useProjectStore.getState().constructionPhaseIndex).toBe(0);
+});
+
+it("renders architectural site analysis compass card, mistakes audit, and populates prompt on build click", async () => {
+  const archEvent: AssistantEvent = {
+    type: "tool_result",
+    name: "explore_architecture_options",
+    ok: true,
+    result: {
+      kind: "architectural_site_analysis",
+      projectId: 1,
+      coreElements: {
+        locationContext: { treesInsideParcel: 1 },
+        topographyWatershed: { effectiveSlopePct: 6.4, downslopeDirection: "S" },
+        solarGeometry: { winterSolstice: { noonAltitudeDeg: 53.6 } },
+        climateMicroclimate: { climateRegime: "SUBTROPICAL_OR_HIGHLAND" },
+        buildableEnvelope: { netBuildableAreaSqm: 720, setbackLossPct: 28 },
+      },
+      synthesis: {
+        optimalOrientationDeg: 0,
+        primaryEntrySide: "S",
+        serviceCoreSide: "W",
+        designDirectives: ["Orient long facade E-W and buffer West core."],
+      },
+      mistakesAudit: [
+        {
+          id: "M3_TOPOGRAPHY_AND_DRAINAGE",
+          title: "Flat-Slab Assumption on Slope & Runoff Swale",
+          severity: "HIGH",
+          status: "WARN",
+          finding: "6.4% downslope S",
+          remediation: "Use stepped split-level plinth",
+        },
+      ],
+      evidenceBoundaries: [{ field: "SOIL_BEARING_CAPACITY", status: "UNKNOWN", rule: "[PREVIEW_ASSUMPTION]" }],
+      diagramData: {
+        parcelPolygonEnu: [[-18, -14], [18, -14], [18, 14], [-18, 14]],
+        buildablePolygonEnu: [[-15, -8], [15, -8], [15, 11], [-15, 11]],
+        treeCirclesEnu: [[0, 0, 4]],
+        primaryFrontageSide: "S",
+        downslopeBearingDeg: 180,
+        winterNoonAzimuthDeg: 180,
+        optimalSolarAxisDeg: 0,
+        halfExtentM: 22,
+      },
+      options: [
+        {
+          massingStyle: "courtyard",
+          label: "Passive Solar & Tree-Court Block",
+          totalFloors: 5,
+          footprintWidthM: 28,
+          footprintDepthM: 18,
+          coveragePct: 36,
+          far: 1.8,
+          facadeBearingDeg: 0,
+          entranceFrontage: "S",
+          solarAlignmentScore: 95,
+          frontageFitScore: 90,
+          bestFor: "Preserves on-site tree TPZ",
+          generatePrompt: "Generate building (Courtyard): massing_style=courtyard, site_bearing_deg=0",
+        },
+      ],
+    },
+  };
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [{ ...task, events: [archEvent] }] },
+  );
+  await open();
+  await screen.findByText("Architectural Site Analysis & Synthesis");
+  expect(screen.getByRole("img", { name: /Site parcel solar, slope, setback, and frontage compass/ })).toBeVisible();
+  expect(screen.getByText(/Buildable 720 m²/)).toBeVisible();
+  expect(screen.getByText(/Flat-Slab Assumption/)).toBeVisible();
+  const boundarySummary = screen.getByText(/Field Evidence Boundaries \(1 unverified\)/);
+  expect(boundarySummary).toBeVisible();
+  fireEvent.click(boundarySummary);
+  expect(screen.getByText("Soil Bearing Capacity")).toBeVisible();
+  expect(screen.getByText("UNKNOWN")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Build Option in 3D" }));
+  expect(screen.getByRole("textbox")).toHaveValue("Generate building (Courtyard): massing_style=courtyard, site_bearing_deg=0");
+});
+
+it("also renders the architectural site compass card for analyze_site_context results", async () => {
+  const siteEvent: AssistantEvent = {
+    type: "tool_result",
+    name: "analyze_site_context",
+    ok: true,
+    result: {
+      projectId: 38,
+      architecturalAnalysis: {
+        coreElements: {
+          locationContext: { treesInsideParcel: 2 },
+          topographyWatershed: { effectiveSlopePct: 0.0, downslopeDirection: "flat" },
+          solarGeometry: { winterSolstice: { noonAltitudeDeg: 53.6 } },
+          climateMicroclimate: { climateRegime: "TROPICAL_COOLING" },
+          buildableEnvelope: { netBuildableAreaSqm: 1037.7, setbackLossPct: 29 },
+        },
+        synthesis: {
+          optimalOrientationDeg: 0,
+          primaryEntrySide: "W",
+          serviceCoreSide: "N",
+          designDirectives: ["Orient entrance west toward main street."],
+        },
+        mistakesAudit: [],
+        evidenceBoundaries: [],
+        diagramData: {
+          parcelPolygonEnu: [[-20, -18], [20, -18], [20, 18], [-20, 18]],
+          buildablePolygonEnu: [[-17, -15], [17, -15], [17, 15], [-17, 15]],
+          primaryFrontageSide: "W",
+          downslopeBearingDeg: 0,
+          winterNoonAzimuthDeg: 180,
+          optimalSolarAxisDeg: 0,
+          halfExtentM: 25,
+        },
+      },
+    },
+  };
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [{ ...task, events: [siteEvent] }] },
+  );
+  await open();
+  await screen.findByText("Architectural Site Analysis & Synthesis");
+  expect(screen.getByRole("img", { name: /Site parcel solar, slope, setback, and frontage compass/ })).toBeVisible();
+  expect(screen.getByText(/Buildable 1037.7 m²/)).toBeVisible();
+});
+
+it("defaults dock width to 440px on wide viewports, suppresses stale notice for unsaved revision_id=null, and toggles paused map snap when drawing attached", async () => {
+  const prevWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  window.localStorage.removeItem("struvocivil.assistant.width");
+
+  const unsavedTask: AssistantTask = {
+    id: "unsaved-1",
+    request: { project_id: 1, revision_id: null, selected_ids: [], dirty: false, message: "Draft pavilion", model: request.model, page: "/projects/1/workspace" },
+    status: "SUCCEEDED",
+    reply: "Draft ready.",
+    events: [
+      { type: "tool_result", name: "search_universal_library", ok: true, result: { queriesRun: ["arch"], totalUnique: 3 } },
+      { type: "tool_result", name: "analyze_site_context", ok: true, result: { projectId: 1 } },
+    ],
+    model: request.model,
+  };
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [unsavedTask] },
+  );
+
+  try {
+    render(<SiteAssistant />);
+    fireEvent.click(screen.getByRole("button", { name: "StruvoCivil Assistant" }));
+    await screen.findByText("Draft ready.");
+    act(() => window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: { project_id: 1, revision_id: null, selected_ids: [], dirty: false } })));
+
+    expect(screen.getByRole("separator", { name: "Resize assistant" })).toHaveAttribute("aria-valuenow", "440");
+    expect(screen.queryByText(/Earlier or unsaved context/)).toBeNull();
+    expect(screen.getByText("Researched site & Universal Library")).toBeVisible();
+
+    const fileInput = screen.getByLabelText("Attach CAD file or image") as HTMLInputElement;
+    const sampleFile = new File([new Uint8Array([1, 2, 3, 4])], "cat.png", { type: "image/png" });
+    const origFileReader = globalThis.FileReader;
+    const origImage = globalThis.Image;
+    class MockReader {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      readAsDataURL() {
+        this.result = "data:image/png;base64,AAAA";
+        this.onload?.();
+      }
+    }
+    class MockImage {
+      width = 400;
+      height = 300;
+      onload: (() => void) | null = null;
+      set src(_v: string) {
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal("FileReader", MockReader);
+    vi.stubGlobal("Image", MockImage);
+    fireEvent.change(fileInput, { target: { files: [sampleFile] } });
+    vi.stubGlobal("FileReader", origFileReader);
+    vi.stubGlobal("Image", origImage);
+
+    await screen.findByText("Drawing attached · Map snap paused");
+    fireEvent.click(screen.getByRole("button", { name: "Include map" }));
+    expect(screen.getByText("Map snap included")).toBeVisible();
+  } finally {
+    window.localStorage.removeItem("struvocivil.assistant.width");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: prevWidth });
+  }
 });

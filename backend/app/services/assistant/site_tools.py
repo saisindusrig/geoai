@@ -2,7 +2,7 @@
 import copy
 from typing import Any, Literal
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.api.routes.projects import get_owned_project
 from app.db.models import Project, ModelRevision
 from app.domain.structure_intent import StructureGenerationIntent
@@ -263,6 +263,11 @@ class AuditReinforcement(Strict):
 
 class SearchUniversalLibrary(Strict):
     query: str = Field(default="", max_length=200)
+    queries: list[str] | None = Field(
+        default=None,
+        max_length=8,
+        description="Optional batch of up to 8 lookup queries executed in one round (preferred over multiple calls).",
+    )
     domain: Literal[
         "all",
         "hardware",
@@ -276,6 +281,7 @@ class SearchUniversalLibrary(Strict):
         "temp_works",
     ] = "all"
     limit: int = Field(default=20, ge=1, le=50)
+    compact: bool = Field(default=True)
 
 
 class InsertUniversalComponent(Strict):
@@ -308,22 +314,76 @@ class ExplodeRebarCage(Strict):
     member_component_id: str = Field(min_length=1, max_length=160)
 
 
-class PlanComponentMapping(Strict):
-    role: str = Field(min_length=1, max_length=80)
+class PlanComponentMapping(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+    role: str = Field(min_length=1, max_length=120)
     catalog_id: str = Field(min_length=2, max_length=80)
     variant_id: str | None = Field(default=None, max_length=80)
-    rationale: str = Field(default="", max_length=240)
+    rationale: str = Field(default="", max_length=400)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        cleaned = {str(k).strip(): v for k, v in data.items() if str(k).strip()}
+        cid = (
+            cleaned.get("catalog_id")
+            or cleaned.get("sku")
+            or cleaned.get("component_id")
+            or cleaned.get("part_id")
+            or cleaned.get("id")
+        )
+        role = (
+            cleaned.get("role")
+            or cleaned.get("name")
+            or cleaned.get("element")
+            or cleaned.get("member")
+            or cleaned.get("function")
+            or (str(cid) if cid else "")
+        )
+        vid = cleaned.get("variant_id") or cleaned.get("variant")
+        rat = (
+            cleaned.get("rationale")
+            or cleaned.get("notes")
+            or cleaned.get("reason")
+            or cleaned.get("description")
+            or cleaned.get("usage")
+            or ""
+        )
+        known = {
+            "catalog_id", "sku", "component_id", "part_id", "id",
+            "role", "name", "element", "member", "function",
+            "variant_id", "variant",
+            "rationale", "notes", "reason", "description", "usage",
+        }
+        extras = [
+            f"{k}={v}"
+            for k, v in cleaned.items()
+            if k not in known and v not in (None, "")
+        ]
+        rat_text = str(rat).strip()
+        if extras:
+            suffix = ", ".join(extras[:3])
+            rat_text = f"{rat_text} ({suffix})".strip() if rat_text else suffix
+        return {
+            "role": str(role).strip()[:120],
+            "catalog_id": str(cid or "").strip()[:80],
+            "variant_id": (str(vid).strip()[:80] if vid not in (None, "") else None),
+            "rationale": rat_text[:400],
+        }
 
 
-class ProposeEngineeringPlan(Strict):
+class ProposeEngineeringPlan(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
     project_id: int | None = Field(default=None, gt=0)
-    title: str = Field(min_length=2, max_length=160)
-    project_brief: str = Field(min_length=4, max_length=1500)
-    morphology_decomposition: list[str] = Field(min_length=1, max_length=16)
-    structural_system: str = Field(min_length=2, max_length=160)
-    load_path: list[str] = Field(min_length=1, max_length=12)
-    universal_components: list[PlanComponentMapping] = Field(min_length=1, max_length=32)
-    design_code: str = Field(default="IS 456 / IS 800", min_length=2, max_length=80)
+    title: str = Field(min_length=2, max_length=200)
+    project_brief: str = Field(min_length=4, max_length=4000)
+    morphology_decomposition: list[str] = Field(min_length=1, max_length=24)
+    structural_system: str = Field(min_length=2, max_length=400)
+    load_path: list[str] = Field(min_length=1, max_length=16)
+    universal_components: list[PlanComponentMapping] = Field(min_length=1, max_length=40)
+    design_code: str = Field(default="IS 456 / IS 800", min_length=2, max_length=120)
     load_cases: list[str] = Field(
         default_factory=lambda: [
             "ULS-1 (1.5 DL + 1.5 LL)",
@@ -336,7 +396,7 @@ class ProposeEngineeringPlan(Strict):
         min_length=1,
         max_length=16,
     )
-    assumptions_and_unknowns: list[str] = Field(default_factory=list, max_length=16)
+    assumptions_and_unknowns: list[str] = Field(default_factory=list, max_length=20)
     verification_criteria: list[str] = Field(
         default_factory=lambda: [
             "Global 3D equilibrium residual < 0.01 kN & < 0.01 kNm",
@@ -347,9 +407,30 @@ class ProposeEngineeringPlan(Strict):
             "RCC rebar cover, clear spacing, and BBS release checks pass",
         ],
         min_length=1,
-        max_length=12,
+        max_length=16,
     )
-    approve_prompt: str = Field(default="", max_length=600)
+    approve_prompt: str = Field(default="", max_length=1200)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_plan_inputs(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        cleaned = {str(k).strip(): v for k, v in data.items() if str(k).strip()}
+        if "project_brief" not in cleaned and isinstance(cleaned.get("brief"), str):
+            cleaned["project_brief"] = cleaned["brief"]
+        if isinstance(cleaned.get("morphology_decomposition"), str):
+            cleaned["morphology_decomposition"] = [
+                line.strip(" -•\t") for line in cleaned["morphology_decomposition"].splitlines() if line.strip()
+            ][:24] or [cleaned["morphology_decomposition"][:300]]
+        if isinstance(cleaned.get("load_path"), str):
+            cleaned["load_path"] = [
+                seg.strip() for seg in cleaned["load_path"].replace("->", "→").split("→") if seg.strip()
+            ][:16] or [cleaned["load_path"][:200]]
+        for txt_field, lim in (("title", 200), ("project_brief", 4000), ("structural_system", 400), ("design_code", 120), ("approve_prompt", 1200)):
+            if isinstance(cleaned.get(txt_field), str) and len(cleaned[txt_field]) > lim:
+                cleaned[txt_field] = cleaned[txt_field][:lim]
+        return cleaned
 
 
 _BLUEPRINT_FIELD_DESC = (
@@ -437,7 +518,7 @@ REGISTRY = {
     'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters or archetype/foundation/superstructure system, or edit a specific component position/size directly.'),
     'run_structural_check': (RunStructuralCheck, 'Run preliminary engineering demand-vs-capacity checks (bending, shear, mid-span deflection, span-to-depth, approach slope grade, and bearing pressure) on the active 3D model revision.'),
     'audit_reinforcement': (AuditReinforcement, 'Audit reinforcement detailing, cover to outermost steel surface, 3D clear bar spacing, vibrator/aggregate access, mandrel bends, development/lap lengths, seismic confinement zones, and Bar Bending Schedule (BBS) release gates.'),
-    'search_universal_library': (SearchUniversalLibrary, 'Search the Universal Component Library across all 9 domains (hardware, detailing rebar/stirrups/mesh/PT/couplers/chairs, geotech, structural sections, arch, MEPF, transport, special_infra, temp_works) and the 775-entry Coverage Registry to look up exact catalog_id and variant_id options.'),
+    'search_universal_library': (SearchUniversalLibrary, 'Search the Universal Component Library across all 9 domains (hardware, detailing, geotech, structural, arch, MEPF, transport, special_infra, temp_works) to resolve exact catalog_id and variant_id options. Pass queries=[...] (up to 8 queries) to look up everything in one single batched call.'),
     'insert_universal_component': (InsertUniversalComponent, 'Instantiate and insert 1..24 parametric Universal Component Library items (bolts, plates, L-bars, U-hairpins, cranked shear bars, seismic crossties, diamond/double stirrups, helical spirals, WWF mesh, steel sections, couplers, bar chairs, MEP, geotech, arch) into the saved 3D ModelRevision with full OpenCASCADE CAD, BIM, and quantity metadata.'),
     'explode_rebar_cage': (ExplodeRebarCage, 'Explode any batched beam, column, slab, wall, or footing rebar cage in the saved 3D ModelRevision into individually selectable and inspectable Universal `det.rebar.*` components (main bars, 90-deg hooks, 45-deg cranked bars, 135-deg stirrups, crossties, diamond ties, U-hairpins).'),
     'compare_scenarios': (CompareScenarios, 'Compare saved design scenarios and BOQ/cost estimates side-by-side (concrete, steel, rebar, excavation, cost, and timeline deltas).'),
@@ -1807,7 +1888,16 @@ def execute(name, arguments, db, owner, request):
             "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
         }
     if name == 'search_universal_library':
-        from app.services.design.universal_library_bridge import search_universal_component_library
+        from app.services.design.universal_library_bridge import (
+            search_universal_component_library,
+            search_universal_component_library_batch,
+        )
+        if args.queries:
+            return search_universal_component_library_batch(
+                queries=args.queries,
+                domain=args.domain,
+                limit=min(args.limit, 12),
+            )
         return search_universal_component_library(
             query=args.query,
             domain=args.domain,

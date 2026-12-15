@@ -296,10 +296,26 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   soilBearingSource?: string;
   warnings?: string[];
   glbUrl?: string | null;
+  queriesRun?: string[];
+  totalUnique?: number;
+  totalMatched?: number;
+  batchMode?: boolean;
+  items?: Array<Record<string, unknown>>;
+};
+export type AssistantThreadSummary = {
+  thread_id: string;
+  project_id: number;
+  title: string;
+  last_updated: number;
+  turn_count: number;
+  last_status: string;
+  total_tokens: number;
+  has_plan: boolean;
+  has_verification: boolean;
 };
 export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
 export type AssistantEvent = { type: string; text?: string; steps?: Array<string | StepPlanItem>; round?: number; maxRounds?: number; plan?: EngineeringPlanArtifact; report?: UniversalVerificationReport; name?: string; ok?: boolean; message?: string; error?: string; routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
-export type AssistantTask = { id: string; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep" }; context?: unknown; status: string; reply: string; error?: string; events: AssistantEvent[]; model: string };
+export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
 
 export class AssistantRequestError extends Error {
   constructor(message: string, public code?: string, public availability?: AssistantAvailability["state"]) { super(message); }
@@ -347,4 +363,64 @@ export function getLatestAssistantContext() {
 export function publishAssistantContext(context: AssistantContext) {
   latestAssistantContext = context;
   window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: context }));
+}
+
+let pendingCatalogSelection: { catalogId: string; variantId?: string } | null = null;
+
+export function openUniversalCatalogItem(catalogId: string, variantId?: string) {
+  pendingCatalogSelection = { catalogId, ...(variantId ? { variantId } : {}) };
+  window.dispatchEvent(
+    new CustomEvent("geoai:open-catalog", {
+      detail: { catalogId, ...(variantId ? { variantId } : {}) },
+    }),
+  );
+}
+
+export function consumePendingCatalogSelection(): { catalogId: string; variantId?: string } | null {
+  const val = pendingCatalogSelection;
+  pendingCatalogSelection = null;
+  return val;
+}
+
+export async function listAssistantThreads(projectId: number): Promise<AssistantThreadSummary[]> {
+  const payload = await authenticatedFetch(
+    `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/assistant/threads?project_id=${projectId}`,
+  ).then((r) => (r.ok ? (r.json() as Promise<{ threads?: AssistantThreadSummary[] }>) : { threads: [] }));
+  return Array.isArray(payload.threads) ? payload.threads : [];
+}
+
+export async function archiveAssistantThread(projectId: number, threadId: string): Promise<void> {
+  await authenticatedFetch(
+    `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/assistant/threads/${encodeURIComponent(threadId)}/archive?project_id=${projectId}`,
+    { method: "POST" },
+  );
+}
+
+export async function createImageThumbnail(dataUrl: string, maxDim = 320, quality = 0.72): Promise<string> {
+  if (typeof document === "undefined" || !dataUrl.startsWith("data:image/")) {
+    return "";
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve("");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const out = canvas.toDataURL("image/jpeg", quality);
+        resolve(out.length <= 60000 ? out : "");
+      } catch {
+        resolve("");
+      }
+    };
+    img.onerror = () => resolve("");
+    img.src = dataUrl;
+  });
 }

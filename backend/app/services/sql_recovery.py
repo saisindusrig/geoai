@@ -96,11 +96,57 @@ class SQLRecoveryStore:
             self._enforce(db,owner,amount,tokens,True)
             db.execute(self.tasks.insert().values(namespace=self.namespace,id=task_id,owner=owner,scope=scope,started=self.clock(),status='RUNNING',model=model,reserved=amount,tokens=tokens,payload=payload))
 
-    def history(self,owner,scope=None):
+    def history(self,owner,scope=None,*,thread_id=None,include_archived=False):
         with self.transaction() as db:
             self.owned(db,owner,scope or 0)
             rows=[r for r in self.rows(db) if r['owner']==owner and (scope is None or r['scope']==scope)]
-            return [r['payload'] for r in sorted(rows,key=lambda r:r['started'],reverse=True)[:30]][::-1]
+            matched=[]
+            for r in sorted(rows,key=lambda r:r['started'],reverse=True):
+                payload=r['payload']
+                if not include_archived and payload.get('archived'):
+                    continue
+                tid=payload.get('thread_id') or f"legacy-{(payload.get('request') or {}).get('project_id') or r['scope'] or 0}"
+                if thread_id is not None and str(tid) != thread_id:
+                    continue
+                matched.append(payload)
+                if len(matched)>=30:
+                    break
+            return matched[::-1]
+    def list_threads(self,owner,scope=None,*,include_archived=False):
+        with self.transaction() as db:
+            self.owned(db,owner,scope or 0)
+            rows=[r for r in self.rows(db) if r['owner']==owner and (scope is None or r['scope']==scope)]
+            groups={}
+            for r in sorted(rows,key=lambda r:r['started']):
+                payload=r['payload']
+                if not include_archived and payload.get('archived'):
+                    continue
+                tid=str(payload.get('thread_id') or f"legacy-{(payload.get('request') or {}).get('project_id') or r['scope'] or 0}")
+                groups.setdefault(tid,[]).append((r,payload))
+            summaries=[]
+            for tid,items in groups.items():
+                first_msg=str(((items[0][1].get('request') or {}).get('message')) or '').strip()
+                summaries.append({
+                    'thread_id':tid,'project_id':items[-1][0]['scope'],
+                    'title':(first_msg[:72]+'…') if len(first_msg)>72 else (first_msg or 'Engineering Thread'),
+                    'last_updated':float(items[-1][0]['started']),'turn_count':len(items),
+                    'last_status':items[-1][0]['status'],'total_tokens':sum(int(it[0]['tokens'] or 0) for it in items),
+                    'has_plan':False,'has_verification':False,
+                })
+            summaries.sort(key=lambda s:s['last_updated'],reverse=True)
+            return summaries
+    def archive_thread(self,owner,scope,thread_id):
+        count=0
+        with self.transaction() as db:
+            self.owned(db,owner,scope)
+            rows=[r for r in self.rows(db) if r['owner']==owner and r['scope']==scope]
+            for r in rows:
+                payload=dict(r['payload'])
+                tid=str(payload.get('thread_id') or f"legacy-{(payload.get('request') or {}).get('project_id') or r['scope'] or 0}")
+                if tid==thread_id and not payload.get('archived'):
+                    payload['archived']=True;payload['archived_at']=self.clock()
+                    self.update(db,r,payload=payload);count+=1
+        return {'threadId':thread_id,'projectId':scope,'archivedCount':count,'accountingPreserved':True}
     def snapshot(self,owner):
         with self.transaction() as db:
             self.owned(db,owner,0)
