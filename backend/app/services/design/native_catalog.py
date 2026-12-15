@@ -1,0 +1,1107 @@
+"""Native definitions shared by catalog previews, generated assemblies and exchanges."""
+
+import math
+import re
+
+import numpy as np
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakePolygon,
+    BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_Sewing,
+)
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeTorus
+from OCP.gp import gp_Pnt
+from OCP.ShapeFix import ShapeFix_Solid
+from OCP.TopAbs import TopAbs_SHELL
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+
+from app.domain.universal_component import resolve_thread_pitch_mm
+from app.domain.catalog_geometry import catalog_box_parts, wind_blade_sections
+from .native_shapes import (
+    X,
+    Y,
+    Z,
+    ZERO,
+    box,
+    compound,
+    cone,
+    cut,
+    cylinder,
+    extrude,
+    fuse,
+    helix,
+    hexagon,
+    loft,
+    prism,
+    rod,
+    rounded_path,
+    sphere,
+    swept_run,
+    transform,
+    tube,
+)
+
+
+def pattern(n, pitch):
+    if not 1 <= n <= 512:
+        raise ValueError("Pattern count outside 1–512")
+    return [(i - (n - 1) / 2) * pitch for i in range(n)]
+
+
+def rectangle(w, h, z):
+    return [(a * w / 2, b * h / 2, z) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+
+def along_x(shape, offset=ZERO):
+    return transform(shape, offset, (90, 0, 90))
+
+
+def hollow_box(w, h, length, wall):
+    return cut(box(w, h, length), box(w - 2 * wall, h - 2 * wall, length + 2))
+
+
+def i_outline(w, h, web, flange, z):
+    if web >= w or flange * 2 >= h:
+        raise ValueError("Web and flanges must fit the section")
+    a, b, c, e = w / 2, h / 2, web / 2, h / 2 - flange
+    return [
+        (x, y, z)
+        for x, y in [
+            (-a, -b),
+            (a, -b),
+            (a, -e),
+            (c, -e),
+            (c, e),
+            (a, e),
+            (a, b),
+            (-a, b),
+            (-a, e),
+            (-c, e),
+            (-c, -e),
+            (-a, -e),
+        ]
+    ]
+
+
+def grid_solid(grid, thickness):
+    """Ruled loft between equal-length, closed cross sections of a 3D shell/terrain grid.
+
+    Offsets symmetrically along each grid vertex's smooth surface normal (falling back
+    to +Z when degenerate) so both horizontal shells and steeply sloped/vertical folded
+    plates or curtain walls produce valid closed solids.
+    """
+    pts = np.asarray(grid, dtype=float)
+    if pts.ndim != 3 or pts.shape[0] < 2 or pts.shape[1] < 2:
+        return box(1000.0, 1000.0, max(20.0, float(thickness)))
+    rows, cols = int(pts.shape[0]), int(pts.shape[1])
+    normals = np.zeros((rows, cols, 3), dtype=float)
+    fallback_n = np.array([0.0, 0.0, 1.0], dtype=float)
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            p00, p01, p10, p11 = pts[r, c], pts[r, c + 1], pts[r + 1, c], pts[r + 1, c + 1]
+            n1 = np.cross(p01 - p00, p11 - p00)
+            n2 = np.cross(p11 - p00, p10 - p00)
+            if float(np.linalg.norm(n1)) > 1e-6:
+                normals[r, c] += n1
+                normals[r, c + 1] += n1
+                normals[r + 1, c + 1] += n1
+            if float(np.linalg.norm(n2)) > 1e-6:
+                normals[r, c] += n2
+                normals[r + 1, c + 1] += n2
+                normals[r + 1, c] += n2
+    n_sum = normals.reshape(-1, 3).sum(axis=0)
+    if float(np.linalg.norm(n_sum)) > 1e-6:
+        fallback_n = n_sum / float(np.linalg.norm(n_sum))
+    for r in range(rows):
+        for c in range(cols):
+            mag = float(np.linalg.norm(normals[r, c]))
+            normals[r, c] = (normals[r, c] / mag) if mag > 1e-6 else fallback_n
+
+    half_t = 0.5 * max(10.0, float(thickness))
+    top = pts + half_t * normals
+    bot = pts - half_t * normals
+
+    # Build a guaranteed watertight, BRepCheck-valid closed solid from sewn planar triangles
+    # (top skin + reversed bottom skin + 4-sided closed perimeter rim — exact parity with GLB/Three.js).
+    sew = BRepBuilderAPI_Sewing(1e-2)
+
+    def _add_tri(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> None:
+        if float(np.linalg.norm(np.cross(b - a, c - a))) <= 1e-3:
+            return
+        poly = BRepBuilderAPI_MakePolygon(
+            gp_Pnt(float(a[0]), float(a[1]), float(a[2])),
+            gp_Pnt(float(b[0]), float(b[1]), float(b[2])),
+            gp_Pnt(float(c[0]), float(c[1]), float(c[2])),
+            True,
+        )
+        if not poly.IsDone():
+            return
+        face = BRepBuilderAPI_MakeFace(poly.Wire(), True)
+        if face.IsDone():
+            sew.Add(face.Face())
+
+    # Top and bottom skins
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            _add_tri(top[r, c], top[r, c + 1], top[r + 1, c + 1])
+            _add_tri(top[r, c], top[r + 1, c + 1], top[r + 1, c])
+            _add_tri(bot[r, c], bot[r + 1, c + 1], bot[r, c + 1])
+            _add_tri(bot[r, c], bot[r + 1, c], bot[r + 1, c + 1])
+
+    # 4 perimeter rim strips closing top to bottom
+    for c in range(cols - 1):
+        _add_tri(top[0, c], bot[0, c], bot[0, c + 1])
+        _add_tri(top[0, c], bot[0, c + 1], top[0, c + 1])
+        _add_tri(top[rows - 1, c], top[rows - 1, c + 1], bot[rows - 1, c + 1])
+        _add_tri(top[rows - 1, c], bot[rows - 1, c + 1], bot[rows - 1, c])
+    for r in range(rows - 1):
+        _add_tri(top[r, 0], top[r + 1, 0], bot[r + 1, 0])
+        _add_tri(top[r, 0], bot[r + 1, 0], bot[r, 0])
+        _add_tri(top[r, cols - 1], bot[r, cols - 1], bot[r + 1, cols - 1])
+        _add_tri(top[r, cols - 1], bot[r + 1, cols - 1], top[r + 1, cols - 1])
+
+    sew.Perform()
+    sewed = sew.SewedShape()
+    exp = TopExp_Explorer(sewed, TopAbs_SHELL)
+    if exp.More():
+        shell = TopoDS.Shell(exp.Current())
+        ms = BRepBuilderAPI_MakeSolid(shell)
+        if ms.IsDone():
+            fixer = ShapeFix_Solid(ms.Solid())
+            fixer.Perform()
+            return fixer.Solid()
+    # Fallback to uniform-normal ruled loft if sewing did not produce a single shell
+    sections = []
+    for r in range(rows):
+        upper = [tuple(float(v) for v in (pts[r, c] + half_t * fallback_n)) for c in range(cols)]
+        lower = [tuple(float(v) for v in (pts[r, c] - half_t * fallback_n)) for c in range(cols - 1, -1, -1)]
+        sections.append(upper + lower)
+    return loft(sections)
+
+
+class CatalogSolid:
+    def __init__(self, recipe):
+        self.recipe = recipe
+        self.profile = recipe["profile"]
+        self.g = recipe["dimensions"]
+        self.variant = recipe["variant"].upper()
+        self.cid = recipe["catalog"]
+        self.notes = []
+        self.length = self.g.get("length_mm", 0)
+        self.section = None
+        self.anchors = {}
+        self.analytic = None
+        self.winding = None
+        self.winding_axis = None
+        self.base = None
+
+    def default(self, key, value):
+        if key in self.g:
+            return self.g[key]
+        self.notes.append(f"Generic {key} = {value:g}")
+        return value
+
+    def fastener(self, d, length):
+        g, p, v = self.g, self.profile, self.variant
+        pitch = resolve_thread_pitch_mm(d, g.get("thread_pitch_mm"))
+        if p not in ("shear_stud", "rivet", "nail") and not g.get("thread_pitch_mm"):
+            self.notes.append(f"Generic coarse pitch {pitch:g} mm")
+        if p in ("hex_nut", "lock_nut", "channel_nut"):
+            self.notes.append("Generic chamfered tap bore, internal thread represented at minor diameter")
+        head = g.get("head_width_mm", 1.55 * d)
+        hh = g.get("head_height_mm", 0.65 * d)
+        if p in ("hex_nut", "lock_nut", "channel_nut"):
+            h = g["nut_height_mm"]
+            base = box(head, head * 0.78, h) if "STRUT" in v else hexagon(head, h)
+            bore = self.default("inner_diameter_mm", d - 1.08 * pitch) / 2
+            if not 0 < bore < head / 2:
+                raise ValueError("Nut bore is outside the head")
+            base = cut(base, cylinder(bore, h + 2))
+            for side in (-1, 1):
+                bevel = cone(
+                    bore,
+                    bore + pitch * 0.45,
+                    pitch * 0.55,
+                    (0, 0, side * (h / 2 - pitch * 0.25)),
+                    (0, 0, side),
+                )
+                base = cut(base, bevel)
+            return base
+        parts = []
+        if p in ("shear_stud", "rivet", "nail"):
+            tip = 1.6 * d if "NAIL" in v else 0
+            parts.append(cylinder(d / 2, length - tip, (0, 0, tip / 2)))
+            if tip:
+                parts.append(cone(0, d / 2, tip, (0, 0, (tip - length) / 2)))
+        else:
+            thread = self.default(
+                "thread_length_mm",
+                length if p in ("screw", "threaded_rod", "socket_screw") else min(length, 2 * d + 6),
+            )
+            if not pitch < thread <= length:
+                raise ValueError("Thread length must fit the shaft and exceed one pitch")
+            root = max(0.28 * d, d / 2 - 0.613435 * pitch)
+            self.notes.append("Generic trapezoidal thread flanks with 14% pitch crest")
+            parts.append(cylinder(root, thread, (0, 0, (thread - length) / 2)))
+            self.winding = (root, pitch, thread - 0.8 * pitch, -length / 2 + 0.4 * pitch, d / 2, None)
+            if p != "threaded_rod":
+                parts.append(helix(root, pitch, thread - 0.8 * pitch, -length / 2 + 0.4 * pitch, crest=d / 2))
+            if length > thread:
+                parts.append(cylinder(d / 2, length - thread, (0, 0, thread / 2)))
+        if p == "threaded_rod":
+            self.base = compound(parts)
+            return compound(
+                [self.base, helix(root, pitch, thread - 0.8 * pitch, -length / 2 + 0.4 * pitch, crest=d / 2)]
+            )
+        self.winding = None
+        if p == "anchor_bolt" and v.endswith(("-J", "-L")):
+            bend = self.default("bend_radius_mm", 2.5 * d)
+            points = [(0, 0, length / 2), (0, 0, length / 2 + bend), (5 * d, 0, length / 2 + bend)]
+            if v.endswith("-J"):
+                points.append((5 * d, 0, length / 2 - bend))
+            hook, extra = swept_run(points, bend, d / 2)
+            self.length += extra
+            return compound([*parts, hook])
+        center = (0, 0, (length + hh) / 2)
+        if p == "socket_screw":
+            cap = cut(cylinder(head / 2, hh, center), hexagon(0.8 * d, 0.65 * hh, length / 2 + 0.8 * hh))
+            self.notes.append("Generic socket across flats 0.8d")
+        elif p == "screw" and not any(s in self.cid for s in ("coach", "roofing", "tapcon")):
+            cap = cone(d / 2, head / 2, hh, center)
+            for rotation in (0, 90):
+                cap = cut(
+                    cap,
+                    transform(
+                        box(0.58 * head, 0.115 * head, 0.6 * hh),
+                        (0, 0, length / 2 + 0.8 * hh),
+                        (0, 0, rotation),
+                    ),
+                )
+            self.notes.append("Generic cruciform recess")
+        elif p in ("shear_stud", "rivet", "nail", "tc_bolt") or "CARRIAGE" in v:
+            cap = cylinder(head / 2, hh, center)
+        else:
+            bevel = min(hh * 0.18, head * 0.09)
+            cap = BRepAlgoAPI_Common(
+                hexagon(head, hh, center[2]), cone(head * 0.49 + hh, head * 0.49, hh, center)
+            ).Shape()
+            if "FLANGE" in v or "roofing" in self.cid:
+                cap = fuse(
+                    cap,
+                    cylinder(
+                        g.get("outer_diameter_mm", head * 1.35) / 2, bevel, (0, 0, length / 2 + bevel / 2)
+                    ),
+                )
+        return compound([*parts, cap])
+
+    def plate(self, w, h, t):
+        g = self.g
+        count = g.get("bolt_count", 0)
+        rows = g.get("hole_rows", math.ceil(count / 2))
+        cols = g.get("hole_cols", 2)
+        if not rows:
+            return box(w, h, t)
+        bolt = re.search(r"M(\d+)$", self.variant)
+        diameter = self.default("hole_dia_mm", float(bolt[1]) + 2 if bolt else min(22, w * 0.18))
+        px = self.default("pitch_x_mm", 0.6 * w / max(1, cols - 1))
+        py = self.default("pitch_y_mm", 0.68 * h / max(1, rows - 1))
+        if (
+            self.variant == "400X400X20-3X2"
+            and (px, py) == (120, 240)
+            and g.get("dimension_source") != "custom"
+        ):
+            px, py = py, px
+            self.notes.append("Legacy plate catalog correction: X pitch 240 mm, Y pitch 120 mm")
+        if (
+            rows * cols > 256
+            or (cols - 1) * px + diameter >= w
+            or (rows - 1) * py + diameter >= h
+            or (rows > 1 and py <= diameter)
+            or (cols > 1 and px <= diameter)
+        ):
+            raise ValueError("Holes overlap or break the plate edge")
+        tools = []
+        for i, y in enumerate(pattern(rows, py), 1):
+            for j, x in enumerate(pattern(cols, px), 1):
+                if count and len(tools) >= count and "hole_rows" not in g:
+                    break
+                tools.append(cylinder(diameter / 2, t + 2, (x, y, 0)))
+                for side, z in (("top", t / 2), ("bot", -t / 2)):
+                    self.anchors[f"hole-r{i}c{j}-{side}"] = [x / 1000, y / 1000, z / 1000]
+        self.analytic = (w * h - len(tools) * math.pi * (diameter / 2) ** 2) * t
+        return cut(box(w, h, t), compound(tools))
+
+    def section_member(self, w, h, length, t):
+        g, p = self.g, self.profile
+        w = g.get("flange_width_mm", w)
+        web = self.default("web_thickness_mm", t if "thickness_mm" in g else 0.06 * w)
+        flange = g.get("flange_thickness_mm", web)
+        radius = g.get("root_radius_mm", 0)
+        z = -length / 2
+        if p == "tapered_peb":
+            return loft(
+                [
+                    i_outline(w, g["start_depth_mm"], web, flange, z),
+                    i_outline(w, g["end_depth_mm"], web, flange, -z),
+                ]
+            )
+        if p in ("i_section", "h_section", "castellated_beam", "plate_girder"):
+            outline = i_outline(w, h, web, flange, z)
+            corners = {3, 4, 9, 10}
+        else:
+            a, b = w / 2, h / 2
+            if p == "l_angle":
+                points = [(-a, -b), (a, -b), (a, -b + web), (-a + web, -b + web), (-a + web, b), (-a, b)]
+                corners = {3}
+            elif p == "t_section":
+                points = [
+                    (-a, b),
+                    (a, b),
+                    (a, b - flange),
+                    (web / 2, b - flange),
+                    (web / 2, -b),
+                    (-web / 2, -b),
+                    (-web / 2, b - flange),
+                    (-a, b - flange),
+                ]
+                corners = {3, 6}
+            elif p == "z_purlin":
+                lip = self.default("lip_mm", 20)
+                points = [
+                    (-w, -b),
+                    (web / 2, -b),
+                    (web / 2, b - web),
+                    (w, b - web),
+                    (w, b),
+                    (-web / 2, b),
+                    (-web / 2, -b + web),
+                    (-w + web, -b + web),
+                    (-w + web, -b + lip),
+                    (-w, -b + lip),
+                ]
+                corners = {2, 6}
+            else:
+                points = [
+                    (-a, -b),
+                    (a, -b),
+                    (a, -b + flange),
+                    (-a + web, -b + flange),
+                    (-a + web, b - flange),
+                    (a, b - flange),
+                    (a, b),
+                    (-a, b),
+                ]
+                corners = {3, 4}
+            outline = [(x, y, z) for x, y in points]
+        wire, _, _ = rounded_path(outline, radius, True, corners)
+        shape = extrude(wire, length)
+        if p == "castellated_beam":
+            pitch = self.default("opening_pitch_mm", h)
+            diameter = self.default("web_hole_dia_mm", 0.6 * h)
+            if diameter >= min(pitch, h - 2 * flange) or length < diameter:
+                raise ValueError("Web opening exceeds clear depth or pitch")
+            holes = [
+                cylinder(diameter / 2, web + 2, (0, 0, k), X)
+                for k in pattern(max(1, int(length / pitch)), pitch)
+            ]
+            return cut(shape, compound(holes))
+        if p == "plate_girder":
+            pitch = self.default("stiffener_spacing_mm", 1.5 * h)
+            stiffeners = [
+                box((w - web) / 2, h - 2 * flange, web, (sign * (w + web) / 4, 0, k))
+                for k in pattern(max(1, int(length / pitch)), pitch)
+                for sign in (-1, 1)
+            ]
+            return compound([shape, *stiffeners])
+        self.section = length
+        return shape
+
+    def bar(self, d, w, h, length):
+        g, p, v = self.g, self.profile, self.variant
+        pts = g.get("centerline_m")
+        closed = False
+        if pts:
+            pts = np.array(pts) * 1000
+            if len(pts) > 3 and np.allclose(pts[0], pts[-1]):
+                closed = True
+                pts = pts[:-1]
+        elif p == "stirrup":
+            if "DIA" in v.upper():
+                rh = max(0.12 * w, (min(w, h) - d) * 0.5)
+                pts = [(0.0, -rh, 0.0), (rh, 0.0, 0.0), (0.0, rh, 0.0), (-rh, 0.0, 0.0)]
+            else:
+                pts = rectangle(w - d, h - d, 0)
+            closed = True
+        elif p in ("l_bar", "u_bar", "cranked_bar"):
+            dims = re.search(r"-(\d+)[xX](\d+)", v)
+            a, b = (float(dims[1]), float(dims[2])) if dims else (max(600.0, 0.6 * length), max(250.0, 0.25 * length))
+            if v.upper().startswith("U") or p == "u_bar":
+                pts = [(-a / 2, b / 2, 0), (-a / 2, -b / 2, 0), (a / 2, -b / 2, 0), (a / 2, b / 2, 0)]
+            elif "CRANK" in v.upper() or p == "cranked_bar":
+                span_c = a if dims else max(1800.0, length)
+                rise_c = min(b, span_c * 0.35)
+                pts = [
+                    (-span_c * 0.5, 0, -rise_c * 0.5),
+                    (-rise_c * 0.5, 0, -rise_c * 0.5),
+                    (rise_c * 0.5, 0, rise_c * 0.5),
+                    (span_c * 0.5, 0, rise_c * 0.5),
+                ]
+            else:
+                pts = [(-a / 2, 0, -b * 0.4), (a / 2, 0, -b * 0.4), (a / 2, 0, b * 0.6)]
+        elif p == "bar_chair":
+            pts = [
+                (-w / 2, 0, -h / 2),
+                (-w / 4, 0, -h / 2),
+                (-w / 4, 0, h / 2),
+                (w / 4, 0, h / 2),
+                (w / 4, 0, -h / 2),
+                (w / 2, 0, -h / 2),
+            ]
+        else:
+            pts = [(-length / 2, 0, 0), (length / 2, 0, 0)]
+        bend = self.default("bend_radius_mm", g.get("mandrel_factor", 2.5) * d) if len(pts) > 2 else 0
+        if p == "pt_tendon":
+            normal = np.subtract(pts[1], pts[0], dtype=float)
+            normal /= np.linalg.norm(normal)
+            u = np.cross(Z if abs(normal[2]) < 0.99 else X, normal)
+            u /= np.linalg.norm(u)
+            parts = []
+            n = g.get("strand_count", 1)
+            if n > 128:
+                raise ValueError("Too many strands")
+            strand, self.length = swept_run(pts, bend, d / 2)
+            self.analytic = n * math.pi * (d / 2) ** 2 * self.length
+            self.notes.append(
+                "Generic square strand bundle, parallel paths translated from the tendon centreline"
+            )
+            columns = math.ceil(math.sqrt(n))
+            coords = np.array([(i % columns, i // columns) for i in range(n)], dtype=float)
+            coords -= coords.mean(axis=0)
+            for a, b in coords:
+                offset = a * d * u + b * d * np.cross(normal, u)
+                parts.append(transform(strand, offset))
+            return compound(parts)
+        shape, self.length = swept_run(pts, bend, d / 2, closed=closed)
+        self.analytic = math.pi * (d / 2) ** 2 * self.length
+        if not closed:
+            self.anchors.update(
+                {"bar-start": list(np.array(pts[0]) / 1000), "bar-end": list(np.array(pts[-1]) / 1000)}
+            )
+        return shape
+
+    def route(self, w, h, length, d):
+        g, p = self.g, self.profile
+        points = np.array(g.get("centerline_m", [(-length / 2000, 0, 0), (length / 2000, 0, 0)])) * 1000
+        wall = self.default("wall_thickness_mm", 0.05 * d)
+        rectangular = p in ("mep_duct_rect", "mep_cable_tray")
+        w, h = g.get("duct_width_mm", w), g.get("duct_height_mm", h)
+        if 2 * wall >= (min(w, h) if rectangular else d):
+            raise ValueError("Wall thickness closes the passage")
+        bend = (
+            self.default("elbow_radius_mm", 1.5 * (max(w, h) if rectangular else d)) if len(points) > 2 else 0
+        )
+        if p == "mep_cable_tray" and len(points) == 2:
+            run = cut(
+                box(w, h, math.dist(*points)), box(w - 2 * wall, h, math.dist(*points) + 2, (0, wall, 0))
+            )
+            direction = points[1] - points[0]
+            yaw = math.degrees(math.atan2(direction[1], direction[0]))
+            tilt = math.degrees(math.atan2(direction[2], math.hypot(*direction[:2])))
+            self.length = math.dist(*points)
+            return transform(along_x(run), np.mean(points, axis=0), (0, -tilt, yaw))
+        if rectangular:
+            shape, self.length = swept_run(points, bend, 0, wall, rectangular=(w, h))
+            self.analytic = (w * h - (w - 2 * wall) * (h - 2 * wall)) * self.length
+            return shape
+        shape, self.length = swept_run(points, bend, d / 2, d / 2 - wall)
+        self.analytic = math.pi * (d - wall) * wall * self.length
+        count = g.get("flange_count", 0)
+        if count:
+            if count > 2:
+                raise ValueError("Only end flanges are supported on a single run")
+            self.analytic = None
+            parts = [shape]
+            for i, j in [(0, 1), (-1, -2)][:count]:
+                v = points[j] - points[i]
+                v /= np.linalg.norm(v)
+                parts.append(tube(0.78 * d, 0.5 * d, 0.1 * d, points[i] + v * 0.05 * d, v))
+            self.notes.append("Generic flange OD 1.56d, thickness 0.1d")
+            return compound(parts)
+        return shape
+
+    def architecture(self, w, h, t, length):
+        g, p, v = self.g, self.profile, self.variant
+        if p in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel"):
+            if p in ("curtain_wall", "cladding_panel") and g.get("shell_grid"):
+                return grid_solid(np.array(g["shell_grid"]) * 1000, max(20.0, t))
+            w = length
+            layers = g.get("wall_layers") or [{"thickness_mm": t}]
+            total = sum(layer["thickness_mm"] for layer in layers)
+            cursor = -t / 2
+            pieces = []
+            if p == "curtain_wall":
+                nx = max(1, round(w / (1000 * g.get("mullion_spacing_m", 1.5))))
+                nz = max(1, round(h / (1000 * g.get("transom_spacing_m", 1.2))))
+                if nx * nz > 256:
+                    raise ValueError("Curtain grid exceeds limit")
+                for x in pattern(nx, w / nx):
+                    for z in pattern(nz, h / nz):
+                        frame = cut(box(w / nx, t, h / nz), box(w / nx - 50, t + 2, h / nz - 50))
+                        glass = box(w / nx - 50, min(24, t), h / nz - 50)
+                        pieces.extend(transform(part, (x, 0, z)) for part in (frame, glass))
+                self.notes.append("Generic 50 mm mullions and 24 mm glazing")
+            else:
+                for layer in layers:
+                    width = t * layer["thickness_mm"] / total
+                    if "air" not in layer.get("material", "").lower():
+                        pieces.append(box(w, width, h, (0, cursor + width / 2, 0)))
+                    cursor += width
+            for opening in g.get("hosted_openings", []):
+                a, b = opening["width_m"] * 1000, opening["height_m"] * 1000
+                x = 1000 * opening.get("offset_m", 0)
+                z = 1000 * opening.get("sill_height_m", 0) + (b - h) / 2
+                cutter = box(a, t + 2, b, (x, 0, z))
+                pieces = [cut(part, cutter) for part in pieces]
+            return compound(pieces)
+        if p in ("window_assembly", "door_assembly"):
+            frame = self.default("frame_width_mm", min(55, 0.09 * min(w, h)))
+            door = p == "door_assembly"
+            opening_h = h - frame if door else h - 2 * frame
+            center = (0, 0, -frame / 2 if door else 0)
+            jamb = cut(box(w, t, h), box(w - 2 * frame, t + 2, opening_h, center))
+            panel = box(w - 2 * frame, t * (0.36 if door else 0.17), opening_h, center)
+            self.notes.append(
+                "Generic panel depth 36% of jamb and 44 mm knob"
+                if door
+                else "Generic central mullion and glazing depth 17% of jamb"
+            )
+            if door:
+                return compound([jamb, panel, cylinder(22, t * 0.22, (w * 0.32, t * 0.29, 0), Y)])
+            return compound([jamb, cut(panel, box(frame, t * 2, h)), box(frame, t * 0.65, opening_h)])
+        if p == "railing_guard":
+            if "RAMP" in v:
+                return transform(box(length, w, t), rotation=(0, -g.get("roof_pitch_deg", 4.76), 0))
+            return compound([box(w, t, t, (0, 0, (h - t) / 2)), box(w, 0.24 * t, h - t, (0, 0, -t / 2))])
+        if p in ("elevator_system", "fitout_module"):
+            wall = min(w, t, h) * 0.045
+            return cut(box(w, t, h), box(w - 2 * wall, t - wall, h - 2 * wall, (0, -wall / 2, 0)))
+        if p == "roof_assembly":
+            return transform(box(w, h, t), rotation=(0, g.get("roof_pitch_deg", 0), 0))
+        return box(w, h, t)
+
+    def infrastructure(self, w, h, t, length, d):
+        explicit = catalog_box_parts(self.profile, self.variant, length, w, h,
+                                     self.g.get("lining_thickness_m", t / 1000) * 1000)
+        if explicit:
+            return compound([box(*size, center) for size, center in explicit])
+        g, p, v = self.g, self.profile, self.variant
+        if p == "transport_tunnel_ring":
+            radius = g.get("tunnel_outer_diameter_m", w / 1000) * 500
+            return tube(
+                radius,
+                radius - 1000 * g.get("lining_thickness_m", t / 1000),
+                length,
+                direction=Z if "SHAFT" in v else X,
+            )
+        if p == "transport_rail_segment":
+            gauge = g.get("track_gauge_m", 1.435) * 1000
+            sleeper = min(180, h * 0.26)
+            depth = min(172, h * 0.32)
+            base = h - sleeper - depth
+            parts = [box(length, w, base, (0, 0, (base - h) / 2))]
+            n = max(1, round(length / 600))
+            parts.extend(
+                box(min(0.45 * length / n, 245), w * 0.85, sleeper, (x, 0, base + (sleeper - h) / 2))
+                for x in pattern(n, length / n)
+            )
+            for side in (-1, 1):
+                section = loft(
+                    [i_outline(140, depth, 16, depth * 0.18, z) for z in (-length / 2, length / 2)]
+                )
+                parts.append(along_x(section, (0, side * (gauge + 140) / 2, (h - depth) / 2)))
+            self.notes.append("Generic 140 mm rail foot and nominal 600 mm sleeper spacing")
+            return compound(parts)
+        if p == "transport_pavement_segment":
+            layers = g.get("layer_thicknesses_m") or [h / 1000]
+            z = -sum(layers) * 500
+            parts = []
+            for depth in layers:
+                parts.append(box(length, w, depth * 1000, (0, 0, z + depth * 500)))
+                z += depth * 1000
+            return compound(parts)
+        if p == "transport_deck_span":
+            if v.startswith(("BOX", "CNC")):
+                section = hollow_box(w, h, length, t)
+                if "TWIN" in v:
+                    section = compound([section, box(t, h - 2 * t, length)])
+                return along_x(section)
+            if v.startswith("PSC"):
+                self.notes.append("Generic four-girder layout, flange width 11% and web 2.2% of deck width")
+                girder = loft(
+                    [
+                        i_outline(w * 0.11, h - t, w * 0.022, (h - t) * 0.15, z)
+                        for z in (-length / 2, length / 2)
+                    ]
+                )
+                return compound(
+                    [
+                        box(length, w, t, (0, 0, (h - t) / 2)),
+                        *[along_x(girder, (0, y, -t / 2)) for y in pattern(4, w / 4)],
+                    ]
+                )
+            return box(length, w, h)
+        if p == "expansion_joint":
+            return compound([
+                box(max(40, length * 0.34), w, h, (-0.32 * length, 0, 0)),
+                box(max(40, length * 0.34), w, h, (0.32 * length, 0, 0)),
+                box(max(30, length * 0.34), w, h * 0.62, (0, 0, 0)),
+            ])
+        if p == "bridge_bearing":
+            rad_b = max(40, min(length, w) * 0.42)
+            return compound([
+                box(length, w, max(15, h * 0.24), (0, 0, 0.38 * h)),
+                cylinder(rad_b, max(20, h * 0.52)),
+                box(length, w, max(15, h * 0.24), (0, 0, -0.38 * h)),
+            ])
+        if p == "transport_barrier":
+            self.notes.append("Generic symmetric barrier with top width 34% of base")
+            return along_x(
+                prism(
+                    [
+                        (-w / 2, -h / 2),
+                        (w / 2, -h / 2),
+                        (0.47 * w, -0.27 * h),
+                        (0.21 * w, 0.1 * h),
+                        (0.17 * w, h / 2),
+                        (-0.17 * w, h / 2),
+                        (-0.21 * w, 0.1 * h),
+                        (-0.47 * w, -0.27 * h),
+                    ],
+                    length,
+                )
+            )
+        if p == "transport_mast":
+            self.notes.append("Generic taper to 70% of base diameter")
+            return cone(w / 2, w * 0.35, h)
+        if p == "hyd_dam_monolith":
+            crest = g.get("crest_width_m", w * 0.00025) * 1000
+            return along_x(
+                prism([(-w / 2, -h / 2), (w / 2, -h / 2), (-w / 2 + crest, h / 2), (-w / 2, h / 2)], length)
+            )
+        if p == "hyd_canal_lining":
+            if t >= h:
+                return box(length, w, h)
+            return cut(box(length, w, h), box(length + 2, w - 2 * t, h, (0, 0, t)))
+        if p == "mar_breakwater_armor":
+            self.notes.append("Generic tetrahedral unit with four tapered arms of half the nominal width")
+            rays = [(1, 1, 1), (-1, -1, 1), (1, -1, -1), (-1, 1, -1)]
+            body = sphere(w * 0.21)
+            for direction in rays:
+                body = fuse(
+                    body,
+                    cone(
+                        w * 0.19,
+                        w * 0.12,
+                        w * 0.5,
+                        np.multiply(direction, w * 0.25 / math.sqrt(3)),
+                        direction,
+                    ),
+                )
+            return body
+        if p == "eng_solar_array":
+            self.notes.append("Generic panel on four posts with diameter equal to panel depth")
+            return compound(
+                [
+                    box(length, w, t, (0, 0, (h - t) / 2)),
+                    *[cylinder(t * 0.5, h - t, (x, 0, -t / 2)) for x in pattern(4, length / 4)],
+                ]
+            )
+        if p in ("eng_lattice_pylon", "tower_crane", "scaffolding_bay") or "JACKET" in v:
+            depth = length if p == "scaffolding_bay" else w
+            top = g.get("top_diameter_m", w / 1000) * 1000
+            r = min(w, depth) * (0.014 if p == "scaffolding_bay" else 0.024)
+            parts = []
+            steps = max(2, min(16, math.ceil(h / 2800)))
+            levels = [
+                rectangle(w + (top - w) * i / steps, depth + (top - w) * i / steps, (i / steps - 0.5) * h)
+                for i in range(steps + 1)
+            ]
+            for i in range(4):
+                parts.append(rod(levels[0][i], levels[-1][i], r))
+                for k in range(steps):
+                    parts.append(rod(levels[k][i], levels[k + 1][i - 1], r * 0.55))
+                    parts.append(rod(levels[k + 1][i], levels[k + 1][i - 1], r * 0.64))
+            if p == "tower_crane":
+                parts.append(box(length, w * 0.6, w * 0.45, (0.3 * length, 0, h / 2 + w * 0.225)))
+            self.notes.append("Generic lattice joints and bracing, member quantities include end overlaps")
+            return compound(parts)
+        if p in ("wat_tank_shell", "ind_silo_cooling_tower", "eng_wind_tower"):
+            rb = g.get("base_diameter_m", g.get("tank_diameter_m", w / 1000)) * 500
+            rt = g.get("top_diameter_m", rb / 500) * 500
+            wall = g.get("shell_thickness_m", t / 1000) * 1000
+            if "FOUND-OCT" in v:
+                return loft(
+                    [
+                        [(r * math.cos(i * math.pi / 4), r * math.sin(i * math.pi / 4), z) for i in range(8)]
+                        for r, z in ((rb, -h / 2), (rt, h / 2))
+                    ]
+                )
+            if p == "eng_wind_tower":
+                height = g.get("tower_height_m", h / 1000) * 1000
+                hub_z = height / 2 + rt * 0.65
+                blade = loft(wind_blade_sections(max(10000, height * 0.42), rt * 0.9, rt * 0.25))
+                return compound([
+                    cone(rb, rt, height), box(rt * 3.1, rt * 1.3, rt * 1.3, (0, 0, hub_z)),
+                    cone(rt * 0.65, 0, rt * 1.25, (rt * 1.9, 0, hub_z), X),
+                    *[transform(blade, (rt * 1.65, 0, hub_z), (angle, 0, 0)) for angle in (0, 120, 240)],
+                ])
+            if "NDCT" in v:
+                # Revolve a sampled hyperbolic meridian with explicit inner wall.
+                from .native_shapes import hyperboloid
+
+                return hyperboloid(rb, rt, h, wall)
+            if min(rb, rt) <= wall:
+                raise ValueError("Shell thickness exceeds radius")
+            return cut(cone(rb, rt, h), cone(rb - wall, rt - wall, h))
+        if p in ("formwork_panel", "trench_shoring"):
+            self.notes.append("Generic four-rib backing with skin limited to 12 mm or 12% of depth")
+            skin = min(t * 0.12, 12)
+            return compound(
+                [
+                    box(w, skin, h, (0, (skin - t) / 2, 0)),
+                    *[box(skin, t - skin, h, (x, skin / 2, 0)) for x in pattern(4, (w - skin) / 3)],
+                ]
+            )
+        if p == "batching_plant":
+            self.notes.append("Generic twin silos and loading base, process machinery excluded")
+            return compound(
+                [cylinder(w * 0.18, h, (x, 0, 0)) for x in (-w / 4, w / 4)]
+                + [box(w, length / 3, 0.32 * h, (0, -length / 3, -0.34 * h))]
+            )
+        raise ValueError(f"Unsupported native profile {p}")
+
+    def build(self):
+        g, p, v = self.g, self.profile, self.variant
+        size = [s * 1000 for s in self.recipe["size"]]
+        w, h, t = (g.get(k, s) for k, s in zip(("width_mm", "height_mm", "thickness_mm"), size))
+        length = g.get("length_mm", size[2])
+        d = g.get("nominal_dia_mm", g.get("diameter_mm", g.get("outer_diameter_mm", w)))
+        od = g.get("outer_diameter_mm", d)
+        bore = g.get("inner_diameter_mm", d)
+        wall = g.get("wall_thickness_mm", t)
+        if p == "anchor_cage":
+            a, b, c = size
+            r = min(a, b, c) * 0.04
+            self.notes.append(
+                "Generic 4 x 4 anchors, diameter 8% of minimum extent, plate thickness 10% of depth"
+            )
+            centers = [(x, y) for x in pattern(4, 0.26 * a) for y in pattern(4, 0.26 * b)]
+            plate = cut(
+                box(a, b, c * 0.1, (0, 0, c * 0.3)),
+                compound([cylinder(1.1 * r, c, (x, y, 0)) for x, y in centers]),
+            )
+            nut = cut(hexagon(3 * r, 0.1 * c), cylinder(r, c))
+            parts = [plate]
+            for x, y in centers:
+                parts.append(cylinder(r, c, (x, y, 0)))
+                parts.append(transform(nut, (x, y, 0.4 * c)))
+            return compound(parts)
+        if p == "gate":
+            a, b, c = size
+            self.notes.append("Generic 75 mm gate rails and 30 mm vertical slats at nominal 150 mm centres")
+            frame = cut(box(a, b, c), box(a - 150, b + 2, c - 150))
+            count = max(1, int((a - 150) / 150))
+            return compound(
+                [frame, *[box(30, b / 3, c - 150, (x, 0, 0)) for x in pattern(count, (a - 150) / count)]]
+            )
+        if p == "gate_wall":
+            a, b, c = size
+            self.notes.append("Master site entrance clear width 5.5 m, full height")
+            return cut(box(a, b, c), box(5500, b + 2, c + 2))
+        if p == "canopy":
+            a, b, c = size
+            self.notes.append(
+                "Generic 120 mm perimeter, 80 mm ribs and 24 mm infill. Bulk catalog density applied throughout"
+            )
+            frame = cut(box(a, b, c), box(a - 240, b - 240, c + 2))
+            parts = [frame]
+            span = (a - 240) / 10
+            for x in pattern(10, span):
+                parts.append(box(span, b - 240, 24, (x, 0, c / 2 - 12)))
+            parts.extend(box(80, b - 240, c - 24, (x, 0, -12)) for x in pattern(9, span))
+            return compound(parts)
+        if p in ("box", "generic_box"):
+            return box(*size)
+        if p == "extrusion":
+            return prism([(x * 1000, y * 1000) for x, y in g["footprint_xy"]], size[2])
+        if p in ("cylinder", "sweep"):
+            return rod(np.multiply(g["start"], 1000), np.multiply(g["end"], 1000), g["radius_m"] * 1000)
+        if p in (
+            "hex_bolt",
+            "tc_bolt",
+            "anchor_bolt",
+            "screw",
+            "socket_screw",
+            "threaded_rod",
+            "anchor",
+            "shear_stud",
+            "rivet",
+            "nail",
+            "hex_nut",
+            "lock_nut",
+            "channel_nut",
+        ):
+            return self.fastener(d, length)
+        if p in ("steel_plate", "gusset_plate", "shim_pack"):
+            return self.plate(w, h, t)
+        if p in ("flat_washer", "lock_washer", "sealing_washer", "gasket"):
+            if "PAD-" in v:
+                return box(w, h, t)
+            if "PLATE-SQ" in v:
+                return cut(box(od, od, t), cylinder(bore / 2, t + 2))
+            shape = tube(od / 2, bore / 2, t)
+            if "SPRING" in v:
+                return cut(shape, box(od * 0.6, 0.14 * t, t + 1, (od * 0.25, 0, 0)))
+            self.analytic = math.pi * (od**2 - bore**2) * t / 4
+            return shape
+        if p == "clamp":
+            return compound(
+                [
+                    tube(d / 2 + t, d / 2, length),
+                    *[box((w - d) / 2 - t, t, length, (x, 0, 0)) for x in pattern(2, (w + d) / 2 + t)],
+                ]
+            )
+        if p == "unistrut_channel":
+            if "SHACKLE" in v:
+                a, b = (w - d) / 2, (h - d) / 2
+                return swept_run([(-a, -b, 0), (-a, b, 0), (a, b, 0), (a, -b, 0)], a, d / 2)[0]
+            return along_x(cut(hollow_box(w, h, length, t), box(w * 0.55, 3 * t, length + 2, (0, h / 2, 0))))
+        if p == "bar_chair" and "WHEEL" in v:
+            return tube(od / 2, d / 2, t)
+        if p in ("rebar_bar", "l_bar", "u_bar", "cranked_bar", "stirrup", "bar_chair", "dowel", "pt_tendon"):
+            return self.bar(d, w, h, length)
+        if p == "spiral":
+            pitch = g.get("spacing_mm", g.get("pitch_x_mm", 100))
+            if g.get("centerline_m"):
+                path = np.array(g["centerline_m"]) * 1000
+                # Column cages wind about Z, anchorage spirals about local X.
+                horizontal = abs(path[-1, 0] - path[0, 0]) > abs(path[-1, 2] - path[0, 2])
+                axial = 0 if horizontal else 2
+                y, z = (1, 2) if horizontal else (0, 1)
+                angles = np.unwrap(np.arctan2(path[:, z], path[:, y]))
+                turns = abs(angles[-1] - angles[0]) / (2 * math.pi)
+                start = path[0, axial]
+                span = path[-1, axial] - start
+                pitch = abs(span) / turns
+                radius = math.hypot(path[0, y], path[0, z])
+                self.length = math.hypot(span, 2 * math.pi * radius * turns)
+                self.winding = (radius, pitch, abs(span), 0, None, d / 2)
+                winding = helix(radius, pitch, abs(span), 0, wire_radius=d / 2)
+                sign = math.copysign(1.0, span)
+                self.winding_axis = (axial, start, sign)
+                if sign < 0:
+                    winding = transform(winding, scale=(1, 1, -1))
+                if horizontal:
+                    return along_x(winding, (start, 0, 0))
+                return transform(winding, (0, 0, start))
+            self.length = math.hypot(length, math.pi * (od - d) * length / pitch)
+            self.winding = ((od - d) / 2, pitch, length, -length / 2, None, d / 2)
+            return helix((od - d) / 2, pitch, length, -length / 2, wire_radius=d / 2)
+        if p == "wwf_mesh":
+            px, py = g["pitch_x_mm"], g["pitch_y_mm"]
+            return compound(
+                [cylinder(d / 2, h, (x, 0, -d / 2), Y) for x in pattern(1 + int(w / px), px)]
+                + [cylinder(d / 2, w, (0, y, d / 2), X) for y in pattern(1 + int(h / py), py)]
+            )
+        if p == "pt_duct" and g.get("centerline_m"):
+            points = np.array(g["centerline_m"]) * 1000
+            shape, self.length = swept_run(points, 2 * od, od / 2, bore / 2)
+            return shape
+        if p in ("pt_duct", "sleeve_blockout", "coupler"):
+            if "outer_diameter_mm" in g:
+                return tube(od / 2, bore / 2, length, direction=X if p == "pt_duct" else Z)
+            return hollow_box(w, h, length, t)
+        if p == "pt_anchorage":
+            self.notes.append("Generic anchor plate with central bore 46% of width")
+            return cut(box(w, h, t), cylinder(w * 0.23, t + 2))
+        if p == "precast_embed":
+            if "diameter_mm" in g:
+                return compound(
+                    [box(w, h, t * 0.18, (0, 0, t * 0.41)), cylinder(d / 2, t * 0.82, (0, 0, -t * 0.09))]
+                )
+            return box(w, h, t)
+        if p == "waterstop":
+            if "PVC" in v:
+                return fuse(box(length, w, t), cylinder(1.6 * t, length, direction=X))
+            return box(length, w, t)
+        if p in ("ring_foundation", "caisson") and g.get("inner_diameter_mm"):
+            return tube(od / 2, bore / 2, t)
+        if p in ("pile", "micropile", "helical_pile"):
+            if "SQ" in v:
+                return box(w, h, length)
+            shaft = cylinder(d / 2, length)
+            if p == "helical_pile":
+                return compound([shaft, helix(d / 2, d, 2 * d, -length / 2 + d, crest=d)])
+            return shaft
+        if p == "sloped_footing":
+            a, b = g.get("top_width_mm", w), g.get("top_height_mm", h)
+            if "STEP" in v:
+                return compound(
+                    [box(w, h, 0.55 * t, (0, 0, -0.225 * t)), box(a, b, 0.45 * t, (0, 0, 0.275 * t))]
+                )
+            return loft([rectangle(w, h, -t / 2), rectangle(a, b, t / 2)])
+        if p == "retaining_wall" and v.startswith("GABION"):
+            return box(w, h, t)
+        if p == "retaining_wall":
+            wall = self.default("stem_thickness_mm", 0.15 * h)
+            return compound(
+                [box(w, h, wall, (0, 0, (wall - t) / 2)), box(w, wall, t - wall, (0, -h * 0.2, wall / 2))]
+            )
+        if p == "sheet_pile_wall":
+            if v.startswith("AZ"):
+                wave = [(x, (-1) ** (i // 2) * 0.45 * h) for i, x in enumerate(pattern(20, w / 19))]
+                return prism(wave + [(x, y - 12) for x, y in reversed(wave)], t)
+            return cylinder(d / 2, length)
+        if p == "terrain_surface" and g.get("elevation_grid"):
+            values = np.array(g["elevation_grid"])
+            ny, nx = values.shape
+            step = g.get("grid_spacing_m", w / 1000 / (nx - 1)) * 1000
+            return grid_solid(
+                [
+                    [
+                        (x, y, 1000 * (values[j, i] - self.recipe["datum"]))
+                        for i, x in enumerate(pattern(nx, step))
+                    ]
+                    for j, y in enumerate(pattern(ny, step))
+                ],
+                t,
+            )
+        if p in (
+            "terrain_surface",
+            "soil_stratum",
+            "excavation_cut",
+            "concrete_member",
+            "structural_footing",
+            "ring_foundation",
+            "caisson",
+            "cover_block",
+            "clt_panel",
+            "rcc_slab",
+        ):
+            if p in ("clt_panel", "rcc_slab") and g.get("shell_grid"):
+                return grid_solid(np.array(g["shell_grid"]) * 1000, max(20.0, t))
+            if p == "structural_footing" and self.cid.startswith(("si.", "tr.")):
+                return box(length, w, h)
+            if v.startswith("RCC-SW"):
+                return box(w, t, h)
+            return box(w, h, t)
+        if p in ("rcc_column", "rcc_beam", "glulam_member"):
+            if "diameter_mm" in g:
+                return cylinder(d / 2, length)
+            self.section = length
+            return box(w, h, length)
+        if p in (
+            "i_section",
+            "h_section",
+            "castellated_beam",
+            "plate_girder",
+            "tapered_peb",
+            "z_purlin",
+            "l_angle",
+            "t_section",
+            "c_channel",
+        ):
+            member = self.section_member(w, h, length, t)
+            if self.cid.startswith("si."):
+                self.section = None
+                self.notes.append("Generic welded section with flange and web set to catalog plate thickness")
+                return along_x(member)
+            return member
+        if p in ("shs_tube", "rhs_tube", "chs_tube"):
+            self.section = length
+            if p == "chs_tube":
+                self.analytic = math.pi * (od - wall) * wall * length
+                return tube(od / 2, od / 2 - wall, length)
+            if min(w, h) <= 2 * wall:
+                raise ValueError("Tube wall closes the bore")
+            ro = self.default("root_radius_mm", min(2 * wall, w / 4, h / 4))
+            ri = max(0, ro - wall)
+            self.analytic = length * (
+                w * h - (w - 2 * wall) * (h - 2 * wall) - (4 - math.pi) * (ro**2 - ri**2)
+            )
+            outer = rounded_path(rectangle(w, h, -length / 2), ro, True)[0]
+            inner = rounded_path(rectangle(w - 2 * wall, h - 2 * wall, -length / 2 - 1), ri, True)[0]
+            return cut(extrude(outer, length), extrude(inner, length + 2))
+        if p == "mero_node":
+            shape = sphere(d / 2)
+            for axis in (X, Y, Z):
+                shape = cut(shape, cylinder(0.09 * d, d + 2, direction=axis))
+            return shape
+        if p == "hollow_core_slab":
+            self.notes.append("Generic circular cores, diameter 66% of slab depth")
+            count = max(1, round(w / t))
+            return cut(
+                box(w, h, t),
+                compound([cylinder(0.33 * t, h + 2, (x, 0, 0), Y) for x in pattern(count, w / count)]),
+            )
+        if p == "waffle_slab":
+            self.notes.append("Generic 6 x 6 grid with quarter-depth ribs")
+            tools = [
+                box(w / 6 - 0.25 * t, h / 6 - 0.25 * t, t, (x, y, -0.25 * t))
+                for x in pattern(6, w / 6)
+                for y in pattern(6, h / 6)
+            ]
+            return cut(box(w, h, t), compound(tools))
+        if p in ("dome_shell", "hypar_shell", "tensile_membrane"):
+            if g.get("shell_grid"):
+                return grid_solid(np.array(g["shell_grid"]) * 1000, t)
+            if p == "dome_shell":
+                shell = cut(sphere(w / 2), sphere(w / 2 - t))
+                return BRepAlgoAPI_Common(shell, box(w + 2, w + 2, w / 2 + 1, (0, 0, w / 4 + 0.5))).Shape()
+            self.notes.append("Generic saddle rise 10% of span")
+            return grid_solid(
+                [
+                    [(x, y, 0.4 * x * y / w) for x in np.linspace(-w / 2, w / 2, 13)]
+                    for y in np.linspace(-h / 2, h / 2, 13)
+                ],
+                t,
+            )
+        if p == "cable_stay":
+            return cylinder(d / 2, length, direction=Z)
+        if p == "transport_cable_stay":
+            if "PYLON" in v or w > 1000:
+                leg_x = max(400.0, min(t, length))
+                leg_y = max(400.0, w * 0.18)
+                return compound([
+                    box(leg_x, leg_y, h, (0, -0.36 * w, 0)),
+                    box(leg_x, leg_y, h, (0, 0.36 * w, 0)),
+                    box(leg_x * 0.88, w * 0.78, max(500.0, h * 0.07), (0, 0, 0.36 * h)),
+                    box(leg_x * 0.85, w * 0.76, max(450.0, h * 0.06), (0, 0, -0.08 * h)),
+                ])
+            return cylinder(d / 2, length, direction=Z)
+        if p in ("mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray", "hyd_penstock"):
+            return self.route(w, h, length, od if p == "hyd_penstock" else d)
+        if p in ("mep_equipment", "mep_terminal"):
+            skin = self.default("wall_thickness_mm", min(w, t, h) * 0.016)
+            self.notes.append("Generic six-slot enclosure, internal plant equipment excluded")
+            shell = cut(box(w, t, h), box(w - 2 * skin, t - 2 * skin, h - 2 * skin))
+            vents = [box(w * 0.54, 3 * skin, 0.025 * h, (0, -t / 2, z)) for z in pattern(6, 0.08 * h)]
+            return cut(shell, compound(vents))
+        if p in (
+            "masonry_wall",
+            "drywall_partition",
+            "curtain_wall",
+            "cladding_panel",
+            "window_assembly",
+            "door_assembly",
+            "railing_guard",
+            "roof_assembly",
+            "floor_finish",
+            "fitout_module",
+            "elevator_system",
+        ):
+            return self.architecture(w, h, t, length)
+        return self.infrastructure(w, h, t, length, d)

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 import trimesh
 from trimesh.visual.material import PBRMaterial
 
+from app.services.design.cad_geometry_engine import build_cad_universal_mesh
 from app.services.design.geometry_utils import LAYER_COLORS
 from app.services.design.layer_taxonomy import classify_layer
 
@@ -181,23 +183,527 @@ def _make_cylinder(obj: dict, *, sections: int) -> trimesh.Trimesh:
     return trimesh.creation.cylinder(radius=float(obj.get("radius_m") or 0.5), segment=np.vstack([start, end]), sections=sections)
 
 
+def _make_universal_hardware_mesh(
+    obj: dict,
+    *,
+    sections: int,
+    hw_cache: dict[tuple[Any, ...], trimesh.Trimesh],
+    strict: bool = False,
+) -> trimesh.Trimesh | None:
+    """Build (or clone from cache) a detailed local-space hardware mesh for universal components."""
+    if "_native_mesh" in obj:
+        return _apply_rotation_and_center(build_cad_universal_mesh(obj),obj)
+    univ = obj.get("universal")
+    if not isinstance(univ, dict):
+        return None
+    geom = univ.get("geometry") or {}
+    profile = str(geom.get("profile") or "").lower()
+    if not profile:
+        return None
+
+    identity = univ.get("identity") or {}
+    cl_raw = geom.get("centerline_m")
+    cl_key = tuple(tuple(round(float(x), 4) for x in pt) for pt in cl_raw) if isinstance(cl_raw, list) else None
+    shell_raw = geom.get("shell_grid")
+    shell_sig = (
+        tuple(
+            tuple(tuple(round(float(v), 3) for v in pt[:3]) for pt in row)
+            for row in shell_raw
+        )
+        if isinstance(shell_raw, list) and len(shell_raw) >= 2 and isinstance(shell_raw[0], list)
+        else None
+    )
+    key = (
+        identity.get("catalog_id"),
+        identity.get("variant"),
+        profile,
+        geom.get("section_shape"),
+        geom.get("diameter_mm"),
+        geom.get("length_mm"),
+        geom.get("thickness_mm"),
+        geom.get("width_mm"),
+        geom.get("height_mm"),
+        geom.get("outer_diameter_mm"),
+        geom.get("inner_diameter_mm"),
+        geom.get("head_width_mm"),
+        geom.get("head_height_mm"),
+        geom.get("nut_height_mm"),
+        geom.get("flange_width_mm"),
+        geom.get("web_thickness_mm"),
+        geom.get("flange_thickness_mm"),
+        geom.get("wall_thickness_mm"),
+        geom.get("start_depth_mm"),
+        geom.get("end_depth_mm"),
+        geom.get("root_radius_mm"),
+        geom.get("opening_pitch_mm"),
+        geom.get("web_hole_dia_mm"),
+        geom.get("thread_pitch_mm"),
+        geom.get("lip_mm"),
+        cl_key,
+        shell_sig,
+        sections,
+    )
+    template = hw_cache.get(key) if not strict else None
+    if template is None:
+        cad_built = build_cad_universal_mesh(obj, sections=sections, detailed=(sections >= 12), strict=strict)
+        if cad_built is not None:
+            hw_cache[key] = cad_built
+            return _apply_rotation_and_center(cad_built.copy(), obj)
+
+        parts: list[trimesh.Trimesh] = []
+        d_m = float(geom.get("diameter_mm") or 20.0) / 1000.0
+        l_m = float(geom.get("length_mm") or 70.0) / 1000.0
+        hw_m = float(geom.get("head_width_mm") or (d_m * 1000.0 * 1.55)) / 1000.0
+        hh_m = float(geom.get("head_height_mm") or (d_m * 1000.0 * 0.65)) / 1000.0
+        circ_sec = max(8, min(sections, 20))
+
+        if profile in ("hex_bolt", "tc_bolt", "anchor_bolt", "screw", "socket_screw", "anchor", "shear_stud", "rivet", "nail"):
+            shank = trimesh.creation.cylinder(
+                radius=max(0.001, d_m * 0.5),
+                segment=np.array([[0.0, 0.0, -l_m * 0.5], [0.0, 0.0, l_m * 0.5]]),
+                sections=circ_sec,
+            )
+            parts.append(shank)
+            head_sec = circ_sec if profile in ("socket_screw", "shear_stud", "tc_bolt", "rivet") else 6
+            head_r = max(0.002, (hw_m / math.sqrt(3.0)) if head_sec == 6 else hw_m * 0.5)
+            head = trimesh.creation.cylinder(
+                radius=head_r,
+                segment=np.array([[0.0, 0.0, l_m * 0.5], [0.0, 0.0, l_m * 0.5 + hh_m]]),
+                sections=head_sec,
+            )
+            parts.append(head)
+        elif profile in ("hex_nut", "lock_nut", "channel_nut"):
+            nh_m = float(geom.get("nut_height_mm") or geom.get("thickness_mm") or 18.0) / 1000.0
+            nut_r = max(0.003, hw_m / math.sqrt(3.0))
+            pts_outer = [(nut_r * math.cos(a), nut_r * math.sin(a)) for a in (i * math.pi / 3.0 for i in range(6))]
+            bore_r = max(0.001, d_m * 0.5)
+            # Represent nut as faceted hex ring (outer prism) or annular cylinder if earclip handles ring
+            nut_body = trimesh.creation.cylinder(
+                radius=nut_r,
+                segment=np.array([[0.0, 0.0, -nh_m * 0.5], [0.0, 0.0, nh_m * 0.5]]),
+                sections=6,
+            )
+            collar = trimesh.creation.cylinder(
+                radius=max(bore_r * 1.15, nut_r * 0.88),
+                segment=np.array([[0.0, 0.0, -nh_m * 0.55], [0.0, 0.0, nh_m * 0.55]]),
+                sections=circ_sec,
+            )
+            parts.extend([nut_body, collar])
+            _ = pts_outer
+        elif profile in ("flat_washer", "lock_washer", "sealing_washer", "gasket"):
+            od_m = float(geom.get("outer_diameter_mm") or geom.get("width_mm") or 37.0) / 1000.0
+            id_m = float(geom.get("inner_diameter_mm") or 22.0) / 1000.0
+            t_m = float(geom.get("thickness_mm") or 4.0) / 1000.0
+            washer_body = trimesh.creation.annulus(
+                r_min=max(0.001, id_m * 0.5),
+                r_max=max(0.003, od_m * 0.5),
+                height=max(0.001, t_m),
+                sections=circ_sec,
+            )
+            parts.append(washer_body)
+        elif profile in ("steel_plate", "shim_pack"):
+            w_m = float(geom.get("width_mm") or 300.0) / 1000.0
+            h_m = float(geom.get("height_mm") or 300.0) / 1000.0
+            t_m = float(geom.get("thickness_mm") or 16.0) / 1000.0
+            parts.append(trimesh.creation.box(extents=[max(0.005, w_m), max(0.005, h_m), max(0.002, t_m)]))
+        elif profile in ("rebar_bar", "l_bar", "u_bar", "cranked_bar", "stirrup", "spiral", "dowel", "pt_tendon", "pt_duct", "sleeve_blockout"):
+            rad_m = max(0.003, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 20.0) / 2000.0)
+            if isinstance(cl_raw, list) and len(cl_raw) >= 2:
+                seg_sec = max(8, min(sections, 14))
+                for idx_pt in range(len(cl_raw) - 1):
+                    p0 = np.array(cl_raw[idx_pt], dtype=float)
+                    p1 = np.array(cl_raw[idx_pt + 1], dtype=float)
+                    if not np.allclose(p0, p1):
+                        parts.append(trimesh.creation.cylinder(radius=rad_m, segment=np.vstack([p0, p1]), sections=seg_sec))
+            else:
+                parts.append(
+                    trimesh.creation.cylinder(
+                        radius=rad_m,
+                        segment=np.array([[0.0, 0.0, -l_m * 0.5], [0.0, 0.0, l_m * 0.5]]),
+                        sections=circ_sec,
+                    )
+                )
+        elif profile == "coupler":
+            od_m = float(geom.get("outer_diameter_mm") or (d_m * 1000.0 * 1.45)) / 1000.0
+            parts.append(
+                trimesh.creation.cylinder(
+                    radius=max(0.005, od_m * 0.5),
+                    segment=np.array([[0.0, 0.0, -l_m * 0.5], [0.0, 0.0, l_m * 0.5]]),
+                    sections=circ_sec,
+                )
+            )
+        elif profile == "pt_anchorage":
+            w_m = float(geom.get("width_mm") or 300.0) / 1000.0
+            h_m = float(geom.get("height_mm") or 300.0) / 1000.0
+            t_m = float(geom.get("thickness_mm") or 400.0) / 1000.0
+            parts.append(trimesh.creation.box(extents=[0.04, max(0.05, w_m), max(0.05, h_m)]))
+            parts.append(trimesh.creation.cone(radius=max(0.04, min(w_m, h_m) * 0.35), height=max(0.1, t_m), sections=circ_sec))
+        elif profile == "sloped_footing":
+            w_m = float(geom.get("width_mm") or 2400.0) / 1000.0
+            h_m = float(geom.get("height_mm") or 2400.0) / 1000.0
+            t_m = float(geom.get("thickness_mm") or 600.0) / 1000.0
+            tw_m = float(geom.get("top_width_mm") or w_m * 450.0) / 1000.0
+            th_m = float(geom.get("top_height_mm") or h_m * 450.0) / 1000.0
+            verts = np.array([
+                [-w_m * 0.5, -h_m * 0.5, -t_m * 0.5],
+                [w_m * 0.5, -h_m * 0.5, -t_m * 0.5],
+                [w_m * 0.5, h_m * 0.5, -t_m * 0.5],
+                [-w_m * 0.5, h_m * 0.5, -t_m * 0.5],
+                [-tw_m * 0.5, -th_m * 0.5, t_m * 0.5],
+                [tw_m * 0.5, -th_m * 0.5, t_m * 0.5],
+                [tw_m * 0.5, th_m * 0.5, t_m * 0.5],
+                [-tw_m * 0.5, th_m * 0.5, t_m * 0.5],
+            ], dtype=float)
+            faces = np.array([
+                [0, 2, 1], [0, 3, 2],
+                [4, 5, 6], [4, 6, 7],
+                [0, 1, 5], [0, 5, 4],
+                [1, 2, 6], [1, 6, 5],
+                [2, 3, 7], [2, 7, 6],
+                [3, 0, 4], [3, 4, 7],
+            ], dtype=int)
+            parts.append(trimesh.Trimesh(vertices=verts, faces=faces, process=True))
+        elif profile == "ring_foundation":
+            od_m = float(geom.get("outer_diameter_mm") or 8000.0) / 1000.0
+            id_m = float(geom.get("inner_diameter_mm") or 0.0) / 1000.0
+            t_m = float(geom.get("thickness_mm") or 850.0) / 1000.0
+            if id_m > 10.0:
+                parts.append(trimesh.creation.annulus(r_min=id_m * 0.5, r_max=od_m * 0.5, height=t_m, sections=circ_sec))
+            else:
+                parts.append(trimesh.creation.cylinder(radius=od_m * 0.5, height=t_m, sections=circ_sec))
+        elif profile in ("pile", "helical_pile", "micropile", "caisson"):
+            rad_m = max(0.05, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 600.0) / 2000.0)
+            pl_m = max(0.3, float(geom.get("length_mm") or geom.get("thickness_mm") or 12000.0) / 1000.0)
+            parts.append(trimesh.creation.cylinder(radius=rad_m, segment=np.array([[0.0, 0.0, -pl_m * 0.5], [0.0, 0.0, pl_m * 0.5]]), sections=circ_sec))
+            if profile == "helical_pile":
+                parts.append(trimesh.creation.annulus(r_min=rad_m * 0.9, r_max=rad_m * 2.2, height=0.025, sections=circ_sec))
+        elif profile == "terrain_surface" and isinstance(geom.get("elevation_grid"), list) and len(geom["elevation_grid"]) >= 2:
+            grid = geom["elevation_grid"]
+            rows_n, cols_n = len(grid), len(grid[0])
+            w_m = float(geom.get("width_mm") or 20000.0) / 1000.0
+            h_m = float(geom.get("height_mm") or 20000.0) / 1000.0
+            mean_z = float(sum(sum(r) for r in grid) / max(1, rows_n * cols_n))
+            gverts = []
+            for rr in range(rows_n):
+                py = -h_m * 0.5 + h_m * (rr / (rows_n - 1))
+                for cc in range(cols_n):
+                    px = -w_m * 0.5 + w_m * (cc / (cols_n - 1))
+                    gverts.append([px, py, float(grid[rr][cc]) - mean_z])
+            gfaces = []
+            for rr in range(rows_n - 1):
+                for cc in range(cols_n - 1):
+                    v0 = rr * cols_n + cc
+                    v1 = v0 + 1
+                    v2 = (rr + 1) * cols_n + cc
+                    v3 = v2 + 1
+                    gfaces.append([v0, v1, v3])
+                    gfaces.append([v0, v3, v2])
+            parts.append(trimesh.Trimesh(vertices=np.asarray(gverts, dtype=float), faces=np.asarray(gfaces, dtype=int), process=False))
+        elif profile in ("i_section", "h_section", "plate_girder", "castellated_beam"):
+            d_s = float(geom.get("height_mm") or 400.0) / 1000.0
+            bf_s = float(geom.get("flange_width_mm") or geom.get("width_mm") or 160.0) / 1000.0
+            tw_s = max(0.005, float(geom.get("web_thickness_mm") or 9.0) / 1000.0)
+            tf_s = max(0.008, float(geom.get("flange_thickness_mm") or 14.0) / 1000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 6000.0) / 1000.0)
+            hw_s = max(0.04, d_s - 2.0 * tf_s)
+            bot_fl = trimesh.creation.box(extents=[bf_s, tf_s, L_s])
+            bot_fl.apply_translation([0.0, -(d_s - tf_s) * 0.5, 0.0])
+            top_fl = trimesh.creation.box(extents=[bf_s, tf_s, L_s])
+            top_fl.apply_translation([0.0, (d_s - tf_s) * 0.5, 0.0])
+            web = trimesh.creation.box(extents=[tw_s, hw_s, L_s])
+            parts.extend([bot_fl, top_fl, web])
+        elif profile == "tapered_peb":
+            d0 = float(geom.get("start_depth_mm") or 300.0) / 1000.0
+            d1 = float(geom.get("end_depth_mm") or 650.0) / 1000.0
+            bf_s = float(geom.get("flange_width_mm") or geom.get("width_mm") or 200.0) / 1000.0
+            tf_s = max(0.008, float(geom.get("flange_thickness_mm") or 10.0) / 1000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 7500.0) / 1000.0)
+            # Tapered box frustum approximating web + flanges cleanly along local Z
+            v = np.array([
+                [-bf_s * 0.5, -d0 * 0.5, -L_s * 0.5],
+                [bf_s * 0.5, -d0 * 0.5, -L_s * 0.5],
+                [bf_s * 0.5, d0 * 0.5, -L_s * 0.5],
+                [-bf_s * 0.5, d0 * 0.5, -L_s * 0.5],
+                [-bf_s * 0.5, -d1 * 0.5, L_s * 0.5],
+                [bf_s * 0.5, -d1 * 0.5, L_s * 0.5],
+                [bf_s * 0.5, d1 * 0.5, L_s * 0.5],
+                [-bf_s * 0.5, d1 * 0.5, L_s * 0.5],
+            ], dtype=float)
+            f = np.array([
+                [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+                [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5],
+                [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+            ], dtype=int)
+            parts.append(trimesh.Trimesh(vertices=v, faces=f, process=True))
+            _ = tf_s
+        elif profile in ("c_channel", "l_angle", "t_section"):
+            d_s = float(geom.get("height_mm") or 200.0) / 1000.0
+            bf_s = float(geom.get("flange_width_mm") or geom.get("leg_width_mm") or geom.get("width_mm") or 100.0) / 1000.0
+            t_s = max(0.003, float(geom.get("web_thickness_mm") or geom.get("thickness_mm") or 6.0) / 1000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 6000.0) / 1000.0)
+            if profile == "c_channel":
+                web = trimesh.creation.box(extents=[t_s, d_s, L_s])
+                web.apply_translation([-bf_s * 0.5 + t_s * 0.5, 0.0, 0.0])
+                top_f = trimesh.creation.box(extents=[bf_s, t_s, L_s])
+                top_f.apply_translation([0.0, d_s * 0.5 - t_s * 0.5, 0.0])
+                bot_f = trimesh.creation.box(extents=[bf_s, t_s, L_s])
+                bot_f.apply_translation([0.0, -d_s * 0.5 + t_s * 0.5, 0.0])
+                parts.extend([web, top_f, bot_f])
+            elif profile == "l_angle":
+                leg_v = trimesh.creation.box(extents=[t_s, d_s, L_s])
+                leg_v.apply_translation([-bf_s * 0.5 + t_s * 0.5, 0.0, 0.0])
+                leg_h = trimesh.creation.box(extents=[bf_s, t_s, L_s])
+                leg_h.apply_translation([0.0, -d_s * 0.5 + t_s * 0.5, 0.0])
+                parts.extend([leg_v, leg_h])
+            else:
+                fl_t = trimesh.creation.box(extents=[bf_s, t_s, L_s])
+                fl_t.apply_translation([0.0, d_s * 0.5 - t_s * 0.5, 0.0])
+                stem = trimesh.creation.box(extents=[t_s, max(0.02, d_s - t_s), L_s])
+                stem.apply_translation([0.0, -t_s * 0.5, 0.0])
+                parts.extend([fl_t, stem])
+        elif profile in ("shs_tube", "rhs_tube"):
+            w_s = max(0.03, float(geom.get("width_mm") or 150.0) / 1000.0)
+            h_s = max(0.03, float(geom.get("height_mm") or 150.0) / 1000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 6000.0) / 1000.0)
+            parts.append(trimesh.creation.box(extents=[w_s, h_s, L_s]))
+        elif profile in ("chs_tube", "cable_stay"):
+            rad_s = max(0.012, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 168.3) / 2000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 6000.0) / 1000.0)
+            parts.append(trimesh.creation.cylinder(radius=rad_s, segment=np.array([[0.0, 0.0, -L_s * 0.5], [0.0, 0.0, L_s * 0.5]]), sections=circ_sec))
+        elif profile in ("rcc_column", "rcc_beam", "glulam_member"):
+            w_s = max(0.08, float(geom.get("width_mm") or 300.0) / 1000.0)
+            h_s = max(0.08, float(geom.get("height_mm") or 450.0) / 1000.0)
+            L_s = max(0.2, float(geom.get("length_mm") or 3600.0) / 1000.0)
+            parts.append(trimesh.creation.box(extents=[w_s, h_s, L_s]))
+        elif profile == "mero_node":
+            r_s = max(0.04, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 180.0) / 2000.0)
+            parts.append(trimesh.creation.icosphere(subdivisions=2, radius=r_s))
+        elif profile in ("hypar_shell", "dome_shell", "tensile_membrane") and isinstance(shell_raw, list) and len(shell_raw) >= 2 and len(shell_raw[0]) >= 2:
+            rows_n, cols_n = len(shell_raw), len(shell_raw[0])
+            pos_ref = (obj.get("center") or [0.0, 0.0, 0.0])
+            ox_s, oy_s, oz_s = float(pos_ref[0]), float(pos_ref[1]), float(pos_ref[2])
+            gverts = []
+            for rr in range(rows_n):
+                for cc in range(cols_n):
+                    pt = shell_raw[rr][cc]
+                    gverts.append([float(pt[0]) - ox_s, float(pt[1]) - oy_s, float(pt[2]) - oz_s])
+            gfaces = []
+            for rr in range(rows_n - 1):
+                for cc in range(cols_n - 1):
+                    v0 = rr * cols_n + cc
+                    v1 = v0 + 1
+                    v2 = (rr + 1) * cols_n + cc
+                    v3 = v2 + 1
+                    gfaces.append([v0, v1, v3])
+                    gfaces.append([v0, v3, v2])
+            parts.append(trimesh.Trimesh(vertices=np.asarray(gverts, dtype=float), faces=np.asarray(gfaces, dtype=int), process=False))
+        elif profile == "curtain_wall":
+            l_s = max(0.3, float(geom.get("length_mm") or geom.get("width_mm") or 6000.0) / 1000.0)
+            h_s = max(0.3, float(geom.get("height_mm") or 3600.0) / 1000.0)
+            t_s = max(0.05, float(geom.get("thickness_mm") or 160.0) / 1000.0)
+            # Pane + vertical mullions + horizontal transoms
+            parts.append(trimesh.creation.box(extents=[l_s, t_s * 0.25, h_s]))
+            m_sp = max(0.6, float(geom.get("mullion_spacing_m") or 1.5))
+            t_sp = max(0.6, float(geom.get("transom_spacing_m") or 1.2))
+            n_m = max(2, min(16, int(round(l_s / m_sp)) + 1))
+            for mi in range(n_m):
+                mx = -l_s * 0.5 + (l_s * mi) / max(1, n_m - 1)
+                mull = trimesh.creation.box(extents=[0.06, t_s, h_s])
+                mull.apply_translation([mx, 0.0, 0.0])
+                parts.append(mull)
+            n_t = max(2, min(12, int(round(h_s / t_sp)) + 1))
+            for ti in range(n_t):
+                tz = -h_s * 0.5 + (h_s * ti) / max(1, n_t - 1)
+                tr = trimesh.creation.box(extents=[l_s, t_s * 0.8, 0.06])
+                tr.apply_translation([0.0, 0.0, tz])
+                parts.append(tr)
+        elif profile in ("door_assembly", "window_assembly"):
+            op_w = max(0.3, float(geom.get("opening_width_m") or (geom.get("width_mm") or 1000.0) / 1000.0))
+            op_h = max(0.3, float(geom.get("opening_height_m") or (geom.get("height_mm") or 2100.0) / 1000.0))
+            t_s = max(0.05, float(geom.get("thickness_mm") or 120.0) / 1000.0)
+            # Outer perimeter jambs + head + leaf/glazing panel
+            j_l = trimesh.creation.box(extents=[0.06, t_s, op_h])
+            j_l.apply_translation([-op_w * 0.5 + 0.03, 0.0, 0.0])
+            j_r = trimesh.creation.box(extents=[0.06, t_s, op_h])
+            j_r.apply_translation([op_w * 0.5 - 0.03, 0.0, 0.0])
+            hd = trimesh.creation.box(extents=[op_w, t_s, 0.06])
+            hd.apply_translation([0.0, 0.0, op_h * 0.5 - 0.03])
+            leaf = trimesh.creation.box(extents=[max(0.1, op_w - 0.1), 0.04, max(0.1, op_h - 0.08)])
+            parts.extend([j_l, j_r, hd, leaf])
+        elif profile == "railing_guard":
+            l_s = max(0.5, float(geom.get("length_mm") or geom.get("width_mm") or 4000.0) / 1000.0)
+            h_s = max(0.4, float(geom.get("height_mm") or 1100.0) / 1000.0)
+            t_s = max(0.03, float(geom.get("thickness_mm") or 50.0) / 1000.0)
+            rail = trimesh.creation.box(extents=[l_s, t_s * 1.4, 0.05])
+            rail.apply_translation([0.0, 0.0, h_s * 0.5 - 0.025])
+            panel = trimesh.creation.box(extents=[l_s, t_s * 0.4, h_s * 0.85])
+            panel.apply_translation([0.0, 0.0, -0.04])
+            parts.extend([rail, panel])
+        elif profile == "elevator_system":
+            w_s = max(0.6, float(geom.get("width_mm") or 2100.0) / 1000.0)
+            l_s = max(0.6, float(geom.get("length_mm") or 2100.0) / 1000.0)
+            h_s = max(2.0, float(geom.get("height_mm") or 12000.0) / 1000.0)
+            # 4 guide columns + cabin box
+            for sx in (-w_s * 0.45, w_s * 0.45):
+                for sy in (-l_s * 0.45, l_s * 0.45):
+                    g = trimesh.creation.box(extents=[0.1, 0.1, h_s])
+                    g.apply_translation([sx, sy, 0.0])
+                    parts.append(g)
+            cab = trimesh.creation.box(extents=[w_s * 0.78, l_s * 0.78, 2.5])
+            cab.apply_translation([0.0, 0.0, -h_s * 0.25])
+            parts.append(cab)
+        elif profile == "mep_duct_rect":
+            dw_s = max(0.08, float(geom.get("duct_width_mm") or geom.get("width_mm") or 500.0) / 1000.0)
+            dh_s = max(0.08, float(geom.get("duct_height_mm") or geom.get("height_mm") or 300.0) / 1000.0)
+            if isinstance(cl_raw, list) and len(cl_raw) >= 2:
+                pos_ref = obj.get("center") or [0.0, 0.0, 0.0]
+                ox_d, oy_d, oz_d = float(pos_ref[0]), float(pos_ref[1]), float(pos_ref[2])
+                for idx_pt in range(len(cl_raw) - 1):
+                    p0 = np.array([float(cl_raw[idx_pt][0]) - ox_d, float(cl_raw[idx_pt][1]) - oy_d, float(cl_raw[idx_pt][2]) - oz_d], dtype=float)
+                    p1 = np.array([float(cl_raw[idx_pt + 1][0]) - ox_d, float(cl_raw[idx_pt + 1][1]) - oy_d, float(cl_raw[idx_pt + 1][2]) - oz_d], dtype=float)
+                    dvec = p1 - p0
+                    slen = float(np.linalg.norm(dvec))
+                    if slen < 0.02:
+                        continue
+                    seg_b = trimesh.creation.box(extents=[dw_s, dh_s, slen])
+                    rot_mat = trimesh.geometry.align_vectors([0.0, 0.0, 1.0], dvec / slen)
+                    seg_b.apply_transform(rot_mat)
+                    seg_b.apply_translation((p0 + p1) * 0.5)
+                    parts.append(seg_b)
+            else:
+                parts.append(trimesh.creation.box(extents=[l_m, dw_s, dh_s]))
+        elif profile in ("mep_pipe", "mep_duct_round", "mep_cable_tray"):
+            rad_s = max(0.02, float(geom.get("nominal_dia_mm") or geom.get("outer_diameter_mm") or geom.get("width_mm") or 120.0) / 2000.0)
+            if isinstance(cl_raw, list) and len(cl_raw) >= 2:
+                pos_ref = obj.get("center") or [0.0, 0.0, 0.0]
+                ox_d, oy_d, oz_d = float(pos_ref[0]), float(pos_ref[1]), float(pos_ref[2])
+                for idx_pt in range(len(cl_raw) - 1):
+                    p0 = np.array([float(cl_raw[idx_pt][0]) - ox_d, float(cl_raw[idx_pt][1]) - oy_d, float(cl_raw[idx_pt][2]) - oz_d], dtype=float)
+                    p1 = np.array([float(cl_raw[idx_pt + 1][0]) - ox_d, float(cl_raw[idx_pt + 1][1]) - oy_d, float(cl_raw[idx_pt + 1][2]) - oz_d], dtype=float)
+                    if np.linalg.norm(p1 - p0) >= 0.02:
+                        if profile == "mep_cable_tray":
+                            tw_s = max(0.08, float(geom.get("width_mm") or 300.0) / 1000.0)
+                            th_s = max(0.04, float(geom.get("height_mm") or 75.0) / 1000.0)
+                            slen = float(np.linalg.norm(p1 - p0))
+                            seg_t = trimesh.creation.box(extents=[tw_s, th_s, slen])
+                            seg_t.apply_transform(trimesh.geometry.align_vectors([0.0, 0.0, 1.0], (p1 - p0) / slen))
+                            seg_t.apply_translation((p0 + p1) * 0.5)
+                            parts.append(seg_t)
+                        else:
+                            parts.append(trimesh.creation.cylinder(radius=rad_s, segment=np.vstack([p0, p1]), sections=max(8, min(sections, 14))))
+            else:
+                parts.append(trimesh.creation.cylinder(radius=rad_s, segment=np.array([[0.0, 0.0, -l_m * 0.5], [0.0, 0.0, l_m * 0.5]]), sections=circ_sec))
+        elif profile == "threaded_rod":
+            parts.append(
+                trimesh.creation.cylinder(
+                    radius=max(0.001, d_m * 0.5),
+                    segment=np.array([[0.0, 0.0, -l_m * 0.5], [0.0, 0.0, l_m * 0.5]]),
+                    sections=circ_sec,
+                )
+            )
+        else:
+            if strict:
+                from app.domain.routing_errors import UnsupportedCadProfileError
+                raise UnsupportedCadProfileError(
+                    "The GLB exporter could not tessellate this component profile.",
+                    details={"profile": profile, "catalog_id": identity.get("catalog_id"), "component": obj.get("name")},
+                )
+            sz = obj.get("size") or [0.05, 0.05, 0.05]
+            parts.append(trimesh.creation.box(extents=sz))
+
+        if not parts:
+            return None
+        template = parts[0] if len(parts) == 1 else trimesh.util.concatenate(parts)
+        hw_cache[key] = template
+
+    return _apply_rotation_and_center(template.copy(), obj)
+
+
+def _vectorized_cylinders_mesh(cyl_segs: list[dict], *, sections: int = 8) -> trimesh.Trimesh | None:
+    """Build a single watertight Trimesh for N batched cylinder segments in one vectorized NumPy pass."""
+    n = len(cyl_segs)
+    if n == 0:
+        return None
+    s = max(6, min(int(sections), 12))
+    starts = np.empty((n, 3), dtype=np.float64)
+    ends = np.empty((n, 3), dtype=np.float64)
+    radii = np.empty(n, dtype=np.float64)
+    valid = 0
+    for seg in cyl_segs:
+        st = seg.get("start")
+        en = seg.get("end")
+        if st is None or en is None or len(st) < 3 or len(en) < 3:
+            continue
+        starts[valid] = (float(st[0]), float(st[1]), float(st[2]))
+        ends[valid] = (float(en[0]), float(en[1]), float(en[2]))
+        radii[valid] = max(0.002, float(seg.get("radius_m") or 0.01))
+        valid += 1
+    if valid == 0:
+        return None
+    starts = starts[:valid]
+    ends = ends[:valid]
+    radii = radii[:valid]
+
+    axis = ends - starts
+    lengths = np.linalg.norm(axis, axis=1, keepdims=True)
+    degen = lengths[:, 0] < 1e-6
+    if np.any(degen):
+        ends[degen] = starts[degen] + np.array([0.0, 0.0, 0.05], dtype=np.float64)
+        axis = ends - starts
+        lengths = np.linalg.norm(axis, axis=1, keepdims=True)
+    u = axis / lengths
+
+    ref = np.where(np.abs(u[:, 2:3]) < 0.9, np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.0, 0.0]))
+    v = np.cross(u, ref)
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    w = np.cross(u, v)
+
+    theta = np.linspace(0.0, 2.0 * math.pi, s, endpoint=False)
+    cos_t = np.cos(theta)[None, :, None]
+    sin_t = np.sin(theta)[None, :, None]
+    radial = radii[:, None, None] * (v[:, None, :] * cos_t + w[:, None, :] * sin_t)
+    ring0 = starts[:, None, :] + radial
+    ring1 = ends[:, None, :] + radial
+    verts = np.concatenate([ring0, ring1, starts[:, None, :], ends[:, None, :]], axis=1).reshape(-1, 3)
+
+    base_faces_list: list[tuple[int, int, int]] = []
+    c0, c1 = 2 * s, 2 * s + 1
+    for i in range(s):
+        j = (i + 1) % s
+        base_faces_list.append((i, j, s + j))
+        base_faces_list.append((i, s + j, s + i))
+        base_faces_list.append((c0, j, i))
+        base_faces_list.append((c1, s + i, s + j))
+    base_faces = np.asarray(base_faces_list, dtype=np.int64)
+    offsets = (np.arange(valid, dtype=np.int64) * (2 * s + 2))[:, None, None]
+    faces = (base_faces[None, :, :] + offsets).reshape(-1, 3)
+    return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+
+
 def _make_batched_mesh(obj: dict, *, sections: int) -> trimesh.Trimesh | None:
     meta = obj.get("metadata") or {}
     segments = obj.get("segments") or meta.get("batched_segments")
     if not isinstance(segments, list) or not segments:
         return None
     parts: list[trimesh.Trimesh] = []
-    seg_sections = max(8, min(sections, 12))
+    cyl_segs: list[dict] = []
+    seg_sections = max(6, min(sections, 10))
     for seg in segments:
         try:
             if seg.get("kind") == "box":
                 parts.append(_make_box(seg))
             else:
-                parts.append(_make_cylinder(seg, sections=seg_sections))
+                cyl_segs.append(seg)
         except Exception:
             continue
+    if cyl_segs:
+        cyl_mesh = _vectorized_cylinders_mesh(cyl_segs, sections=seg_sections)
+        if cyl_mesh is not None:
+            parts.append(cyl_mesh)
     if not parts:
         return None
+    if len(parts) == 1:
+        return parts[0]
     try:
         return trimesh.util.concatenate(parts)
     except Exception:
@@ -300,34 +806,67 @@ def _node_bim_extras(obj: dict, tier: str, layer: str) -> dict[str, Any]:
         "nut_washer_sets",
         "cable_strands",
         "clamp_screw_count",
+        "catalog_id",
+        "variant_id",
+        "hardware_profile",
+        "assembly_id",
+        "assembly_role",
     ):
         if meta.get(k) is not None:
             extras[k] = meta[k]
+    univ = obj.get("universal")
+    if isinstance(univ, dict):
+        identity = univ.get("identity") or {}
+        geom = univ.get("geometry") or {}
+        qty = univ.get("quantities") or {}
+        bim = univ.get("bim") or {}
+        eng = univ.get("engineering") or {}
+        extras["universal"] = {
+            "catalog_id": identity.get("catalog_id"),
+            "family": identity.get("family"),
+            "variant": identity.get("variant"),
+            "revision": identity.get("revision"),
+            "profile": geom.get("profile"),
+            "dimension_source": geom.get("dimension_source"),
+            "mass_kg": qty.get("mass_kg"),
+            "volume_m3": qty.get("volume_m3"),
+            "ifc_entity": bim.get("ifc_entity"),
+            "requested_lod": bim.get("requested_lod"),
+            "achieved_lod": bim.get("achieved_lod"),
+            "standards": eng.get("standards"),
+        }
     return extras
 
 
-def generate_glb(geometry_spec: dict, *, quality: str = "final") -> bytes:
+def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = False) -> bytes:
     """Export multi-layer GLB with true extruded profiles, glTF PBR materials, nested 5-tier graph, and BIM extras."""
     sections = 12 if quality == "preview" else 28
     objects = _filter_objects(list(geometry_spec.get("objects", [])), quality)
     scene = trimesh.Scene()
     pier_meshes: list[trimesh.Trimesh] = []
     mat_cache: dict[tuple[str, tuple[int, int, int, int]], PBRMaterial] = {}
+    hw_cache: dict[tuple[Any, ...], trimesh.Trimesh] = {}
     created_tiers: set[str] = set()
     created_layer_groups: set[str] = set()
 
     for idx, obj in enumerate(objects):
         try:
-            mesh = _make_batched_mesh(obj, sections=sections)
+            mesh = _make_universal_hardware_mesh(obj, sections=sections, hw_cache=hw_cache, strict=strict)
+            if mesh is None:
+                mesh = _make_batched_mesh(obj, sections=sections)
             if mesh is None:
                 kind = obj.get("kind", "box")
                 if kind == "extrusion":
                     mesh = _make_extrusion(obj)
                 elif kind == "box":
                     mesh = _make_box(obj)
-                else:
+                elif kind == "cylinder" or not strict:
                     mesh = _make_cylinder(obj, sections=sections)
+                else:
+                    raise ValueError(f"Unsupported geometry kind: {kind}")
         except Exception:
+            if strict or "_native_mesh" in obj:
+                raise
             continue
         mesh.apply_transform(_Z_UP_TO_Y_UP)
         color = _resolve_color(obj, quality)
@@ -379,6 +918,8 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final") -> bytes:
             )
 
     if len(scene.geometry) == 0:
+        if strict:
+            raise ValueError("GLB export produced no geometry")
         fallback = trimesh.creation.box(extents=[1, 1, 1])
         fallback.apply_transform(_Z_UP_TO_Y_UP)
         scene.add_geometry(fallback)

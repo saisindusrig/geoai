@@ -5,6 +5,16 @@ import type { EditableModelComponent, EditableModelDocument } from "@/lib/types"
 import type { XrayMode } from "@/stores/projectStore";
 import { useProjectStore } from "@/stores/projectStore";
 import { componentObject, releaseComponentObject, utilizationHeatmapHex } from "@/lib/sandbox-geometry";
+import { nativeKey } from "@/lib/native-catalog";
+import { hardwareGeometrySignature } from "@/lib/hardware-geometry";
+import { detailingGeometrySignature } from "@/lib/detailing-geometry";
+import { geotechGeometrySignature } from "@/lib/geotech-geometry";
+import { structuralGeometrySignature } from "@/lib/structural-geometry";
+import { archGeometrySignature } from "@/lib/arch-geometry";
+import { mepGeometrySignature } from "@/lib/mep-geometry";
+import { transportGeometrySignature } from "@/lib/transport-geometry";
+import { specialInfraGeometrySignature } from "@/lib/special-infra-geometry";
+import { tempWorksGeometrySignature } from "@/lib/temp-works-geometry";
 import { clipGeometry, clipPlanes, type AnalysisClip } from "./editor-clipping";
 import {
   componentRole,
@@ -21,6 +31,7 @@ const INTERNAL_LAYERS = new Set([
   "bolts_fasteners",
   "shear_studs",
   "base_plates",
+  "expansion_joints",
 ]);
 const STEEL_LAYERS = new Set(["steel", "trusses", "bracing", "cables", "bearings", "girders", "diaphragms", "railings", "lighting"]);
 const CONCRETE_LAYERS = new Set([
@@ -28,19 +39,28 @@ const CONCRETE_LAYERS = new Set([
   "deck", "slabs", "slab", "cantilevers", "stairs", "ramps", "pile_caps", "footings",
   "raft", "plinth_beams", "abutments", "wingwalls", "concrete", "foundation", "foundations", "blinding", "grout_pad", "manhole",
 ]);
-const ENVELOPE_LAYERS = new Set(["cladding", "glazing", "facade", "roofing", "barriers", "barrier", "asphalt", "road", "markings", "shoulder", "railings"]);
+const ENVELOPE_LAYERS = new Set(["cladding", "glazing", "facade", "roofing", "shells", "thin_shell", "tensile_roof", "wall", "partition", "door", "window", "barriers", "barrier", "asphalt", "road", "markings", "shoulder", "railings"]);
 
 export function resolveComponentDisplayAlpha(
   component: EditableModelComponent,
   ghost: boolean,
   xrayMode: XrayMode = "off",
   displayOpacity: Record<string, number> = {},
+  groundOpacity = 1.0,
 ): number {
   if (ghost) return 0.25;
   if (typeof displayOpacity[component.id] === "number") {
     return Math.max(0.1, Math.min(1, displayOpacity[component.id]));
   }
   const cat = component.category.toLowerCase();
+  const isEarthworkLayer =
+    component.material_family === "earthwork" ||
+    cat === "grading" ||
+    cat === "excavation" ||
+    cat === "backfill";
+  if (groundOpacity < 0.99 && isEarthworkLayer) {
+    return Math.max(0.08, Math.min(1.0, groundOpacity));
+  }
   if (xrayMode === "concrete") {
     if (INTERNAL_LAYERS.has(cat) || STEEL_LAYERS.has(cat) || Boolean(component.metadata?.steel_profile)) return 1.0;
     if (CONCRETE_LAYERS.has(cat) || component.material_family === "concrete") return 0.22;
@@ -92,6 +112,43 @@ function createComponentShaderAppearance(
 }
 
 function componentInstanceSignature(component: EditableModelComponent): string | null {
+  if (component.universal) return nativeKey(component, "detailed") + "|" + component.material_family;
+  const twSig = tempWorksGeometrySignature(component, "detailed");
+  if (twSig) {
+    return `${twSig}|${component.material_family || "steel"}`;
+  }
+  const siSig = specialInfraGeometrySignature(component, "detailed");
+  if (siSig) {
+    return `${siSig}|${component.material_family || "concrete"}`;
+  }
+  const trSig = transportGeometrySignature(component, "detailed");
+  if (trSig) {
+    return `${trSig}|${component.material_family || "concrete"}`;
+  }
+  const mepSig = mepGeometrySignature(component, "detailed");
+  if (mepSig) {
+    return `${mepSig}|${component.material_family || "steel"}`;
+  }
+  const archSig = archGeometrySignature(component, "detailed");
+  if (archSig) {
+    return `${archSig}|${component.material_family || "glazing"}`;
+  }
+  const strSig = structuralGeometrySignature(component, "detailed");
+  if (strSig) {
+    return `${strSig}|${component.material_family || "steel"}`;
+  }
+  const geoSig = geotechGeometrySignature(component, "detailed");
+  if (geoSig) {
+    return `${geoSig}|${component.material_family || "concrete"}`;
+  }
+  const detSig = detailingGeometrySignature(component, "detailed");
+  if (detSig) {
+    return `${detSig}|${component.material_family || "rebar"}`;
+  }
+  const hwSig = hardwareGeometrySignature(component, "detailed");
+  if (hwSig) {
+    return `${hwSig}|${component.material_family || "steel"}`;
+  }
   if (
     Array.isArray(component.metadata?.batched_segments) ||
     Array.isArray(component.metadata?.segments)
@@ -294,7 +351,7 @@ export function buildSandboxMapPrimitives(
         : 0.12
       : storeState.heatmapMode && !hmEntry && (ENVELOPE_LAYERS.has(catLower) || component.structural_tier === "outer_envelope_finishes")
         ? 0.18
-        : resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity);
+        : resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity, storeState.groundOpacity);
     const alpha = isActive4dFront && !clashFocus ? Math.min(rawAlpha, 0.92) : rawAlpha;
     const activeBase = isActive4dFront && !clashFocus
       ? Cesium.Color.lerp(base, Cesium.Color.fromCssColorString("#f59e0b"), 0.28, new Cesium.Color())
@@ -304,7 +361,8 @@ export function buildSandboxMapPrimitives(
     const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB
       ? componentInstanceSignature(component)
       : null;
-    if (sig && (signatureCounts.get(sig) ?? 0) >= 4) {
+    const minInstanceCount = component.universal ? 2 : 4;
+    if (sig && (signatureCounts.get(sig) ?? 0) >= minInstanceCount) {
       const local = heading.clone().multiply(mesh.matrixWorld);
       const localCesiumMat = toCesiumMatrix4(Cesium, local);
       const modelMatrix = Cesium.Matrix4.multiply(enu, localCesiumMat, new Cesium.Matrix4());
@@ -323,7 +381,7 @@ export function buildSandboxMapPrimitives(
         return [v.x, v.y, v.z];
       });
       const center = Cesium.Matrix4.getTranslation(modelMatrix, new Cesium.Cartesian3());
-      const radius = Math.max(0.5, Math.hypot(localExtents[3] - localExtents[0], localExtents[4] - localExtents[1], localExtents[5] - localExtents[2]) * 0.5);
+      const radius = Math.max(component.universal ? 0.12 : 0.5, Math.hypot(localExtents[3] - localExtents[0], localExtents[4] - localExtents[1], localExtents[5] - localExtents[2]) * 0.5);
       const sphere = new Cesium.BoundingSphere(center, radius);
       spheres.push(sphere);
 
@@ -365,7 +423,7 @@ export function buildSandboxMapPrimitives(
       const clipped = clipGeometry(original,mesh.matrixWorld,planes);
       fullyClipped = clipped.getAttribute("position").count === 0;
       if (fullyClipped) clipped.dispose();
-      else { mesh.geometry = clipped; original.dispose(); mesh.matrixWorld.identity(); }
+      else { mesh.geometry = clipped; if (!original.userData?.sharedHardware) original.dispose(); mesh.matrixWorld.identity(); }
     }
     const local = heading.clone().multiply(mesh.matrixWorld);
     const normalsMatrix = new THREE.Matrix3().getNormalMatrix(local);
