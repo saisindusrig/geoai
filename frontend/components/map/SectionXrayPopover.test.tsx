@@ -1,7 +1,14 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SectionXrayPopover from "./SectionXrayPopover";
-import { resolveComponentDisplayAlpha } from "@/lib/sandbox-cesium";
+import {
+  DCR_HEATMAP_AMBER,
+  DCR_HEATMAP_CRIMSON,
+  DCR_HEATMAP_EMERALD,
+  dcrHeatmapHex,
+  resolveComponentDcr,
+  resolveComponentDisplayAlpha,
+} from "@/lib/sandbox-cesium";
 import type { EditableModelComponent } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
 
@@ -70,5 +77,48 @@ describe("SectionXrayPopover & alpha rules", () => {
     expect(resolveComponentDisplayAlpha(rebar, false, "concrete")).toBe(1.0);
     expect(resolveComponentDisplayAlpha(facade, false, "envelope")).toBeCloseTo(0.15);
     expect(resolveComponentDisplayAlpha(pier, false, "envelope")).toBe(1.0);
+  });
+
+  it("toggles display-only Structural Utilization Heatmap without mutating editor dirty state and maps FEA DCR thresholds", () => {
+    render(<SectionXrayPopover boundsX={[-30, 30]} boundsZ={[-5, 25]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Section & X-Ray" }));
+
+    expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(false);
+    const toggleBtn = screen.getByRole("button", { name: /FEA DCR Heatmap/i });
+    fireEvent.click(toggleBtn);
+    expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(true);
+    expect(screen.getByLabelText("FEA DCR color legend")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset Section & X-Ray" }));
+    expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(false);
+
+    // DCR color bands: 0.0-0.70 emerald, 0.70-0.95 amber, > 0.95 crimson
+    expect(dcrHeatmapHex(0.0)).toBe(DCR_HEATMAP_EMERALD);
+    expect(dcrHeatmapHex(0.70)).toBe(DCR_HEATMAP_EMERALD);
+    expect(dcrHeatmapHex(0.71)).toBe(DCR_HEATMAP_AMBER);
+    expect(dcrHeatmapHex(0.95)).toBe(DCR_HEATMAP_AMBER);
+    expect(dcrHeatmapHex(0.96)).toBe(DCR_HEATMAP_CRIMSON);
+
+    // Telemetry resolution from metadata.dcr, metadata.governing_dcr, and BIM CodeUtilizationRatio
+    const compWithMeta: EditableModelComponent = {
+      ...baseComp("columns", "steel"),
+      metadata: { dcr: 0.62 },
+    };
+    const compWithGov: EditableModelComponent = {
+      ...baseComp("beams", "steel"),
+      metadata: { governing_dcr: 0.88 },
+    };
+    const compWithBim: EditableModelComponent = {
+      ...baseComp("braces", "steel"),
+      universal: {
+        catalog_id: "str_steel_hollow_section",
+        variant_id: "SHS-150X150X6",
+        bim: { properties: { CodeUtilizationRatio: 1.08 } },
+      } as unknown as EditableModelComponent["universal"],
+    };
+    expect(resolveComponentDcr(compWithMeta)).toBe(0.62);
+    expect(resolveComponentDcr(compWithGov)).toBe(0.88);
+    expect(resolveComponentDcr(compWithBim)).toBe(1.08);
+    expect(resolveComponentDcr(baseComp("glazing", "glass"))).toBeNull();
   });
 });

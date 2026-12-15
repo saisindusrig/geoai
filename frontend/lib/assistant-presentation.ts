@@ -10,9 +10,21 @@ export function availabilityReason(status: AssistantAvailability | null) {
 }
 export function activityLabel(busy: boolean, events: AssistantEvent[]) {
   if (!busy) return null;
-  const last = [...events].reverse().find(e => ["delta","thinking","tool_start","plan","progress"].includes(e.type));
-  if (last?.type === "tool_start") return "Checking your project";
+  const last = [...events].reverse().find(e => ["delta","thinking","tool_start","step_plan","plan","progress"].includes(e.type));
+  if (last?.type === "step_plan" && Array.isArray(last.steps)) {
+    const active = last.steps.find((s): s is Exclude<typeof s, string> => typeof s !== "string" && s.status === "in_progress");
+    if (active?.title) return active.title.slice(0, 44);
+  }
+  if (last?.type === "tool_start") {
+    if (last.name === "build_master_structure") return "Building 0→100% BIM layers";
+    if (last.name === "propose_engineering_plan") return "Drafting Engineering Plan";
+    if (last.name === "simulate_universal_blueprint") return "Running 3D FEA & auto-sizing";
+    if (last.name === "synthesize_universal_structure") return "Preparing verified 3D synthesis";
+    return "Checking your project";
+  }
   if (last?.type === "plan") return "Preparing an action";
+  if (last?.type === "thinking") return "Deep step-by-step reasoning";
+  if (last?.type === "progress" && /\[\d+%\]/.test(last.text || "")) return last.text!.slice(0, 42);
   if (last?.type === "progress" && /context|project|saved/i.test(last.text || "")) return "Checking your project";
   return "Thinking";
 }
@@ -29,13 +41,21 @@ export const toolLabels: Record<string,string> = {
   analyze_site_context:"Analyzed site crossings & terrain",
   plan_earthworks_grading:"Planned earthworks grading",
   prepare_design_brief:"Prepared preliminary engineering brief",
+  propose_engineering_plan:"Prepared Engineering Plan Artifact",
+  simulate_universal_blueprint:"Simulated & auto-sized 3D Universal Blueprint",
+  synthesize_universal_structure:"Prepared verified 3D synthesis proposal",
   generate_3d_model:"Generated 3D model",
   edit_3d_model:"Edited 3D model",
   patch_selected_zone:"Surgically edited selected zone",
   add_local_civil_feature:"Added local civil feature",
   verify_and_repair_3d_model:"Verified & auto-repaired 3D model",
   generate_site_tradeoffs:"Synthesized 3 site trade-off options",
+  build_master_structure:"Built full 0→100% structure across BIM layers",
   inspect_3d_model:"Inspected 3D model",
+  audit_reinforcement:"Audited reinforcement & BBS release gate",
+  search_universal_library:"Searched Universal Component Library",
+  insert_universal_component:"Inserted Universal Library component(s)",
+  explode_rebar_cage:"Exploded rebar cage into Universal bars",
   run_structural_check:"Ran preliminary structural check",
   compare_scenarios:"Compared design scenarios & BOQ",
   explore_architecture_options:"Explored site-aware massing options",

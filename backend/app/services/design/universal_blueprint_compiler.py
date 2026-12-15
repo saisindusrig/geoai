@@ -930,9 +930,11 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
         "layer_group": "rebar_cages",
         "structural_tier": "internal_structural_detail",
         "material_family": "rebar",
-        "material": {"name": "Fe500D Ribbed Rebar", "family": "rebar"},
+        "material": {"name": "Fe500D Ribbed Rebar", "family": "rebar", "color": "#a85432"},
         "visible": True,
+        "locked": False,
         "quantity_included": False,
+        "quantity": {"included": False},
         "parent_id": prim.get("parent_id"),
         "transform": {
             "position": list(prim["center"]),
@@ -1009,3 +1011,57 @@ def compiled_blueprint_to_document(
             "verification_summary": (verification or {}).get("summary"),
         },
     }
+
+
+def default_universal_blueprint() -> UniversalStructureBlueprint:
+    """Compact, mathematically verified 3D portal pavilion blueprint for default router smoke checks."""
+    return UniversalStructureBlueprint.model_validate(
+        {
+            "title": "Parametric Steel Portal Pavilion",
+            "concept_summary": "Default 6m x 6m braced steel portal pavilion compiled from Universal Component Library members.",
+            "structural_system": "braced_frame",
+            "design_code": "IS 456 / IS 800",
+            "soil_bearing_kpa": 200.0,
+            "wind_speed_ms": 39.0,
+            "live_load_kpa": 1.5,
+            "nodes": [
+                {"id": "b1", "xyz_m": [-3.0, -3.0, 0.0], "restraint": "fixed"},
+                {"id": "b2", "xyz_m": [3.0, -3.0, 0.0], "restraint": "fixed"},
+                {"id": "b3", "xyz_m": [3.0, 3.0, 0.0], "restraint": "fixed"},
+                {"id": "b4", "xyz_m": [-3.0, 3.0, 0.0], "restraint": "fixed"},
+                {"id": "t1", "xyz_m": [-3.0, -3.0, 3.8], "restraint": "none"},
+                {"id": "t2", "xyz_m": [3.0, -3.0, 3.8], "restraint": "none"},
+                {"id": "t3", "xyz_m": [3.0, 3.0, 3.8], "restraint": "none"},
+                {"id": "t4", "xyz_m": [-3.0, 3.0, 3.8], "restraint": "none"},
+            ],
+            "members": [
+                {"id": "c1", "node_i": "b1", "node_j": "t1", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
+                {"id": "c2", "node_i": "b2", "node_j": "t2", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
+                {"id": "c3", "node_i": "b3", "node_j": "t3", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
+                {"id": "c4", "node_i": "b4", "node_j": "t4", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
+                {"id": "bm1", "node_i": "t1", "node_j": "t2", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
+                {"id": "bm2", "node_i": "t2", "node_j": "t3", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
+                {"id": "bm3", "node_i": "t3", "node_j": "t4", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
+                {"id": "bm4", "node_i": "t4", "node_j": "t1", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
+                {"id": "br1", "node_i": "b1", "node_j": "t2", "role": "brace", "catalog_id": "str_steel_bracing", "variant_id": "CHS-114X4.5", "end_release": "pinned_both"},
+                {"id": "br2", "node_i": "b4", "node_j": "t3", "role": "brace", "catalog_id": "str_steel_bracing", "variant_id": "CHS-114X4.5", "end_release": "pinned_both"},
+            ],
+            "surfaces": [
+                {
+                    "id": "roof_shell",
+                    "boundary_node_ids": ["t1", "t2", "t3", "t4"],
+                    "role": "roof_shell",
+                    "catalog_id": "arch_cladding_louvers",
+                    "thickness_m": 0.12,
+                    "dead_load_kpa": 0.8,
+                    "live_load_kpa": 1.5,
+                }
+            ],
+            "subsystems": {
+                "auto_foundations": True,
+                "auto_grade_tie_beams": True,
+                "auto_connections": True,
+                "auto_rebar_cages": True,
+            },
+        }
+    )

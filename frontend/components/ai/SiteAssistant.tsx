@@ -1,16 +1,23 @@
 "use client";
 
+import { GenerationIssueCard } from "@/components/workspace/GenerationFeedback";
+
 import BrandLogo from "@/components/brand/BrandLogo";
 import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, BrainCircuit, ChevronDown, Eye, FileText, Image as ImageIcon, Maximize2, Menu, MessageSquare, Minimize2, Paperclip, Sparkles, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BrainCircuit, ChevronDown, Eye, FileText, Image as ImageIcon, Maximize2, MessageSquare, Minimize2, Paperclip, Plus, Sparkles, Square, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { AssistantRequestError, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type ToolResult } from "@/lib/site-assistant";
+import { AssistantRequestError, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { useProjectStore } from "@/stores/projectStore";
 
 import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/lib/workspace-assistant";
+import ArchitecturalSiteCard from "./ArchitecturalSiteCard";
 import AssistantMarkdown from "./AssistantMarkdown";
+import DesktopProjectAgent from "./DesktopProjectAgent";
+import { ProposalReview, SavedCadInspection } from "./SavedCadInspection";
+import { AntigravityStepChecklist, EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
@@ -49,6 +56,7 @@ const emptyContext: AssistantContext = { project_id: null, revision_id: null, se
 export default function SiteAssistant() {
   const path = usePathname(); const router = useRouter();
   const projectId = Number(path?.match(/^\/projects\/(\d+)/)?.[1]) || null;
+  const desktopProject = process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true" ? projectId : null;
   const [editorContext, setEditorContext] = useState<AssistantContext>(emptyContext);
   const context = editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
   const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_NEBIUS_MODEL);
@@ -68,7 +76,9 @@ export default function SiteAssistant() {
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const toolsButtonRef = useRef<HTMLButtonElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const modelButtonRef = useRef<HTMLButtonElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [attachedFile, setAttachedFile] = useState<{ name: string; mime: string; content: string } | null>(null);
@@ -129,14 +139,23 @@ export default function SiteAssistant() {
     }
     setWorkspaceProgress(null);
   };
+  const simMode = useProjectStore((s) => s.simMode);
+  const constructionPhaseIndex = useProjectStore((s) => s.constructionPhaseIndex);
+  const startProgressiveLayerBuild = useProjectStore((s) => s.startProgressiveLayerBuild);
+  const clearProgressiveBuild = useProjectStore((s) => s.clearProgressiveBuild);
+  const setSimMode = useProjectStore((s) => s.setSimMode);
+  const setConstructionPhaseIndex = useProjectStore((s) => s.setConstructionPhaseIndex);
+  const setIsPlaying4D = useProjectStore((s) => s.setIsPlaying4D);
   const [stopped, setStopped] = useState(false);
   const [retryAvailable, setRetryAvailable] = useState(false);
   const [outgoing, setOutgoing] = useState<string | null>(null);
   const [width, setWidth] = useState(360);
-  const [newMessages, setNewMessages] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
   const [previewPending, setPreviewPending] = useState(false);
-  const historyRef = useRef<HTMLDivElement>(null), follow = useRef(true);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const scrollPosition = useRef(0);
   const resizeStart = useRef<{x:number;width:number}|null>(null);
   const awaitingInspector = useRef<{tab:string;label:string}|null>(null);
   const opening = useRef<{href:string;label:string;projectId?:number}|null>(null);
@@ -146,36 +165,45 @@ export default function SiteAssistant() {
       opening.current = null;
     }
   }, [path, editorContext.project_id]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const pane = historyRef.current;
+    const transcript = transcriptRef.current;
+    if (!open || !pane || !transcript) return;
+    const sync = () => {
+      if (follow.current) pane.scrollTop = pane.scrollHeight;
+      setShowScrollBottom(pane.scrollHeight - pane.scrollTop - pane.clientHeight > 64);
+    };
+    pane.scrollTop = follow.current ? pane.scrollHeight : scrollPosition.current;
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(pane);
+    observer.observe(transcript);
+    return () => observer.disconnect();
+  }, [open, dockSlot, projectId]);
+
+  const jumpToLatest = () => {
     const pane = historyRef.current;
     if (!pane) return;
-    if (follow.current) pane.scrollTop = pane.scrollHeight;
-    else setNewMessages(true);
-  }, [tasks, events, outgoing,workspaceOutcomes]);
-  const newest = () => { follow.current = true; setNewMessages(false); const pane = historyRef.current; if (pane) pane.scrollTop = pane.scrollHeight; };
+    follow.current = true;
+    pane.scrollTop = pane.scrollHeight;
+    scrollPosition.current = pane.scrollTop;
+    setShowScrollBottom(false);
+    pane.focus({ preventScroll: true });
+  };
 
   const controller = useRef<AbortController | null>(null), sending = useRef(false);
   const frozen = useRef<object | null>(null), activeScope = useRef(projectId);
   const pendingNavigation = useRef<ToolResult | null>(null);
   useEffect(() => {
     activeScope.current = projectId;
+    follow.current = true;
+    scrollPosition.current = 0;
     setTasks([]);
     setEvents([]);
     setOutgoing(null);
     setError(null);
   }, [projectId]);
-  useEffect(() => {
-    const closeTools = (event: MouseEvent) => {
-      if (toolsMenuRef.current && !toolsMenuRef.current.contains(event.target as Node)) {
-        setToolsMenuOpen(false);
-      }
-      if (modelMenuRef.current && !modelMenuRef.current.contains(event.target as Node)) {
-        setModelMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", closeTools);
-    return () => window.removeEventListener("mousedown", closeTools);
-  }, []);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -210,6 +238,10 @@ export default function SiteAssistant() {
     const showInspector = () => { if (window.matchMedia("(max-width: 1599px)").matches) setOpen(false); };
     const action = (e: Event) => { const message = (e as CustomEvent<string>).detail; setActionStatus(message); setPreviewPending(message.startsWith("Visual preview shown")); };
     window.addEventListener("geoai:assistant-context", update);
+    if (process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true") {
+      const latest = getLatestAssistantContext();
+      if (latest) setEditorContext(latest);
+    }
     window.addEventListener("geoai:open-site-assistant", show);
     window.addEventListener("geoai:open-copilot", show);
     window.addEventListener("geoai:show-inspector-panel", showInspector);
@@ -229,7 +261,7 @@ export default function SiteAssistant() {
     return () => window.removeEventListener("mousedown", closeTools);
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || desktopProject) return;
     let active = true;
     setHistoryLoading(true);
     const historyUrl = projectId ? `/api/assistant/history?project_id=${projectId}` : "/api/assistant/history";
@@ -238,8 +270,8 @@ export default function SiteAssistant() {
       .catch(e => { if (active) { setStatus(null); setTasks([]); setError(e instanceof Error ? e.message : "Assistant history unavailable."); } })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [open, projectId]);
-  useEffect(()=>{if(!open)return;let active=true;void api.get<{outcomes:(WorkspaceOutcome&{taskId:string})[]}>('/api/assistant/workspace/history').then(data=>{if(active)setWorkspaceOutcomes(old=>({...Object.fromEntries((data.outcomes||[]).map(o=>[`${o.taskId}:${o.actionId}`,o])),...old}));}).catch(()=>{});return()=>{active=false;};},[open]);
+  }, [open, projectId, desktopProject]);
+  useEffect(()=>{if(!open||desktopProject)return;let active=true;void api.get<{outcomes:(WorkspaceOutcome&{taskId:string})[]}>('/api/assistant/workspace/history').then(data=>{if(active)setWorkspaceOutcomes(old=>({...Object.fromEntries((data.outcomes||[]).map(o=>[`${o.taskId}:${o.actionId}`,o])),...old}));}).catch(()=>{});return()=>{active=false;};},[open,desktopProject]);
   const refreshAvailability = async () => {
     try { setStatus(await api.get<AssistantAvailability>("/api/assistant/status")); }
     catch (e) { setStatus({ enabled: false, state: "DISABLED", message: e instanceof Error ? e.message : "Availability could not be checked. Retry manually." }); }
@@ -277,7 +309,7 @@ export default function SiteAssistant() {
     };
     reader.readAsText(file);
   };
-  const request = async (retry = false) => {
+  const request = async (retry = false, overrideMessage?: string) => {
     if (sending.current || workspaceProgress || !canSendAssistant(status)) return;
     setCurrentPrimitive(null);
     const scope = projectId;
@@ -285,7 +317,7 @@ export default function SiteAssistant() {
     if (!retry && includeView && path?.endsWith("/workspace")) {
       window.dispatchEvent(new CustomEvent("geoai:capture-viewport", { detail: { onCapture: (url: string) => { capturedView = url; } } }));
     }
-    const messageText = input.trim() || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
+    const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
@@ -312,8 +344,15 @@ export default function SiteAssistant() {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "auto_verify_report" && tr.result.repairJobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
               }
-              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "model_updated" && tr.result.projectId) {
+              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized") && tr.result.projectId) {
                 window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: tr.result }));
+              }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "master_build_0_to_100" && tr.result.projectId) {
+                window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { projectId: tr.result.projectId, scenarioId: tr.result.scenarioId } }));
+                window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: tr.result }));
+                if (tr.result.progressiveReveal !== false) {
+                  useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.structureLabel);
+                }
               }
             }
             void runWorkspace(task.events.filter(e=>e.type==="tool_result"&&e.ok&&e.result?.kind==="workspace_action").map(e=>e.result as WorkspaceCommand),task.id);
@@ -365,6 +404,7 @@ export default function SiteAssistant() {
   };
   const tool = (event: AssistantEvent, key: number | string) => {
     const result = event.result, identity = `${key}:${result?.projectId}:${result?.revisionId}:${result?.componentId}`;
+    if (result?.kind === "review_proposal") return <ProposalReview key={result.proposalId} result={result} context={context} busy={busy}/>;
     const dismissed = cancelled.includes(identity);
     const receipt=result?.kind==='workspace_action'?result as WorkspaceCommand:null;
     const receiptOutcome=receipt?workspaceOutcomes[`${String(key).split(':')[0]}:${receipt.actionId}`]:undefined;
@@ -431,9 +471,19 @@ export default function SiteAssistant() {
           )}
         </div>
       )}
+      {event.ok && (result?.kind === "architectural_site_analysis" || (event.name === "analyze_site_context" && result?.architecturalAnalysis)) && (
+        <ArchitecturalSiteCard
+          result={result.kind === "architectural_site_analysis" ? result : { ...result, ...result.architecturalAnalysis }}
+          busy={busy}
+          onSelectPrompt={(promptText) => {
+            setInput(promptText);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
       {event.ok && result?.kind === "tradeoff_studio" && Array.isArray(result.options) && (
         <div className="assistant-tradeoff-studio" aria-label="Multi-Option Site Trade-Off Studio">
-          {result.options.map((opt) => (
+          {(result.options as TradeoffOption[]).map((opt) => (
             <div key={opt.id} className={`assistant-tradeoff-card${opt.recommended ? " is-recommended" : ""}`}>
               <div className="assistant-tradeoff-head">
                 <strong>{opt.title}</strong>
@@ -465,9 +515,111 @@ export default function SiteAssistant() {
           ))}
         </div>
       )}
+      {event.ok && result?.kind === "engineering_plan" && (
+        <EngineeringPlanCard
+          plan={result as unknown as EngineeringPlanArtifact}
+          busy={busy}
+          onApprove={(approvePrompt) => {
+            if (!busy && !sending.current && canSendAssistant(status)) {
+              void request(false, approvePrompt);
+            } else {
+              setInput(approvePrompt);
+              inputRef.current?.focus();
+            }
+          }}
+        />
+      )}
+      {event.ok && result?.kind === "universal_blueprint_simulation" && (
+        <VerificationSummaryCard report={result as unknown as UniversalVerificationReport} />
+      )}
+      {event.ok && result?.kind === "universal_structure_synthesized" && (
+        <div className="assistant-metric-strip">
+          {result.title && <span className="assistant-metric-pill">{result.title}</span>}
+          {result.revisionId && <span className="assistant-metric-pill">Revision {result.revisionId}</span>}
+          <span className="assistant-metric-pill">Verified 3D synthesized</span>
+        </div>
+      )}
+      {event.ok && result?.kind === "master_build_0_to_100" && Array.isArray(result.buildStages) && (
+        <div className="mt-2 space-y-2 rounded-xl border border-primary/25 bg-primary/[0.03] p-2.5 text-xs" aria-label="0 to 100 percent progressive BIM build">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="min-w-0">
+              <div className="font-semibold text-foreground truncate">{result.structureLabel || "Master Structure"}</div>
+              <div className="text-[10px] text-muted-foreground">{result.masterStructureId} · {result.categoryTitle} · {result.componentCount} components</div>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                className="rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary/20"
+                onClick={() => startProgressiveLayerBuild(result.buildStages, result.structureLabel)}
+              >
+                Replay 0→100%
+              </button>
+              <button
+                type="button"
+                className="rounded-md border border-border bg-white px-2 py-1 text-[10px] font-medium text-foreground hover:bg-muted"
+                onClick={() => clearProgressiveBuild()}
+              >
+                Full 100%
+              </button>
+            </div>
+          </div>
+          <ol className="space-y-1">
+            {result.buildStages.map((stage) => {
+              const isSelected = simMode === "4d" && constructionPhaseIndex === stage.stage_index;
+              const isDone = simMode !== "4d" || constructionPhaseIndex >= stage.stage_index;
+              return (
+                <li key={stage.stage_index}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimMode("4d");
+                      setIsPlaying4D(false);
+                      setConstructionPhaseIndex(stage.stage_index);
+                    }}
+                    className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition ${isSelected ? "border-primary bg-primary/10" : isDone ? "border-border bg-white/90 hover:border-primary/40" : "border-border/60 bg-muted/40 opacity-75 hover:opacity-100"}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-block rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">{stage.progress_pct}%</span>
+                        <span className="truncate font-semibold text-foreground">{stage.title}</span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground">{stage.engineering_focus}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="font-mono text-[10px] font-semibold text-foreground">{stage.lod_range}</div>
+                      <div className="text-[10px] text-muted-foreground">{stage.component_count} parts</div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          {result.boqSummary && (
+            <div className="assistant-metric-strip">
+              <span className="assistant-metric-pill">{result.jurisdiction || "IN"} Codes</span>
+              <span className="assistant-metric-pill">{result.boqSummary.totalVolumeM3 ?? 0} m³</span>
+              <span className="assistant-metric-pill">{result.boqSummary.totalMassTons ?? 0} t</span>
+              <span className="assistant-metric-pill">{result.boqSummary.currency} {Math.round(result.boqSummary.estimatedCostLocal ?? 0).toLocaleString()}</span>
+            </div>
+          )}
+          {Array.isArray(result.engineeringReview?.missingInputs) && result.engineeringReview!.missingInputs.length > 0 && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-900">
+              <strong>Provisional brief inputs needed:</strong> {result.engineeringReview!.missingInputs.map((m) => m.field).join(", ")}
+            </div>
+          )}
+        </div>
+      )}
       {result?.kind === "design_generation" && result.projectId && path !== `/projects/${result.projectId}/workspace` && <button className="assistant-secondary" onClick={() => router.push(`/projects/${result.projectId}/workspace`)}>Open 3D workspace</button>}
       {primitive&&<p className="text-xs text-muted-foreground">{activePreview?'Apply is available only in the current editor review after rendering.':'History is evidence of an earlier proposal; it cannot apply or save geometry.'}</p>}
-      {event.error && <p>{event.error}</p>}
+      {event.routing_error ? (
+        <GenerationIssueCard
+          issue={event.routing_error}
+          onSelect={(id) => {
+            setInput(`Generate structure ${id}`);
+            inputRef.current?.focus();
+          }}
+        />
+      ) : event.error && <p>{event.error}</p>}
       {event.ok && result?.kind === "navigation" && <button className="assistant-secondary" onClick={() => void navigate(result)}>Open {result.destination}</button>}
       {event.ok && result?.kind === "position_preview" && !dismissed && <>
         <p>Review the visual preview first. Apply and Save remain separate actions in the editor.</p>
@@ -486,11 +638,30 @@ export default function SiteAssistant() {
     const rawText = items.filter(e => e.type === "delta").map(e => e.text || "").join("") || reply;
     const text = rawText.replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "").trim();
     const thinkingText = items.filter(e => e.type === "thinking").map(e => e.text || "").join("").trim();
-    const planSteps = items.filter(e => e.type === "plan").flatMap(e => e.steps || []);
+    const progressSteps = items.filter(e => e.type === "progress" && /\[\d+%\]/.test(e.text || "")).map(e => e.text || "");
+    const planSteps = [
+      ...items
+        .filter(e => e.type === "plan")
+        .flatMap(e => (e.steps || []).map(s => (typeof s === "string" ? s : s.title))),
+      ...progressSteps,
+    ];
+    const latestStepPlan = [...items].reverse().find(e => e.type === "step_plan" && Array.isArray(e.steps) && e.steps.length > 0);
+    const structuredStepPlan: StepPlanItem[] = latestStepPlan?.steps
+      ? latestStepPlan.steps.filter((s): s is StepPlanItem => typeof s !== "string" && typeof s.title === "string")
+      : [];
     const isActivelyThinking = scope === "active" && busy && !text && (thinkingText.length > 0 || planSteps.length > 0);
     return <>
+      {structuredStepPlan.length > 0 && (
+        <AntigravityStepChecklist
+          steps={structuredStepPlan}
+          round={latestStepPlan?.round}
+          maxRounds={latestStepPlan?.maxRounds}
+          active={scope === "active" && busy}
+        />
+      )}
+      {text && <AssistantMarkdown text={text} />}
       {(thinkingText || planSteps.length > 0) && (
-        <details className="assistant-thinking" open={isActivelyThinking || undefined}>
+        <details className="assistant-thinking" open={isActivelyThinking || (scope === "active" && reasoningMode === "deep" && thinkingText.length > 0) || undefined}>
           <summary>
             <BrainCircuit size={13} aria-hidden="true" className={isActivelyThinking ? "animate-pulse text-primary" : "text-primary"} />
             <span>{isActivelyThinking ? "Engineering reasoning…" : "Engineering reasoning"}</span>
@@ -506,7 +677,6 @@ export default function SiteAssistant() {
           </div>
         </details>
       )}
-      {text && <AssistantMarkdown text={text} />}
       {items.filter(e => e.type === "tool_result").map((e,i) => tool(e,`${scope}:${i}`))}
     </>;
   };
@@ -515,14 +685,14 @@ export default function SiteAssistant() {
   const latestActionFailed=!!latest&&Object.entries(workspaceOutcomes).some(([key,value])=>key.startsWith(latest.id+':')&&!value.ok);
   const latestActionUnconfirmed=latest?.events.some(e=>e.type==='tool_result'&&e.ok&&e.result?.kind==='workspace_action'&&!workspaceOutcomes[`${latest.id}:${(e.result as WorkspaceCommand).actionId}`]);
   const phaseLabel=currentPrimitive?.projectId===projectId?({preview_pending:'Preview pending',canceled:'Canceled',applied_unsaved:'Applied but unsaved',saved:`Saved in revision ${currentPrimitive.revisionId}`,rejected_stale:'Rejected or stale'})[currentPrimitive.phase]:null;
-  const label = workspaceProgress || activityLabel(busy, events) || (error ? (stopped ? "Response stopped" : status?.state === "RATE_LIMITED" ? "Usage limit reached" : "Connection error") : phaseLabel || (previewPending ? "Waiting for your approval" : latestActionFailed ? "Action not completed" : latestActionUnconfirmed ? "Awaiting workspace confirmation" : latest?.status === "SUCCEEDED" ? "Completed" : "No task in progress"));
+  const label = desktopProject ? "Project agent" : workspaceProgress || activityLabel(busy, events) || (error ? (stopped ? "Response stopped" : status?.state === "RATE_LIMITED" ? "Usage limit reached" : "Connection error") : phaseLabel || (previewPending ? "Waiting for your approval" : latestActionFailed ? "Action not completed" : latestActionUnconfirmed ? "Awaiting workspace confirmation" : latest?.status === "SUCCEEDED" ? "Completed" : "No task in progress"));
   const detail = status?.state === "RATE_LIMITED" ? availabilityReason(status) : error || (blocked ? availabilityReason(status) : null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(140, Math.max(40, el.scrollHeight))}px`;
-  }, [input]);
+    el.style.height = `${el.scrollHeight}px`;
+  }, [input, open, width, dockSlot]);
   const isWorkspaceRoute = Boolean(path && /^\/projects\/\d+\/workspace(\/|$)/.test(path));
   useEffect(() => {
     if (!isWorkspaceRoute) setOpen(false);
@@ -538,23 +708,84 @@ export default function SiteAssistant() {
         </button>
       </WorkspaceControlHint>, triggerSlot
     ) : !docked && !open && inspectorView !== "copilot" && <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" className="assistant-launcher fixed bottom-6 right-6 z-[95] inline-flex items-center gap-2 rounded-full border border-border bg-background/95 py-2 pl-2.5 pr-3.5 text-xs font-medium shadow-lg backdrop-blur-xl transition-colors hover:border-primary/50 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" onClick={() => setOpen(true)}><BrandLogo variant="icon" className="w-6 shrink-0 rounded-full" decorative />StruvoCivil Assistant</button>}
-    {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={docked ? "site-assistant site-assistant-docked" : "site-assistant"} data-busy={busy} style={{width}} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }}>
+    {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={`site-assistant${docked ? " site-assistant-docked" : ""}${desktopProject ? "" : " assistant-chat"}`} data-busy={busy} style={{width}} onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      if (toolsMenuOpen) {
+        setToolsMenuOpen(false);
+        toolsButtonRef.current?.focus();
+      } else if (modelMenuOpen) {
+        setModelMenuOpen(false);
+        modelButtonRef.current?.focus();
+      } else {
+        setOpen(false);
+      }
+    }}>
       <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={680} aria-valuenow={width} className="assistant-resizer"
         onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); setWidth(w => Math.max(320,Math.min(680,w+(e.key === "ArrowLeft" ? 24 : -24)))); } }}
         onPointerDown={e => { resizeStart.current={x:e.clientX,width}; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(680,resizeStart.current.width+(resizeStart.current.x-e.clientX)))); }}
         onPointerUp={() => { resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
-      <header className="assistant-header"><div className="assistant-brand"><BrandLogo variant="icon" className="w-7 shrink-0 rounded-full" decorative /><div className="min-w-0 flex items-center gap-2"><h2 className="truncate">StruvoCivil Assistant</h2><span className="assistant-status" aria-label="Latest task status" data-state={label} role="status" aria-live="polite"><span className={busy ? "assistant-dot busy" : "assistant-dot"} /><strong aria-label="Task status" className="truncate max-w-[110px]">{label}</strong></span><span className="sr-only" aria-label="AI availability">{availabilityLabel(status)}</span></div></div><div className="flex shrink-0 items-center gap-0.5"><button aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => setWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><button aria-label="Close site assistant" onClick={() => setOpen(false)}><X size={14} /></button></div></header>
-      {detail && <div id="assistant-notice" className="assistant-notice flex items-center justify-between gap-2 !py-1.5 !px-3 text-[11px]" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p className="truncate">{detail}</p><button className="assistant-link shrink-0" disabled={busy} onClick={() => void refreshAvailability()}>Refresh</button></div>}
-      <div ref={historyRef} aria-label="Assistant task history" aria-busy={historyLoading} className="assistant-conversation" onScroll={() => { const p=historyRef.current; if(p) { const dist = p.scrollHeight-p.scrollTop-p.clientHeight; follow.current=dist<64; setShowScrollBottom(dist>80); if(follow.current)setNewMessages(false);} }}>
-        {historyLoading && !tasks.length && !outgoing && <div className="assistant-history-loading" role="status"><span className="assistant-loading-icon" aria-hidden="true"/>Loading conversation…<div aria-hidden="true" className="assistant-skeleton"><i/><i/><i/></div></div>}
-        {!historyLoading && !tasks.length && !outgoing && <div className="assistant-empty"><span className="assistant-empty-eyebrow">YOUR STRUCTURAL DESIGN PARTNER</span><h3>How can I help?</h3><p>Let&apos;s look at your site, weigh the trade-offs, and build or refine your 3D structure together.</p><div className="assistant-prompts">{["Compare 3 site design options", "Design a cable-stayed bridge on this site", "Verify & auto-fix 3D model", "Analyze terrain & earthworks"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div><p className="assistant-empty-note">Engineering changes and calculations still need your review in the existing tools.</p></div>}
-        {tasks.map(task => <article key={task.id} className="assistant-turn"><div className="assistant-user"><p>{task.request.message}</p></div><div className="assistant-answer"><span className="assistant-speaker">StruvoCivil Assistant</span>{response(task.events,task.reply,task.id)}{task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
-          {(context.dirty || task.request.project_id !== projectId || (task.request.revision_id && context.revision_id && task.request.revision_id !== context.revision_id)) && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
-        </div></article>)}
-        {outgoing && <article className="assistant-turn"><div className="assistant-user"><p>{outgoing}</p></div><div className="assistant-answer"><span className="assistant-speaker">StruvoCivil Assistant</span>{response(events)}{busy && !events.some(e => e.type === "delta") && <p className="text-muted-foreground">{label}…</p>}</div></article>}
+      <header className="assistant-header">
+        <div className="assistant-brand">
+          <BrandLogo variant="icon" className="w-7 shrink-0 rounded-full" decorative />
+          <div className="min-w-0 flex items-center gap-2">
+            <h2 className="truncate">StruvoCivil Assistant</h2>
+            <span className="assistant-status" aria-label="Latest task status" data-state={label} role="status">
+              <span aria-hidden="true" className={busy ? "assistant-dot busy" : "assistant-dot"} />
+              <strong aria-label="Task status" className="truncate">{label}</strong>
+            </span>
+            <span className="sr-only" aria-label="AI availability">{availabilityLabel(status)}</span>
+          </div>
+        </div>
+        <div className="assistant-header-actions">
+          {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
+          <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => setWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+          <button type="button" aria-label="Close site assistant" title="Close assistant" onClick={() => setOpen(false)}><X size={16} /></button>
+        </div>
+      </header>
+      {desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} />}
+      {desktopProject ? (
+        <DesktopProjectAgent key={desktopProject} projectId={desktopProject} context={context}
+          workspace={path === `/projects/${desktopProject}/workspace`} onPreviewOpened={() => setOpen(false)} />
+      ) : <>
+      {detail && <div id="assistant-notice" className="assistant-notice flex items-center justify-between gap-2" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p>{detail}</p><button type="button" className="assistant-link shrink-0" disabled={busy} onClick={() => void refreshAvailability()}>Refresh</button></div>}
+      <div className="assistant-transcript">
+        <div ref={historyRef} role="region" tabIndex={0} aria-label="Assistant task history" aria-busy={historyLoading} className="assistant-conversation" onScroll={event => {
+          const pane = event.currentTarget;
+          scrollPosition.current = pane.scrollTop;
+          follow.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 64;
+          setShowScrollBottom(!follow.current);
+        }}>
+          <div ref={transcriptRef} className="assistant-thread">
+            {historyLoading && !tasks.length && !outgoing && <div className="assistant-history-loading" role="status"><span className="assistant-loading-icon" aria-hidden="true"/>Loading conversation…<div aria-hidden="true" className="assistant-skeleton"><i/><i/><i/></div></div>}
+            {!historyLoading && !tasks.length && !outgoing && <div className="assistant-empty">
+              <BrandLogo variant="icon" className="assistant-empty-logo" decorative />
+              <h3>What are you working on?</h3>
+              <div className="assistant-prompts">{["Analyze site & plan architecture", "Compare 3 site design options", "Design a cable-stayed bridge on this site", "Verify & auto-fix 3D model", "Analyze terrain & earthworks"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
+              <p className="assistant-empty-note">Review engineering changes in the workspace before applying them.</p>
+            </div>}
+            {tasks.map(task => <article key={task.id} className="assistant-turn">
+              <div className="assistant-user"><span className="sr-only">You</span><p>{task.request.message}</p></div>
+              <div className="assistant-answer">
+                <span className="assistant-speaker">StruvoCivil Assistant</span>
+                {response(task.events, task.reply, task.id)}
+                {task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
+                {(context.dirty || task.request.project_id !== projectId || (task.request.revision_id && context.revision_id && task.request.revision_id !== context.revision_id)) && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
+              </div>
+            </article>)}
+            {outgoing && <article className="assistant-turn">
+              <div className="assistant-user"><span className="sr-only">You</span><p>{outgoing}</p></div>
+              <div className="assistant-answer">
+                <span className="assistant-speaker">StruvoCivil Assistant</span>
+                {response(events)}
+                {busy && !events.some(event => event.type === "delta") && <p className="assistant-waiting" aria-hidden="true"><span className="assistant-loading-icon" />{label}…</p>}
+              </div>
+            </article>}
+          </div>
+        </div>
+        {showScrollBottom && <button type="button" className="assistant-newest" onClick={jumpToLatest}><ArrowDown size={15} aria-hidden="true" />Jump to latest</button>}
       </div>
-      {(newMessages || showScrollBottom) && <button type="button" aria-label="Scroll to bottom" className="assistant-newest inline-flex items-center gap-1" onClick={() => { newest(); setShowScrollBottom(false); }}><ArrowDown size={12} aria-hidden="true" /><span>{newMessages ? "New message" : "Bottom"}</span></button>}
       {actionStatus && <div className="assistant-action-status" aria-live="polite"><p>{actionStatus}</p>{previewPending && actionStatus.startsWith("Visual preview shown") && <button className="assistant-link" onClick={() => setOpen(false)}>Review in editor</button>}</div>}
       {error && retryAvailable && status?.state !== "RATE_LIMITED" && <button className="assistant-secondary mx-3 mb-2" disabled={busy || !canSendAssistant(status)} onClick={() => void request(true)}>Retry</button>}
       <form className="assistant-composer" onSubmit={e => {e.preventDefault();void request();}} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleAttachment(f); }}>
@@ -599,27 +830,30 @@ export default function SiteAssistant() {
             </div>
           )}
           <label className="sr-only" htmlFor="site-assistant-input">Message StruvoCivil Assistant</label>
-          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} disabled={busy} onChange={e => setInput(e.target.value)} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void request(); } }} placeholder="Ask, paste a sketch, or attach CAD/photo…" />
+          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} readOnly={busy} onChange={e => setInput(e.target.value)} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void request(); } }} placeholder="Ask about this project…" />
           <div className="assistant-compose-actions">
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className="assistant-compose-tools">
               <div ref={toolsMenuRef} className="relative">
                 <button
+                  ref={toolsButtonRef}
                   type="button"
                   aria-label="Assistant tools"
                   aria-expanded={toolsMenuOpen}
+                  aria-controls={toolsMenuOpen ? "assistant-tools-panel" : undefined}
                   title="Attach, snap, or toggle viewport sharing"
                   onClick={() => setToolsMenuOpen((o) => !o)}
-                  className={`inline-flex !min-h-0 h-7 w-7 items-center justify-center rounded-lg border transition-colors ${toolsMenuOpen ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-white text-foreground-secondary hover:border-[#cbd5e1] hover:text-foreground"}`}
+                  className="assistant-compose-control assistant-tools-trigger"
                 >
-                  <Menu size={13} aria-hidden="true" />
+                  <Plus size={19} aria-hidden="true" />
                 </button>
                 {toolsMenuOpen && (
-                  <div className="absolute bottom-9 left-0 z-30 w-48 rounded-xl border border-border bg-white p-1.5 shadow-lg">
+                  <div id="assistant-tools-panel" className="assistant-compose-menu assistant-tools-menu">
                     <button
                       type="button"
                       onClick={() => {
                         setToolsMenuOpen(false);
                         fileInputRef.current?.click();
+                        toolsButtonRef.current?.focus();
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-muted"
                     >
@@ -645,6 +879,7 @@ export default function SiteAssistant() {
                           onClick={() => {
                             setIncludeView((v) => !v);
                             setToolsMenuOpen(false);
+                            toolsButtonRef.current?.focus();
                           }}
                           className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition hover:bg-muted"
                         >
@@ -659,23 +894,25 @@ export default function SiteAssistant() {
                 )}
               </div>
               <div ref={modelMenuRef} className="relative min-w-0">
-                <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => setModel(e.target.value)} className="sr-only">
+                <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => setModel(e.target.value)} className="sr-only" tabIndex={-1}>
                   {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map(m => <option key={m} value={m}>{formatNebiusModel(m).label}</option>)}
                 </select>
                 <button
+                  ref={modelButtonRef}
                   type="button"
                   disabled={busy}
                   aria-haspopup="listbox"
                   aria-expanded={modelMenuOpen}
+                  aria-controls={modelMenuOpen ? "assistant-model-options" : undefined}
                   onClick={() => setModelMenuOpen((o) => !o)}
                   title={model}
-                  className="inline-flex !min-h-0 h-7 max-w-[140px] items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-[#cbd5e1] disabled:opacity-50"
+                  className="assistant-compose-control assistant-model-trigger"
                 >
                   <span className="truncate">{formatNebiusModel(model).label}</span>
                   <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-muted-foreground" />
                 </button>
                 {modelMenuOpen && (
-                  <div role="listbox" aria-label="Model options" className="absolute bottom-9 left-0 z-30 max-h-72 w-60 overflow-y-auto rounded-xl border border-border bg-white p-1.5 shadow-lg">
+                  <div id="assistant-model-options" role="listbox" aria-label="Model options" className="assistant-compose-menu assistant-model-menu">
                     {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map((m) => {
                       const { label, tag } = formatNebiusModel(m);
                       const active = model === m;
@@ -688,6 +925,7 @@ export default function SiteAssistant() {
                           onClick={() => {
                             setModel(m);
                             setModelMenuOpen(false);
+                            modelButtonRef.current?.focus();
                           }}
                           className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
                         >
@@ -706,16 +944,26 @@ export default function SiteAssistant() {
                 aria-label="Toggle deep engineering reasoning"
                 title={reasoningMode === "deep" ? "Deep Engineering Reasoning (High effort)" : "Standard Reasoning (Balanced)"}
                 onClick={() => setReasoningMode((m) => (m === "deep" ? "balanced" : "deep"))}
-                className={`inline-flex !min-h-0 h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors disabled:opacity-50 ${reasoningMode === "deep" ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-white text-muted-foreground hover:border-[#cbd5e1] hover:text-foreground"}`}
+                className="assistant-compose-control assistant-reasoning-trigger"
               >
                 <Sparkles size={11} aria-hidden="true" />
                 <span>{reasoningMode === "deep" ? "Deep" : "Standard"}</span>
               </button>
             </div>
-            {busy ? <button key="stop" type="button" aria-label="Stop response" className="assistant-secondary !py-1 !px-2.5 !min-h-7 text-[11px]" onClick={e => {e.preventDefault(); setStopped(true); controller.current?.abort();}}>Stop</button> : <button key="send" type="submit" className="assistant-send" disabled={(!input.trim() && !attachedImage && !attachedFile) || !!workspaceProgress || !canSendAssistant(status)}><ArrowUp size={13} aria-hidden="true" />Send</button>}
+            <button
+              type={busy ? "button" : "submit"}
+              aria-label={busy ? "Stop response" : "Send"}
+              title={busy ? "Stop response" : "Send message"}
+              className="assistant-send"
+              disabled={!busy && ((!input.trim() && !attachedImage && !attachedFile) || !!workspaceProgress || !canSendAssistant(status))}
+              onClick={busy ? () => { setStopped(true); controller.current?.abort(); inputRef.current?.focus(); } : undefined}
+            >
+              {busy ? <Square size={13} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" />}
+            </button>
           </div>
         </div>
       </form>
+      </>}
     </aside>}
   </>;
   return dockSlot ? createPortal(content, dockSlot) : content;

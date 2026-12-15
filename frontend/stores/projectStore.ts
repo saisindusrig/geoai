@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import type { AccuracyTier, EditableModelComponent, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobStatus, Project } from "@/lib/types";
 
+import type { MasterBuildStage } from "@/lib/site-assistant";
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { extractDesignMeshLayers } from "@/lib/design-mesh-layers";
 import type { AnalysisClip } from "@/lib/editor-clipping";
@@ -367,6 +368,8 @@ interface ProjectState {
   setXrayMode: (mode: XrayMode) => void;
   heatmapMode: boolean;
   setHeatmapMode: (enabled: boolean) => void;
+  utilizationHeatmapEnabled: boolean;
+  setUtilizationHeatmapEnabled: (enabled: boolean) => void;
   componentUtilizations: Record<string, ComponentUtilizationEntry>;
   setComponentUtilizations: (map: Record<string, ComponentUtilizationEntry>) => void;
   activeClashFocus: ActiveClashFocus | null;
@@ -440,6 +443,10 @@ interface ProjectState {
   viewportClip: AnalysisClip;
   setViewportClip: (clip: AnalysisClip) => void;
   resetViewportInspection: () => void;
+  progressiveBuildStages: MasterBuildStage[] | null;
+  progressiveBuildLabel: string | null;
+  startProgressiveLayerBuild: (stages?: MasterBuildStage[] | null, label?: string | null) => void;
+  clearProgressiveBuild: () => void;
 }
 
 const DEFAULT_CLIP: AnalysisClip = { mode: "off", value: 0, size: 50 };
@@ -453,7 +460,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
-    xrayMode: "off", groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
+    xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
     siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
   }),
   activeTool: "select",
@@ -746,6 +753,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setXrayMode: (xrayMode) => set({ xrayMode }),
   heatmapMode: false,
   setHeatmapMode: (heatmapMode) => set({ heatmapMode }),
+  utilizationHeatmapEnabled: false,
+  setUtilizationHeatmapEnabled: (utilizationHeatmapEnabled) => set({ utilizationHeatmapEnabled }),
   componentUtilizations: {},
   setComponentUtilizations: (componentUtilizations) => set({ componentUtilizations }),
   activeClashFocus: null,
@@ -801,6 +810,24 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set({ constructionPhaseIndex: Math.min(5, Math.max(0, Math.round(index))) }),
   isPlaying4D: false,
   setIsPlaying4D: (isPlaying4D) => set({ isPlaying4D }),
+  progressiveBuildStages: null,
+  progressiveBuildLabel: null,
+  startProgressiveLayerBuild: (stages, label) =>
+    set({
+      simMode: "4d",
+      constructionPhaseIndex: 0,
+      isPlaying4D: true,
+      ...(stages !== undefined ? { progressiveBuildStages: stages } : {}),
+      ...(label !== undefined ? { progressiveBuildLabel: label } : {}),
+    }),
+  clearProgressiveBuild: () =>
+    set({
+      simMode: "none",
+      constructionPhaseIndex: 5,
+      isPlaying4D: false,
+      progressiveBuildStages: null,
+      progressiveBuildLabel: null,
+    }),
   flythroughPlaying: false,
   setFlythroughPlaying: (flythroughPlaying) => set({ flythroughPlaying }),
   flythroughSpeedKmh: 60,
@@ -815,6 +842,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       simMode: "none",
       constructionPhaseIndex: 5,
       isPlaying4D: false,
+      progressiveBuildStages: null,
+      progressiveBuildLabel: null,
       flythroughPlaying: false,
       flythroughProgress: 0,
       flythroughHud: null,
@@ -869,5 +898,5 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setInstancedTreesEnabled: (instancedTreesEnabled) => set({ instancedTreesEnabled }),
   viewportClip: DEFAULT_CLIP,
   setViewportClip: (viewportClip) => set({ viewportClip }),
-  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
+  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
 }));

@@ -1381,6 +1381,11 @@ def verify_and_optimize_blueprint(
         member_design_forces=last_fea.get("member_design_forces"),
         include_subsystems=compile_subsystems,
     )
+    _stamp_utilization_telemetry(
+        final_compiled["components"],
+        last_fea.get("member_checks") or [],
+        last_fea.get("foundation_checks") or [],
+    )
 
     rebar_summary: dict[str, Any] | None = None
     rebar_comps = [c for c in final_compiled["components"] if c.get("category") == "rebar_cages"]
@@ -1465,3 +1470,57 @@ def verify_and_optimize_blueprint(
         working_bp, final_compiled, verification_payload
     )
     return verification_payload
+
+
+def _stamp_utilization_telemetry(
+    components: list[dict[str, Any]],
+    member_checks: list[dict[str, Any]],
+    foundation_checks: list[dict[str, Any]],
+) -> None:
+    """Attach solved FEA DCR / utilization telemetry onto compiled components for 3D heatmap display."""
+    member_by_id = {
+        str(mc.get("blueprint_member_id")): mc
+        for mc in member_checks
+        if mc.get("blueprint_member_id") is not None
+    }
+    footing_by_node = {
+        str(fc.get("node_id")): fc
+        for fc in foundation_checks
+        if fc.get("node_id") is not None
+    }
+    for comp in components:
+        if not isinstance(comp, dict):
+            continue
+        meta = comp.setdefault("metadata", {})
+        bm_id = meta.get("blueprint_member_id")
+        support_nid = meta.get("support_node_id")
+        dcr_val: float | None = None
+        gov_mode: str | None = None
+        passed_flag: bool | None = None
+        if bm_id is not None and str(bm_id) in member_by_id:
+            mc = member_by_id[str(bm_id)]
+            dcr_val = float(mc.get("governing_dcr") or 0.0)
+            gov_mode = str(mc.get("governing_mode") or "")
+            passed_flag = bool(mc.get("passed", True))
+        elif support_nid is not None and str(support_nid) in footing_by_node:
+            fc = footing_by_node[str(support_nid)]
+            dcr_val = float(fc.get("utilization") or 0.0)
+            gov_mode = str(fc.get("governing_mode") or "")
+            passed_flag = bool(fc.get("passed", True))
+        if dcr_val is None:
+            continue
+        rounded = round(dcr_val, 4)
+        meta["dcr"] = rounded
+        meta["governing_dcr"] = rounded
+        meta["utilization_ratio"] = rounded
+        if gov_mode:
+            meta["governing_mode"] = gov_mode
+        if passed_flag is not None:
+            meta["fea_passed"] = passed_flag
+        uni = comp.get("universal")
+        if isinstance(uni, dict):
+            bim = uni.setdefault("bim", {})
+            if isinstance(bim, dict):
+                props = bim.setdefault("properties", {})
+                if isinstance(props, dict):
+                    props["CodeUtilizationRatio"] = rounded

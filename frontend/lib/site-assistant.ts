@@ -5,6 +5,63 @@ import { parseApiErrorPayload } from "./api-errors";
 export type AssistantContext = { project_id: number | null; revision_id: number | null; selected_ids: string[]; dirty: boolean };
 export type EngineeringCheckItem = { check: string; demand: string; capacity: string; utilization: number; status: "PASS" | "WARNING" | "FAIL" };
 export type VerifyPhase = { title: string; status: "done" | "repaired" | "warning" | "pending"; detail: string };
+export type MasterBuildStage = {
+  stage_index: number;
+  progress_pct: number;
+  tier_key: string;
+  title: string;
+  lod_range: string;
+  engineering_focus: string;
+  component_count: number;
+  cumulative_components: number;
+  sample_components: string[];
+};
+export type MistakeAuditItem = {
+  id: string;
+  title: string;
+  severity: string;
+  status: "PASS" | "WARN" | "RISK";
+  finding: string;
+  remediation: string;
+};
+export type ArchitectureMassingOption = {
+  massingStyle: string;
+  label: string;
+  podiumFloors?: number;
+  totalFloors: number;
+  footprintWidthM: number;
+  footprintDepthM: number;
+  coveragePct: number;
+  far: number;
+  facadeBearingDeg: number;
+  entranceFrontage: string;
+  corePlacementSide?: string;
+  shadedFacadeSide?: string;
+  solarAlignmentScore?: number;
+  frontageFitScore?: number;
+  setbackCompliant?: boolean;
+  treePreservationOk?: boolean;
+  bestFor: string;
+  generatePrompt?: string;
+};
+export type SiteDiagramData = {
+  parcelPolygonEnu?: [number, number][];
+  buildablePolygonEnu?: [number, number][];
+  treeCirclesEnu?: [number, number, number][];
+  primaryFrontageSide?: string;
+  serviceAccessSide?: string;
+  noisyEdges?: string[];
+  downslopeBearingDeg?: number;
+  winterNoonAzimuthDeg?: number;
+  summerNoonAzimuthDeg?: number;
+  optimalSolarAxisDeg?: number;
+  halfExtentM?: number;
+};
+export type EvidenceBoundaryItem = {
+  field: string;
+  status: string;
+  rule: string;
+};
 export type TradeoffOption = {
   id: string;
   title: string;
@@ -22,15 +79,136 @@ export type TradeoffOption = {
   durationMonths: number;
   generatePrompt: string;
 };
+export type StepPlanItem = {
+  id?: string;
+  title: string;
+  status: "pending" | "in_progress" | "done" | "failed" | "skipped";
+  detail?: string;
+};
+export type PlanComponentMapping = {
+  role: string;
+  catalog_id: string;
+  variant_id?: string | null;
+  rationale: string;
+};
+export type EngineeringPlanArtifact = {
+  kind?: "engineering_plan";
+  planId?: string;
+  projectId?: number | null;
+  title: string;
+  projectBrief: string;
+  morphologyDecomposition: string[];
+  structuralSystem: string;
+  loadPath: string[];
+  universalComponents: PlanComponentMapping[];
+  designCode: string;
+  loadCases: string[];
+  assumptionsAndUnknowns: string[];
+  verificationCriteria: string[];
+  approvePrompt: string;
+  disclaimer?: string;
+  saved?: boolean;
+};
+export type AutoSizingDiffItem = {
+  iteration: number;
+  target?: string;
+  member_id?: string;
+  node_id?: string;
+  field?: string;
+  from?: string | number | null;
+  to?: string | number | null;
+  before?: string | number | null;
+  after?: string | number | null;
+  reason?: string;
+  description?: string;
+};
+export type UniversalBoqItem = {
+  catalogId: string;
+  variantId: string;
+  category: string;
+  count: number;
+};
+export type UniversalVerificationReport = {
+  kind?: string;
+  projectId?: number | null;
+  verificationDigest?: string;
+  passed?: boolean;
+  status?: string;
+  title?: string;
+  structuralSystem?: string;
+  designCode?: string;
+  summary?: {
+    passed?: boolean;
+    status?: string;
+    iterations_run?: number;
+    equilibrium_verified?: boolean;
+    max_force_residual_kn?: number;
+    max_moment_residual_knm?: number;
+    max_member_dcr?: number;
+    max_footing_util?: number;
+    max_deflection_mm?: number;
+    max_bearing_kpa?: number;
+    overturning_fs?: number;
+    sliding_fs?: number;
+    drift_ratio?: number;
+    p_delta_theta?: number;
+    soil_bearing_kpa?: number;
+    soil_bearing_source?: string;
+    component_count?: number;
+    universal_component_count?: number;
+  };
+  equilibriumProof?: {
+    verified?: boolean;
+    max_force_residual_kn?: number;
+    max_moment_residual_knm?: number;
+    governing_combo?: string;
+  };
+  stability?: {
+    passed?: boolean;
+    overturning_fs?: number;
+    sliding_fs?: number;
+    drift_ratio?: number;
+    drift_limit?: number;
+    drift_ok?: boolean;
+    p_delta_theta?: number;
+  };
+  iterations?: Array<{
+    iteration?: number;
+    passed?: boolean;
+    max_member_dcr?: number;
+    max_footing_util?: number;
+    changes?: Array<string | Record<string, unknown>>;
+  }>;
+  autoSizingDiff?: AutoSizingDiffItem[];
+  memberChecks?: Array<Record<string, unknown>>;
+  cableChecks?: Array<Record<string, unknown>>;
+  foundationChecks?: Array<Record<string, unknown>>;
+  rebarSummary?: {
+    cage_count?: number;
+    unique_bar_marks?: number;
+    total_weight_kg?: number;
+    release_status?: string;
+    quantity_included_all_false?: boolean;
+  } | null;
+  universalBoq?: UniversalBoqItem[];
+  universalComponentCount?: number;
+  soilBearingKpa?: number;
+  soilBearingSource?: string;
+  warnings?: string[];
+  issues?: string[];
+  disclaimer?: string;
+  saved?: boolean;
+};
 export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceCommand,"kind">> & {
-  kind?: string; href?: string; destination?: string; projectId?: number; revisionId?: number; revisionNumber?: number; scenarioId?: number; jobId?: string;
+  proposalId?: string; taskId?: string; arguments?: Record<string, unknown>; name?: string; selectedIds?: string[]; requestRevisionId?: number | null;
+  kind?: string; href?: string; destination?: string; projectId?: number; revisionId?: number; revisionNumber?: number; modelRevisionId?: number; scenarioId?: number; jobId?: string;
   structureType?: string; archetype?: string; foundationType?: string; status?: string; projectName?: string; componentIds?: string[]; componentId?: string;
   before?: number[]; after?: number[]; documentHash?: string; componentHash?: string; candidate?: import("./types").EditableModelComponent; notice?: string;
   overallStatus?: "PASS" | "WARNING" | "FAIL"; maxUtilization?: number; checks?: EngineeringCheckItem[];
   engineeringAudit?: { completenessScore?: number; bimLayerCount?: number; spanLengthM?: number; girderDepthM?: number };
   computedEngineeringMath?: Record<string, string | number | boolean | null | undefined>;
   issues?: string[];
-  affectedCount?: number; addedCount?: number; featureType?: string; summary?: string;
+  affectedCount?: number; addedCount?: number; featureType?: string; summary?: string | UniversalVerificationReport["summary"];
   overallVerdict?: "VERIFIED_PASS" | "AUTO_REPAIR_QUEUED" | "NEEDS_REVIEW" | "NO_MODEL";
   phases?: VerifyPhase[];
   repairsTriggered?: boolean;
@@ -41,10 +219,86 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   bimLayerCount?: number;
   priority?: string;
   recommendedOptionId?: string;
-  options?: TradeoffOption[];
+  options?: Array<TradeoffOption | ArchitectureMassingOption>;
+  coreElements?: {
+    locationContext?: Record<string, unknown>;
+    topographyWatershed?: Record<string, unknown>;
+    solarGeometry?: Record<string, unknown>;
+    climateMicroclimate?: Record<string, unknown>;
+    ecologyAndGround?: Record<string, unknown>;
+    circulationAndAccess?: Record<string, unknown>;
+    buildableEnvelope?: Record<string, unknown>;
+    sensoryAndStreetscape?: Record<string, unknown>;
+  };
+  synthesis?: {
+    optimalOrientationDeg?: number;
+    primaryEntrySide?: string;
+    serviceAccessSide?: string;
+    serviceCoreSide?: string;
+    acousticBufferSide?: string;
+    quietDaylightSide?: string;
+    stormwaterSwaleSide?: string;
+    plinthStrategy?: string;
+    solarShadingSides?: string[];
+    passiveStrategies?: string[];
+    designDirectives?: string[];
+  };
+  mistakesAudit?: MistakeAuditItem[];
+  evidenceBoundaries?: EvidenceBoundaryItem[];
+  diagramData?: SiteDiagramData;
+  architecturalAnalysis?: Pick<ToolResult, "coreElements" | "synthesis" | "mistakesAudit" | "evidenceBoundaries" | "diagramData">;
+  masterStructureId?: string;
+  structureLabel?: string;
+  categoryNumber?: number;
+  categoryTitle?: string;
+  jurisdiction?: string;
+  componentCount?: number;
+  buildStages?: MasterBuildStage[];
+  lodSummary?: { specification?: string; total_components?: number; by_lod?: Record<string, number> };
+  boqSummary?: { currency?: string; estimatedCostLocal?: number; totalVolumeM3?: number; totalMassTons?: number };
+  engineeringReview?: {
+    jurisdiction?: string;
+    overallStatus?: string;
+    missingInputs?: Array<{ field: string; impact: string }>;
+    checksCount?: number;
+    signoffStatus?: string;
+  };
+  progressiveReveal?: boolean;
+  // Universal Structural Architect (Engineering Plan + FEA Verification + Synthesis)
+  planId?: string;
+  title?: string;
+  projectBrief?: string;
+  morphologyDecomposition?: string[];
+  structuralSystem?: string;
+  loadPath?: string[];
+  universalComponents?: PlanComponentMapping[];
+  designCode?: string;
+  loadCases?: string[];
+  assumptionsAndUnknowns?: string[];
+  verificationCriteria?: string[];
+  approvePrompt?: string;
+  disclaimer?: string;
+  verificationDigest?: string;
+  verificationReport?: UniversalVerificationReport;
+  verificationSummary?: UniversalVerificationReport["summary"];
+  passed?: boolean;
+  equilibriumProof?: UniversalVerificationReport["equilibriumProof"];
+  stability?: UniversalVerificationReport["stability"];
+  iterations?: UniversalVerificationReport["iterations"];
+  autoSizingDiff?: AutoSizingDiffItem[];
+  memberChecks?: Array<Record<string, unknown>>;
+  cableChecks?: Array<Record<string, unknown>>;
+  foundationChecks?: Array<Record<string, unknown>>;
+  rebarSummary?: UniversalVerificationReport["rebarSummary"];
+  universalBoq?: UniversalBoqItem[];
+  universalComponentCount?: number;
+  soilBearingKpa?: number;
+  soilBearingSource?: string;
+  warnings?: string[];
+  glbUrl?: string | null;
 };
-export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number };
-export type AssistantEvent = { type: string; text?: string; steps?: string[]; name?: string; ok?: boolean; message?: string; error?: string; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
+export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
+export type AssistantEvent = { type: string; text?: string; steps?: Array<string | StepPlanItem>; round?: number; maxRounds?: number; plan?: EngineeringPlanArtifact; report?: UniversalVerificationReport; name?: string; ok?: boolean; message?: string; error?: string; routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
 export type AssistantTask = { id: string; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep" }; context?: unknown; status: string; reply: string; error?: string; events: AssistantEvent[]; model: string };
 
 export class AssistantRequestError extends Error {
@@ -84,6 +338,13 @@ export async function sendAssistant(body: object, onEvent: (event: AssistantEven
   if (!completed) throw new Error("Assistant stream interrupted. Review saved history, then Retry manually.");
 }
 
+let latestAssistantContext: AssistantContext | null = null;
+
+export function getLatestAssistantContext() {
+  return latestAssistantContext;
+}
+
 export function publishAssistantContext(context: AssistantContext) {
+  latestAssistantContext = context;
   window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: context }));
 }

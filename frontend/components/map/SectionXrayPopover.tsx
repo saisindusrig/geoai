@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWorkspacePanel } from "@/hooks/useWorkspacePanel";
-import { Box, BrickWall, Layers, Ban, MoveVertical, MoveHorizontal, RotateCcw, ScanEye, X } from "lucide-react";
+import { Activity, Box, BrickWall, Layers, Ban, MoveVertical, MoveHorizontal, RotateCcw, ScanEye, X } from "lucide-react";
 
 import type { AnalysisClip } from "@/lib/editor-clipping";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,8 @@ export default function SectionXrayPopover({
 }: SectionXrayPopoverProps) {
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const setXrayMode = useProjectStore((s) => s.setXrayMode);
+  const utilizationHeatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
+  const setUtilizationHeatmapEnabled = useProjectStore((s) => s.setUtilizationHeatmapEnabled);
   const undergroundView = useProjectStore((s) => s.undergroundView);
   const groundOpacity = useProjectStore((s) => s.groundOpacity);
   const setGroundOpacity = useProjectStore((s) => s.setGroundOpacity);
@@ -59,6 +61,7 @@ export default function SectionXrayPopover({
   const activeClip = dragClip ?? viewportClip;
   const activeCount =
     (xrayMode !== "off" ? 1 : 0) +
+    (utilizationHeatmapEnabled ? 1 : 0) +
     (subsurfaceActive ? 1 : 0) +
     (viewportClip.mode !== "off" ? 1 : 0);
 
@@ -176,6 +179,48 @@ export default function SectionXrayPopover({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="space-y-1.5 border-t border-border pt-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold text-foreground">
+              Structural Utilization Heatmap
+            </p>
+            <button
+              type="button"
+              aria-pressed={utilizationHeatmapEnabled}
+              title="Color structural members by solved FEA DCR (display-only; does not mark model dirty)"
+              onClick={() => setUtilizationHeatmapEnabled(!utilizationHeatmapEnabled)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition",
+                utilizationHeatmapEnabled
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-border bg-background-secondary text-foreground-secondary hover:bg-muted",
+              )}
+            >
+              <Activity className="size-3" aria-hidden="true" />
+              <span>{utilizationHeatmapEnabled ? "DCR Heatmap: ON" : "FEA DCR Heatmap"}</span>
+            </button>
+          </div>
+          {utilizationHeatmapEnabled && (
+            <div
+              aria-label="FEA DCR color legend"
+              className="flex items-center justify-between gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-[10px] tabular-nums"
+            >
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block size-2 rounded-full bg-[#10B981]" aria-hidden="true" />
+                <span>0.0–0.70</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block size-2 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                <span>0.70–0.95</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block size-2 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                <span>&gt;0.95</span>
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="space-y-1.5 border-t border-border pt-1.5">

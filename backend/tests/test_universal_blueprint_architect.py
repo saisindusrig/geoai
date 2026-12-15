@@ -1144,3 +1144,271 @@ def test_five_typology_creative_stress_suite() -> None:
         fingerprints.add(fp)
 
     assert len(fingerprints) == 5, f"Expected 5 distinct structural geometries, got {fingerprints}"
+
+
+# ---------------------------------------------------------------------------
+# Test 5 — Assistant End-to-End Tool Flow & Approval Boundary (Checkpoint B)
+# ---------------------------------------------------------------------------
+
+def test_assistant_end_to_end_plan_simulate_synthesize_and_approval_boundary(
+    tmp_path, monkeypatch
+) -> None:
+    """Verify 12-round status, Engineering Plan -> Simulate -> REVIEW_REQUIRED Synthesize -> Approve persistence & replay lock."""
+    import json
+    from uuid import uuid4
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.api.routes import site_assistant as route
+    from app.core.config import settings
+    from app.core.security import get_current_user_id
+    from app.db.models import Base, ModelPlacement, ModelRevision, Project, QuantityEstimate, User
+    from app.db.session import get_db
+    from app.services.assistant import site_provider, site_store, site_tools
+
+    # Build isolated in-memory SQLite DB with an owned project having a valid site boundary
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    try:
+        user = User(id=1, name="Lead SE", email="architect@struvocivil.test", password_hash="x")
+        project = Project(
+            id=1,
+            user_id=1,
+            name="Cat Pavilion Site",
+            project_type="building",
+            units="metric",
+            center_lat=12.9716,
+            center_lng=77.5946,
+            boundary_geojson={
+                "type": "Polygon",
+                "coordinates": [[
+                    [77.5944, 12.9714],
+                    [77.5948, 12.9714],
+                    [77.5948, 12.9718],
+                    [77.5944, 12.9718],
+                    [77.5944, 12.9714],
+                ]],
+            },
+        )
+        db.add_all([user, project])
+        db.commit()
+
+        monkeypatch.setattr(settings, "ASSISTANT_HISTORY_DB", str(tmp_path / "assistant_history.db"))
+        monkeypatch.setattr(settings, "ASSISTANT_INFERENCE_APPROVED", True)
+        monkeypatch.setattr(settings, "ASSISTANT_BUDGET_USD", 2.0)
+        monkeypatch.setattr(settings, "ASSISTANT_DAILY_TOKENS", 2_000_000)
+        monkeypatch.setattr(settings, "NEBIUS_API_KEY", "test-only-no-network")
+        monkeypatch.setattr(settings, "NEBIUS_BASE_URL", "https://api.tokenfactory.nebius.com/v1")
+        monkeypatch.setattr(settings, "S3_BUCKET", "")
+        monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path / "local_files"))
+        from app.services import storage as storage_svc
+        storage_svc.reset_storage_cache()
+
+        app = FastAPI()
+        app.include_router(route.router)
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user_id] = lambda: 1
+
+        async def fake_catalogue():
+            return list(site_provider.MODELS)
+
+        monkeypatch.setattr(route.nebius, "available_assistant_models", fake_catalogue)
+        monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: (_ for _ in ()).throw(AssertionError("No network")))
+
+        def parse_sse(resp):
+            return [json.loads(line[6:]) for line in resp.text.split("\n\n") if line.startswith("data: ")]
+
+        bp_dict = _build_cat_pavilion_blueprint().model_dump(mode="json")
+
+        with TestClient(app) as client:
+            # 1. Verify 12-round runtime metadata
+            assert site_store.MAX_ROUNDS == 12
+            st = client.get("/api/assistant/status").json()
+            assert st["maxToolCalls"] == 12
+            assert st["maxProviderRequests"] == 12
+
+            # 2. Turn 1 — Engineering Plan Gate (zero DB writes, emits step_plan & engineering_plan SSE)
+            plan_round = {"n": 0}
+
+            async def stream_plan_turn(messages, model, tools):
+                plan_round["n"] += 1
+                if plan_round["n"] == 1:
+                    tc = {
+                        "id": "call_plan_1",
+                        "type": "function",
+                        "function": {
+                            "name": "propose_engineering_plan",
+                            "arguments": json.dumps({
+                                "project_id": 1,
+                                "title": "Sculptural Cat-Shaped Steel & Glass Pavilion",
+                                "project_brief": "10m x 7m open-span cat-inspired pavilion with twin triangular ears and glass curtain facade.",
+                                "morphology_decomposition": [
+                                    "Primary Steel Portal Arch Spine (SHS-150x150x6)",
+                                    "Twin Triangulated Steel Ear Trusses",
+                                    "Thickened Glass Facade Shell & Reinforced Pad Footings",
+                                ],
+                                "structural_system": "Triangulated 3D Steel Space-Frame & Twin Ear Trusses",
+                                "load_path": [
+                                    "Roof/Facade Shells",
+                                    "Ear Trusses & Portal Ribs",
+                                    "Base Plates & Anchor Bolts",
+                                    "RCC Pad Footings",
+                                    "Soil Subgrade (200 kPa default)",
+                                ],
+                                "universal_components": [
+                                    {"role": "Primary arch ribs", "catalog_id": "str_steel_hollow_section", "variant_id": "SHS-150X150X6", "rationale": "High biaxial buckling resistance"},
+                                    {"role": "Foundations", "catalog_id": "geo.foundation.pad_footing", "variant_id": None, "rationale": "Spread footing transfer to subgrade"},
+                                ],
+                                "design_code": "IS 456 / IS 800",
+                                "load_cases": ["ULS-1 (1.5 DL + 1.5 LL)", "ULS-2 (1.2 DL + 1.2 LL + 1.2 WL)", "SLS-1 (1.0 DL + 1.0 LL)"],
+                                "assumptions_and_unknowns": ["Soil SBC 200 kPa is ASSUMED_GEOTECH_DEFAULT until geotech report is supplied."],
+                                "verification_criteria": ["Global equilibrium residual <= 0.1%", "Max member DCR <= 1.0", "No floating nodes"],
+                            }),
+                        },
+                    }
+                    yield {"type": "completion", "message": {"role": "assistant", "content": "", "tool_calls": [tc]}, "usage": {"prompt_tokens": 120, "completion_tokens": 90}}
+                else:
+                    yield {"type": "delta", "text": "Engineering Plan ready for your approval."}
+                    yield {"type": "completion", "message": {"role": "assistant", "content": "Engineering Plan ready for your approval."}, "usage": {"prompt_tokens": 160, "completion_tokens": 20}}
+
+            monkeypatch.setattr(site_provider, "stream", stream_plan_turn)
+            r1 = client.post("/api/assistant/turn", json={
+                "request_id": str(uuid4()),
+                "message": "Design a sculptural cat-shaped steel & glass pavilion on this site",
+                "page": "/projects/1/workspace",
+                "project_id": 1,
+                "revision_id": None,
+                "selected_ids": [],
+                "dirty": False,
+            })
+            assert r1.status_code == 200
+            ev1 = parse_sse(r1)
+            assert any(e.get("type") == "step_plan" for e in ev1)
+            assert any(e.get("type") == "engineering_plan" for e in ev1)
+            plan_tr = next(e for e in ev1 if e.get("type") == "tool_result" and e.get("name") == "propose_engineering_plan")
+            assert plan_tr["ok"] is True
+            assert plan_tr["result"]["kind"] == "engineering_plan"
+            assert plan_tr["result"]["saved"] is False
+            assert db.query(ModelRevision).count() == 0
+
+            # 3. Turn 2 — Simulate (zero DB writes + compact LLM payload) -> Synthesize (REVIEW_REQUIRED, zero DB writes)
+            sim_round = {"n": 0}
+            captured_compact_sizes: list[int] = []
+
+            async def stream_build_turn(messages, model, tools):
+                sim_round["n"] += 1
+                if sim_round["n"] == 1:
+                    tc = {
+                        "id": "call_sim_1",
+                        "type": "function",
+                        "function": {
+                            "name": "simulate_universal_blueprint",
+                            "arguments": json.dumps({"project_id": 1, "blueprint": bp_dict, "max_auto_size_iterations": 4}),
+                        },
+                    }
+                    yield {"type": "completion", "message": {"role": "assistant", "content": "", "tool_calls": [tc]}, "usage": {"prompt_tokens": 150, "completion_tokens": 120}}
+                elif sim_round["n"] == 2:
+                    # Verify compact tool output sent back to LLM stripped heavy mesh arrays
+                    tool_msg = next(m for m in reversed(messages) if m.get("role") == "tool")
+                    captured_compact_sizes.append(len(tool_msg["content"].encode("utf-8")))
+                    parsed_tool = json.loads(tool_msg["content"])
+                    compact_res = parsed_tool["result"]
+                    assert "optimizedBlueprint" not in compact_res
+                    assert "vertices" not in compact_res
+                    assert "compiled" not in compact_res
+                    tc = {
+                        "id": "call_synth_1",
+                        "type": "function",
+                        "function": {
+                            "name": "synthesize_universal_structure",
+                            "arguments": json.dumps({
+                                "project_id": 1,
+                                "blueprint": bp_dict,
+                                "verification_digest": compact_res["verificationDigest"],
+                                "scenario_name": "Cat Pavilion Verified 3D",
+                            }),
+                        },
+                    }
+                    yield {"type": "completion", "message": {"role": "assistant", "content": "", "tool_calls": [tc]}, "usage": {"prompt_tokens": 220, "completion_tokens": 110}}
+                else:
+                    yield {"type": "delta", "text": "Simulation passed and verified synthesis proposal is ready for your approval."}
+                    yield {"type": "completion", "message": {"role": "assistant", "content": "Simulation passed and verified synthesis proposal is ready for your approval."}, "usage": {"prompt_tokens": 240, "completion_tokens": 25}}
+
+            monkeypatch.setattr(site_provider, "stream", stream_build_turn)
+            build_req_id = str(uuid4())
+            r2 = client.post("/api/assistant/turn", json={
+                "request_id": build_req_id,
+                "message": "Approve engineering plan and simulate + synthesize the 3D cat pavilion",
+                "page": "/projects/1/workspace",
+                "project_id": 1,
+                "revision_id": None,
+                "selected_ids": [],
+                "dirty": False,
+            })
+            assert r2.status_code == 200
+            ev2 = parse_sse(r2)
+            assert any(e.get("type") == "verification_report" for e in ev2)
+            assert captured_compact_sizes and captured_compact_sizes[0] < 12_000, f"Compact LLM payload too large: {captured_compact_sizes}"
+
+            sim_tr = next(e for e in ev2 if e.get("type") == "tool_result" and e.get("name") == "simulate_universal_blueprint")
+            assert sim_tr["ok"] is True
+            assert sim_tr["result"]["passed"] is True
+            assert sim_tr["result"]["saved"] is False
+            assert sim_tr["result"]["equilibriumProof"]["verified"] is True
+
+            synth_tr = next(e for e in ev2 if e.get("type") == "tool_result" and e.get("name") == "synthesize_universal_structure")
+            assert synth_tr["ok"] is True
+            proposal_res = synth_tr["result"]
+            assert proposal_res["kind"] == "review_proposal"
+            assert proposal_res["requiresApproval"] is True
+            assert proposal_res["saved"] is False
+            assert proposal_res["verificationDigest"]
+            assert proposal_res["verificationReport"]["passed"] is True
+            # Zero DB writes prior to explicit user approval!
+            assert db.query(ModelRevision).count() == 0
+
+            # 4. Explicit User Approval via /api/assistant/approve-proposal -> persists revision, placement, quantities & FEA DCR telemetry
+            approve_body = {
+                "task_id": build_req_id,
+                "proposal_id": proposal_res["proposalId"],
+                "project_id": 1,
+                "revision_id": None,
+                "selected_ids": [],
+                "dirty": False,
+                "approve": True,
+            }
+            r_app = client.post("/api/assistant/approve-proposal", json=approve_body)
+            assert r_app.status_code == 200, r_app.text
+            accepted = r_app.json()
+            assert accepted.get("kind") == "universal_structure_synthesized", f"Unexpected accepted payload: {accepted}"
+            assert accepted["capabilityId"] == "compiler.universal_blueprint"
+            assert accepted["modelRevisionId"] is not None
+
+            revs = db.query(ModelRevision).filter_by(project_id=1).all()
+            assert len(revs) == 1
+            assert db.query(ModelPlacement).filter_by(project_id=1).count() == 1
+            assert db.query(QuantityEstimate).count() >= 1
+            # Verify FEA DCR telemetry stamped onto persisted structural components for the display-only 3D heatmap
+            dcr_components = [
+                c for c in (revs[0].document_json.get("components") or [])
+                if isinstance((c.get("metadata") or {}).get("dcr"), (int, float))
+            ]
+            assert len(dcr_components) >= 6
+
+            # 5. Replay protection: re-approving the same proposal MUST fail closed with 409
+            r_replay = client.post("/api/assistant/approve-proposal", json=approve_body)
+            assert r_replay.status_code == 409
+    finally:
+        db.close()
+        engine.dispose()
+

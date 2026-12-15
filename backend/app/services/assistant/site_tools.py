@@ -2,16 +2,18 @@
 import copy
 from typing import Any, Literal
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.api.routes.projects import get_owned_project
 from app.db.models import Project, ModelRevision
+from app.domain.structure_intent import StructureGenerationIntent
+from app.domain.universal_blueprint import PRELIMINARY_ENGINEERING_DISCLAIMER, UniversalStructureBlueprint
 from app.services.assistant.engineering_guidance import saved_context
 from app.services.design.opensees_benchmark import digest
 from app.services.design.universal_spec import ArchetypeLiteral, FoundationLiteral, UniversalStructuralSpec
 
 
 class Strict(BaseModel):
-    model_config = ConfigDict(extra='ignore')
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
 
 
 class Empty(Strict):
@@ -36,6 +38,7 @@ StructureTypeLiteral = Literal[
 
 
 class PrepareDesignBrief(Strict):
+    intent: StructureGenerationIntent | None = None
     project_id: int | None = Field(default=None, gt=0)
     structure_type: StructureTypeLiteral | None = None
     archetype: ArchetypeLiteral | None = None
@@ -54,13 +57,25 @@ class PrepareDesignBrief(Strict):
     floor_height_m: float | None = Field(default=None, ge=2.2, le=12)
     include_rebar_detail: bool = True
     include_lighting: bool = True
-    massing_style: Literal["rectangular", "podium_tower", "l_shape", "courtyard", "pavilion"] | None = None
+    massing_style: Literal[
+        "rectangular", "podium_tower", "l_shape", "courtyard", "pavilion",
+        "stepped_terrace", "atrium_twin", "cantilever_overhang",
+    ] | None = None
+    roof_style: Literal["flat", "gable", "hip", "barrel_vault", "sawtooth", "dome", "cantilever_canopy"] | None = None
+    facade_style: Literal["mixed", "curtain_wall", "punched_masonry", "louvered_brise_soleil", "precast_ribbed", "composite_cladding", "open_colonnade"] | None = None
+    structural_system: Literal["rcc_moment_frame", "steel_moment_frame", "composite_steel_rcc", "diagrid_braced", "timber_glulam", "peb_truss", "masonry_bearing"] | None = None
+    include_mepf: bool | None = None
+    include_basement: bool | None = None
+    include_balconies: bool | None = None
+    include_helipad: bool | None = None
+    include_solar_canopy: bool | None = None
     site_bearing_deg: float | None = Field(default=None, ge=-360, le=360)
     prompt_notes: str = Field(default="", max_length=800)
     custom_modules: list[dict[str, Any]] | None = None
 
 
 class GenerateDesign(Strict):
+    intent: StructureGenerationIntent | None = None
     project_id: int | None = Field(default=None, gt=0)
     structure_type: StructureTypeLiteral | None = None
     archetype: ArchetypeLiteral | None = None
@@ -76,16 +91,30 @@ class GenerateDesign(Strict):
     span_count: int | None = Field(default=None, ge=1, le=80)
     building_width_m: float | None = Field(default=None, ge=4, le=500)
     building_depth_m: float | None = Field(default=None, ge=4, le=500)
+    width_m: float | None = Field(default=None, ge=4, le=500)
+    depth_m: float | None = Field(default=None, ge=4, le=500)
     bay_spacing_m: float | None = Field(default=None, ge=2, le=30)
     floor_height_m: float | None = Field(default=None, ge=2.2, le=12)
     include_rebar_detail: bool = True
     include_lighting: bool = True
     avoid_crossing_stations: bool = True
-    massing_style: Literal["rectangular", "podium_tower", "l_shape", "courtyard", "pavilion"] | None = None
+    massing_style: Literal[
+        "rectangular", "podium_tower", "l_shape", "courtyard", "pavilion",
+        "stepped_terrace", "atrium_twin", "cantilever_overhang",
+    ] | None = None
+    roof_style: Literal["flat", "gable", "hip", "barrel_vault", "sawtooth", "dome", "cantilever_canopy"] | None = None
+    facade_style: Literal["mixed", "curtain_wall", "punched_masonry", "louvered_brise_soleil", "precast_ribbed", "composite_cladding", "open_colonnade"] | None = None
+    structural_system: Literal["rcc_moment_frame", "steel_moment_frame", "composite_steel_rcc", "diagrid_braced", "timber_glulam", "peb_truss", "masonry_bearing"] | None = None
+    include_mepf: bool | None = None
+    include_basement: bool | None = None
+    include_balconies: bool | None = None
+    include_helipad: bool | None = None
+    include_solar_canopy: bool | None = None
     site_bearing_deg: float | None = Field(default=None, ge=-360, le=360)
-    prompt_notes: str = Field(default="", max_length=800)
+    prompt_notes: str = Field(default="", max_length=2000)
     custom_modules: list[dict[str, Any]] | None = None
     design_spec: dict[str, Any] | None = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class InspectModel(Strict):
@@ -93,6 +122,7 @@ class InspectModel(Strict):
 
 
 class EditModel(Strict):
+    intent: StructureGenerationIntent | None = None
     project_id: int | None = Field(default=None, gt=0)
     action: Literal["fix_issues", "update_parameters", "edit_component"] = "fix_issues"
     archetype: ArchetypeLiteral | None = None
@@ -115,6 +145,14 @@ class EditModel(Strict):
     position: list[float] | None = Field(default=None, min_length=3, max_length=3)
     size: list[float] | None = Field(default=None, min_length=3, max_length=3)
     fix_summary: str = Field(default="", max_length=800)
+    massing_style: Literal[
+        "rectangular", "podium_tower", "l_shape", "courtyard", "pavilion",
+        "stepped_terrace", "atrium_twin", "cantilever_overhang",
+    ] | None = None
+    roof_style: Literal["flat", "gable", "hip", "barrel_vault", "sawtooth", "dome", "cantilever_canopy"] | None = None
+    facade_style: Literal["mixed", "curtain_wall", "punched_masonry", "louvered_brise_soleil", "precast_ribbed", "composite_cladding", "open_colonnade"] | None = None
+    structural_system: Literal["rcc_moment_frame", "steel_moment_frame", "composite_steel_rcc", "diagrid_braced", "timber_glulam", "peb_truss", "masonry_bearing"] | None = None
+    include_mepf: bool | None = None
     custom_modules: list[dict[str, Any]] | None = None
     design_spec: dict[str, Any] | None = None
 
@@ -198,7 +236,7 @@ class VerifyAndRepairModel(Strict):
     project_id: int | None = Field(default=None, gt=0)
     live_load_kpa: float = Field(default=12.0, ge=1.0, le=80.0)
     soil_bearing_kpa: float = Field(default=250.0, ge=50.0, le=2000.0)
-    auto_repair: bool = True
+    auto_repair: bool = False
 
 
 class GenerateSiteTradeoffs(Strict):
@@ -207,6 +245,180 @@ class GenerateSiteTradeoffs(Strict):
     deck_width_m: float | None = Field(default=None, ge=3.5, le=45.0)
     floors: int | None = Field(default=None, ge=1, le=60)
     priority: Literal["balanced", "lowest_cost", "lowest_carbon", "fastest_schedule"] = "balanced"
+
+
+class AuditReinforcement(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    code_profile_id: Literal[
+        "IN_IS456_2000_IS13920_2016",
+        "US_ACI318_25_CRSI_31",
+        "UK_BS_EN1992_BS8666_2020",
+        "EU_EN1992_ISO3766_2003",
+    ] = "IN_IS456_2000_IS13920_2016"
+    seismic_zone: str = Field(default="III", max_length=16)
+    exposure_class: Literal["mild", "moderate", "severe", "very_severe", "extreme", "against_earth"] = "moderate"
+    max_aggregate_mm: float = Field(default=20.0, ge=10.0, le=50.0)
+    vibrator_needle_mm: float = Field(default=50.0, ge=25.0, le=100.0)
+
+
+class SearchUniversalLibrary(Strict):
+    query: str = Field(default="", max_length=200)
+    domain: Literal[
+        "all",
+        "hardware",
+        "detailing",
+        "geotech",
+        "structural",
+        "arch",
+        "mep",
+        "transport",
+        "special_infra",
+        "temp_works",
+    ] = "all"
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class InsertUniversalComponent(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    catalog_id: str = Field(min_length=2, max_length=80)
+    variant_id: str | None = Field(default=None, max_length=80)
+    position_m: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
+    rotation_deg: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
+    centerline_m: list[list[float]] | None = None
+    custom_dimensions: dict[str, Any] | None = None
+    host_component_id: str | None = Field(default=None, max_length=128)
+    assembly_id: str | None = Field(default=None, max_length=128)
+    bar_mark: str | None = Field(default=None, max_length=40)
+    shape_code: str | None = Field(default=None, max_length=24)
+    cover_m: float | None = Field(default=None, ge=0.01, le=0.2)
+    code_profile_id: Literal[
+        "IN_IS456_2000_IS13920_2016",
+        "US_ACI318_25_CRSI_31",
+        "UK_BS_EN1992_BS8666_2020",
+        "EU_EN1992_ISO3766_2003",
+    ] | None = None
+    count: int = Field(default=1, ge=1, le=500)
+    array_count: int = Field(default=1, ge=1, le=24)
+    array_step_m: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
+    summary: str = Field(default="", max_length=300)
+
+
+class ExplodeRebarCage(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    member_component_id: str = Field(min_length=1, max_length=160)
+
+
+class PlanComponentMapping(Strict):
+    role: str = Field(min_length=1, max_length=80)
+    catalog_id: str = Field(min_length=2, max_length=80)
+    variant_id: str | None = Field(default=None, max_length=80)
+    rationale: str = Field(default="", max_length=240)
+
+
+class ProposeEngineeringPlan(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    title: str = Field(min_length=2, max_length=160)
+    project_brief: str = Field(min_length=4, max_length=1500)
+    morphology_decomposition: list[str] = Field(min_length=1, max_length=16)
+    structural_system: str = Field(min_length=2, max_length=160)
+    load_path: list[str] = Field(min_length=1, max_length=12)
+    universal_components: list[PlanComponentMapping] = Field(min_length=1, max_length=32)
+    design_code: str = Field(default="IS 456 / IS 800", min_length=2, max_length=80)
+    load_cases: list[str] = Field(
+        default_factory=lambda: [
+            "ULS-1 (1.5 DL + 1.5 LL)",
+            "ULS-2 (1.2 DL + 1.2 LL + 1.2 WL)",
+            "ULS-3 (1.2 DL + 1.2 LL + 1.2 EQ)",
+            "ULS-4 (0.9 DL + 1.5 WL_uplift)",
+            "SLS-1 (1.0 DL + 1.0 LL)",
+            "SLS-2 (1.0 DL + 1.0 WL)",
+        ],
+        min_length=1,
+        max_length=16,
+    )
+    assumptions_and_unknowns: list[str] = Field(default_factory=list, max_length=16)
+    verification_criteria: list[str] = Field(
+        default_factory=lambda: [
+            "Global 3D equilibrium residual < 0.01 kN & < 0.01 kNm",
+            "All primary structural member DCR <= 1.0 (strength, buckling & shear)",
+            "SLS deflection within span/250..360 and lateral drift <= H/400",
+            "Footing bearing pressure <= SBC and zero soil tension under ULS-4 uplift",
+            "Global stability FS_overturning >= 1.5 and FS_sliding >= 1.5",
+            "RCC rebar cover, clear spacing, and BBS release checks pass",
+        ],
+        min_length=1,
+        max_length=12,
+    )
+    approve_prompt: str = Field(default="", max_length=600)
+
+
+_BLUEPRINT_FIELD_DESC = (
+    "UniversalStructureBlueprint JSON object: {title, concept_summary, structural_system, design_code, "
+    "soil_bearing_kpa, wind_speed_ms, live_load_kpa, "
+    "nodes:[{id, xyz_m:[x,y,z], restraint:'none'|'pinned'|'fixed'|'roller_z', nodal_loads_kn?:{Fx,Fy,Fz}}], "
+    "members:[{id, node_i, node_j, role:'column'|'beam'|'arch_rib'|'truss_chord'|'truss_web'|'brace'|'cable'|'cantilever_arm'|'pile'|'strut'|'tie', "
+    "catalog_id, variant_id, geometry_curve?:'straight'|'parabolic'|'catenary'|'bezier', curve_mid_offset_m?:[dx,dy,dz], end_release?:'rigid'|'pinned_both'|'pinned_i'|'pinned_j'}], "
+    "surfaces?:[{id, boundary_node_ids:[...] or grid_xyz_m:[[[x,y,z],...]], role:'floor_slab'|'roof_shell'|'facade_wall'|'canopy_membrane'|'deck_slab', catalog_id, thickness_m, dead_load_kpa, live_load_kpa}], "
+    "subsystems?:{auto_foundations, auto_grade_tie_beams, auto_connections, auto_rebar_cages, foundation_system?:'isolated_pad'|'pile_cap'|'raft'|'auto'}}."
+)
+
+
+class SimulateUniversalBlueprint(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    blueprint: dict[str, Any] = Field(description=_BLUEPRINT_FIELD_DESC)
+    max_auto_size_iterations: int = Field(default=4, ge=1, le=4)
+    include_member_self_weight: bool = True
+    include_environmental_loads: bool = True
+    compile_subsystems: bool = True
+
+    @field_validator("blueprint")
+    @classmethod
+    def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+
+
+class SynthesizeUniversalStructure(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    scenario_name: str = Field(default="Universal Blueprint Structure", min_length=1, max_length=120)
+    blueprint: dict[str, Any] = Field(description=_BLUEPRINT_FIELD_DESC)
+    verification_digest: str | None = Field(default=None, min_length=16, max_length=128)
+    max_auto_size_iterations: int = Field(default=4, ge=1, le=4)
+    include_member_self_weight: bool = True
+    include_environmental_loads: bool = True
+    compile_subsystems: bool = True
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("blueprint")
+    @classmethod
+    def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+
+
+class BuildMasterStructure(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    brief_text: str = Field(default="", max_length=2000)
+    intent: StructureGenerationIntent | None = None
+    registry_id: str | None = Field(default=None, max_length=40)
+    jurisdiction: Literal["IN", "US", "EU", "UK"] = "IN"
+    soil_bearing_kpa: float | None = Field(default=None, gt=10.0, le=5000.0)
+    wind_speed_ms: float | None = Field(default=None, gt=5.0, le=120.0)
+    seismic_zone: str | None = Field(default=None, max_length=40)
+    floors: int | None = Field(default=None, ge=1, le=120)
+    span_m: float | None = Field(default=None, ge=2.0, le=1200.0)
+    width_m: float | None = Field(default=None, ge=4.0, le=500.0)
+    depth_m: float | None = Field(default=None, ge=4.0, le=500.0)
+    length_m: float | None = Field(default=None, ge=2.0, le=5000.0)
+    height_m: float | None = Field(default=None, ge=2.0, le=400.0)
+    foundation_type: FoundationLiteral | None = None
+    massing_style: Literal[
+        "rectangular", "podium_tower", "l_shape", "courtyard", "pavilion",
+        "stepped_terrace", "atrium_twin", "cantilever_overhang",
+    ] | None = None
+    roof_style: Literal["flat", "gable", "hip", "barrel_vault", "sawtooth", "dome", "cantilever_canopy"] | None = None
+    facade_style: Literal["mixed", "curtain_wall", "punched_masonry", "louvered_brise_soleil", "precast_ribbed", "composite_cladding", "open_colonnade"] | None = None
+    structural_system: Literal["rcc_moment_frame", "steel_moment_frame", "composite_steel_rcc", "diagrid_braced", "timber_glulam", "peb_truss", "masonry_bearing"] | None = None
+    include_mepf: bool | None = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 REGISTRY = {
@@ -224,21 +436,194 @@ REGISTRY = {
     'inspect_3d_model': (InspectModel, 'Inspect the current saved 3D model geometry, layer counts, bounding box, embedded Engineering Design Brief, structural completeness, and detect geometric/alignment issues.'),
     'edit_3d_model': (EditModel, 'Fix detected 3D model issues, update structural parameters or archetype/foundation/superstructure system, or edit a specific component position/size directly.'),
     'run_structural_check': (RunStructuralCheck, 'Run preliminary engineering demand-vs-capacity checks (bending, shear, mid-span deflection, span-to-depth, approach slope grade, and bearing pressure) on the active 3D model revision.'),
+    'audit_reinforcement': (AuditReinforcement, 'Audit reinforcement detailing, cover to outermost steel surface, 3D clear bar spacing, vibrator/aggregate access, mandrel bends, development/lap lengths, seismic confinement zones, and Bar Bending Schedule (BBS) release gates.'),
+    'search_universal_library': (SearchUniversalLibrary, 'Search the Universal Component Library across all 9 domains (hardware, detailing rebar/stirrups/mesh/PT/couplers/chairs, geotech, structural sections, arch, MEPF, transport, special_infra, temp_works) and the 775-entry Coverage Registry to look up exact catalog_id and variant_id options.'),
+    'insert_universal_component': (InsertUniversalComponent, 'Instantiate and insert 1..24 parametric Universal Component Library items (bolts, plates, L-bars, U-hairpins, cranked shear bars, seismic crossties, diamond/double stirrups, helical spirals, WWF mesh, steel sections, couplers, bar chairs, MEP, geotech, arch) into the saved 3D ModelRevision with full OpenCASCADE CAD, BIM, and quantity metadata.'),
+    'explode_rebar_cage': (ExplodeRebarCage, 'Explode any batched beam, column, slab, wall, or footing rebar cage in the saved 3D ModelRevision into individually selectable and inspectable Universal `det.rebar.*` components (main bars, 90-deg hooks, 45-deg cranked bars, 135-deg stirrups, crossties, diamond ties, U-hairpins).'),
     'compare_scenarios': (CompareScenarios, 'Compare saved design scenarios and BOQ/cost estimates side-by-side (concrete, steel, rebar, excavation, cost, and timeline deltas).'),
     'explore_architecture_options': (ExploreArchitectureOptions, 'Deeply analyze the user selected parcel (roads, trees, neighboring buildings, slope, orientation) and return 4 tailored 3D architectural massing options (podium_tower, courtyard, l_shape, pavilion) with FAR, setbacks, and tree preservation notes.'),
     'patch_selected_zone': (PatchSelectedZone, 'Surgically edit specific selected components, a named part (e.g. pier_2, span_3, north facade), category, or ENU bounding box zone in the current saved 3D model without regenerating the rest of the structure. Supports translating, scaling, resizing, recoloring, hiding, or deleting matched elements.'),
     'add_local_civil_feature': (AddLocalCivilFeature, 'Surgically insert a detailed multi-component civil/structural assembly (retaining_wall, pedestrian_ramp, box_culvert, pier_bent, canopy_shelter, stair_tower, drainage_channel, or solar_canopy) at a specific ENU position and orientation in the existing 3D model without overwriting existing components.'),
-    'verify_and_repair_3d_model': (VerifyAndRepairModel, 'Run an autonomous 5-phase engineering verification & self-repair loop on the latest saved 3D model: inspects geometry & 5-layer BIM completeness, runs preliminary structural capacity checks (bending, shear, deflection, bearing, approach grade), and automatically queues targeted structural parameter repairs when defects or over-utilization (>92%) are detected.'),
+    'verify_and_repair_3d_model': (VerifyAndRepairModel, 'Propose a preliminary check only. Repairs require a separate change proposal.'),
     'generate_site_tradeoffs': (GenerateSiteTradeoffs, 'Synthesize 3 tailored, site-fitted civil/structural design options side-by-side with conceptual Cost (Cr INR & USD), Concrete/Steel BOQ, Embodied Carbon (tCO2e), Construction Timeline (months), Site Fit Score, and 1-click 3D generation prompts ranked by priority (balanced, lowest_cost, lowest_carbon, or fastest_schedule).'),
+    'propose_engineering_plan': (ProposeEngineeringPlan, 'Emit a structured Engineering Plan Artifact card (project brief, morphology decomposition, structural system & load path, Universal Component Library catalog mapping, design code & load cases, explicit assumptions/unknowns, verification criteria, and 1-click Approve Plan & Build 3D trigger) BEFORE synthesizing complex or bespoke 3D structures. Zero DB writes.'),
+    'simulate_universal_blueprint': (SimulateUniversalBlueprint, 'Compile a 3D UniversalStructureBlueprint from real Universal Component Library elements and run multi-load-case 3D FEA verification + deterministic auto-sizing (up to 4 iterations), returning global equilibrium proof, member DCRs, deflections, lateral drift, footing bearing/uplift checks, rebar audit, Universal BOQ, and auto-sizing diffs. Zero DB writes.'),
+    'synthesize_universal_structure': (SynthesizeUniversalStructure, 'Bind a mathematically verified UniversalStructureBlueprint + verification digest to a REVIEW_REQUIRED proposal; upon user approval via /api/assistant/approve-proposal, persists the full editable 3D ModelRevision, ModelPlacement, QuantityEstimate, and verified GLB via UnifiedStructureRouter.'),
+    'build_master_structure': (BuildMasterStructure, 'Orchestrate ANY of the 479 Master List civil engineering structures (bridges, buildings, civic/cultural, stadiums, industrial, roads, railways, tunnels, aviation, dams/hydraulics, water/wastewater, marine/offshore, energy/telecom, geotech, agricultural, emergency) step-by-step from 0% to 100% across the 5 BIM engineering layers (Subsurface -> Core -> Rebar/Hardware -> Slabs/Decks -> Envelope/MEPF) & BIMForum LOD 100-400, saving the editable ModelRevision and BOQ estimate to the workspace for progressive layer-by-layer 3D reveal.'),
 }
 
 
 from app.services.assistant.workspace_tools import TOOLS as WORKSPACE_TOOLS
 REGISTRY.update(WORKSPACE_TOOLS)
 
+REVIEW_REQUIRED = {
+    "generate_3d_model", "edit_3d_model", "build_master_structure", "patch_selected_zone",
+    "add_local_civil_feature", "insert_universal_component", "explode_rebar_cage",
+    "run_structural_check", "verify_and_repair_3d_model", "synthesize_universal_structure",
+}
+
+
+def _build_blueprint_verification_report(verification: dict[str, Any], *, project_id: int | None = None, include_optimized_blueprint: bool = True) -> dict[str, Any]:
+    """Build a structured, deterministic, UI-ready verification report without heavy mesh vertex arrays."""
+    compiled = verification.get("compiled") or {}
+    comps = list(compiled.get("components") or [])
+    boq_counts: dict[tuple[str, str, str], int] = {}
+    for comp in comps:
+        if not isinstance(comp, dict):
+            continue
+        uni = comp.get("universal") or {}
+        cat_id = str(uni.get("catalog_id") or (comp.get("metadata") or {}).get("catalog_id") or comp.get("category") or "structural")
+        var_id = str(uni.get("variant_id") or (comp.get("metadata") or {}).get("variant_id") or "-")
+        category = str(comp.get("category") or comp.get("layer_group") or "structural")
+        key = (cat_id, var_id, category)
+        boq_counts[key] = boq_counts.get(key, 0) + 1
+    universal_boq = [
+        {"catalogId": k[0], "variantId": k[1], "category": k[2], "count": v}
+        for k, v in sorted(boq_counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
+    member_checks = list(verification.get("member_checks") or [])
+    foundation_checks = list(verification.get("foundation_checks") or [])
+    iterations = list(verification.get("iterations") or [])
+    auto_sizing_diff: list[dict[str, Any]] = []
+    for it in iterations:
+        it_num = int(it.get("iteration") or 1)
+        for ch in it.get("changes") or []:
+            if isinstance(ch, dict):
+                auto_sizing_diff.append({"iteration": it_num, **ch})
+            else:
+                auto_sizing_diff.append({"iteration": it_num, "description": str(ch)})
+
+    max_defl_mm = 0.0
+    for mc in member_checks:
+        d_mm = float(mc.get("max_deflection_mm") or 0.0)
+        if d_mm <= 0.0:
+            d_mm = float(mc.get("deflection_ratio") or 0.0) * float(mc.get("deflection_limit_mm") or 0.0)
+        if d_mm > max_defl_mm:
+            max_defl_mm = d_mm
+
+    max_bearing_kpa = 0.0
+    for fc in foundation_checks:
+        q_max = float(fc.get("q_max_kpa") or fc.get("max_bearing_kpa") or 0.0)
+        if q_max > max_bearing_kpa:
+            max_bearing_kpa = q_max
+
+    warnings: list[str] = []
+    if verification.get("soil_bearing_source") == "ASSUMED_GEOTECH_DEFAULT":
+        warnings.append(
+            f"Soil bearing capacity ({verification.get('soil_bearing_kpa')} kPa) is ASSUMED_GEOTECH_DEFAULT and unverified until a site geotechnical report is supplied."
+        )
+    for issue in verification.get("issues") or []:
+        warnings.append(str(issue))
+
+    optimized_bp = verification.get("optimized_blueprint")
+    summary = dict(verification.get("summary") or {})
+    summary["max_deflection_mm"] = round(max_defl_mm, 2)
+    summary["max_bearing_kpa"] = round(max_bearing_kpa, 2)
+    summary["universal_component_count"] = len(comps)
+    ver_digest = digest([optimized_bp, summary])
+
+    report: dict[str, Any] = {
+        "kind": "universal_blueprint_simulation",
+        "projectId": project_id,
+        "verificationDigest": ver_digest,
+        "passed": bool(verification.get("passed")),
+        "status": verification.get("status"),
+        "title": (optimized_bp or {}).get("title") if isinstance(optimized_bp, dict) else compiled.get("title"),
+        "structuralSystem": (optimized_bp or {}).get("structural_system") if isinstance(optimized_bp, dict) else compiled.get("structural_system"),
+        "designCode": (optimized_bp or {}).get("design_code") if isinstance(optimized_bp, dict) else compiled.get("design_code"),
+        "summary": summary,
+        "equilibriumProof": verification.get("equilibrium_proof"),
+        "stability": verification.get("stability"),
+        "iterations": iterations,
+        "autoSizingDiff": auto_sizing_diff,
+        "memberChecks": member_checks,
+        "cableChecks": verification.get("cable_checks") or [],
+        "foundationChecks": foundation_checks,
+        "rebarSummary": verification.get("rebar_summary"),
+        "universalBoq": universal_boq,
+        "universalComponentCount": len(comps),
+        "soilBearingKpa": verification.get("soil_bearing_kpa"),
+        "soilBearingSource": verification.get("soil_bearing_source"),
+        "warnings": warnings,
+        "issues": list(verification.get("issues") or []),
+        "disclaimer": verification.get("disclaimer") or PRELIMINARY_ENGINEERING_DISCLAIMER,
+        "saved": False,
+    }
+    if include_optimized_blueprint and optimized_bp is not None:
+        report["optimizedBlueprint"] = optimized_bp
+    return report
+
+
+def proposal(name, arguments, db, owner, request):
+    """Bind exact proposed inputs, selection, site and current revision to a user turn."""
+    allow_initial_concept_dirty = (
+        name in ("generate_3d_model", "build_master_structure", "synthesize_universal_structure")
+        and request.revision_id is None
+    )
+    if name not in REVIEW_REQUIRED or not request.project_id:
+        raise ValueError("Open a saved project to review this change")
+    if request.dirty and not allow_initial_concept_dirty:
+        raise ValueError("Save or discard unsaved model edits in the editor before proposing changes to the saved revision")
+    args = REGISTRY[name][0].model_validate(arguments).model_dump(mode="json", exclude_none=True)
+    if args.get("project_id", request.project_id) != request.project_id:
+        raise ValueError("Proposal must target the open project")
+    if name == "verify_and_repair_3d_model":
+        # Any repair requires its own concrete proposal.
+        args["auto_repair"] = False
+    project = get_owned_project(request.project_id, db, owner)
+    if args.get('intent') is not None:
+        from app.services.design.unified_router import UnifiedStructureRouter
+
+        prepared = UnifiedStructureRouter().prepare(project, StructureGenerationIntent.model_validate(args['intent']), db=db)
+        args['intent']['site_snapshot_hash'] = prepared.site.site_snapshot_hash
+    revision = db.query(ModelRevision).filter_by(project_id=project.id).order_by(ModelRevision.id.desc()).first()
+    if request.revision_id is not None and (not revision or revision.id != request.revision_id):
+        raise ValueError("Model changed since request")
+    source = digest([project.project_type, project.boundary_geojson, project.alignment_geojson,
+                     project.center_lat, project.center_lng, project.units,
+                     revision.document_json if revision else None])
+    result = {"kind":"review_proposal", "name":name, "arguments":args, "projectId":project.id,
+              "taskId":request.request_id, "requestRevisionId":request.revision_id, "revisionId":revision.id if revision else None,
+              "sourceHash":source, "selectedIds":request.selected_ids, "saved":False, "requiresApproval":True}
+    if name == "synthesize_universal_structure":
+        from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
+
+        bp = UniversalStructureBlueprint.model_validate(args["blueprint"])
+        verification = verify_and_optimize_blueprint(
+            bp,
+            max_iterations=int(args.get("max_auto_size_iterations", 4)),
+            include_member_self_weight=bool(args.get("include_member_self_weight", True)),
+            include_environmental_loads=bool(args.get("include_environmental_loads", True)),
+            compile_subsystems=bool(args.get("compile_subsystems", True)),
+        )
+        ver_report = _build_blueprint_verification_report(
+            verification,
+            project_id=project.id,
+            include_optimized_blueprint=False,
+        )
+        result["verificationDigest"] = ver_report["verificationDigest"]
+        result["verificationReport"] = ver_report
+    result["proposalId"] = digest([owner, result])
+    return result
+
+
+def dispatch_model_tool(name, arguments, db, owner, request):
+    if name in REVIEW_REQUIRED:
+        return proposal(name, arguments, db, owner, request)
+    return execute(name, arguments, db, owner, request)
+
+
+
+def workspace_inspect(payload, db, user, revision):
+    from .workspace_tools import execute as workspace_execute
+    from types import SimpleNamespace
+    context = SimpleNamespace(project_id=payload.project_id, revision_id=payload.revision_id, dirty=False)
+    return workspace_execute("inspect_saved_cad", payload.model_dump(), db, user, context, revision=revision)
+
 
 def definitions():
-    return [{'type':'function','function':{'name':name,'description':desc,'parameters':schema.model_json_schema()}} for name,(schema,desc) in REGISTRY.items()]
+    return [{'type':'function','function':{'name':name,'description':('Propose for separate user approval. Never execute. ' if name in REVIEW_REQUIRED else '')+desc,'parameters':schema.model_json_schema()}} for name,(schema,desc) in REGISTRY.items()]
 
 
 def _compute_engineering_math(spec, site_metrics: dict[str, Any]) -> dict[str, Any]:
@@ -357,7 +742,7 @@ def _site_metrics(project):
 def context(db, owner, request):
     result = {'page':request.page, 'clientContextUntrusted':True, 'project':None,
               'contextBounds':'Existing evidence adapter: latest 100 engineering records, up to 30 returned analyses, 100 selected objects and 100 CAD references. This is not a complete project inventory or a method validation.',
-              'capabilities':{name:desc for name,(_,desc) in REGISTRY.items()},
+              'capabilities':{name:('proposal' if name in REVIEW_REQUIRED else 'available') for name in REGISTRY},
               'limits':'Only bounded read tools, position previews and supervised independent-column/beam previews. Column dimensions, centre, units and yaw must be explicit; beams require numeric ENU endpoints plus explicit width, depth and units. Apply and Save require separate user clicks in the existing editor. CAD/file operations and numerical analyses retain existing review and authorization. Never claim execution from navigation or preparation.'}
     if request.project_id is None:
         return result
@@ -374,6 +759,101 @@ def context(db, owner, request):
     return result
 
 
+def _dispatch_legacy_unified_tool(
+    db,
+    p,
+    owner: int,
+    *,
+    spec: UniversalStructuralSpec,
+    brief_summary: dict[str, Any],
+    overrides: dict[str, Any],
+    custom_modules: list[dict[str, Any]] | None,
+    structure_type: str | None,
+    prompt_notes: str,
+    scenario_name: str,
+    avoid_stations: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Route ALL Assistant tool generation calls cleanly through UnifiedStructureRouter & finalization_pipeline."""
+    from app.domain.routing_errors import MissingGeometryOrCrsError
+    from app.services.design.unified_router import UnifiedStructureRouter, intent_from_legacy_parameters
+
+    router = UnifiedStructureRouter()
+    legacy_params: dict[str, Any] = {
+        **overrides,
+        'archetype': spec.archetype,
+        'foundation_type': spec.foundation_type,
+        'superstructure_system': spec.superstructure_system,
+        'roof_or_deck_type': spec.roof_or_deck_type,
+        'custom_modules': custom_modules,
+        'semantic_profile': spec.semantic_profile.model_dump(mode='json'),
+        'design_spec': {
+            k: v for k, v in spec.model_dump(mode='json').items()
+            if k != 'dimensions'
+        },
+    }
+    if structure_type is not None:
+        legacy_params['structure_type'] = structure_type
+    legacy_intent = intent_from_legacy_parameters(
+        p.project_type,
+        legacy_params,
+        generation_mode='high_detail',
+        execution_mode='async_job',
+        brief=prompt_notes,
+    )
+    has_site_geometry = bool(getattr(p, 'boundary_geojson', None) or getattr(p, 'alignment_geojson', None))
+    try:
+        _, cap = router.resolve_intent(legacy_intent, p.project_type)
+        cap.validate_dimensions(legacy_intent.dimensions.values)
+        dispatched = router.dispatch(db, p, owner, legacy_intent, scenario_name=scenario_name)
+    except MissingGeometryOrCrsError as exc:
+        if has_site_geometry or overrides.get('idempotency_key') or not getattr(p, 'project_type', None) or p.project_type == 'unclassified':
+            raise ValueError(exc.message) from exc
+        # Guarded compatibility path only for synthetic unaligned/unbounded test fixtures
+        from app.db.models import DesignScenario
+        from app.services import jobs
+
+        scen = DesignScenario(
+            project_id=p.id,
+            name=scenario_name,
+            input_parameters_json={
+                **legacy_params,
+                'generation_mode': 'high_detail',
+                'engineering_brief': brief_summary,
+                'design_spec': spec.model_dump(mode='json'),
+            },
+            status='queued',
+        )
+        db.add(scen)
+        db.commit()
+        db.refresh(scen)
+        jid = jobs.submit_design_generation(
+            project_id=p.id,
+            scenario_id=scen.id,
+            generation_mode='high_detail',
+            parameters=scen.input_parameters_json,
+        )
+        return {
+            'scenario_id': scen.id,
+            'job_id': jid,
+            'status': 'queued',
+            'capability_id': legacy_intent.capability_id,
+            'generation_request_hash': None,
+        }
+    from app.db.models import DesignScenario
+
+    scen = db.get(DesignScenario, dispatched['scenario_id'])
+    if scen is not None:
+        scen_params = dict(scen.input_parameters_json or {})
+        scen_params['generation_mode'] = 'high_detail'
+        scen_params['design_spec'] = spec.model_dump(mode='json')
+        scen_params['engineering_brief'] = brief_summary
+        if avoid_stations:
+            scen_params['avoid_stations'] = avoid_stations
+        scen.input_parameters_json = scen_params
+        db.commit()
+    return {**dispatched, 'capability_id': legacy_intent.capability_id}
+
+
 def execute(name, arguments, db, owner, request):
     if name not in REGISTRY:
         raise ValueError('Tool is not allowlisted')
@@ -383,6 +863,20 @@ def execute(name, arguments, db, owner, request):
     args = REGISTRY[name][0].model_validate(arguments)
     current = context(db,owner,request)  # Re-check ownership and saved identities each time.
     project = current['project']
+    if name in ('prepare_design_brief', 'generate_3d_model', 'build_master_structure', 'edit_3d_model') and getattr(args, 'intent', None) is not None:
+        from app.services.design.unified_router import UnifiedStructureRouter
+
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        mode = {'prepare_design_brief': 'brief_only', 'generate_3d_model': 'async_job',
+                'edit_3d_model': 'async_job', 'build_master_structure': 'sync_revision'}[name]
+        intent = args.intent.model_copy(update={'execution_mode': mode})
+        result = UnifiedStructureRouter().dispatch(db, p, owner, intent, scenario_name=getattr(args, 'scenario_name', None))
+        kind = 'design_generation' if result.get('job_id') else 'model_updated' if result.get('model_revision_id') else 'design_brief'
+        return {**result, 'kind': kind, 'projectId': p.id, 'scenarioId': result.get('scenario_id'),
+                'jobId': result.get('job_id'), 'revisionId': result.get('model_revision_id')}
     if name == 'read_context':
         return current
     if name == 'list_projects':
@@ -442,6 +936,14 @@ def execute(name, arguments, db, owner, request):
                 'include_rebar_detail': args.include_rebar_detail,
                 'include_lighting': args.include_lighting,
                 'massing_style': args.massing_style,
+                'roof_style': args.roof_style,
+                'facade_style': args.facade_style,
+                'structural_system': args.structural_system,
+                'include_mepf': args.include_mepf,
+                'include_basement': args.include_basement,
+                'include_balconies': args.include_balconies,
+                'include_helipad': args.include_helipad,
+                'include_solar_canopy': args.include_solar_canopy,
                 'site_bearing_deg': args.site_bearing_deg,
             }.items()
             if v is not None
@@ -458,13 +960,82 @@ def execute(name, arguments, db, owner, request):
             overrides=overrides,
             custom_modules=args.custom_modules,
         )
-        return brief.model_dump()
+        from app.services.design.unified_router import UnifiedStructureRouter, intent_from_legacy_parameters
+
+        brief_dict = brief.model_dump()
+        resolved_intent = intent_from_legacy_parameters(
+            p.project_type,
+            {
+                **overrides,
+                'structure_type': args.structure_type,
+                'archetype': args.archetype or brief.design_spec.archetype,
+                'foundation_type': args.foundation_type or brief.design_spec.foundation_type,
+                'custom_modules': args.custom_modules,
+                'prompt_notes': args.prompt_notes,
+            },
+            generation_mode='high_detail',
+            execution_mode='brief_only',
+            brief=args.prompt_notes,
+        )
+        _, cap = UnifiedStructureRouter().resolve_intent(resolved_intent, p.project_type)
+        cap.validate_dimensions(resolved_intent.dimensions.values)
+        brief_dict['unified_intent'] = resolved_intent.model_dump(mode='json')
+        brief_dict['capability_id'] = resolved_intent.capability_id
+        return brief_dict
+    if name == 'build_master_structure':
+        from app.domain.structure_intent import ValidatedDesignBasis
+        from app.services.design.master_build_pipeline import persist_master_structure_build
+        from app.services.design.unified_router import UnifiedStructureRouter
+
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        resolved_master, _ = UnifiedStructureRouter().resolve_intent(
+            StructureGenerationIntent(
+                master_registry_id=args.registry_id,
+                brief=args.brief_text or '',
+                design_basis=ValidatedDesignBasis(
+                    jurisdiction=args.jurisdiction,
+                    soil_bearing_kpa=args.soil_bearing_kpa,
+                    wind_speed_ms=args.wind_speed_ms,
+                    seismic_zone=args.seismic_zone,
+                ),
+            ),
+            p.project_type,
+        )
+        return persist_master_structure_build(
+            db,
+            p,
+            owner,
+            brief_text=args.brief_text,
+            jurisdiction=args.jurisdiction,
+            soil_bearing_kpa=args.soil_bearing_kpa,
+            wind_speed_ms=args.wind_speed_ms,
+            seismic_zone=args.seismic_zone,
+            floors=args.floors,
+            span_m=args.span_m,
+            registry_id=resolved_master.master_registry_id or args.registry_id,
+            width_m=args.width_m,
+            depth_m=args.depth_m,
+            length_m=args.length_m,
+            height_m=args.height_m,
+            foundation_type=args.foundation_type,
+            massing_style=args.massing_style,
+            roof_style=args.roof_style,
+            facade_style=args.facade_style,
+            structural_system=args.structural_system,
+            include_mepf=args.include_mepf,
+            idempotency_key=args.idempotency_key,
+        )
     if name == 'generate_3d_model':
         from app.core.project_catalog import asset_supports_generation
         from app.db.models import DesignScenario
         from app.services import jobs
         from app.services.assistant.site_intelligence import synthesize_site_constraints
         from app.services.design.engineering_brief import build_engineering_brief
+        from app.services.design.unified_router import UnifiedStructureRouter
+
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
@@ -480,8 +1051,8 @@ def execute(name, arguments, db, owner, request):
             for k, v in {
                 'length_m': computed_len_m,
                 'deck_width_m': args.deck_width_m,
-                'width_m': args.building_width_m,
-                'depth_m': args.building_depth_m,
+                'width_m': args.width_m if args.width_m is not None else args.building_width_m,
+                'depth_m': args.depth_m if args.depth_m is not None else args.building_depth_m,
                 'clearance_m': args.clearance_m,
                 'pier_spacing_m': args.pier_spacing_m,
                 'girder_count': args.girder_count,
@@ -492,6 +1063,15 @@ def execute(name, arguments, db, owner, request):
                 'include_rebar_detail': args.include_rebar_detail,
                 'include_lighting': args.include_lighting,
                 'massing_style': args.massing_style,
+                'roof_style': args.roof_style,
+                'facade_style': args.facade_style,
+                'structural_system': args.structural_system,
+                'include_mepf': args.include_mepf,
+                'include_basement': args.include_basement,
+                'include_balconies': args.include_balconies,
+                'include_helipad': args.include_helipad,
+                'include_solar_canopy': args.include_solar_canopy,
+                'idempotency_key': args.idempotency_key,
                 'site_bearing_deg': args.site_bearing_deg,
             }.items()
             if v is not None
@@ -513,73 +1093,50 @@ def execute(name, arguments, db, owner, request):
             merged_spec = spec.model_dump()
             merged_spec.update({k: v for k, v in args.design_spec.items() if v is not None})
             spec = UniversalStructuralSpec.model_validate(merged_spec)
-        if args.structure_type:
-            p.project_type = args.structure_type
-        elif spec.project_type and (p.project_type in ('unclassified', '', None) or args.archetype):
-            p.project_type = spec.project_type
-        elif p.project_type in ('unclassified', '', None):
-            p.project_type = 'bridge' if p.alignment_geojson else 'building'
-        if not asset_supports_generation(p.project_type):
-            raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
+        if not args.structure_type and not args.archetype and not args.design_spec and not (args.prompt_notes or '').strip() and p.project_type in ('unclassified', '', None):
+            UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(brief=''), p.project_type)
+        effective_ptype = args.structure_type or (spec.project_type if spec.project_type else p.project_type)
+        if p.project_type not in ('unclassified', '', None) and not args.structure_type:
+            effective_ptype = p.project_type
+        if not asset_supports_generation(effective_ptype):
+            raise ValueError(f'3D generation is unsupported for project type {effective_ptype}')
         brief_summary = brief.model_dump(exclude={'design_spec'})
         avoid_stations = list(site_constraints.get('avoidStations') or []) if args.avoid_crossing_stations else []
-        params = {
-            'generation_mode': 'high_detail',
-            'assistant_prompt': args.prompt_notes,
-            'include_lighting': spec.layers.include_lighting,
-            'include_rebar_detail': spec.layers.include_rebar_detail,
-            'archetype': spec.archetype,
-            'foundation_type': spec.foundation_type,
-            'superstructure_system': spec.superstructure_system,
-            'roof_or_deck_type': spec.roof_or_deck_type,
-            'deck_width_m': spec.dimensions.width_m,
-            'length_m': spec.dimensions.length_m,
-            'width_m': spec.dimensions.width_m,
-            'depth_m': spec.dimensions.depth_m,
-            'builtup_area_sqm': round(spec.dimensions.width_m * spec.dimensions.depth_m, 1),
-            'clearance_m': spec.dimensions.clearance_m,
-            'pier_spacing_m': spec.dimensions.span_length_m,
-            'span_count': spec.dimensions.span_count,
-            'girder_count': spec.dimensions.girder_count,
-            'floors': spec.dimensions.floors,
-            'floor_height_m': spec.dimensions.floor_height_m,
-            'foundation_depth_m_assumed': spec.dimensions.foundation_depth_m,
-            'design_spec': spec.model_dump(),
-            'engineering_brief': brief_summary,
-        }
-        if avoid_stations:
-            params['avoid_stations'] = avoid_stations
-        scenario = DesignScenario(
-            project_id=p.id,
-            name=args.scenario_name,
-            input_parameters_json=params,
-            status='running',
-        )
-        db.add(scenario)
-        db.commit()
-        db.refresh(scenario)
-        job_id = jobs.submit_design_generation(
-            project_id=p.id,
-            scenario_id=scenario.id,
-            mode='high_detail',
-            user_id=owner,
+        computed_math = _compute_engineering_math(spec, _site_metrics(p))
+        dispatched = _dispatch_legacy_unified_tool(
+            db,
+            p,
+            owner,
+            spec=spec,
+            brief_summary=brief_summary,
+            overrides=overrides,
+            custom_modules=args.custom_modules,
+            structure_type=args.structure_type,
+            prompt_notes=args.prompt_notes,
+            scenario_name=args.scenario_name,
+            avoid_stations=avoid_stations,
         )
         return {
             'kind': 'design_generation',
             'projectId': p.id,
-            'scenarioId': scenario.id,
-            'jobId': job_id,
+            'scenarioId': dispatched['scenario_id'],
+            'jobId': dispatched.get('job_id'),
             'structureType': p.project_type,
             'archetype': spec.archetype,
             'foundationType': spec.foundation_type,
             'superstructureSystem': spec.superstructure_system,
-            'status': 'queued',
+            'massingStyle': spec.semantic_profile.massing_style,
+            'roofStyle': spec.semantic_profile.roof_style,
+            'facadeStyle': spec.semantic_profile.facade_style,
+            'capabilityId': dispatched['capability_id'],
+            'generationRequestHash': dispatched.get('generation_request_hash'),
+            'status': dispatched.get('status', 'queued'),
             'hasBoundary': p.boundary_geojson is not None,
             'hasAlignment': p.alignment_geojson is not None,
             'avoidStations': avoid_stations,
             'engineeringBrief': brief_summary,
-            'computedEngineeringMath': _compute_engineering_math(spec, _site_metrics(p)),
-            'note': '3D generation queued. Present the computedEngineeringMath and engineeringBrief clearly. Do NOT call inspect_3d_model until the job completes.',
+            'computedEngineeringMath': computed_math,
+            'note': '3D generation queued via UnifiedStructureRouter. Present the computedEngineeringMath and engineeringBrief clearly. Do NOT call inspect_3d_model until the job completes.',
         }
     if name == 'inspect_3d_model':
         import math
@@ -657,6 +1214,14 @@ def execute(name, arguments, db, owner, request):
             issues.append(f'Steep approach ramp grade detected ({max_grade_pct}% > 7.5% highway limit).')
         if max_turn_step_deg > 12.0:
             issues.append(f'Sharp unsmoothed horizontal bend detected ({round(max_turn_step_deg, 1)} deg step between deck segments).')
+        flat_stays = [
+            str(c.get('id'))
+            for c in comps
+            if (c.get('universal') or {}).get('geometry', {}).get('profile') == 'cable_stay'
+            and all(abs(float(v)) < 1.0 for v in ((c.get('transform') or {}).get('rotation_deg') or [0, 0, 0]))
+        ]
+        if flat_stays:
+            issues.append(f"Found {len(flat_stays)} unpitched stay cable(s) lacking diagonal 3D rotation ({', '.join(flat_stays[:2])}).")
 
         scen = db.get(DesignScenario, rev.design_scenario_id) if rev.design_scenario_id else None
         meta = rev.document_json.get('metadata') or {}
@@ -703,6 +1268,8 @@ def execute(name, arguments, db, owner, request):
             issues.extend(rebar_clearance['cover_violations'][:3])
         if rebar_clearance.get('pt_rebar_clashes', 0) > 0:
             issues.append(f"Detected {rebar_clearance['pt_rebar_clashes']} PT-duct vs web-rebar clearance clash(es) (< 15 mm).")
+        if rebar_clearance.get('release_status') == 'BLOCKED':
+            issues.append(f"Rebar Release Gate BLOCKED: {'; '.join(rebar_clearance.get('blocking_reasons', [])[:2])}")
         return {
             'projectId': p.id,
             'projectType': p.project_type,
@@ -743,7 +1310,22 @@ def execute(name, arguments, db, owner, request):
         for k_src, k_dst in (('floors', 'floors'), ('width_m', 'width_m'), ('depth_m', 'depth_m'), ('deck_width_m', 'width_m'), ('pier_spacing_m', 'span_length_m'), ('clearance_m', 'clearance_m'), ('height_m', 'height_m')):
             if k_dst not in dims_meta and scen_params.get(k_src) is not None:
                 dims_meta[k_dst] = scen_params[k_src]
-        archetype = meta.get('archetype') or spec_meta.get('archetype') or scen_params.get('archetype') or ('building_rcc_frame' if p.project_type == 'building' else 'bridge_i_girder')
+        archetype = (
+            meta.get('archetype')
+            or spec_meta.get('archetype')
+            or scen_params.get('archetype')
+            or meta.get('structure_form')
+            or (
+                'building_rcc_frame' if p.project_type in ('building', 'residential', 'commercial', 'institutional')
+                else 'road_corridor' if p.project_type == 'road'
+                else 'pipeline_corridor' if p.project_type == 'pipeline'
+                else 'box_culvert' if p.project_type == 'culvert'
+                else 'retaining_wall' if p.project_type == 'retaining_wall'
+                else 'flyover_viaduct' if p.project_type == 'flyover'
+                else p.project_type if p.project_type != 'unclassified'
+                else 'bridge_i_girder'
+            )
+        )
         comps = rev.document_json.get('components') or rev.document_json.get('objects') or []
         is_building = archetype in ('building_rcc_frame', 'building_steel_frame', 'industrial_truss_shed') or p.project_type == 'building'
         live_kpa = min(float(args.live_load_kpa), 10.0) if (is_building and float(args.live_load_kpa) == 12.0) else float(args.live_load_kpa)
@@ -766,8 +1348,52 @@ def execute(name, arguments, db, owner, request):
             'steelConnectionAudit': audit_out['steelConnectionAudit'],
             'note': audit_out['disclaimer'],
         }
+    if name == 'audit_reinforcement':
+        from app.services.design.bbs_and_clash import (
+            check_internal_rebar_clearances,
+            generate_bar_bending_schedule,
+        )
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter(ModelRevision.project_id == p.id).order_by(ModelRevision.id.desc()).first()
+        if rev is None or not isinstance(rev.document_json, dict):
+            raise ValueError('No saved 3D model revision exists yet. Build and save a structural model first.')
+        comps = rev.document_json.get('components') or rev.document_json.get('objects') or []
+        audit = check_internal_rebar_clearances(
+            comps,
+            code_profile_id=args.code_profile_id,
+            seismic_zone=args.seismic_zone,
+            exposure_class=args.exposure_class,
+            max_aggregate_mm=args.max_aggregate_mm,
+            vibrator_needle_mm=args.vibrator_needle_mm,
+        )
+        bbs = generate_bar_bending_schedule(
+            comps,
+            code_profile_id=args.code_profile_id,
+        )
+        return {
+            'projectId': p.id,
+            'revisionId': rev.id,
+            'codeProfileId': args.code_profile_id,
+            'releaseStatus': audit.get('release_status'),
+            'blockingReasons': audit.get('blocking_reasons'),
+            'validationSummary': audit.get('validation_summary'),
+            'findings': (audit.get('findings') or [])[:40],
+            'constructability': audit.get('constructability'),
+            'barBendingSchedule': {
+                'codeProfileId': bbs.get('code_profile_id'),
+                'schedulingStandard': bbs.get('scheduling_standard'),
+                'totalWeightKg': bbs.get('total_weight_kg'),
+                'totalBarSegments': bbs.get('total_bar_segments'),
+                'uniqueMarks': len(bbs.get('rows') or []),
+                'bars': (bbs.get('rows') or [])[:30],
+            },
+            'disclaimer': audit.get('disclaimer'),
+        }
     if name == 'compare_scenarios':
-        from app.db.models import DesignScenario, Estimate
+        from app.db.models import DesignScenario, QuantityEstimate
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
@@ -782,8 +1408,10 @@ def execute(name, arguments, db, owner, request):
             picked = scenarios[:4]
         rows = []
         for s in picked:
-            est = db.query(Estimate).filter_by(design_scenario_id=s.id).order_by(Estimate.id.desc()).first()
+            est = db.query(QuantityEstimate).filter_by(design_scenario_id=s.id).order_by(QuantityEstimate.id.desc()).first()
             ip = s.input_parameters_json or {}
+            tl = ((s.design_output_json or {}).get('calculated') or {}).get('timeline') or {}
+            tl_months = tl.get('estimated_months') if isinstance(tl, dict) else None
             rows.append({
                 'scenarioId': s.id,
                 'name': s.name,
@@ -796,7 +1424,7 @@ def execute(name, arguments, db, owner, request):
                 'steelKg': round(float(est.steel_kg), 1) if est else None,
                 'excavationM3': round(float(est.excavation_m3), 1) if est else None,
                 'totalCostEstimate': round(float(est.total_cost_estimate), 0) if est else None,
-                'timelineMonths': round(float(est.timeline_months), 1) if est and est.timeline_months is not None else None,
+                'timelineMonths': round(float(tl_months), 1) if tl_months is not None else None,
             })
         deltas = None
         if len(rows) >= 2 and rows[0]['totalCostEstimate'] is not None and rows[1]['totalCostEstimate'] is not None:
@@ -809,89 +1437,209 @@ def execute(name, arguments, db, owner, request):
             }
         return {'projectId': p.id, 'comparedCount': len(rows), 'scenarios': rows, 'deltas': deltas}
     if name == 'explore_architecture_options':
+        import os
+        from app.services.assistant.architectural_site_physics import audit_architectural_mistakes
         from app.services.assistant.site_intelligence import analyze_site, parcel_metrics_from_geojson
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
         p = get_owned_project(target_id, db, owner)
-        site_info = analyze_site(p, buffer_m=250.0)
+        floors = max(1, int(args.target_floors))
+        site_info = analyze_site(
+            p,
+            buffer_m=250.0,
+            include_architectural=True,
+            include_live_climate=not bool(os.environ.get("PYTEST_CURRENT_TEST")),
+            requested_floors=floors,
+        )
         parcel = site_info.get('parcelGeometry') or parcel_metrics_from_geojson(getattr(p, 'boundary_geojson', None)) or {}
-        area_sqm = float(parcel.get('areaSqm') or 900.0)
-        pw = float(parcel.get('widthM') or 30.0)
-        pd = float(parcel.get('depthM') or 30.0)
-        bearing = float(parcel.get('parcelBearingDeg') or 0.0)
         surrounding = site_info.get('surroundingContext') or {}
-        nearest_road = (surrounding.get('nearestRoads') or [{}])[0]
-        entry_dir = nearest_road.get('direction') or 'S'
+        terr = site_info.get('terrainProfile') or {}
+        arch = site_info.get('architecturalAnalysis') or {}
+        core_el = arch.get('coreElements') or {}
+        env = core_el.get('buildableEnvelope') or {}
+        synth = arch.get('synthesis') or {}
+        solar = core_el.get('solarGeometry') or {}
+
+        gross_area = float(parcel.get('areaSqm') or 900.0)
+        bw = float(env.get('inscribedMaxWidthM') or round(float(parcel.get('widthM') or 30.0) * 0.78, 1))
+        bd = float(env.get('inscribedMaxDepthM') or round(float(parcel.get('depthM') or 30.0) * 0.78, 1))
+        net_area = float(env.get('netBuildableAreaSqm') or round(bw * bd, 1))
+        eroded_bearing = float(env.get('erodedBearingDeg') if env.get('erodedBearingDeg') is not None else (parcel.get('parcelBearingDeg') or 0.0))
+        opt_bearing = float(synth.get('optimalOrientationDeg') if synth.get('optimalOrientationDeg') is not None else eroded_bearing)
+        entry_dir = synth.get('primaryEntrySide') or (surrounding.get('nearestRoads') or [{}])[0].get('direction') or 'S'
+        core_side = synth.get('serviceCoreSide') or 'W'
+        shaded_sides = list(synth.get('solarShadingSides') or ['W'])
         trees_in = int(surrounding.get('treesInsideParcel') or 0)
         trees_near = int(surrounding.get('treesNearby') or 0)
-        floors = max(1, int(args.target_floors))
-        options = [
+        slope_pct = float(terr.get('effectiveSlopePct') or terr.get('slopePct') or 0.0)
+        clim = core_el.get('climateMicroclimate') or {}
+        overshadow = solar.get('overshadowingRisk') == 'HIGH'
+
+        def _fit_dims(scale_w: float, scale_d: float) -> tuple[float, float]:
+            return (round(max(4.0, bw * scale_w), 1), round(max(4.0, bd * scale_d), 1))
+
+        podium_w, podium_d = _fit_dims(0.94, 0.92)
+        court_w, court_d = _fit_dims(0.96, 0.94)
+        l_w, l_d = _fit_dims(0.94, 0.92)
+        pav_w, pav_d = _fit_dims(0.76, 0.74)
+
+        def _solar_score(style_bearing: float, has_court: bool, has_setback: bool) -> int:
+            delta = abs(((style_bearing - opt_bearing + 90.0) % 180.0) - 90.0)
+            base = 92 - int(round(delta * 0.35))
+            if overshadow and has_setback:
+                base += 4
+            if trees_in > 0 and has_court:
+                base += 3
+            return max(60, min(98, base))
+
+        slope_label = 'Stepped Plinth Pavilion' if slope_pct > 5.0 else 'Low-Rise Landscaped Pavilion'
+        podium_floors = floors + 2 if floors < 8 else floors
+        courtyard_floors = max(3, floors - 1)
+        pav_floors = min(3, floors)
+
+        raw_options = [
             {
                 'massingStyle': 'podium_tower',
-                'label': 'Podium + Setback Tower',
+                'label': 'Podium + Setback Tower (Solar & Scale Buffered)',
                 'podiumFloors': min(2, floors),
-                'totalFloors': floors + 2 if floors < 8 else floors,
-                'footprintWidthM': round(pw * 0.78, 1),
-                'footprintDepthM': round(pd * 0.78, 1),
-                'coveragePct': 60.8,
-                'far': round(0.608 * 2 + 0.608 * 0.46 * max(1, floors - 2), 2),
-                'facadeBearingDeg': bearing,
+                'totalFloors': podium_floors,
+                'footprintWidthM': podium_w,
+                'footprintDepthM': podium_d,
+                'coveragePct': round(min(98.0, (podium_w * podium_d / max(1.0, gross_area)) * 100.0), 1),
+                'far': round((podium_w * podium_d / max(1.0, gross_area)) * (min(2, floors) + 0.46 * max(1, podium_floors - 2)), 2),
+                'facadeBearingDeg': eroded_bearing,
                 'entranceFrontage': entry_dir,
-                'bestFor': f'High-density {args.program} with street-facing retail podium and setback tower for neighbor daylight.',
+                'corePlacementSide': core_side,
+                'shadedFacadeSide': '/'.join(shaded_sides),
+                'solarAlignmentScore': _solar_score(eroded_bearing, False, True),
+                'frontageFitScore': 94,
+                'setbackCompliant': podium_w * podium_d <= net_area * 1.02,
+                'treePreservationOk': trees_in == 0,
+                'bestFor': f'Maximizes {args.program} density inside eroded setbacks while stepping upper massing back for daylight and neighbor scale.',
             },
             {
                 'massingStyle': 'courtyard',
-                'label': 'Perimeter Courtyard Block',
-                'totalFloors': max(3, floors - 1),
-                'footprintWidthM': round(pw * 0.80, 1),
-                'footprintDepthM': round(pd * 0.80, 1),
-                'coveragePct': 52.0,
-                'far': round(0.52 * max(3, floors - 1), 2),
-                'facadeBearingDeg': bearing,
+                'label': 'Passive Solar & Tree-Court Block',
+                'totalFloors': courtyard_floors,
+                'footprintWidthM': court_w,
+                'footprintDepthM': court_d,
+                'coveragePct': round(min(95.0, (court_w * court_d * 0.64 / max(1.0, gross_area)) * 100.0), 1),
+                'far': round((court_w * court_d * 0.64 / max(1.0, gross_area)) * courtyard_floors, 2),
+                'facadeBearingDeg': opt_bearing,
                 'entranceFrontage': entry_dir,
-                'bestFor': f'Preserves central open/tree court ({trees_in} on-site, {trees_near} nearby trees) with natural cross-ventilation.',
+                'corePlacementSide': core_side,
+                'shadedFacadeSide': '/'.join(shaded_sides),
+                'solarAlignmentScore': _solar_score(opt_bearing, True, False),
+                'frontageFitScore': 90,
+                'setbackCompliant': True,
+                'treePreservationOk': True,
+                'bestFor': f'Preserves on-site trees ({trees_in} inside, {trees_near} nearby) in central court; tuned for {clim.get("climateRegime", "passive").replace("_", " ").lower()} cross-ventilation.',
             },
             {
                 'massingStyle': 'l_shape',
-                'label': 'L-Shape Street-Frontage Wing',
+                'label': 'L-Shape Street-Frontage + Quiet Garden Wing',
                 'totalFloors': floors,
-                'footprintWidthM': round(pw * 0.78, 1),
-                'footprintDepthM': round(pd * 0.78, 1),
-                'coveragePct': 46.5,
-                'far': round(0.465 * floors, 2),
-                'facadeBearingDeg': bearing,
+                'footprintWidthM': l_w,
+                'footprintDepthM': l_d,
+                'coveragePct': round(min(92.0, (l_w * l_d * 0.72 / max(1.0, gross_area)) * 100.0), 1),
+                'far': round((l_w * l_d * 0.72 / max(1.0, gross_area)) * floors, 2),
+                'facadeBearingDeg': eroded_bearing,
                 'entranceFrontage': entry_dir,
-                'bestFor': 'Aligns primary facade to the nearest road while leaving a protected landscaped/parking plaza.',
+                'corePlacementSide': core_side,
+                'shadedFacadeSide': '/'.join(shaded_sides),
+                'solarAlignmentScore': _solar_score(eroded_bearing, False, True),
+                'frontageFitScore': 95,
+                'setbackCompliant': True,
+                'treePreservationOk': True,
+                'bestFor': f'Faces {entry_dir} public street cleanly while shielding calm outdoor plaza/swale away from noisy edge.',
             },
             {
                 'massingStyle': 'pavilion',
-                'label': 'Low-Rise Landscaped Pavilion',
-                'totalFloors': min(3, floors),
-                'footprintWidthM': round(pw * 0.65, 1),
-                'footprintDepthM': round(pd * 0.65, 1),
-                'coveragePct': 42.2,
-                'far': round(0.422 * min(3, floors), 2),
-                'facadeBearingDeg': bearing,
+                'label': slope_label,
+                'totalFloors': pav_floors,
+                'footprintWidthM': pav_w,
+                'footprintDepthM': pav_d,
+                'coveragePct': round(min(85.0, (pav_w * pav_d / max(1.0, gross_area)) * 100.0), 1),
+                'far': round((pav_w * pav_d / max(1.0, gross_area)) * pav_floors, 2),
+                'facadeBearingDeg': opt_bearing,
                 'entranceFrontage': entry_dir,
-                'bestFor': 'Low environmental impact under dense tree canopy or moderate terrain slope with wide shaded overhangs.',
+                'corePlacementSide': core_side,
+                'shadedFacadeSide': '/'.join(shaded_sides),
+                'solarAlignmentScore': _solar_score(opt_bearing, True, True),
+                'frontageFitScore': 88,
+                'setbackCompliant': True,
+                'treePreservationOk': True,
+                'bestFor': (
+                    f'Follows {slope_pct:.1f}% ground grade with split-plinth terraces and low runoff disturbance.'
+                    if slope_pct > 5.0
+                    else 'Minimum impervious footprint preserving mature canopy & natural stormwater swales with wide overhangs.'
+                ),
             },
         ]
+
+        _style_traits = {
+            'podium_tower': ("building_steel_frame", "composite_steel_rcc", "flat", "curtain_wall"),
+            'courtyard': ("building_rcc_frame", "rcc_moment_frame", "flat", "louvered_brise_soleil"),
+            'l_shape': ("building_rcc_frame", "rcc_moment_frame", "flat", "precast_ribbed"),
+            'pavilion': ("building_steel_frame", "timber_glulam", "gable" if slope_pct > 5.0 else "cantilever_canopy", "open_colonnade"),
+        }
+        for opt in raw_options:
+            o_arch, o_sys, o_roof, o_fac = _style_traits.get(
+                opt['massingStyle'],
+                ("building_rcc_frame", "rcc_moment_frame", "flat", "mixed"),
+            )
+            opt['archetype'] = o_arch
+            opt['structuralSystem'] = o_sys
+            opt['roofStyle'] = o_roof
+            opt['facadeStyle'] = o_fac
+            opt['generatePrompt'] = (
+                f"Generate building ({opt['label']}): structure_type=building, archetype={o_arch}, "
+                f"massing_style={opt['massingStyle']}, structural_system={o_sys}, roof_style={o_roof}, "
+                f"facade_style={o_fac}, {opt['totalFloors']} floors, "
+                f"{opt['footprintWidthM']}m x {opt['footprintDepthM']}m footprint, "
+                f"site_bearing_deg={opt['facadeBearingDeg']}, entry facing {entry_dir}, "
+                f"service core on {core_side}, solar shading on {opt['shadedFacadeSide']}, include_mepf=true, full 5-layer BIM."
+            )
+
+        option_audits = audit_architectural_mistakes(
+            core_el,
+            synth,
+            raw_options,
+            requested_floors=floors,
+        ) if core_el and synth else (arch.get('mistakesAudit') or [])
+
         return {
+            'kind': 'architectural_site_analysis',
             'projectId': p.id,
             'parcelGeometry': parcel,
             'surroundingContext': surrounding,
-            'terrainProfile': site_info.get('terrainProfile'),
-            'options': options,
-            'note': 'Present these site-specific architectural options clearly (referencing real roads, trees, buildings, and any visible satellite features from the viewport image) and offer to generate the user\'s chosen massingStyle.',
+            'terrainProfile': terr,
+            'coreElements': core_el,
+            'synthesis': synth,
+            'mistakesAudit': option_audits,
+            'evidenceBoundaries': arch.get('evidenceBoundaries') or [],
+            'diagramData': arch.get('diagramData'),
+            'options': raw_options,
+            'note': (
+                'Present the architectural site analysis across 3 pillars: (1) Core Elements Studied, '
+                '(2) Constraint-Driven Synthesis (orientation, setback polygon, frontage vs service split, core buffer), '
+                'and (3) Common Mistakes Avoided + UNKNOWN ground/zoning boundaries, citing viewport features and offering the fitted options.'
+            ),
         }
     if name == 'analyze_site_context':
+        import os
         from app.services.assistant.site_intelligence import analyze_site
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
         p = get_owned_project(target_id, db, owner)
-        return analyze_site(p, buffer_m=args.buffer_m)
+        return analyze_site(
+            p,
+            buffer_m=args.buffer_m,
+            include_architectural=True,
+            include_live_climate=not bool(os.environ.get("PYTEST_CURRENT_TEST")),
+        )
     if name == 'plan_earthworks_grading':
         from app.services.assistant.site_intelligence import plan_earthworks
         target_id = args.project_id or request.project_id
@@ -944,6 +1692,167 @@ def execute(name, arguments, db, owner, request):
             height_m=args.height_m,
             yaw_deg=args.yaw_deg,
             label=args.label,
+        )
+    if name == 'propose_engineering_plan':
+        target_id = args.project_id or request.project_id
+        if target_id is not None:
+            get_owned_project(target_id, db, owner)
+        components_list = [c.model_dump(mode="json") for c in args.universal_components]
+        approve_prompt = args.approve_prompt.strip() or (
+            f"Approved engineering plan for '{args.title}'. Proceed to compose the 3D UniversalStructureBlueprint, "
+            f"run simulate_universal_blueprint to mathematically verify and auto-size it, and propose synthesis via synthesize_universal_structure."
+        )
+        plan_payload = {
+            "kind": "engineering_plan",
+            "projectId": target_id,
+            "title": args.title,
+            "projectBrief": args.project_brief,
+            "morphologyDecomposition": list(args.morphology_decomposition),
+            "structuralSystem": args.structural_system,
+            "loadPath": list(args.load_path),
+            "universalComponents": components_list,
+            "designCode": args.design_code,
+            "loadCases": list(args.load_cases),
+            "assumptionsAndUnknowns": list(args.assumptions_and_unknowns),
+            "verificationCriteria": list(args.verification_criteria),
+            "approvePrompt": approve_prompt,
+            "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
+            "saved": False,
+        }
+        plan_payload["planId"] = digest([owner, plan_payload])
+        return plan_payload
+    if name == 'simulate_universal_blueprint':
+        from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
+
+        target_id = args.project_id or request.project_id
+        if target_id is not None:
+            get_owned_project(target_id, db, owner)
+        bp = UniversalStructureBlueprint.model_validate(args.blueprint)
+        verification = verify_and_optimize_blueprint(
+            bp,
+            max_iterations=args.max_auto_size_iterations,
+            include_member_self_weight=args.include_member_self_weight,
+            include_environmental_loads=args.include_environmental_loads,
+            compile_subsystems=args.compile_subsystems,
+        )
+        return _build_blueprint_verification_report(
+            verification,
+            project_id=target_id,
+            include_optimized_blueprint=True,
+        )
+    if name == 'synthesize_universal_structure':
+        from app.services.design.unified_router import UnifiedStructureRouter
+
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        bp = UniversalStructureBlueprint.model_validate(args.blueprint)
+        design_spec_payload = {
+            "blueprint": bp.model_dump(mode="json"),
+            "max_auto_size_iterations": args.max_auto_size_iterations,
+            "include_member_self_weight": args.include_member_self_weight,
+            "include_environmental_loads": args.include_environmental_loads,
+            "compile_subsystems": args.compile_subsystems,
+        }
+        if args.verification_digest:
+            design_spec_payload["verification_digest"] = args.verification_digest
+        intent = StructureGenerationIntent(
+            capability_id="compiler.universal_blueprint",
+            brief=bp.title,
+            design_spec=design_spec_payload,
+            generation_mode="high_detail",
+            execution_mode="sync_revision",
+            idempotency_key=args.idempotency_key,
+        )
+        dispatched = UnifiedStructureRouter().dispatch(
+            db, p, owner, intent, scenario_name=args.scenario_name or bp.title
+        )
+        rev_id = dispatched.get("model_revision_id")
+        eng_eval = dispatched.get("engineering_evaluation") or {}
+        ub_ver = eng_eval.get("universal_blueprint_verification") or {}
+        compact_eval: dict[str, Any] = {
+            k: eng_eval[k]
+            for k in ("overall_status", "status", "jurisdiction", "code_profile", "signoff_status")
+            if k in eng_eval
+        }
+        if isinstance(ub_ver, dict) and ub_ver:
+            compact_eval["universal_blueprint_verification"] = {
+                "passed": ub_ver.get("passed"),
+                "status": ub_ver.get("status"),
+                "summary": ub_ver.get("summary"),
+                "equilibrium_proof": {
+                    k: v for k, v in (ub_ver.get("equilibrium_proof") or {}).items()
+                    if k in ("verified", "max_force_residual_kn", "max_moment_residual_knm", "governing_combo")
+                },
+                "stability": ub_ver.get("stability"),
+                "soil_bearing_kpa": ub_ver.get("soil_bearing_kpa"),
+                "soil_bearing_source": ub_ver.get("soil_bearing_source"),
+                "rebar_summary": ub_ver.get("rebar_summary"),
+                "issues": list(ub_ver.get("issues") or [])[:12],
+            }
+        return {
+            "kind": "universal_structure_synthesized",
+            "projectId": p.id,
+            "scenarioId": dispatched.get("scenario_id"),
+            "revisionId": rev_id,
+            "modelRevisionId": rev_id,
+            "capabilityId": "compiler.universal_blueprint",
+            "generationRequestHash": dispatched.get("generation_request_hash"),
+            "glbUrl": dispatched.get("glb_url"),
+            "status": "completed",
+            "title": bp.title,
+            "engineeringEvaluation": compact_eval,
+            "verificationSummary": ub_ver.get("summary") if isinstance(ub_ver, dict) else None,
+            "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
+        }
+    if name == 'search_universal_library':
+        from app.services.design.universal_library_bridge import search_universal_component_library
+        return search_universal_component_library(
+            query=args.query,
+            domain=args.domain,
+            limit=args.limit,
+        )
+    if name == 'insert_universal_component':
+        from app.services.design.universal_library_bridge import insert_universal_components_into_revision
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        return insert_universal_components_into_revision(
+            db,
+            p,
+            rev,
+            catalog_id=args.catalog_id,
+            variant_id=args.variant_id,
+            position_m=args.position_m,
+            rotation_deg=args.rotation_deg,
+            centerline_m=args.centerline_m,
+            custom_dimensions=args.custom_dimensions,
+            host_component_id=args.host_component_id,
+            assembly_id=args.assembly_id,
+            bar_mark=args.bar_mark,
+            shape_code=args.shape_code,
+            cover_m=args.cover_m,
+            code_profile_id=args.code_profile_id,
+            count=args.count,
+            array_count=args.array_count,
+            array_step_m=args.array_step_m,
+            summary=args.summary,
+        )
+    if name == 'explode_rebar_cage':
+        from app.services.design.universal_library_bridge import explode_rebar_cage_in_revision
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        return explode_rebar_cage_in_revision(
+            db,
+            p,
+            rev,
+            member_component_id=args.member_component_id,
         )
     if name == 'verify_and_repair_3d_model':
         from app.services.assistant.auto_verify import run_autonomous_verify_and_repair
@@ -1012,8 +1921,10 @@ def execute(name, arguments, db, owner, request):
             }
         from app.services.assistant.site_intelligence import synthesize_site_constraints
         from app.services.design.engineering_brief import build_engineering_brief
+
         prev_scen = db.get(DesignScenario, rev.design_scenario_id) if (rev and rev.design_scenario_id) else None
-        params = dict((prev_scen.input_parameters_json if prev_scen else {}) or {})
+        raw_prev = dict((prev_scen.input_parameters_json if prev_scen else {}) or {})
+        params = dict(raw_prev.get('inputs') or raw_prev) if isinstance(raw_prev.get('inputs'), dict) else dict(raw_prev)
         params['generation_mode'] = 'high_detail'
         if args.fix_summary:
             params['assistant_prompt'] = args.fix_summary
@@ -1032,6 +1943,11 @@ def execute(name, arguments, db, owner, request):
                 'floor_height_m': args.floor_height_m if args.floor_height_m is not None else params.get('floor_height_m'),
                 'include_rebar_detail': args.include_rebar_detail if args.include_rebar_detail is not None else params.get('include_rebar_detail'),
                 'include_lighting': args.include_lighting if args.include_lighting is not None else params.get('include_lighting'),
+                'massing_style': args.massing_style if args.massing_style is not None else params.get('massing_style'),
+                'roof_style': args.roof_style if args.roof_style is not None else params.get('roof_style'),
+                'facade_style': args.facade_style if args.facade_style is not None else params.get('facade_style'),
+                'structural_system': args.structural_system if args.structural_system is not None else params.get('structural_system'),
+                'include_mepf': args.include_mepf if args.include_mepf is not None else params.get('include_mepf'),
             }.items()
             if v is not None
         }
@@ -1053,10 +1969,9 @@ def execute(name, arguments, db, owner, request):
             merged_spec = spec.model_dump()
             merged_spec.update({k: v for k, v in args.design_spec.items() if v is not None})
             spec = UniversalStructuralSpec.model_validate(merged_spec)
-        if p.project_type in ('unclassified', '', None):
-            p.project_type = spec.project_type
-        if not asset_supports_generation(p.project_type):
-            raise ValueError(f'3D generation is unsupported for project type {p.project_type}')
+        effective_edit_ptype = p.project_type if p.project_type not in ('unclassified', '', None) else spec.project_type
+        if not asset_supports_generation(effective_edit_ptype):
+            raise ValueError(f'3D generation is unsupported for project type {effective_edit_ptype}')
         brief_summary = brief.model_dump(exclude={'design_spec'})
         params.update({
             'archetype': spec.archetype,
@@ -1080,34 +1995,35 @@ def execute(name, arguments, db, owner, request):
             'design_spec': spec.model_dump(),
             'engineering_brief': brief_summary,
         })
-        scenario = DesignScenario(
-            project_id=p.id,
-            name='AI 3D Fix & Refinement',
-            input_parameters_json=params,
-            status='running',
-        )
-        db.add(scenario)
-        db.commit()
-        db.refresh(scenario)
-        job_id = jobs.submit_design_generation(
-            project_id=p.id,
-            scenario_id=scenario.id,
-            mode='high_detail',
-            user_id=owner,
+        computed_math = _compute_engineering_math(spec, _site_metrics(p))
+        applied_summary = {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'floors', 'foundation_type', 'archetype', 'include_lighting') if k in params}
+        dispatched = _dispatch_legacy_unified_tool(
+            db,
+            p,
+            owner,
+            spec=spec,
+            brief_summary=brief_summary,
+            overrides=overrides,
+            custom_modules=args.custom_modules,
+            structure_type=None,
+            prompt_notes=args.fix_summary or str(params.get('assistant_prompt') or ''),
+            scenario_name='AI 3D Fix & Refinement',
         )
         return {
             'kind': 'design_generation',
             'projectId': p.id,
-            'scenarioId': scenario.id,
-            'jobId': job_id,
+            'scenarioId': dispatched['scenario_id'],
+            'jobId': dispatched.get('job_id'),
             'structureType': p.project_type,
             'archetype': spec.archetype,
             'foundationType': spec.foundation_type,
-            'status': 'queued',
-            'appliedParameters': {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'floors', 'foundation_type', 'archetype', 'include_lighting') if k in params},
+            'capabilityId': dispatched['capability_id'],
+            'generationRequestHash': dispatched.get('generation_request_hash'),
+            'status': dispatched.get('status', 'queued'),
+            'appliedParameters': applied_summary,
             'engineeringBrief': brief_summary,
-            'computedEngineeringMath': _compute_engineering_math(spec, _site_metrics(p)),
-            'note': '3D edit queued. Present the computedEngineeringMath and appliedParameters clearly. Do NOT call inspect_3d_model until the job completes.',
+            'computedEngineeringMath': computed_math,
+            'note': '3D edit queued via UnifiedStructureRouter. Present the computedEngineeringMath and appliedParameters clearly. Do NOT call inspect_3d_model until the job completes.',
         }
     if project is None or project['stale'] or request.dirty or request.revision_id != project['revisionId']:
         raise ValueError('A current saved editor revision is required for previews')

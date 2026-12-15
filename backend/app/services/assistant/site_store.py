@@ -150,7 +150,7 @@ def delete_project_history(owner: int, scope: int) -> None:
 
 def history(owner, scope=None):
     with connection() as db:
-        query='SELECT payload FROM tasks WHERE owner=?'
+        query='SELECT payload FROM tasks WHERE owner=? AND scope>=0'
         args=(owner,)
         if scope is not None:
             query+=' AND scope=?';args=(owner,scope)
@@ -209,13 +209,16 @@ def _enforce(db,owner,amount,tokens,*,new_turn):
                             'availability':'DISABLED' if code=='ACCOUNTING_REVIEW_REQUIRED' else 'RATE_LIMITED'})
 
 
+MAX_ROUNDS = 12
+
+
 def reserve_next(owner,task_id,quote,task):
     """Reserve a continuation only after its exact tool results exist."""
     with connection() as db:
         row=db.execute('SELECT * FROM tasks WHERE id=? AND owner=?',(task_id,owner)).fetchone()
         if not row or row['status']!='RUNNING':raise HTTPException(409,'Task is not active')
         stored=json.loads(row['payload'])
-        if len(stored.get('requests',[]))>=6:raise HTTPException(409,'Continuation limit reached')
+        if len(stored.get('requests',[]))>=MAX_ROUNDS:raise HTTPException(409,'Continuation limit reached')
         _enforce(db,owner,quote['reserved_usd'],quote['tokens'],new_turn=False)
         task['requests'].append(quote)
         task['reserved_usd']=_money(row['reserved'],quote['reserved_usd'])

@@ -41,6 +41,49 @@ const CONCRETE_LAYERS = new Set([
 ]);
 const ENVELOPE_LAYERS = new Set(["cladding", "glazing", "facade", "roofing", "shells", "thin_shell", "tensile_roof", "wall", "partition", "door", "window", "barriers", "barrier", "asphalt", "road", "markings", "shoulder", "railings"]);
 
+export const DCR_HEATMAP_EMERALD = "#10B981";
+export const DCR_HEATMAP_AMBER = "#F59E0B";
+export const DCR_HEATMAP_CRIMSON = "#EF4444";
+
+/**
+ * Display-only FEA DCR heatmap palette:
+ * - 0.00–0.70 -> emerald (#10B981)
+ * - 0.70–0.95 -> amber (#F59E0B)
+ * - > 0.95    -> crimson (#EF4444)
+ */
+export function dcrHeatmapHex(dcr: number): string {
+  if (!Number.isFinite(dcr)) return "#64748B";
+  if (dcr <= 0.70) return DCR_HEATMAP_EMERALD;
+  if (dcr <= 0.95) return DCR_HEATMAP_AMBER;
+  return DCR_HEATMAP_CRIMSON;
+}
+
+/**
+ * Resolve solved FEA DCR telemetry attached directly to a compiled component
+ * (or fallback to the store's componentUtilizations lookup map).
+ */
+export function resolveComponentDcr(
+  component: EditableModelComponent,
+  componentUtilizations?: Record<string, { utilization: number }>,
+): number | null {
+  const meta = component.metadata;
+  const metaCandidates = [meta?.dcr, meta?.governing_dcr, meta?.utilization_ratio];
+  for (const val of metaCandidates) {
+    if (typeof val === "number" && Number.isFinite(val) && val >= 0) {
+      return val;
+    }
+  }
+  const bimVal = component.universal?.bim?.properties?.CodeUtilizationRatio;
+  if (typeof bimVal === "number" && Number.isFinite(bimVal) && bimVal >= 0) {
+    return bimVal;
+  }
+  const entry = componentUtilizations?.[component.name] ?? componentUtilizations?.[component.id];
+  if (entry && typeof entry.utilization === "number" && Number.isFinite(entry.utilization) && entry.utilization >= 0) {
+    return entry.utilization;
+  }
+  return null;
+}
+
 export function resolveComponentDisplayAlpha(
   component: EditableModelComponent,
   ghost: boolean,
@@ -330,17 +373,20 @@ export function buildSandboxMapPrimitives(
       !!clashFocus &&
       !isClashA &&
       (component.id === clashFocus.componentBId || component.name === clashFocus.componentBId);
-    const hmEntry = storeState.heatmapMode && !clashFocus
-      ? (storeState.componentUtilizations[component.name] ?? storeState.componentUtilizations[component.id])
-      : undefined;
+    const heatmapActive = (storeState.utilizationHeatmapEnabled || storeState.heatmapMode) && !clashFocus;
+    const resolvedDcr = heatmapActive
+      ? resolveComponentDcr(component, storeState.componentUtilizations)
+      : null;
     const baseHex = ghost
       ? "#8ca79f"
       : isClashA
         ? "#EF4444"
         : isClashB
           ? "#F59E0B"
-          : hmEntry
-            ? utilizationHeatmapHex(hmEntry.utilization)
+          : resolvedDcr !== null
+            ? (storeState.utilizationHeatmapEnabled
+                ? dcrHeatmapHex(resolvedDcr)
+                : utilizationHeatmapHex(resolvedDcr))
             : component.metadata?.source === "assistant_supervised_primitive"
               ? "#E879F9"
               : finish.color;
@@ -349,7 +395,7 @@ export function buildSandboxMapPrimitives(
       ? isClashA || isClashB
         ? 1.0
         : 0.12
-      : storeState.heatmapMode && !hmEntry && (ENVELOPE_LAYERS.has(catLower) || component.structural_tier === "outer_envelope_finishes")
+      : heatmapActive && resolvedDcr === null && (ENVELOPE_LAYERS.has(catLower) || component.structural_tier === "outer_envelope_finishes")
         ? 0.18
         : resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity, storeState.groundOpacity);
     const alpha = isActive4dFront && !clashFocus ? Math.min(rawAlpha, 0.92) : rawAlpha;
@@ -358,7 +404,7 @@ export function buildSandboxMapPrimitives(
       : base;
     const color = (selected.includes(component.id) && !ghost && !clashFocus ? Cesium.Color.lerp(activeBase,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : activeBase).withAlpha(alpha);
 
-    const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB
+    const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB && resolvedDcr === null
       ? componentInstanceSignature(component)
       : null;
     const minInstanceCount = component.universal ? 2 : 4;

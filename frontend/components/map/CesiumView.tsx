@@ -18,6 +18,7 @@ import WorkspaceMouseControls from "./WorkspaceMouseControls";
 import SupervisedPrimitiveControls from '../model-editor/SupervisedPrimitiveControls';
 import { componentDisplayName } from "@/lib/component-presentation";
 import MeasurementResult from "./MeasurementResult";
+import { loadNativeGeometry } from "@/lib/native-catalog";
 import { loadCadMeshes } from "@/lib/cad-mesh";
 import { loadCesiumRuntime } from "@/lib/cesium-runtime";
 import { cameraLease, cylinderFrame } from "@/lib/editor-transform";
@@ -316,6 +317,7 @@ export default function CesiumView({
   const [previewClip, setPreviewClip] = useState<AnalysisClip | null>(null);
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const heatmapMode = useProjectStore((s) => s.heatmapMode);
+  const utilizationHeatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
   const componentUtilizations = useProjectStore((s) => s.componentUtilizations);
   const activeClashFocus = useProjectStore((s) => s.activeClashFocus);
   const federatedComponents = useProjectStore((s) => s.federatedComponents);
@@ -334,6 +336,10 @@ export default function CesiumView({
   const flythroughProgress = useProjectStore((s) => s.flythroughProgress);
   const setConstructionPhaseIndex = useProjectStore((s) => s.setConstructionPhaseIndex);
   const setIsPlaying4D = useProjectStore((s) => s.setIsPlaying4D);
+  const progressiveBuildStages = useProjectStore((s) => s.progressiveBuildStages);
+  const progressiveBuildLabel = useProjectStore((s) => s.progressiveBuildLabel);
+  const startProgressiveLayerBuild = useProjectStore((s) => s.startProgressiveLayerBuild);
+  const clearProgressiveBuild = useProjectStore((s) => s.clearProgressiveBuild);
   const setFlythroughPlaying = useProjectStore((s) => s.setFlythroughPlaying);
   const setFlythroughProgress = useProjectStore((s) => s.setFlythroughProgress);
   const setFlythroughHud = useProjectStore((s) => s.setFlythroughHud);
@@ -800,21 +806,8 @@ export default function CesiumView({
     viewer.scene.backgroundColor = modelView
       ? C.Color.fromCssColorString("#0f172a")
       : C.Color.fromCssColorString(getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim() || "#0f172a");
-    if (viewer.scene.sun) viewer.scene.sun.show = !modelView;
-    if (viewer.scene.moon) viewer.scene.moon.show = !modelView;
-    if (modelView && typeof C.DirectionalLight === "function") {
-      viewer.scene.light = new C.DirectionalLight({
-        direction: C.Cartesian3.normalize(new C.Cartesian3(-0.45, -0.35, -0.82), new C.Cartesian3()),
-        color: C.Color.WHITE,
-        intensity: 2.1,
-      });
-    } else if (!modelView && typeof C.SunLight === "function") {
-      viewer.scene.light = new C.SunLight();
-    }
     viewer.scene.screenSpaceCameraController.enableCollisionDetection =
       !modelView && !undergroundView && useProjectStore.getState().groundOpacity >= 1;
-    viewer.shadows = modelView || qualityRef.current !== "performance";
-    viewer.shadowMap.softShadows = true;
     for (const [key, source] of dataSourcesRef.current) {
       if (["roads", "buildings", "water", "pipeline", "construction", "project", "labels", "spatial-hazards", "boundary", "alignment", "grading", "flood"].includes(key)) {
         source.show = !modelView;
@@ -951,7 +944,15 @@ export default function CesiumView({
         await loadCadMeshes(renderedDocument);
         if (editor?.comparison) await loadCadMeshes(editor.comparison.previous);
         if (cancelled) return;
-        setCadMeshError(null);
+        let geometryError: string | null = null;
+        try {
+          await loadNativeGeometry(renderedDocument.components.filter(c => c.visible));
+          if (editor?.comparison) await loadNativeGeometry(editor.comparison.previous.components);
+        } catch (error) {
+          geometryError = error instanceof Error ? error.message : "Native geometry unavailable";
+        }
+        if (cancelled) return;
+        setCadMeshError(geometryError ? geometryError + " · Showing available previews" : null);
         const primitiveProposal=editor?.platformPreview?.proposal;
         const specialistProposal=editor?.platformPreview?.specialist;
         const visualDocument=specialistProposal?{...renderedDocument,components:renderedDocument.components.map(c=>specialistProposal.added_component_ids.includes(c.id)?{...c,material:{...c.material,color:'#d946ef'}}:c)}:primitiveProposal?renderedDocument:elasticResults?.hideModel ? {...renderedDocument,components:[]} : analysisFocusKey ? {...renderedDocument,components:renderedDocument.components.filter(c=>analysisFocusKey.split('\n').includes(c.id))} : renderedDocument;
@@ -1125,7 +1126,7 @@ export default function CesiumView({
   // Only scene-relevant editor fields participate; the editor object changes on
   // saving/error/panel updates, which must not interrupt a scene transaction.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
+  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, utilizationHeatmapEnabled, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function getDs(viewer: any, Cesium: any, key: string) {
@@ -1143,7 +1144,8 @@ export default function CesiumView({
   };
 
   /** Photorealistic Ion/Google 3D tiles — gated by the "3D city tiles" layer. */
-  const photorealisticTilesOn = globalBuildingsVisible(layers.tiles3d, layers.terrain, terrainReady, disableVendor3DTiles);
+  const photorealisticTilesOn = globalBuildingsVisible(layers.tiles3d, terrainReady, disableVendor3DTiles);
+  const context3dTilesOn = globalBuildingsVisible(context3dMode !== "off", terrainReady, disableVendor3DTiles);
 
   // Init viewer
   useEffect(() => {
@@ -1183,7 +1185,6 @@ export default function CesiumView({
         viewer.scene.requestRenderMode = graphicsEditor;
         viewer.scene.maximumRenderTimeChange = Infinity;
         viewer.scene.globe.depthTestAgainstTerrain = true;
-        viewer.scene.globe.enableLighting = true;
         viewer.scene.globe.showGroundAtmosphere = true;
         viewer.scene.globe.atmosphereBrightnessShift = 0.08;
         viewer.scene.globe.atmosphereSaturationShift = 0.15;
@@ -1365,7 +1366,6 @@ export default function CesiumView({
     const subsurfaceActive = groundOpacity < 1;
     const transparentOn = undergroundView || subsurfaceActive;
     viewer.scene.globe.depthTestAgainstTerrain = !transparentOn;
-    viewer.scene.globe.enableLighting = !transparentOn;
     viewer.scene.screenSpaceCameraController.enableCollisionDetection = !transparentOn && !modelViewRef.current;
     cesiumDevLog(
       "transparent",
@@ -1415,7 +1415,7 @@ export default function CesiumView({
       );
     };
 
-    if (context3dMode === "off") {
+    if (!context3dTilesOn) {
       viewer.scene.requestRender();
       return;
     }
@@ -1482,7 +1482,7 @@ export default function CesiumView({
         context3dTilesetRef.current = null;
       }
     };
-  }, [loaded, context3dMode]);
+  }, [loaded, context3dMode, context3dTilesOn]);
 
   // Live Satellite & Earth Observation Imagery Feeds (overlay above base imagery).
   useEffect(() => {
@@ -2869,18 +2869,7 @@ export default function CesiumView({
       viewer.canvas.dataset.ssaoEnabled = String(Boolean(ao.enabled));
     }
 
-    // Use the project's Sun setting when the environment controls are mounted.
-    const sunShadows = viewer.canvas.dataset.sunShadows;
-    const shadowsEnabled = sunShadows ? sunShadows !== "OFF" : !isLow;
-    viewer.shadows = shadowsEnabled;
-    viewer.terrainShadows = shadowsEnabled ? Cesium.ShadowMode.ENABLED : Cesium.ShadowMode.DISABLED;
-    if (shadowsEnabled) {
-      viewer.shadowMap.softShadows = true;
-      viewer.shadowMap.size = (sunShadows ? sunShadows === "HIGH" : isHigh) ? 2048 : 1024;
-      viewer.shadowMap.darkness = 0.38;
-    }
-
-    // 3. Image-Based Lighting (IBL) sky-dome + warm ground-bounce on loaded Models
+    // 2. Image-Based Lighting (IBL) sky-dome + warm ground-bounce on loaded Models
     if (typeof Cesium.ImageBasedLighting === "function") {
       const coeffs = [
         new Cesium.Cartesian3(0.45, 0.52, 0.62), // L00: ambient sky/ground
@@ -2902,13 +2891,11 @@ export default function CesiumView({
       }
     }
 
-    // 4. World Map Terrain & Photorealistic 3D Tileset LOD
+    // 3. World Map Terrain & Photorealistic 3D Tileset LOD
     const lod = terrainLodSettings(graphicsQuality, hardwareRef.current);
     if (viewer.scene.globe) {
-      const { undergroundView: ug, groundOpacity: go } = useProjectStore.getState();
       viewer.scene.globe.maximumScreenSpaceError = lod.globeMaxScreenSpaceError;
       viewer.scene.globe.tileCacheSize = lod.globeTileCacheSize;
-      viewer.scene.globe.enableLighting = !(ug || go < 1);
     }
     applyPhotorealisticTilesQuality(photorealisticTilesRef.current, lod.tilesetMaxScreenSpaceError);
 
@@ -3161,7 +3148,7 @@ export default function CesiumView({
     viewer.scene.requestRender();
   }, [loaded, waterLevelEnabled, waterLevelM, surveyBenchmarks, boundary, centerLng, centerLat]);
 
-  // Buildings load independently; terrain changes must not discard them.
+  // Vendor buildings use terrain-based heights. Site footprints stay clamped to the active ground.
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
@@ -3183,6 +3170,7 @@ export default function CesiumView({
           photorealisticTilesRef.current,
           "3D tiles disabled",
         );
+        setBuildingStatus(null);
         return;
       }
 
@@ -3631,9 +3619,9 @@ export default function CesiumView({
     // Opaque context meshes can cover the translucent globe and the piles beneath it.
     const showContext = !modelView && !undergroundView && groundOpacity >= 1;
     setPhotorealisticTilesVisible(photorealisticTilesRef.current, photorealisticTilesOn && showContext);
-    if (context3dTilesetRef.current) context3dTilesetRef.current.show = showContext;
+    if (context3dTilesetRef.current) context3dTilesetRef.current.show = context3dTilesOn && showContext;
     viewerRef.current?.scene.requestRender();
-  }, [loaded, modelView, undergroundView, groundOpacity, photorealisticTilesOn]);
+  }, [loaded, modelView, undergroundView, groundOpacity, photorealisticTilesOn, context3dTilesOn]);
 
   // Layer visibility toggles without full rebuild (except buildings handled above on rebuild).
   useEffect(() => {
@@ -4549,7 +4537,26 @@ export default function CesiumView({
         </button>
       );
       return dockRightContainer ? createPortal(fsButton, dockRightContainer) : <div className="pointer-events-auto absolute bottom-2.5 right-2.5 z-30">{fsButton}</div>;
-    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && !layers.terrain && layers.tiles3d && <div role="status" className="absolute left-16 top-14 z-20 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs"><span>Global buildings paused on flat ground.</span><button className="ml-3 text-primary underline" onClick={() => useProjectStore.getState().setLayers({ terrain: true })}>Restore terrain & buildings</button></div>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={layers.terrain && (terrainStatus.includes("VISUAL REFERENCE") || terrainStatus.startsWith("PROJECT TERRAIN"))} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}</>;
+    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={terrainReady} modelView={modelView} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}{simMode === "4d" && progressiveBuildStages && progressiveBuildStages.length > 0 && (() => {
+      const currentStage = progressiveBuildStages[constructionPhaseIndex] ?? progressiveBuildStages[progressiveBuildStages.length - 1];
+      return (
+        <div role="status" aria-label="Layer of development progression" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-80 rounded-xl border border-primary/30 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">{currentStage.progress_pct}% · {currentStage.lod_range}</span>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => startProgressiveLayerBuild()} className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted">Replay</button>
+              <button type="button" onClick={() => clearProgressiveBuild()} className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted">Full 100%</button>
+            </div>
+          </div>
+          {progressiveBuildLabel && <div className="mt-1 truncate text-[10px] font-medium text-muted-foreground">{progressiveBuildLabel}</div>}
+          <div className="font-semibold text-foreground">{currentStage.title}</div>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">{currentStage.engineering_focus}</p>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-full bg-primary transition-all duration-500" style={{ width: `${currentStage.progress_pct}%` }} />
+          </div>
+        </div>
+      );
+    })()}</>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
