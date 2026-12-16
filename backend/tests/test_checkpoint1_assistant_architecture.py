@@ -478,3 +478,52 @@ def test_strict_contracts_preserved_for_all_checkpoint1_schemas():
         site_tools.SynthesizeUniversalStructure.model_validate({"blueprint": {}, "unexpected": 1})
     with pytest.raises(ValidationError):
         UniversalStructureBlueprint.model_validate({"title": "X", "extra_forbidden": True})
+
+
+def test_simulate_universal_blueprint_stays_compact_and_untruncated_under_bounded_limit():
+    from app.api.routes.site_assistant import bounded
+
+    bp = _feline_pavilion_blueprint(foundation_system="pile_cap")
+    verification = verify_and_optimize_blueprint(bp, max_iterations=4)
+    report = site_tools._build_blueprint_verification_report(
+        verification,
+        project_id=58,
+        include_optimized_blueprint=False,
+        drawing_brief=_sample_drawing_brief(),
+    )
+    serialized = json.dumps(report, separators=(",", ":"), default=str)
+    assert len(serialized) < 120_000, f"Verification report too large ({len(serialized)} bytes)"
+    assert len(report["memberChecks"]) <= 60
+    assert len(report["foundationChecks"]) <= 40
+    bounded_res = bounded(report, 120000)
+    assert isinstance(bounded_res, dict)
+    assert not bounded_res.get("truncated")
+    assert bounded_res.get("kind") == "universal_blueprint_simulation"
+
+
+def test_record_drawing_brief_and_parametric_assembly_accept_long_descriptive_inputs():
+    brief = _sample_drawing_brief()
+    brief["structural_typology"] = (
+        "Ovoid biomimetic parabolic steel hollow-section arch pavilion with cantilevered tail canopy, "
+        "twin space-frame clerestory ears, eye atrium glazed facade, and battered RC piers on pile caps"
+    )
+    assert len(brief["structural_typology"]) > 120
+    validated_brief = site_tools.RecordDrawingBrief.model_validate({"brief": brief})
+    assert "Ovoid biomimetic" in validated_brief.brief["structural_typology"]
+
+    pa = ParametricAssemblySpec.model_validate(
+        {
+            "id": "shell_wide",
+            "kind": "ribbed_arch_shell",
+            "rib_count": 16,
+            "arch_segments": 16,
+            "crown_profile_taper": 0.70,
+            "ovoid_end_taper": 0.80,
+            "mullion_count": 12,
+            "base_z_m": -1.5,
+            "segments": 20,
+        }
+    )
+    assert pa.arch_segments == 16
+    assert pa.crown_profile_taper == pytest.approx(0.70)
+    assert pa.base_z_m == pytest.approx(-1.5)

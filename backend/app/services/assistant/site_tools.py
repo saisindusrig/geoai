@@ -505,7 +505,17 @@ class RecordDrawingBrief(Strict):
     @field_validator("brief")
     @classmethod
     def _validate_brief(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return DrawingInterpretationBrief.model_validate(value).model_dump(mode="json")
+        cleaned = dict(value) if isinstance(value, dict) else value
+        if isinstance(cleaned, dict):
+            for txt_field, lim in (
+                ("drawing_ref", 80),
+                ("project_title", 160),
+                ("structural_typology", 300),
+                ("structural_system", 450),
+            ):
+                if isinstance(cleaned.get(txt_field), str) and len(cleaned[txt_field]) > lim:
+                    cleaned[txt_field] = _truncate_at_boundary(cleaned[txt_field], lim)
+        return DrawingInterpretationBrief.model_validate(cleaned).model_dump(mode="json")
 
 
 class SimulateUniversalBlueprint(Strict):
@@ -634,8 +644,14 @@ def _build_blueprint_verification_report(
         for k, v in sorted(boq_counts.items(), key=lambda item: (-item[1], item[0]))
     ]
 
-    member_checks = list(verification.get("member_checks") or [])
-    foundation_checks = list(verification.get("foundation_checks") or [])
+    all_member_checks = list(verification.get("member_checks") or [])
+    all_foundation_checks = list(verification.get("foundation_checks") or [])
+    member_checks = sorted(
+        all_member_checks,
+        key=lambda mc: float((mc or {}).get("utilization") or 0.0),
+        reverse=True,
+    )[:60]
+    foundation_checks = all_foundation_checks[:40]
     iterations = list(verification.get("iterations") or [])
     auto_sizing_diff: list[dict[str, Any]] = []
     for it in iterations:
@@ -665,7 +681,7 @@ def _build_blueprint_verification_report(
                 auto_sizing_diff.append({"iteration": it_num, "description": str(ch)})
 
     max_defl_mm = 0.0
-    for mc in member_checks:
+    for mc in all_member_checks:
         d_mm = float(mc.get("max_deflection_mm") or 0.0)
         if d_mm <= 0.0:
             d_mm = float(mc.get("deflection_ratio") or 0.0) * float(mc.get("deflection_limit_mm") or 0.0)
@@ -673,7 +689,7 @@ def _build_blueprint_verification_report(
             max_defl_mm = d_mm
 
     max_bearing_kpa = 0.0
-    for fc in foundation_checks:
+    for fc in all_foundation_checks:
         q_max = float(
             fc.get("bearing_pressure_kpa")
             or fc.get("q_max_kpa")
@@ -1944,7 +1960,7 @@ def execute(name, arguments, db, owner, request):
         return _build_blueprint_verification_report(
             verification,
             project_id=target_id,
-            include_optimized_blueprint=True,
+            include_optimized_blueprint=False,
             drawing_brief=getattr(request, "_active_drawing_brief", None),
         )
     if name == 'synthesize_universal_structure':

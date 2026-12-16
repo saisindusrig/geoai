@@ -202,10 +202,10 @@ class ParametricAssemblySpec(BaseModel):
     # Ribbed arch shell & ovoid/vault options
     plan_shape: Literal["ovoid", "elliptical", "rectangular"] = "ovoid"
     arch_profile: Literal["parabolic", "catenary", "circular"] = "parabolic"
-    rib_count: int = Field(default=5, ge=2, le=14)
-    arch_segments: int = Field(default=6, ge=4, le=12)
-    crown_profile_taper: float = Field(default=0.18, ge=0.0, le=0.55)
-    ovoid_end_taper: float = Field(default=0.42, ge=0.0, le=0.72)
+    rib_count: int = Field(default=5, ge=2, le=20)
+    arch_segments: int = Field(default=6, ge=4, le=24)
+    crown_profile_taper: float = Field(default=0.18, ge=0.0, le=0.85)
+    ovoid_end_taper: float = Field(default=0.42, ge=0.0, le=0.90)
     alternate_glazing_strips: bool = True
     include_lower_glazing: bool = True
     include_x_bracing: bool = True
@@ -214,7 +214,7 @@ class ParametricAssemblySpec(BaseModel):
     # Portal atrium ring / entrance
     station_x_m: float | None = Field(default=None, ge=-120.0, le=120.0)
     radius_m: float | None = Field(default=None, gt=0.4, le=40.0)
-    mullion_count: int = Field(default=4, ge=2, le=10)
+    mullion_count: int = Field(default=4, ge=2, le=24)
     transom_z_m: float | None = Field(default=None, ge=0.5, le=25.0)
     connect_to_x_m: float | None = Field(default=None, ge=-120.0, le=120.0)
 
@@ -223,7 +223,7 @@ class ParametricAssemblySpec(BaseModel):
     offset_y_m: float = Field(default=1.45, ge=0.0, le=40.0)
     base_length_m: float = Field(default=2.2, gt=0.4, le=20.0)
     base_width_m: float = Field(default=1.5, gt=0.4, le=20.0)
-    base_z_m: float | None = Field(default=None, ge=0.0, le=80.0)
+    base_z_m: float | None = Field(default=None, ge=-20.0, le=80.0)
     apex_z_m: float | None = Field(default=None, gt=0.5, le=100.0)
     apex_x_offset_m: float = Field(default=-0.25, ge=-10.0, le=10.0)
     apex_y_offset_m: float = Field(default=0.15, ge=-10.0, le=10.0)
@@ -259,7 +259,7 @@ class ParametricAssemblySpec(BaseModel):
     mid_xyz_m: tuple[float, float, float] | None = None
     rise_m: float | None = Field(default=None, ge=-25.0, le=25.0)
     curve_type: Literal["parabolic_arch", "catenary_arch", "cubic_bezier"] = "parabolic_arch"
-    segments: int = Field(default=6, ge=2, le=16)
+    segments: int = Field(default=6, ge=2, le=24)
     restraint_start: Literal["none", "fixed", "pinned"] = "none"
     restraint_end: Literal["none", "fixed", "pinned"] = "none"
 

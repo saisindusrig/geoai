@@ -46,11 +46,11 @@ class DrawingInterpretationBrief(BaseModel):
 
     drawing_ref: str | None = Field(default=None, max_length=80)
     project_title: str = Field(..., min_length=2, max_length=160)
-    structural_typology: str = Field(..., min_length=2, max_length=120)
+    structural_typology: str = Field(..., min_length=2, max_length=300)
     footprint_shape: Literal["ovoid", "elliptical", "rectangular", "circular", "polygonal", "irregular"] = "rectangular"
     dimensions_m: DrawingDimensions = Field(default_factory=DrawingDimensions)
     architectural_features: list[str] = Field(default_factory=list, max_length=24)
-    structural_system: str = Field(default="", max_length=300)
+    structural_system: str = Field(default="", max_length=450)
     foundation_system: Literal["auto", "pad", "pile_cap", "raft"] = "auto"
     design_codes: list[str] = Field(default_factory=list, max_length=12)
     schedule_items: list[DrawingScheduleItem] = Field(default_factory=list, max_length=30)
