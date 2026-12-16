@@ -119,6 +119,7 @@ export type AutoSizingDiffItem = {
   to?: string | number | null;
   before?: string | number | null;
   after?: string | number | null;
+  change?: string | null;
   reason?: string;
   description?: string;
 };
@@ -189,7 +190,14 @@ export type UniversalVerificationReport = {
     total_weight_kg?: number;
     release_status?: string;
     quantity_included_all_false?: boolean;
+    validation_summary?: {
+      passed_cages?: number;
+      blocked_cages?: number;
+      blocking_issues?: number;
+      warnings?: number;
+    } | null;
   } | null;
+  drawingFidelityAudit?: Record<string, unknown> | null;
   universalBoq?: UniversalBoqItem[];
   universalComponentCount?: number;
   soilBearingKpa?: number;
@@ -296,6 +304,10 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   soilBearingSource?: string;
   warnings?: string[];
   glbUrl?: string | null;
+  capabilityId?: string;
+  generationRequestHash?: string;
+  engineeringEvaluation?: Record<string, unknown> | null;
+  brief?: Record<string, unknown>;
   queriesRun?: string[];
   totalUnique?: number;
   totalMatched?: number;
@@ -314,7 +326,7 @@ export type AssistantThreadSummary = {
   has_verification: boolean;
 };
 export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
-export type AssistantEvent = { type: string; text?: string; steps?: Array<string | StepPlanItem>; round?: number; maxRounds?: number; plan?: EngineeringPlanArtifact; report?: UniversalVerificationReport; name?: string; ok?: boolean; message?: string; error?: string; routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
+export type AssistantEvent = { type: string; text?: string; steps?: Array<string | StepPlanItem>; round?: number; maxRounds?: number; plan?: EngineeringPlanArtifact; report?: UniversalVerificationReport; brief?: Record<string, unknown>; name?: string; ok?: boolean; message?: string; error?: string; routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
 export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
 
 export class AssistantRequestError extends Error {
@@ -396,6 +408,53 @@ export async function archiveAssistantThread(projectId: number, threadId: string
   );
 }
 
+export function fillCanvasWhite(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, Math.max(1, width), Math.max(1, height));
+}
+
+export function isCanvasBlankOrUniformlyDark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): boolean {
+  const w = Math.max(1, Math.floor(width));
+  const h = Math.max(1, Math.floor(height));
+  let data: Uint8ClampedArray;
+  try {
+    data = ctx.getImageData(0, 0, w, h).data;
+  } catch {
+    return false;
+  }
+  if (!data || data.length < 4) return true;
+  const cols = Math.min(12, w);
+  const rows = Math.min(8, h);
+  let maxChannel = 0;
+  let maxLuma = 0;
+  let minLuma = 255;
+  let visiblePixels = 0;
+  for (let r = 0; r < rows; r++) {
+    const y = Math.min(h - 1, Math.floor(((r + 0.5) * h) / rows));
+    for (let c = 0; c < cols; c++) {
+      const x = Math.min(w - 1, Math.floor(((c + 0.5) * w) / cols));
+      const idx = (y * w + x) * 4;
+      const red = data[idx] ?? 0;
+      const green = data[idx + 1] ?? 0;
+      const blue = data[idx + 2] ?? 0;
+      const alpha = data[idx + 3] ?? 0;
+      if (alpha > 4) visiblePixels++;
+      const hi = Math.max(red, green, blue);
+      if (hi > maxChannel) maxChannel = hi;
+      const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      if (luma > maxLuma) maxLuma = luma;
+      if (luma < minLuma) minLuma = luma;
+    }
+  }
+  if (visiblePixels === 0 || maxChannel <= 12) return true;
+  const lumaSpread = maxLuma - minLuma;
+  return maxLuma <= 46 && lumaSpread <= 18;
+}
+
 export async function createImageThumbnail(dataUrl: string, maxDim = 320, quality = 0.72): Promise<string> {
   if (typeof document === "undefined" || !dataUrl.startsWith("data:image/")) {
     return "";
@@ -413,6 +472,7 @@ export async function createImageThumbnail(dataUrl: string, maxDim = 320, qualit
           resolve("");
           return;
         }
+        fillCanvasWhite(ctx, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const out = canvas.toDataURL("image/jpeg", quality);
         resolve(out.length <= 60000 ? out : "");

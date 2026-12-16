@@ -17,6 +17,7 @@ export function activityLabel(busy: boolean, events: AssistantEvent[]) {
   }
   if (last?.type === "tool_start") {
     if (last.name === "build_master_structure") return "Building 0→100% BIM layers";
+    if (last.name === "record_drawing_brief") return "Extracting drawing geometry brief";
     if (last.name === "propose_engineering_plan") return "Drafting Engineering Plan";
     if (last.name === "simulate_universal_blueprint") return "Running 3D FEA & auto-sizing";
     if (last.name === "synthesize_universal_structure") return "Preparing verified 3D synthesis";
@@ -41,6 +42,7 @@ export const toolLabels: Record<string,string> = {
   analyze_site_context:"Analyzed site crossings & terrain",
   plan_earthworks_grading:"Planned earthworks grading",
   prepare_design_brief:"Prepared preliminary engineering brief",
+  record_drawing_brief:"Extracted drawing geometry brief",
   propose_engineering_plan:"Prepared Engineering Plan Artifact",
   simulate_universal_blueprint:"Simulated & auto-sized 3D Universal Blueprint",
   synthesize_universal_structure:"Prepared verified 3D synthesis proposal",

@@ -1,45 +1,50 @@
 "use client";
 
+import React, { useMemo, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
-  ClipboardList,
-  Compass,
+  Download,
+  ExternalLink,
   Flame,
+  Info,
   Layers,
   Loader2,
-  Play,
+  ScanEye,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
+  Sliders,
+  Sparkles,
   Wrench,
   XCircle,
 } from "lucide-react";
-import { useProjectStore } from "@/stores/projectStore";
 import {
   openUniversalCatalogItem,
   type EngineeringPlanArtifact,
   type StepPlanItem,
   type UniversalVerificationReport,
 } from "@/lib/site-assistant";
+import {
+  formatAutoSizingChange,
+  resolveMaxBearingKpa,
+  resolveSoilBearingKpa,
+} from "@/lib/dossier-export";
+import { useProjectStore } from "@/stores/projectStore";
 
 function formatNumber(val: unknown, digits = 2, fallback = "—"): string {
   if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
   return val.toFixed(digits);
 }
 
-function dcrToneClass(dcr?: number): string {
-  if (typeof dcr !== "number" || !Number.isFinite(dcr)) {
-    return "border-border bg-muted text-foreground";
-  }
-  if (dcr <= 0.7) {
-    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-800";
-  }
-  if (dcr <= 0.95) {
-    return "border-amber-500/35 bg-amber-500/10 text-amber-800";
-  }
-  return "border-red-500/35 bg-red-500/10 text-red-800";
+function formatDriftRatio(val: unknown): string {
+  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) return "—";
+  const denom = Math.round(1 / val);
+  return `H/${denom}`;
 }
 
 export function AntigravityStepChecklist({
@@ -53,550 +58,839 @@ export function AntigravityStepChecklist({
   maxRounds?: number;
   active?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(Boolean(active));
   if (!steps.length) return null;
   const doneCount = steps.filter((s) => s.status === "done").length;
+  const totalCount = steps.length;
+  const isOpen = active ? true : expanded;
+
   return (
-    <section
-      aria-label="Antigravity engineering step checklist"
-      className="my-2 rounded-xl border border-primary/25 bg-primary/[0.03] p-2.5 text-xs"
+    <div
+      className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#0F172A]"
+      aria-label="Engineering workflow checklist"
     >
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold text-foreground">
-          <Compass className={`size-3.5 text-primary ${active ? "animate-spin" : ""}`} aria-hidden="true" />
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={isOpen}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+      >
+        <div className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+          {active ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E]" />
+          ) : (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+          )}
           <span>Engineering Workflow</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground tabular-nums">
-          <span>
-            {doneCount}/{steps.length} done
+          <span className="font-mono text-[11px] font-normal tabular-nums text-[#64748B]">
+            {doneCount}/{totalCount} done
           </span>
-          {typeof round === "number" && typeof maxRounds === "number" && (
-            <span className="rounded bg-muted px-1.5 py-0.5 font-mono">
-              Round {round}/{maxRounds}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {typeof round === "number" && round > 0 && (
+            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#475569] ring-1 ring-[#E2E8F0]">
+              Round {round}
+              {maxRounds ? `/${maxRounds}` : ""}
+            </span>
+          )}
+          {!active && (
+            <span className="text-[#64748B]">
+              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             </span>
           )}
         </div>
-      </div>
-      <ol className="space-y-1">
-        {steps.map((step, idx) => (
-          <li
-            key={step.id || `${idx}:${step.title}`}
-            className="flex items-start gap-1.5 text-[11px] leading-snug"
-            data-step-status={step.status}
-          >
-            <span className="mt-0.5 shrink-0" aria-hidden="true">
-              {step.status === "done" ? (
-                <CheckCircle2 className="size-3.5 text-emerald-600" />
-              ) : step.status === "in_progress" ? (
-                <Loader2 className="size-3.5 animate-spin text-primary" />
-              ) : step.status === "failed" ? (
-                <XCircle className="size-3.5 text-red-600" />
-              ) : (
-                <Circle className="size-3.5 text-muted-foreground/60" />
-              )}
-            </span>
-            <div className="min-w-0">
-              <span
-                className={
-                  step.status === "done"
-                    ? "text-foreground"
-                    : step.status === "in_progress"
-                      ? "font-semibold text-primary"
-                      : step.status === "failed"
-                        ? "font-semibold text-red-700"
-                        : "text-muted-foreground"
-                }
+      </button>
+
+      {isOpen && (
+        <ol className="mt-2 space-y-1 border-t border-[#E2E8F0] pt-2">
+          {steps.map((step, i) => {
+            const st = step.status || "pending";
+            return (
+              <li
+                key={step.id || `${step.title}-${i}`}
+                className="flex items-start gap-2 text-[11.5px] leading-snug"
               >
-                {step.title}
-              </span>
-              {step.detail && (
-                <p className="text-[10px] text-muted-foreground">{step.detail}</p>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+                {st === "done" ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                ) : st === "in_progress" ? (
+                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0F766E]" />
+                ) : st === "failed" ? (
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                ) : (
+                  <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
+                )}
+                <span
+                  className={
+                    st === "in_progress"
+                      ? "font-medium text-[#0F172A]"
+                      : st === "done"
+                        ? "text-[#475569]"
+                        : st === "failed"
+                          ? "font-medium text-rose-700"
+                          : "text-[#64748B]"
+                  }
+                >
+                  {step.title}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
   );
 }
 
 export function EngineeringPlanCard({
   plan,
-  busy = false,
+  disabled,
   onApprove,
   onRefine,
 }: {
   plan: EngineeringPlanArtifact;
-  busy?: boolean;
-  onApprove?: (approvePrompt: string) => void;
-  onRefine?: (refinePrompt: string) => void;
+  disabled?: boolean;
+  onApprove?: (prompt: string) => void;
+  onRefine?: (prompt: string) => void;
 }) {
+  const [showAssumptions, setShowAssumptions] = useState(true);
+  const [showCriteria, setShowCriteria] = useState(false);
+
   const refineChips = [
-    { label: "Switch to pile caps", prompt: `Refine '${plan.title}' to use bored pile caps (geo.foundation.pile_cap) and re-draft the Engineering Plan.` },
-    { label: "Higher seismic / wind", prompt: `Refine '${plan.title}' for Seismic Zone IV and 47 m/s cyclonic wind load and re-draft the Engineering Plan.` },
-    { label: "Add RCC rebar & BBS", prompt: `Ensure '${plan.title}' includes explicit det.rebar.* RCC cages, 135-deg seismic stirrups, and BBS release checks.` },
+    { label: "Switch to pile caps", prompt: `Refine plan ${plan.planId || ""}: use reinforced concrete pile caps instead of pad footings.` },
+    { label: "Increase span +20%", prompt: `Refine plan ${plan.planId || ""}: increase primary clear span by 20% and re-check load path.` },
+    { label: "Steel -> Concrete frame", prompt: `Refine plan ${plan.planId || ""}: evaluate an RCC frame alternative to steel.` },
+    { label: "Check Seismic Zone IV", prompt: `Refine plan ${plan.planId || ""}: update lateral design to Seismic Zone IV with higher ductility.` },
   ];
+
+  const handleApprove = () => {
+    if (!onApprove) return;
+    const raw = (plan.approvePrompt || "").trim();
+    const looksNonExecutable =
+      !raw ||
+      /concept plan only|next,\s*confirm|confirm native dimensions|before composing/i.test(raw);
+    const buildPrompt = looksNonExecutable
+      ? `Approved engineering plan "${plan.title}" (${plan.planId || "concept"}). Proceeding with stated [CONCEPT_ASSUMPTION] values — immediately compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint (FEA + auto-sizing + rebar + BOQ), and call synthesize_universal_structure so I can approve and save the 3D model.`
+      : `Approved plan "${plan.title}" (${plan.planId || "concept"}): ${raw}\n\nProceed immediately with stated [CONCEPT_ASSUMPTION] values: compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint, and call synthesize_universal_structure.`;
+    onApprove(buildPrompt);
+  };
+
   return (
-    <section
-      aria-label="Engineering Plan Artifact"
-      className="mt-2 space-y-2.5 rounded-xl border border-primary/30 bg-background p-3 text-xs shadow-sm"
+    <div
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      aria-label={`Engineering Plan: ${plan.title}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
-            <ClipboardList className="size-3.5" aria-hidden="true" />
+      {/* Header */}
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+            <Sparkles className="h-3.5 w-3.5" />
             <span>Engineering Plan Artifact</span>
           </div>
-          <h4 className="mt-0.5 text-sm font-semibold text-foreground">{plan.title}</h4>
+          <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
+            {plan.designCode || "IS 456 / IS 800"}
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          {plan.structuralSystem && (
-            <span className="rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-              {plan.structuralSystem}
-            </span>
-          )}
-          {plan.designCode && (
-            <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-mono text-foreground">
-              {plan.designCode}
-            </span>
-          )}
-        </div>
+        <h4 className="mt-1 text-sm font-semibold text-[#0F172A]">{plan.title}</h4>
+        <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">{plan.projectBrief}</p>
       </div>
 
-      {plan.projectBrief && (
-        <p className="text-[11px] leading-relaxed text-foreground-secondary">{plan.projectBrief}</p>
-      )}
-
-      {Array.isArray(plan.morphologyDecomposition) && plan.morphologyDecomposition.length > 0 && (
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Morphology &amp; Structural Decomposition
-          </p>
-          <ul className="space-y-0.5 pl-4 text-[11px] list-disc text-foreground">
-            {plan.morphologyDecomposition.map((item, idx) => (
-              <li key={idx}>{item}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {Array.isArray(plan.loadPath) && plan.loadPath.length > 0 && (
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Primary Load Path
-          </p>
-          <div className="flex flex-wrap items-center gap-1 text-[11px]">
-            {plan.loadPath.map((node, idx) => (
-              <span key={idx} className="inline-flex items-center gap-1">
-                <span className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-medium text-foreground">
-                  {node}
-                </span>
-                {idx < plan.loadPath.length - 1 && (
-                  <span aria-hidden="true" className="text-muted-foreground">→</span>
-                )}
-              </span>
-            ))}
+      <div className="space-y-2.5 px-3.5 py-3 text-xs text-[#334155]">
+        {/* Structural system & Load path */}
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2">
+          <div className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+            <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
+            <span>{plan.structuralSystem}</span>
           </div>
-        </div>
-      )}
-
-      {Array.isArray(plan.universalComponents) && plan.universalComponents.length > 0 && (
-        <div>
-          <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            <Layers className="size-3" aria-hidden="true" />
-            <span>Universal Component Library Bill ({plan.universalComponents.length})</span>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full border-collapse text-left text-[11px]">
-              <thead className="bg-muted/60 text-[10px] text-muted-foreground">
-                <tr>
-                  <th className="px-2 py-1 font-semibold">Role</th>
-                  <th className="px-2 py-1 font-semibold">Catalog ID</th>
-                  <th className="px-2 py-1 font-semibold">Rationale</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {plan.universalComponents.map((comp, idx) => (
-                  <tr key={idx}>
-                    <td className="px-2 py-1 font-medium text-foreground">{comp.role}</td>
-                    <td className="px-2 py-1 font-mono text-[10px] text-primary">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openUniversalCatalogItem(comp.catalog_id, comp.variant_id ?? undefined)
-                        }
-                        title={`Inspect ${comp.catalog_id} in Universal Component Library`}
-                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-left underline decoration-dotted underline-offset-2 transition hover:bg-primary/10"
-                      >
-                        <span>
-                          {comp.catalog_id}
-                          {comp.variant_id ? ` · ${comp.variant_id}` : ""}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-2 py-1 text-muted-foreground">{comp.rationale}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {Array.isArray(plan.loadCases) && plan.loadCases.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mr-1">
-            Load Cases:
-          </span>
-          {plan.loadCases.map((lc, idx) => (
-            <span
-              key={idx}
-              className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-foreground"
-            >
-              {lc}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {Array.isArray(plan.assumptionsAndUnknowns) && plan.assumptionsAndUnknowns.length > 0 && (
-        <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2 text-[11px] text-amber-950">
-          <div className="mb-1 flex items-center gap-1 font-semibold text-amber-900">
-            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>Explicit Assumptions &amp; Unverified Inputs</span>
-          </div>
-          <ul className="space-y-0.5 pl-4 list-disc">
-            {plan.assumptionsAndUnknowns.map((a, idx) => (
-              <li key={idx}>{a}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {Array.isArray(plan.verificationCriteria) && plan.verificationCriteria.length > 0 && (
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Mathematical Verification Gates
-          </p>
-          <ul className="space-y-0.5 pl-4 text-[11px] list-disc text-muted-foreground">
-            {plan.verificationCriteria.map((vc, idx) => (
-              <li key={idx}>{vc}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {onApprove && plan.approvePrompt && (
-        <div className="space-y-2 border-t border-border pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] text-muted-foreground">
-              Zero DB changes yet. Approve to run 3D FEA &amp; build verified model.
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onApprove(plan.approvePrompt)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-50"
-            >
-              <Play className="size-3" aria-hidden="true" />
-              <span>Approve Plan &amp; Build 3D</span>
-            </button>
-          </div>
-          {onRefine && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] text-muted-foreground mr-0.5">Refine:</span>
-              {refineChips.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onRefine(chip.prompt)}
-                  className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-50"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <p className="border-t border-border/70 pt-1.5 text-[10px] italic text-muted-foreground">
-        {plan.disclaimer ||
-          "Preliminary automated engineering calculation for concept coordination only — requires review and stamp by a licensed Structural Engineer before construction."}
-      </p>
-    </section>
-  );
-}
-
-export function VerificationSummaryCard({
-  report,
-  compact = false,
-  onFollowUp,
-  onExportDossier,
-}: {
-  report: UniversalVerificationReport;
-  compact?: boolean;
-  onFollowUp?: (prompt: string) => void;
-  onExportDossier?: () => void;
-}) {
-  const utilizationHeatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
-  const setUtilizationHeatmapEnabled = useProjectStore((s) => s.setUtilizationHeatmapEnabled);
-  const summary = report.summary || {};
-  const eq = report.equilibriumProof || {};
-  const stab = report.stability || {};
-  const eqVerified = eq.verified ?? summary.equilibrium_verified ?? false;
-  const maxDcr = summary.max_member_dcr;
-  const maxDefl = summary.max_deflection_mm;
-  const driftRatio = stab.drift_ratio ?? summary.drift_ratio;
-  const driftDenom =
-    typeof driftRatio === "number" && driftRatio > 1e-6
-      ? `H/${Math.round(1 / driftRatio)}`
-      : "—";
-  const maxBearing = summary.max_bearing_kpa;
-  const sbc = report.soilBearingKpa ?? summary.soil_bearing_kpa;
-  const sbcSource = report.soilBearingSource ?? summary.soil_bearing_source;
-  const componentCount =
-    report.universalComponentCount ??
-    summary.universal_component_count ??
-    summary.component_count;
-  const diffRows = report.autoSizingDiff || [];
-  const passed = Boolean(report.passed ?? summary.passed);
-
-  return (
-    <section
-      aria-label="Mathematical Verification & Auto-Sizing Summary"
-      className="mt-2 space-y-2.5 rounded-xl border border-border bg-background p-3 text-xs shadow-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            {passed ? (
-              <ShieldCheck className="size-4 text-emerald-600 shrink-0" aria-hidden="true" />
-            ) : (
-              <ShieldAlert className="size-4 text-red-600 shrink-0" aria-hidden="true" />
-            )}
-            <strong className="truncate text-foreground">
-              {report.title || "3D FEA Verification & Auto-Sizing"}
-            </strong>
-          </div>
-          {(report.structuralSystem || report.designCode) && (
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
-              {[report.structuralSystem, report.designCode].filter(Boolean).join(" · ")}
+          {plan.loadPath?.length > 0 && (
+            <p className="mt-1 text-[11px] leading-relaxed text-[#475569]">
+              <span className="font-semibold text-[#334155]">Load Path: </span>
+              {plan.loadPath.join(" → ")}
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <span
-            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-              eqVerified
-                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800"
-                : "border-red-500/35 bg-red-500/10 text-red-800"
-            }`}
-          >
-            Equilibrium: {eqVerified ? "VERIFIED" : "CHECK"}
-          </span>
-          <span
-            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-              passed
-                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800"
-                : "border-amber-500/35 bg-amber-500/10 text-amber-900"
-            }`}
-          >
-            {passed ? "FEA PASSED" : report.status || "NEEDS REVIEW"}
-          </span>
-          {!compact && (
+
+        {/* Morphology decomposition */}
+        {plan.morphologyDecomposition?.length > 0 && (
+          <div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Morphology Decomposition
+            </div>
+            <ul className="space-y-1">
+              {plan.morphologyDecomposition.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Universal Library Components */}
+        {plan.universalComponents?.length > 0 && (
+          <div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Universal Library Components ({plan.universalComponents.length})
+            </div>
+            <div className="max-h-44 space-y-1 overflow-y-auto pr-0.5">
+              {plan.universalComponents.map((comp, idx) => (
+                <div
+                  key={`${comp.catalog_id}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#0F172A]">{comp.role}</div>
+                    {comp.rationale && (
+                      <div className="text-[10.5px] text-[#64748B]">{comp.rationale}</div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openUniversalCatalogItem(comp.catalog_id, comp.variant_id || undefined)}
+                    title="Inspect this component in the Universal Library"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1] transition-colors hover:bg-[#F0FDFA]"
+                  >
+                    <Box className="h-3 w-3" />
+                    <span>{comp.catalog_id}</span>
+                    {comp.variant_id && <span className="text-[#64748B]">· {comp.variant_id}</span>}
+                    <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Load Cases */}
+        {plan.loadCases?.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[10.5px] font-semibold text-[#64748B]">Load Cases:</span>
+            {plan.loadCases.map((lc, i) => (
+              <span
+                key={i}
+                className="rounded bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] text-[#334155] ring-1 ring-[#E2E8F0]"
+              >
+                {lc}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Assumptions & Unknowns */}
+        {plan.assumptionsAndUnknowns?.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5">
             <button
               type="button"
-              aria-pressed={utilizationHeatmapEnabled}
-              onClick={() => setUtilizationHeatmapEnabled(!utilizationHeatmapEnabled)}
-              title="Toggle display-only structural utilization DCR heatmap on 3D viewport (never dirties saved model)"
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                utilizationHeatmapEnabled
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-muted/60 text-foreground hover:border-primary/40 hover:text-primary"
+              onClick={() => setShowAssumptions((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between text-[11px] font-semibold text-amber-900"
+            >
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                Assumptions &amp; Unverified Inputs ({plan.assumptionsAndUnknowns.length})
+              </span>
+              {showAssumptions ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            </button>
+            {showAssumptions && (
+              <ul className="mt-1.5 space-y-1 text-[11px] text-amber-950/90">
+                {plan.assumptionsAndUnknowns.map((a, i) => (
+                  <li key={i} className="leading-snug">
+                    • {a}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Verification Criteria */}
+        {plan.verificationCriteria?.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowCriteria((v) => !v)}
+              className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#475569] hover:text-[#0F172A]"
+            >
+              {showCriteria ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              <span>Verification Gate Criteria ({plan.verificationCriteria.length})</span>
+            </button>
+            {showCriteria && (
+              <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-[#475569]">
+                {plan.verificationCriteria.map((c, i) => (
+                  <li key={i} className="list-disc">
+                    {c}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Quick Refine Chips */}
+        {onRefine && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {refineChips.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                disabled={disabled}
+                onClick={() => onRefine(chip.prompt)}
+                className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[10.5px] font-medium text-[#334155] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Primary CTA */}
+        {onApprove && (
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={handleApprove}
+              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Approve Plan &amp; Build 3D</span>
+            </button>
+          </div>
+        )}
+
+        {plan.disclaimer && (
+          <p className="border-t border-[#E2E8F0] pt-2 text-[10.5px] leading-snug text-[#64748B]">
+            {plan.disclaimer}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type VerificationTabId = "overview" | "diff" | "rebar" | "boq" | "notices";
+
+export function VerificationSummaryCard({
+  report,
+  onExportDossier,
+}: {
+  report: UniversalVerificationReport;
+  onExportDossier?: () => void;
+}) {
+  const [activeTab, setActiveTab] = useState<VerificationTabId>("overview");
+  const [showFullDisclaimer, setShowFullDisclaimer] = useState(false);
+
+  const heatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
+  const setHeatmapEnabled = useProjectStore((s) => s.setUtilizationHeatmapEnabled);
+  const xrayMode = useProjectStore((s) => s.xrayMode);
+  const setXrayMode = useProjectStore((s) => s.setXrayMode);
+
+  const summary = report.summary || {};
+  const eq = report.equilibriumProof || {};
+  const stab = report.stability || {};
+  const passed = Boolean(report.passed ?? summary.passed);
+  const eqVerified = Boolean(eq.verified ?? summary.equilibrium_verified);
+
+  const maxDcr = summary.max_member_dcr;
+  const maxDefl = summary.max_deflection_mm;
+  const driftRatio = stab.drift_ratio ?? summary.drift_ratio;
+  const otFs = stab.overturning_fs ?? summary.overturning_fs;
+  const slFs = stab.sliding_fs ?? summary.sliding_fs;
+  const maxBearing = resolveMaxBearingKpa(report);
+  const sbcKpa = resolveSoilBearingKpa(report);
+  const sbcSource = report.soilBearingSource ?? summary.soil_bearing_source ?? "ASSUMED_GEOTECH_DEFAULT";
+  const compCount =
+    report.universalComponentCount ??
+    summary.universal_component_count ??
+    summary.component_count ??
+    null;
+
+  const diffRows = useMemo(
+    () => (Array.isArray(report.autoSizingDiff) ? report.autoSizingDiff : []),
+    [report.autoSizingDiff],
+  );
+  const boqRows = useMemo(
+    () => (Array.isArray(report.universalBoq) ? report.universalBoq : []),
+    [report.universalBoq],
+  );
+  const noticeRows = useMemo(() => {
+    const out: string[] = [];
+    if (Array.isArray(report.warnings)) out.push(...report.warnings);
+    if (Array.isArray(report.issues)) out.push(...report.issues);
+    return out;
+  }, [report.warnings, report.issues]);
+
+  const rebar = report.rebarSummary;
+  const rebarStatus = rebar?.release_status || (rebar ? "READY" : null);
+
+  const dcrTone =
+    typeof maxDcr === "number"
+      ? maxDcr <= 0.85
+        ? "text-emerald-700"
+        : maxDcr <= 1.0
+          ? "text-amber-700"
+          : "text-rose-700"
+      : "text-[#0F172A]";
+
+  const bearingUtil =
+    typeof maxBearing === "number" && typeof sbcKpa === "number" && sbcKpa > 0
+      ? maxBearing / sbcKpa
+      : null;
+  const bearingTone =
+    bearingUtil !== null
+      ? bearingUtil <= 0.85
+        ? "text-emerald-700"
+        : bearingUtil <= 1.0
+          ? "text-amber-700"
+          : "text-rose-700"
+      : "text-[#0F172A]";
+
+  const tabs: Array<{ id: VerificationTabId; label: string; count?: number }> = [
+    { id: "overview", label: "Overview" },
+    { id: "diff", label: "Auto-Sizing Diff", count: diffRows.length },
+    { id: "rebar", label: "Rebar & BBS", count: rebar?.cage_count },
+    { id: "boq", label: "Universal BOQ", count: boqRows.length },
+    { id: "notices", label: "Notices", count: noticeRows.length },
+  ];
+
+  const compactDisclaimer =
+    "Preliminary automated engineering calculation — requires licensed SE review.";
+  const fullDisclaimer = (report.disclaimer || "").trim();
+  const hasLongDisclaimer =
+    fullDisclaimer.length > 0 && fullDisclaimer.toLowerCase() !== compactDisclaimer.toLowerCase();
+
+  return (
+    <section
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      aria-label={`FEA Verification Report: ${report.title || "Universal Blueprint"}`}
+    >
+      {/* Top status bar */}
+      <div
+        className={`border-b border-[#E2E8F0] px-3 py-2.5 ${
+          passed ? "bg-[#F8FAFC] border-t-2 border-t-emerald-500" : "bg-amber-50/40 border-t-2 border-t-amber-500"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              {passed ? (
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+              )}
+              <span className="truncate text-[12.5px] font-semibold text-[#0F172A]">
+                {report.title || "3D FEA & Code Verification"}
+              </span>
+            </div>
+            {(report.designCode || report.structuralSystem) && (
+              <div className="mt-0.5 truncate font-mono text-[10px] text-[#64748B]">
+                {[report.designCode, report.structuralSystem].filter(Boolean).join(" · ")}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+            <span
+              className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                passed
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-900"
               }`}
             >
-              <Flame className="size-3" aria-hidden="true" />
-              <span>FEA DCR Heatmap</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 tabular-nums">
-        <div className={`rounded-lg border p-2 ${dcrToneClass(maxDcr)}`}>
-          <div className="text-[10px] opacity-80">Max Member DCR</div>
-          <div className="text-sm font-bold">{formatNumber(maxDcr, 3)}</div>
-        </div>
-        <div className="rounded-lg border border-border bg-muted/30 p-2">
-          <div className="text-[10px] text-muted-foreground">Max Deflection</div>
-          <div className="text-sm font-bold text-foreground">
-            {formatNumber(maxDefl, 2)} mm
-          </div>
-        </div>
-        <div className="rounded-lg border border-border bg-muted/30 p-2">
-          <div className="text-[10px] text-muted-foreground">Lateral Drift</div>
-          <div className="text-sm font-bold text-foreground">{driftDenom}</div>
-        </div>
-        <div className="rounded-lg border border-border bg-muted/30 p-2">
-          <div className="text-[10px] text-muted-foreground">Footing vs SBC</div>
-          <div className="text-xs font-bold text-foreground">
-            {formatNumber(maxBearing, 1)} / {formatNumber(sbc, 0)} kPa
-          </div>
-          {sbcSource === "ASSUMED_GEOTECH_DEFAULT" && (
-            <div className="mt-0.5 font-mono text-[9px] text-amber-800">
-              ASSUMED_GEOTECH_DEFAULT
-            </div>
-          )}
-        </div>
-        <div className="rounded-lg border border-border bg-muted/30 p-2">
-          <div className="text-[10px] text-muted-foreground">Global Equilibrium</div>
-          <div className="text-xs font-bold text-foreground">
-            ΔF {formatNumber(eq.max_force_residual_kn ?? summary.max_force_residual_kn, 4)} kN
-          </div>
-          <div className="text-[10px] text-muted-foreground">
-            FS_ot {formatNumber(stab.overturning_fs ?? summary.overturning_fs, 2)}
-          </div>
-        </div>
-        <div className="rounded-lg border border-border bg-muted/30 p-2">
-          <div className="text-[10px] text-muted-foreground">Universal Components</div>
-          <div className="text-sm font-bold text-foreground">
-            {typeof componentCount === "number" ? componentCount : "—"}
-          </div>
-          {typeof summary.iterations_run === "number" && (
-            <div className="text-[10px] text-muted-foreground">
-              {summary.iterations_run} solver pass{summary.iterations_run === 1 ? "" : "es"}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {diffRows.length > 0 && (
-        <div>
-          <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            <SlidersHorizontal className="size-3" aria-hidden="true" />
-            <span>Autonomous Auto-Sizing Diff ({diffRows.length})</span>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-              <thead className="bg-muted/60 text-[10px] text-muted-foreground">
-                <tr>
-                  <th className="px-2 py-1 font-semibold">Iter</th>
-                  <th className="px-2 py-1 font-semibold">Element</th>
-                  <th className="px-2 py-1 font-semibold">Upgrade</th>
-                  <th className="px-2 py-1 font-semibold">Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {diffRows.map((row, idx) => {
-                  const target = row.target || row.member_id || row.node_id || row.field || "Member";
-                  const beforeVal = row.before ?? row.from;
-                  const afterVal = row.after ?? row.to;
-                  const changeText =
-                    beforeVal != null || afterVal != null
-                      ? `${beforeVal ?? "—"} → ${afterVal ?? "—"}`
-                      : row.description || "Upgraded";
-                  return (
-                    <tr key={idx}>
-                      <td className="px-2 py-1 font-mono text-[10px]">#{row.iteration}</td>
-                      <td className="px-2 py-1 font-medium text-foreground">
-                        {row.member_id || row.target ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              window.dispatchEvent(
-                                new CustomEvent("geoai:locate-component", {
-                                  detail: row.member_id || row.target,
-                                }),
-                              )
-                            }
-                            title={`Focus camera on ${target} in 3D viewport`}
-                            className="underline decoration-dotted underline-offset-2 hover:text-primary"
-                          >
-                            {target}
-                          </button>
-                        ) : (
-                          target
-                        )}
-                      </td>
-                      <td className="px-2 py-1 font-mono text-[10px] text-primary">{changeText}</td>
-                      <td className="px-2 py-1 text-muted-foreground">{row.reason || "Code DCR / stability"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {!compact && report.rebarSummary && (report.rebarSummary.cage_count ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2 py-1.5 text-[11px]">
-          <Wrench className="size-3.5 text-primary shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-foreground">Rebar &amp; BBS:</span>
-          <span>{report.rebarSummary.cage_count} cages</span>
-          <span>·</span>
-          <span>{report.rebarSummary.unique_bar_marks ?? 0} bar marks</span>
-          <span>·</span>
-          <span>{formatNumber(report.rebarSummary.total_weight_kg, 1)} kg</span>
-          {report.rebarSummary.release_status && (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
-              {report.rebarSummary.release_status}
+              {passed ? "FEA PASSED" : report.status || "NEEDS REVIEW"}
             </span>
-          )}
-        </div>
-      )}
-
-      {!compact && Array.isArray(report.warnings) && report.warnings.length > 0 && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-950">
-          <div className="mb-0.5 flex items-center gap-1 font-semibold text-amber-900">
-            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>Engineering Notices</span>
           </div>
-          <ul className="space-y-0.5 pl-4 list-disc">
-            {report.warnings.slice(0, 6).map((w, idx) => (
-              <li key={idx}>{w}</li>
-            ))}
-          </ul>
         </div>
-      )}
 
-      {!compact && (onFollowUp || onExportDossier) && (
-        <div className="flex flex-wrap items-center gap-1 pt-0.5">
-          {onFollowUp && (
-            <>
-              <button
-                type="button"
-                onClick={() => onFollowUp("Audit RCC rebar clearances, seismic hooks, and BBS readiness for this verified structure.")}
-                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-              >
-                Inspect rebar &amp; BBS
-              </button>
-              <button
-                type="button"
-                onClick={() => onFollowUp("Compare foundation and structural system cost/carbon tradeoffs for this site.")}
-                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-              >
-                Compare tradeoffs
-              </button>
-            </>
-          )}
+        {/* Inline action toolbar (display-only, editor.dirty === false) */}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[10px] font-medium ring-1 ${
+              eqVerified
+                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                : "bg-rose-50 text-rose-800 ring-rose-200"
+            }`}
+          >
+            <Activity className="h-3 w-3" />
+            <span>Equilibrium: {eqVerified ? "VERIFIED" : "CHECK"}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setHeatmapEnabled(!heatmapEnabled)}
+            aria-pressed={heatmapEnabled}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+              heatmapEnabled
+                ? "bg-[#0F766E] text-white"
+                : "bg-white text-[#334155] ring-1 ring-[#E2E8F0] hover:border-[#0F766E] hover:text-[#0F766E]"
+            }`}
+            title="Toggle 3D FEA Demand-to-Capacity Ratio heatmap in viewport (display-only)"
+          >
+            <Flame className="h-3 w-3" />
+            <span>{heatmapEnabled ? "FEA DCR Heatmap: ON" : "FEA DCR Heatmap"}</span>
+          </button>
           {onExportDossier && (
             <button
               type="button"
               onClick={onExportDossier}
-              className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#334155] ring-1 ring-[#E2E8F0] transition-colors hover:text-[#0F766E]"
+              title="Export engineering verification dossier (.md)"
             >
-              Export dossier
+              <Download className="h-3 w-3" />
+              <span>Export Dossier</span>
             </button>
           )}
         </div>
-      )}
+      </div>
 
-      <p className="border-t border-border/70 pt-1.5 text-[10px] italic text-muted-foreground">
-        {report.disclaimer ||
-          "Preliminary automated engineering calculation — requires independent verification and sign-off by a licensed Structural Engineer."}
-      </p>
+      {/* Compact 4-KPI Strip */}
+      <div className="grid grid-cols-2 gap-1.5 border-b border-[#E2E8F0] bg-white p-2.5 text-xs">
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+          <div className="text-[10px] font-medium text-[#64748B]">Max Member DCR</div>
+          <div className={`mt-0.5 font-mono text-[13px] font-semibold tabular-nums ${dcrTone}`}>
+            {formatNumber(maxDcr, 3)}
+          </div>
+          <div className="font-mono text-[10px] tabular-nums text-[#64748B]">
+            Defl. {formatNumber(maxDefl, 2)} mm
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+          <div className="text-[10px] font-medium text-[#64748B]">Lateral Drift</div>
+          <div className="mt-0.5 font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">
+            {formatDriftRatio(driftRatio)}
+          </div>
+          <div className="font-mono text-[10px] tabular-nums text-[#64748B]">
+            OT {formatNumber(otFs, 2)} · SL {formatNumber(slFs, 2)}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+          <div className="text-[10px] font-medium text-[#64748B]">Footing Bearing</div>
+          <div className={`mt-0.5 font-mono text-[12.5px] font-semibold tabular-nums ${bearingTone}`}>
+            {formatNumber(maxBearing, 1)} / {formatNumber(sbcKpa, 0)} kPa
+          </div>
+          <div className="truncate font-mono text-[9.5px] text-[#64748B]" title={sbcSource}>
+            {sbcSource === "ASSUMED_GEOTECH_DEFAULT" ? "SBC Assumed" : sbcSource}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+          <div className="text-[10px] font-medium text-[#64748B]">Equilibrium / Rebar</div>
+          <div className="mt-0.5 flex items-center gap-1 font-mono text-[12px] font-semibold tabular-nums text-[#0F172A]">
+            <span className={eqVerified ? "text-emerald-700" : "text-rose-700"}>
+              ΔF {formatNumber(eq.max_force_residual_kn ?? summary.max_force_residual_kn, 4)} kN
+            </span>
+          </div>
+          <div className="truncate font-mono text-[10px] tabular-nums text-[#64748B]">
+            {rebarStatus ? `Rebar: ${rebarStatus}` : compCount != null ? `${compCount} components` : "Steel / RCC"}
+          </div>
+        </div>
+      </div>
+
+      {/* Tabbed Scrollable Inspector */}
+      <div className="bg-white">
+        <div
+          role="tablist"
+          aria-label="Verification report details"
+          className="flex items-center gap-0.5 overflow-x-auto border-b border-[#E2E8F0] bg-[#F8FAFC] px-2 pt-1.5"
+        >
+          {tabs.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-t-md border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                  selected
+                    ? "border-[#0F766E] bg-white text-[#0F766E]"
+                    : "border-transparent text-[#64748B] hover:text-[#0F172A]"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {typeof tab.count === "number" && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[9.5px] tabular-nums ${
+                      selected
+                        ? "bg-[#F0FDFA] text-[#0F766E]"
+                        : "bg-slate-200/70 text-[#475569]"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          role="tabpanel"
+          className="max-h-60 overflow-y-auto px-3 py-2.5 text-xs text-[#334155]"
+        >
+          {activeTab === "overview" && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
+                  <div className="font-sans text-[9.5px] text-[#64748B]">Max Deflection</div>
+                  <div className="font-semibold text-[#0F172A]">{formatNumber(maxDefl, 2)} mm</div>
+                </div>
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
+                  <div className="font-sans text-[9.5px] text-[#64748B]">Components</div>
+                  <div className="font-semibold text-[#0F172A]">{compCount ?? "—"}</div>
+                </div>
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
+                  <div className="font-sans text-[9.5px] text-[#64748B]">Iterations</div>
+                  <div className="font-semibold text-[#0F172A]">
+                    {summary.iterations_run ?? report.iterations?.length ?? 1}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
+                  <div className="font-sans text-[9.5px] text-[#64748B]">Overturning / Sliding FS</div>
+                  <div className="font-semibold text-[#0F172A]">
+                    {formatNumber(otFs, 2)} / {formatNumber(slFs, 2)}
+                  </div>
+                </div>
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
+                  <div className="font-sans text-[9.5px] text-[#64748B]">Moment Residual ΔM</div>
+                  <div className="font-semibold text-[#0F172A]">
+                    {formatNumber(eq.max_moment_residual_knm ?? summary.max_moment_residual_knm, 4)} kN·m
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                {diffRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("diff")}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
+                  >
+                    <Sliders className="h-3 w-3" />
+                    <span>{diffRows.length} auto-sizing changes</span>
+                  </button>
+                )}
+                {rebar && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("rebar")}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#334155] hover:text-[#0F766E]"
+                  >
+                    <Wrench className="h-3 w-3" />
+                    <span>
+                      {rebar.cage_count ?? 0} cages · {formatNumber(rebar.total_weight_kg, 1)} kg
+                    </span>
+                  </button>
+                )}
+                {noticeRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("notices")}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1 text-[10.5px] font-medium text-amber-800 hover:bg-amber-100/70"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>{noticeRows.length} notices</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "diff" && (
+            diffRows.length > 0 ? (
+              <table className="w-full border-collapse text-left text-[11px]">
+                <thead className="sticky top-0 bg-white text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  <tr className="border-b border-[#E2E8F0]">
+                    <th className="py-1 pr-2">Iter</th>
+                    <th className="py-1 pr-2">Element</th>
+                    <th className="py-1 pr-2">Change</th>
+                    <th className="py-1">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]/70">
+                  {diffRows.map((row, i) => {
+                    const target = row.target || row.member_id || row.node_id || row.field || "member";
+                    const changeStr = formatAutoSizingChange(row, "→");
+                    return (
+                      <tr key={i} className="hover:bg-[#F8FAFC]">
+                        <td className="py-1.5 pr-2 font-mono text-[10px] tabular-nums text-[#64748B]">
+                          #{row.iteration ?? i + 1}
+                        </td>
+                        <td className="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              window.dispatchEvent(
+                                new CustomEvent("geoai:locate-component", { detail: target }),
+                              )
+                            }
+                            className="cursor-pointer font-mono text-[10.5px] font-medium text-[#0F766E] underline decoration-[#0F766E]/40 underline-offset-2 hover:text-[#0D655E]"
+                            title="Locate element in 3D viewport"
+                          >
+                            {target}
+                          </button>
+                        </td>
+                        <td className="py-1.5 pr-2 font-mono text-[10.5px] text-[#0F172A]">
+                          {changeStr}
+                        </td>
+                        <td className="py-1.5 text-[10.5px] text-[#64748B]">
+                          {row.reason || "Code DCR / stability"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <p className="py-2 text-[11px] text-[#64748B]">
+                All initial sections satisfied strength, deflection, and stability checks without resizing.
+              </p>
+            )
+          )}
+
+          {activeTab === "rebar" && (
+            rebar ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2">
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-semibold text-[#0F172A]">
+                      IS 456 / IS 13920 Rebar &amp; BBS Gate
+                    </div>
+                    <div className="font-mono text-[11px] tabular-nums text-[#475569]">
+                      {rebar.cage_count ?? 0} cages · {rebar.unique_bar_marks ?? 0} bar marks ·{" "}
+                      {formatNumber(rebar.total_weight_kg, 1)} kg
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                      rebar.release_status === "RELEASE_READY"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-900"
+                    }`}
+                  >
+                    {rebar.release_status || "DRAFT"}
+                  </span>
+                </div>
+
+                {rebar.validation_summary && (
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
+                      <div className="font-sans text-[9.5px] text-[#64748B]">Passed Cages</div>
+                      <div className="font-semibold text-emerald-700">
+                        {rebar.validation_summary.passed_cages ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
+                      <div className="font-sans text-[9.5px] text-[#64748B]">Blocked Cages</div>
+                      <div className="font-semibold text-rose-700">
+                        {rebar.validation_summary.blocked_cages ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
+                      <div className="font-sans text-[9.5px] text-[#64748B]">Warnings</div>
+                      <div className="font-semibold text-amber-700">
+                        {rebar.validation_summary.warnings ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setXrayMode(xrayMode === "concrete" ? "off" : "concrete")}
+                  aria-pressed={xrayMode === "concrete"}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    xrayMode === "concrete"
+                      ? "bg-[#0F766E] text-white"
+                      : "bg-[#F8FAFC] text-[#334155] ring-1 ring-[#E2E8F0] hover:text-[#0F766E]"
+                  }`}
+                >
+                  <ScanEye className="h-3.5 w-3.5" />
+                  <span>{xrayMode === "concrete" ? "X-Ray Rebar: ON" : "X-Ray Rebar in 3D"}</span>
+                </button>
+              </div>
+            ) : (
+              <p className="py-2 text-[11px] text-[#64748B]">
+                No reinforced concrete rebar cages were required for this blueprint.
+              </p>
+            )
+          )}
+
+          {activeTab === "boq" && (
+            boqRows.length > 0 ? (
+              <div className="space-y-1">
+                {boqRows.map((b, i) => (
+                  <div
+                    key={`${b.catalogId}-${b.variantId}-${i}`}
+                    className="flex items-center justify-between gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openUniversalCatalogItem(b.catalogId, b.variantId)}
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate font-mono text-[10.5px] font-medium text-[#0F766E] hover:underline"
+                    >
+                      <Box className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{b.catalogId}</span>
+                      {b.variantId && <span className="text-[#64748B]">· {b.variantId}</span>}
+                    </button>
+                    <span className="shrink-0 font-mono text-[10.5px] font-semibold tabular-nums text-[#0F172A]">
+                      × {b.count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="py-2 text-[11px] text-[#64748B]">
+                Universal BOQ breakdown not included in this verification snapshot.
+              </p>
+            )
+          )}
+
+          {activeTab === "notices" && (
+            noticeRows.length > 0 ? (
+              <ul className="space-y-1.5">
+                {noticeRows.map((w, i) => (
+                  <li
+                    key={i}
+                    className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1.5 text-[11px] leading-snug text-amber-950"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <span>{w}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-2 text-[11px] text-[#64748B]">No engineering notices or warnings.</p>
+            )
+          )}
+        </div>
+      </div>
+
+      {/* Compact Disclaimer Footer */}
+      <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 truncate">
+            <Info className="h-3 w-3 shrink-0 text-[#94A3B8]" />
+            <span className="truncate">{compactDisclaimer}</span>
+          </span>
+          {hasLongDisclaimer && (
+            <button
+              type="button"
+              onClick={() => setShowFullDisclaimer((v) => !v)}
+              aria-expanded={showFullDisclaimer}
+              className="shrink-0 cursor-pointer font-medium text-[#0F766E] hover:underline"
+            >
+              {showFullDisclaimer ? "Hide" : "Full disclaimer"}
+            </button>
+          )}
+        </div>
+        {showFullDisclaimer && hasLongDisclaimer && (
+          <p className="mt-1 leading-relaxed text-[#475569]">{fullDisclaimer}</p>
+        )}
+      </div>
     </section>
   );
 }

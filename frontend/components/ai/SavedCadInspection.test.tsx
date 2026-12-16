@@ -1,0 +1,172 @@
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { api } from "@/lib/api";
+import { useProjectStore } from "@/stores/projectStore";
+import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
+
+vi.mock("@/lib/api", () => ({ api: { post: vi.fn() } }));
+const context = { project_id: 4, revision_id: 17, selected_ids: ["beam"], dirty: false };
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it("runs inspection on demand without sending a chat turn", async () => {
+  vi.mocked(api.post).mockResolvedValue({
+    revisionId: 17, inspected: 1, total: 5, contacts: [], isolatedInSelection: [], nextOffset: null,
+    items: [{id: "beam", name: "Girder", cad: {profile:"i_section", solids:1, assumptions:[]},
+      ifc4:{entity:"IfcBeam"}, missingBim:[], missingReferences:[],
+      display:{unit:"mm", volume:300, surfaceArea:600, centroid:[0,0,25]}}],
+  });
+  render(<SavedCadInspection context={context}/>);
+  fireEvent.click(screen.getByText(/Inspect CAD/));
+  fireEvent.change(screen.getByLabelText("Measurement unit"), {target:{value:"mm"}});
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Inspect selection"));
+  expect(await screen.findByText(/Girder · IfcBeam/)).toBeTruthy();
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith("/api/assistant/inspect-cad", {
+    project_id:4, revision_id:17, component_ids:["beam"], display_unit:"mm", offset:0,
+  });
+});
+
+it("does not inspect unsaved geometry", () => {
+  render(<SavedCadInspection context={{...context, dirty:true}}/>);
+  expect(screen.getByText(/Save or discard/)).toBeTruthy();
+  expect(screen.queryByText("Inspect selection")).toBeNull();
+});
+
+it("requires a fresh selection and explicit user confirmation", async () => {
+  const result = {name:"build_master_structure",projectId:4,requestRevisionId:17,taskId:"task",
+    proposalId:"proposal",selectedIds:["beam"],arguments:{brief_text:"Review a bridge"}};
+  const {rerender} = render(<ProposalReview result={result} context={{...context,selected_ids:[]}} busy={false}/>);
+  expect(screen.queryByText("Approve and apply change")).toBeNull();
+  rerender(<ProposalReview result={result} context={context} busy={false}/>);
+  vi.mocked(api.post).mockResolvedValue({kind:"model_updated"});
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Approve and apply change"));
+  expect(await screen.findByText(/Structure Applied & Saved/)).toBeTruthy();
+  expect(api.post).toHaveBeenCalledWith("/api/assistant/approve-proposal", {
+    ...context, approve:true, task_id:"task", proposal_id:"proposal",
+  });
+});
+
+it("renders clean StructureAppliedCard with zero raw JSON dump and non-dirty display toggles", async () => {
+  useProjectStore.getState().setUtilizationHeatmapEnabled(false);
+  useProjectStore.getState().setXrayMode("off");
+  const fitSpy = vi.fn();
+  window.addEventListener("geoai:fit-project", fitSpy);
+
+  const result = {
+    name: "synthesize_universal_structure",
+    title: "Feline Biomimetic Pavilion",
+    projectId: 51,
+    requestRevisionId: 61,
+    taskId: "task-51",
+    proposalId: "prop-51",
+    selectedIds: [],
+    verificationDigest: "digest-9999aaaa",
+    verificationReport: {
+      title: "Feline Biomimetic Pavilion",
+      passed: true,
+      universalBoq: [
+        { catalogId: "str_steel_hollow_section", variantId: "SHS-150X150X6", category: "structural", count: 24 },
+        { catalogId: "arch_curtain_wall", variantId: "CW-DG", category: "architectural", count: 12 },
+        { catalogId: "geo.deep.caisson_cap", variantId: "PC-1500", category: "geotechnical", count: 8 },
+        { catalogId: "str_conn_baseplate", variantId: "BP-400", category: "connection", count: 8 },
+      ],
+    },
+    arguments: { blueprint: {} },
+  };
+
+  vi.mocked(api.post).mockResolvedValue({
+    kind: "universal_structure_synthesized",
+    title: "Feline Biomimetic Pavilion",
+    revisionId: 62,
+    revisionNumber: 62,
+    scenarioId: 91,
+    universalComponentCount: 52,
+    glbUrl: "/storage/models/51/rev62.glb",
+    capabilityId: "compiler.universal_blueprint",
+    generationRequestHash: "hash-abcdef1234",
+  });
+
+  render(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 51, revision_id: 61, selected_ids: [], dirty: false }}
+      busy={false}
+      hideVerificationCard
+    />,
+  );
+
+  // Tier breakdown bar & Approve CTA
+  expect(screen.getByText("Structure 24")).toBeInTheDocument();
+  expect(screen.getByText("Envelope & Glazing 12")).toBeInTheDocument();
+  expect(screen.getByText("Foundations 8")).toBeInTheDocument();
+  expect(screen.getByText("Connections 8")).toBeInTheDocument();
+  expect(screen.getByText("Technical payload")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Approve & Save 3D Model/i }));
+
+  expect(await screen.findByText("Revision #62")).toBeInTheDocument();
+  expect(screen.getByText("52 Universal Components")).toBeInTheDocument();
+  expect(screen.getByText("GLB Ready")).toBeInTheDocument();
+  expect(screen.queryByText(/universal_structure_synthesized/)).toBeNull();
+  expect(screen.queryByText(/Request accepted\. Review the result/)).toBeNull();
+
+  // 1-click display-only actions keep editor.dirty === false
+  fireEvent.click(screen.getByRole("button", { name: "Focus 3D Model" }));
+  expect(fitSpy).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "FEA DCR Heatmap" }));
+  expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "X-Ray Rebar" }));
+  expect(useProjectStore.getState().xrayMode).toBe("concrete");
+
+  // Technical metadata is collapsed inside <details>
+  expect(screen.getByText("Technical metadata")).toBeInTheDocument();
+  window.removeEventListener("geoai:fit-project", fitSpy);
+});
+
+it("collapses superseded proposals into a 1-line archived strip", () => {
+  const result = {
+    name: "synthesize_universal_structure",
+    title: "Older Pavilion Proposal",
+    projectId: 51,
+    requestRevisionId: 60,
+    taskId: "t-old",
+    proposalId: "p-old",
+    selectedIds: [],
+  };
+  render(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 51, revision_id: 61, selected_ids: [], dirty: false }}
+      busy={false}
+      superseded
+    />,
+  );
+  expect(screen.getByText("Superseded proposal · Rev 60")).toBeInTheDocument();
+  expect(screen.getByText("View details")).toBeInTheDocument();
+  expect(screen.queryByText("Technical payload")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("Technical payload")).toBeInTheDocument();
+});
+
+it("renders StructureAppliedCard standalone with collapsed technical metadata", () => {
+  render(
+    <StructureAppliedCard
+      outcome={{
+        kind: "universal_structure_synthesized",
+        title: "Saved Pavilion",
+        revisionId: 63,
+        universalComponentCount: 74,
+        glbUrl: "/storage/rev63.glb",
+        scenarioId: 102,
+      }}
+    />,
+  );
+  expect(screen.getByText("Saved Pavilion")).toBeInTheDocument();
+  expect(screen.getByText("Revision #63")).toBeInTheDocument();
+  expect(screen.getByText("74 Universal Components")).toBeInTheDocument();
+  expect(screen.getByText("GLB Ready")).toBeInTheDocument();
+});

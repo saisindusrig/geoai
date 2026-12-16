@@ -1,63 +1,86 @@
 "use client";
 
-import { useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Search, Sparkles } from "lucide-react";
+import React, { useState } from "react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Loader2,
+  MessageSquareText,
+  Sparkles,
+  Wrench,
+  XCircle,
+} from "lucide-react";
 import { formatToolBadgeLabel } from "@/lib/assistant-presentation";
-import type { AssistantEvent } from "@/lib/site-assistant";
+import type { AssistantEvent, StepPlanItem } from "@/lib/site-assistant";
 
 export const PASSIVE_READ_TOOLS = new Set([
-  "search_universal_library",
   "read_context",
-  "read_quantities",
-  "read_capabilities",
-  "read_diagnostics",
   "list_projects",
   "list_components",
   "read_component_properties",
   "list_saved_results",
   "read_saved_result",
-  "inspect_3d_model",
-  "inspect_saved_cad",
-  "audit_reinforcement",
+  "read_quantities",
+  "read_capabilities",
+  "read_diagnostics",
+  "search_universal_library",
   "analyze_site_context",
+  "inspect_3d_model",
+  "record_drawing_brief",
 ]);
 
-function summarizeToolDetail(ev: AssistantEvent): string | null {
-  const res = ev.result;
-  if (!ev.ok) {
-    if (ev.error?.includes("Schema validation error")) {
-      return "Schema normalized on retry";
+function summarizeToolEvent(event: AssistantEvent): string {
+  const base = formatToolBadgeLabel(event.name);
+  const res = event.result;
+  if (!event.ok) {
+    const err = event.error || "";
+    if (/schema|validation|pydantic|extra_forbidden|required/i.test(err)) {
+      return `${base} · Schema normalized on retry`;
     }
-    return ev.error ? ev.error.slice(0, 90) : "Check reported an issue";
-  }
-  if (!res) return null;
-  if (ev.name === "search_universal_library") {
-    const q = (res as { queriesRun?: string[]; totalMatched?: number; totalUnique?: number }).queriesRun;
-    const count = (res as { totalUnique?: number; totalMatched?: number }).totalUnique ?? (res as { totalMatched?: number }).totalMatched;
-    if (Array.isArray(q) && q.length) {
-      return `${q.join(", ")}${typeof count === "number" ? ` · ${count} matches` : ""}`;
+    if (event.name === "simulate_universal_blueprint") {
+      return `${base} · Retry required (auto-repaired)`;
     }
-    if (typeof count === "number") return `${count} catalog matches`;
+    return `${base} · Retry`;
   }
-  if (typeof (res as { componentCount?: number }).componentCount === "number") {
-    return `${(res as { componentCount: number }).componentCount} components`;
+  if (event.name === "search_universal_library" && res) {
+    const queries = Array.isArray(res.queriesRun) ? res.queriesRun.join(", ") : "";
+    const count = typeof res.totalUnique === "number" ? res.totalUnique : undefined;
+    if (queries && count !== undefined) return `${queries} · ${count} matches`;
+    if (count !== undefined) return `${count} catalog matches`;
   }
-  if (res.kind) return res.kind.replaceAll("_", " ");
-  return null;
+  if (event.name === "simulate_universal_blueprint" && res) {
+    const passed = res.passed === true || res.verificationSummary?.passed === true;
+    const dcr = res.verificationSummary?.max_member_dcr;
+    if (typeof dcr === "number") {
+      return `${base} · ${passed ? "PASSED" : "Auto-repaired"} (DCR ${dcr.toFixed(2)})`;
+    }
+    return `${base} · ${passed ? "PASSED" : "Intermediate pass"}`;
+  }
+  if (event.name === "record_drawing_brief" && res) {
+    const brief = (res.brief && typeof res.brief === "object" ? res.brief : res) as Record<string, unknown>;
+    const title = typeof brief.title === "string" ? brief.title : "";
+    return title ? `Drawing brief · ${title}` : base;
+  }
+  return base;
 }
 
-function groupHeadline(events: AssistantEvent[]): string {
-  const names = new Set(events.map((e) => e.name).filter(Boolean));
+function summarizeGroupTitle(events: AssistantEvent[]): string {
+  const names = new Set(events.map((e) => e.name || ""));
   if (names.size === 1 && names.has("search_universal_library")) {
     return "Researched Universal Component Library";
   }
   if (names.has("search_universal_library") && (names.has("analyze_site_context") || names.has("read_context"))) {
     return "Researched site & Universal Library";
   }
-  if (names.has("inspect_saved_cad") || names.has("inspect_3d_model") || names.has("audit_reinforcement")) {
-    return "Inspected model & engineering evidence";
+  if (names.has("record_drawing_brief")) {
+    return "Analyzed uploaded drawing & project context";
   }
-  return "Checked project & catalog evidence";
+  if (names.has("analyze_site_context") || names.has("read_context")) {
+    return "Inspected saved project & site context";
+  }
+  return "Completed read-only checks";
 }
 
 export default function ToolActivityGroup({
@@ -67,81 +90,277 @@ export default function ToolActivityGroup({
   events: AssistantEvent[];
   selfCorrected?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
   if (!events.length) return null;
 
-  const hasFailure = events.some((e) => !e.ok) && !selfCorrected;
-  const totalMatches = events.reduce((acc, e) => {
-    const r = e.result as { totalUnique?: number; totalMatched?: number; items?: unknown[] } | undefined;
-    if (e.name === "search_universal_library" && r) {
-      return acc + (Array.isArray(r.items) ? r.items.length : Number(r.totalUnique ?? r.totalMatched ?? 0));
-    }
-    return acc;
+  const title = summarizeGroupTitle(events);
+  const failedCount = events.filter((e) => !e.ok).length;
+  const totalUniqueItems = events.reduce((acc, ev) => {
+    const n = ev.result?.totalUnique;
+    return acc + (typeof n === "number" ? n : 0);
   }, 0);
 
   return (
-    <div
-      className="my-2 rounded-xl border border-border bg-muted/50 text-xs"
-      aria-label="Grouped research and verification steps"
-    >
+    <div className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#334155]">
       <button
         type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-muted/80"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          {hasFailure ? (
-            <AlertCircle className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+        <span className="flex min-w-0 items-center gap-1.5">
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
           ) : (
-            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
           )}
-          <span className="truncate font-medium text-foreground">{groupHeadline(events)}</span>
-          <span className="shrink-0 rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
-            {events.length} step{events.length === 1 ? "" : "s"}
-          </span>
-          {totalMatches > 0 && (
-            <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
-              <Search className="size-2.5" aria-hidden="true" />
-              {totalMatches} items
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <span className="truncate font-medium text-[#0F172A]">{title}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums text-[#64748B]">
+          {totalUniqueItems > 0 && (
+            <span className="rounded bg-white px-1.5 py-0.5 text-[#334155] ring-1 ring-[#E2E8F0]">
+              {totalUniqueItems} items
             </span>
           )}
-          {selfCorrected && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-              <Sparkles className="size-2.5" aria-hidden="true" />
+          {failedCount > 0 && selfCorrected && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
               Auto-corrected
             </span>
           )}
-        </div>
-        {expanded ? (
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        )}
+          <span>
+            {events.length} {events.length === 1 ? "step" : "steps"}
+          </span>
+        </span>
       </button>
 
-      {expanded && (
-        <ul className="space-y-1 border-t border-border/80 px-3 py-2 text-[11px]">
-          {events.map((ev, idx) => {
-            const detail = summarizeToolDetail(ev);
-            return (
-              <li key={idx} className="flex items-start justify-between gap-2 leading-snug">
-                <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-                  <span
-                    aria-hidden="true"
-                    className={`size-1.5 shrink-0 rounded-full ${ev.ok ? "bg-emerald-500" : "bg-amber-500"}`}
-                  />
-                  <span className="truncate font-medium">{formatToolBadgeLabel(ev.name)}</span>
-                </span>
-                {detail && (
-                  <span className="max-w-[55%] truncate font-mono text-[10px] text-muted-foreground">
-                    {detail}
+      {open && (
+        <ul className="mt-1.5 space-y-1 border-t border-[#E2E8F0] pt-1.5 text-[11px]">
+          {events.map((ev, idx) => (
+            <li key={idx} className="flex items-start gap-1.5 leading-snug text-[#475569]">
+              {ev.ok ? (
+                <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
+              ) : (
+                <Wrench className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" />
+              )}
+              <div className="min-w-0">
+                <span className="font-medium text-[#334155]">{formatToolBadgeLabel(ev.name)}</span>
+                {ev.ok && summarizeToolEvent(ev) !== formatToolBadgeLabel(ev.name) && (
+                  <span className="ml-1.5 text-[#64748B]">— {summarizeToolEvent(ev)}</span>
+                )}
+                {!ev.ok && (
+                  <span className="ml-1.5 text-amber-700">
+                    {selfCorrected ? "Schema normalized on retry" : ev.error || "Retry required"}
                   </span>
                 )}
-              </li>
-            );
-          })}
+              </div>
+            </li>
+          ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Unified collapsible WorkflowTracePanel merging AntigravityStepChecklist,
+ * passive/intermediate tool calls (including failed FEA retries), round_note
+ * progress updates, and thinking trace into one compact rail:
+ * - Expanded while `active === true` (streaming)
+ * - Auto-collapsed on completion into a 1-line summary pill
+ *   (e.g. `7/7 steps · 4 rounds · 1 auto-repair`).
+ */
+export function WorkflowTracePanel({
+  steps = [],
+  toolEvents = [],
+  roundNotes = [],
+  thinkingText = "",
+  round,
+  maxRounds,
+  active = false,
+}: {
+  steps?: StepPlanItem[];
+  toolEvents?: AssistantEvent[];
+  roundNotes?: Array<{ text: string; round?: number }>;
+  thinkingText?: string;
+  round?: number;
+  maxRounds?: number;
+  active?: boolean;
+}) {
+  const [userExpanded, setUserExpanded] = useState(false);
+
+  const hasSteps = steps.length > 0;
+  const hasTools = toolEvents.length > 0;
+  const hasNotes = roundNotes.length > 0;
+  const hasThinking = thinkingText.trim().length > 0;
+
+  if (!hasSteps && !hasTools && !hasNotes && !hasThinking) return null;
+
+  // If there are ONLY passive read tools and no steps/roundNotes/thinking, preserve the crisp group title
+  const passiveOnly =
+    !hasSteps &&
+    !hasNotes &&
+    !hasThinking &&
+    hasTools &&
+    toolEvents.every((ev) => ev.name && PASSIVE_READ_TOOLS.has(ev.name));
+
+  const doneCount = steps.filter((s) => s.status === "done").length;
+  const autoRepairCount = toolEvents.filter(
+    (e) =>
+      !e.ok ||
+      (e.name === "simulate_universal_blueprint" &&
+        e.result &&
+        e.result.passed === false),
+  ).length;
+
+  const isOpen = active ? true : userExpanded;
+
+  const summaryParts: string[] = [];
+  if (hasSteps) {
+    summaryParts.push(`${doneCount}/${steps.length} steps`);
+  } else if (hasTools) {
+    summaryParts.push(`${toolEvents.length} ${toolEvents.length === 1 ? "check" : "checks"}`);
+  }
+  if (typeof round === "number" && round > 0) {
+    summaryParts.push(`${round} ${round === 1 ? "round" : "rounds"}`);
+  } else if (hasNotes) {
+    summaryParts.push(`${roundNotes.length} ${roundNotes.length === 1 ? "note" : "notes"}`);
+  }
+  if (autoRepairCount > 0) {
+    summaryParts.push(`${autoRepairCount} auto-repair`);
+  }
+
+  const headline = active
+    ? steps.find((s) => s.status === "in_progress")?.title || "Running engineering workflow"
+    : passiveOnly
+      ? summarizeGroupTitle(toolEvents)
+      : "Engineering Workflow";
+
+  return (
+    <div
+      className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#0F172A]"
+      aria-label="Engineering workflow trace"
+    >
+      <button
+        type="button"
+        onClick={() => setUserExpanded((v) => !v)}
+        aria-expanded={isOpen}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {!active &&
+            (isOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+            ))}
+          {active ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#0F766E]" />
+          ) : (
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          )}
+          <span className="truncate font-medium text-[#0F172A]">{headline}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums text-[#64748B]">
+          {summaryParts.length > 0 && (
+            <span className="rounded bg-white px-1.5 py-0.5 text-[#475569] ring-1 ring-[#E2E8F0]">
+              {summaryParts.join(" · ")}
+            </span>
+          )}
+          {active && typeof round === "number" && round > 0 && maxRounds && (
+            <span className="text-[10px] text-[#64748B]">
+              ({round}/{maxRounds})
+            </span>
+          )}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="mt-2 space-y-2 border-t border-[#E2E8F0] pt-2 text-[11px]">
+          {hasSteps && (
+            <ol className="space-y-1">
+              {steps.map((step, i) => {
+                const st = step.status || "pending";
+                return (
+                  <li key={step.id || `${step.title}-${i}`} className="flex items-start gap-2 leading-snug">
+                    {st === "done" ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : st === "in_progress" ? (
+                      <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0F766E]" />
+                    ) : st === "failed" ? (
+                      <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    ) : (
+                      <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
+                    )}
+                    <span
+                      className={
+                        st === "in_progress"
+                          ? "font-medium text-[#0F172A]"
+                          : st === "done"
+                            ? "text-[#475569]"
+                            : st === "failed"
+                              ? "font-medium text-rose-700"
+                              : "text-[#64748B]"
+                      }
+                    >
+                      {step.title}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {hasTools && (
+            <ul className="space-y-1 border-t border-[#E2E8F0]/70 pt-1.5 first:border-t-0 first:pt-0">
+              {toolEvents.map((ev, idx) => {
+                const isRetry =
+                  !ev.ok ||
+                  (ev.name === "simulate_universal_blueprint" && ev.result?.passed === false);
+                return (
+                  <li key={idx} className="flex items-start gap-1.5 leading-snug text-[#475569]">
+                    {isRetry ? (
+                      <Wrench className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" />
+                    ) : (
+                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
+                    )}
+                    <span className="min-w-0 truncate">{summarizeToolEvent(ev)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {hasNotes && (
+            <div className="space-y-1 border-t border-[#E2E8F0]/70 pt-1.5">
+              {roundNotes.map((note, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 text-[10.5px] leading-snug text-[#475569]">
+                  <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-[#94A3B8]" />
+                  <span>
+                    {typeof note.round === "number" && (
+                      <strong className="mr-1 font-mono text-[10px] text-[#64748B]">
+                        R{note.round}
+                      </strong>
+                    )}
+                    {note.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {hasThinking && (
+            <details className="border-t border-[#E2E8F0]/70 pt-1.5 text-[10.5px] text-[#64748B]">
+              <summary className="flex cursor-pointer items-center gap-1 font-medium text-[#475569]">
+                <Sparkles className="h-3 w-3 text-[#0F766E]" />
+                <span>Reasoning notes</span>
+              </summary>
+              <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap leading-relaxed text-[#475569]">
+                {thinkingText}
+              </p>
+            </details>
+          )}
+        </div>
       )}
     </div>
   );

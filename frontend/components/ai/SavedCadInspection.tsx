@@ -1,186 +1,768 @@
 "use client";
 
-import { useState } from "react";
-import { ScanLine } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  Archive,
+  Box,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
+  Flame,
+  Layers,
+  ScanEye,
+  ScanLine,
+  ShieldCheck,
+} from "lucide-react";
 import { useProjectStore } from "@/stores/projectStore";
 import { api, ApiError } from "@/lib/api";
-import { GenerationEvaluationSummary, GenerationIssueCard, routingIssue, type GenerationEvaluation, type RoutingIssue } from "@/components/workspace/GenerationFeedback";
-import type { AssistantContext, ToolResult } from "@/lib/site-assistant";
+import {
+  GenerationEvaluationSummary,
+  GenerationIssueCard,
+  routingIssue,
+  type GenerationEvaluation,
+  type RoutingIssue,
+} from "@/components/workspace/GenerationFeedback";
+import type { AssistantContext, ToolResult, UniversalBoqItem } from "@/lib/site-assistant";
 import { VerificationSummaryCard } from "./UniversalEngineeringCards";
 
 type Item = {
-  id: string; name: string; error?: string; stepPreflight: boolean; ifcPreflight: boolean;
-  missingBim: string[]; missingReferences: string[];
-  ifc4?: {entity: string};
-  cad?: {source: string; assumptions: string[]; profile: string; solids: number};
-  quantity?: {measured: {mass_kg?: number}; mismatches: string[]};
-  display?: {unit: string; centroid: number[]; surfaceArea: number; volume: number;
-    section?: {area: number; iy: number; iz: number}};
+  id: string;
+  name: string;
+  error?: string;
+  stepPreflight: boolean;
+  ifcPreflight: boolean;
+  missingBim: string[];
+  missingReferences: string[];
+  ifc4?: { entity: string };
+  cad?: { source: string; assumptions: string[]; profile: string; solids: number };
+  quantity?: { measured: { mass_kg?: number }; mismatches: string[] };
+  display?: {
+    unit: string;
+    centroid: number[];
+    surfaceArea: number;
+    volume: number;
+    section?: { area: number; iy: number; iz: number };
+  };
 };
+
 type Report = {
-  revisionId: number; notice: string; items: Item[]; inspected: number; total: number;
-  nextOffset: number | null; isolatedInSelection: string[];
+  revisionId: number;
+  notice: string;
+  items: Item[];
+  inspected: number;
+  total: number;
+  nextOffset: number | null;
+  isolatedInSelection: string[];
   engineeringEvaluation?: GenerationEvaluation;
-  contacts: {ids: string[]; kind: string; gap_mm?: number; overlap_m3?: number}[];
-  changes?: {previousRevisionId: number; added: {count: number}; removed: {count: number}; changed: {count: number}};
+  contacts: { ids: string[]; kind: string; gap_mm?: number; overlap_m3?: number }[];
+  changes?: {
+    previousRevisionId: number;
+    added: { count: number };
+    removed: { count: number };
+    changed: { count: number };
+  };
 };
+
 const number = (v: number) => Number(v.toPrecision(7)).toString();
 
 function Part({ item }: { item: Item }) {
-  const d = item.display, mass = item.quantity?.measured.mass_kg;
-  return <details className="border-t border-border py-1.5">
-    <summary className="cursor-pointer break-words font-medium">{item.name} · {item.ifc4?.entity || "Check geometry"}</summary>
-    {item.error && <p>Native measurements unavailable for this component.</p>}
-    {d && <div className="space-y-1 py-1 tabular-nums">
-      <p>{item.cad?.profile} · {item.cad?.solids} solids · {item.cad?.source}</p>
-      <p>Per instance · {number(d.volume)} {d.unit}³ · {number(d.surfaceArea)} {d.unit}²</p>
-      {mass != null && <p>Line mass · {number(mass)} kg</p>}
-      <p>World centroid ({d.unit}) · {d.centroid.map(number).join(", ")}</p>
-      {d.section && <p>Section · {number(d.section.area)} {d.unit}²<br/>Iy {number(d.section.iy)} · Iz {number(d.section.iz)} {d.unit}⁴</p>}
-      <p>STEP {item.stepPreflight ? "preflight passed" : "needs review"} · IFC4 {item.ifcPreflight ? "preflight passed" : "needs review"}</p>
-      {item.cad?.assumptions.map((note, i) => <p key={i}>{note}</p>)}
-      {!!item.quantity?.mismatches.length && <p>Saved quantity differences · {item.quantity.mismatches.join(", ")}</p>}
-    </div>}
-    {!!item.missingBim.length && <p>Missing BIM data · {item.missingBim.join(", ")}</p>}
-    {!!item.missingReferences.length && <p>Missing parts · {item.missingReferences.join(", ")}</p>}
-    <details><summary className="cursor-pointer">Dimensions, properties and evidence</summary>
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all text-[11px]">{JSON.stringify(item, null, 2)}</pre>
+  const d = item.display;
+  const mass = item.quantity?.measured.mass_kg;
+  return (
+    <details className="border-t border-border py-1.5">
+      <summary className="cursor-pointer break-words font-medium">
+        {item.name} · {item.ifc4?.entity || "Check geometry"}
+      </summary>
+      {item.error && <p>Native measurements unavailable for this component.</p>}
+      {d && (
+        <div className="space-y-1 py-1 tabular-nums">
+          <p>
+            {item.cad?.profile} · {item.cad?.solids} solids · {item.cad?.source}
+          </p>
+          <p>
+            Per instance · {number(d.volume)} {d.unit}³ · {number(d.surfaceArea)} {d.unit}²
+          </p>
+          {mass != null && <p>Line mass · {number(mass)} kg</p>}
+          <p>
+            World centroid ({d.unit}) · {d.centroid.map(number).join(", ")}
+          </p>
+          {d.section && (
+            <p>
+              Section · {number(d.section.area)} {d.unit}²
+              <br />
+              Iy {number(d.section.iy)} · Iz {number(d.section.iz)} {d.unit}⁴
+            </p>
+          )}
+          <p>
+            STEP {item.stepPreflight ? "preflight passed" : "needs review"} · IFC4{" "}
+            {item.ifcPreflight ? "preflight passed" : "needs review"}
+          </p>
+          {item.cad?.assumptions.map((note, i) => (
+            <p key={i}>{note}</p>
+          ))}
+          {!!item.quantity?.mismatches.length && (
+            <p>Saved quantity differences · {item.quantity.mismatches.join(", ")}</p>
+          )}
+        </div>
+      )}
+      {!!item.missingBim.length && <p>Missing BIM data · {item.missingBim.join(", ")}</p>}
+      {!!item.missingReferences.length && (
+        <p>Missing parts · {item.missingReferences.join(", ")}</p>
+      )}
+      <details>
+        <summary className="cursor-pointer">Dimensions, properties and evidence</summary>
+        <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all text-[11px]">
+          {JSON.stringify(item, null, 2)}
+        </pre>
+      </details>
     </details>
-  </details>;
+  );
 }
 
-export function SavedCadInspection({ context, inHeader = false }: { context: AssistantContext; inHeader?: boolean }) {
+export function SavedCadInspection({
+  context,
+  inHeader = false,
+}: {
+  context: AssistantContext;
+  inHeader?: boolean;
+}) {
   const [unit, setUnit] = useState("m");
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const count = context.selected_ids.length;
+
   async function inspect(offset: number) {
     setPending(true);
     setError("");
     try {
       const data = await api.post<Report>("/api/assistant/inspect-cad", {
-        project_id: context.project_id, revision_id: context.revision_id,
-        component_ids: context.selected_ids, display_unit: unit, offset,
+        project_id: context.project_id,
+        revision_id: context.revision_id,
+        component_ids: context.selected_ids,
+        display_unit: unit,
+        offset,
       });
       setReport(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Check the saved revision and try a smaller selection.");
-    } finally { setPending(false); }
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Check the saved revision and try a smaller selection.",
+      );
+    } finally {
+      setPending(false);
+    }
   }
+
   if (!context.revision_id) return null;
   const changes = report?.changes;
-  return <details className={inHeader ? "assistant-cad-menu" : "max-h-[45%] shrink-0 overflow-auto border-b border-border bg-muted/30 px-3 py-2 text-xs"}
-    onKeyDown={event => {
-      const details = event.currentTarget;
-      if (!inHeader || !details.open || event.key !== "Escape") return;
-      event.preventDefault();
-      details.open = false;
-      details.querySelector("summary")?.focus();
-    }}
-    onBlur={event => {
-      if (inHeader && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-    }}>
-    {inHeader ? <summary aria-label="Inspect CAD & BIM" title="Inspect CAD & BIM"><ScanLine size={16} aria-hidden="true" /><span>Inspect CAD &amp; BIM</span></summary> :
-      <summary className="cursor-pointer font-medium">Inspect CAD &amp; BIM · {count ? count + " selected" : "saved model"}</summary>}
-    <div className={inHeader ? "assistant-cad-content" : undefined}>
-    <p className="my-2 text-muted-foreground">Revision {context.revision_id} · Read-only inspection without AI inference</p>
-    {context.dirty ? <p>Save or discard changes to inspect the saved model.</p> : count > 16 ?
-      <p>Select up to 16 parts for a contact check, or clear the selection to browse the model.</p> :
-      <div className="flex items-center gap-2 pb-2">
-        <select className="rounded border border-border bg-background p-1" aria-label="Measurement unit" value={unit} disabled={pending}
-          onChange={e => { setUnit(e.target.value); setReport(undefined); }}>
-          {["m", "mm", "cm", "ft", "in"].map(u => <option key={u}>{u}</option>)}
-        </select>
-        <button type="button" className="assistant-secondary" disabled={pending} onClick={() => void inspect(0)}>
-          {pending ? "Inspecting…" : count ? "Inspect selection" : "Inspect first 16 parts"}
-        </button>
-      </div>}
-    {error && <p role="alert">{error}</p>}
-    {report && !context.dirty && <div className="space-y-1.5 break-words">
-      <p role="status">{report.inspected} of {report.total} parts · {report.contacts.length} contact pairs</p>
-      {report.engineeringEvaluation && <GenerationEvaluationSummary evaluation={report.engineeringEvaluation} />}
-      {changes && <p>Since revision {changes.previousRevisionId} · {changes.added.count} added, {changes.changed.count} changed, {changes.removed.count} removed</p>}
-      {report.contacts.map((pair,i) => <p key={i}>{pair.ids.join(" / ")} · {pair.kind}
-        {pair.overlap_m3 ? " · " + number(pair.overlap_m3) + " m³" : pair.gap_mm != null && " · " + number(pair.gap_mm) + " mm"}</p>)}
-      {!!report.isolatedInSelection.length && <p>Isolated in selection · {report.isolatedInSelection.join(", ")}</p>}
-      {report.items.map(item => <Part key={item.id} item={item}/>)}
-      <p className="text-muted-foreground">{report.notice}</p>
-      {report.nextOffset !== null && <button type="button" className="assistant-link" disabled={pending}
-        onClick={() => void inspect(report.nextOffset!)}>Inspect next page</button>}
-    </div>}
-    </div>
-  </details>;
+
+  return (
+    <details
+      className={
+        inHeader
+          ? "assistant-cad-menu"
+          : "max-h-[45%] shrink-0 overflow-auto border-b border-border bg-muted/30 px-3 py-2 text-xs"
+      }
+      onKeyDown={(event) => {
+        const details = event.currentTarget;
+        if (!inHeader || !details.open || event.key !== "Escape") return;
+        event.preventDefault();
+        details.open = false;
+        details.querySelector("summary")?.focus();
+      }}
+      onBlur={(event) => {
+        if (
+          inHeader &&
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          event.currentTarget.open = false;
+        }
+      }}
+    >
+      {inHeader ? (
+        <summary aria-label="Inspect CAD & BIM" title="Inspect CAD & BIM">
+          <ScanLine size={15} aria-hidden="true" />
+          <span>Inspect CAD &amp; BIM</span>
+        </summary>
+      ) : (
+        <summary className="cursor-pointer font-medium">
+          Inspect CAD &amp; BIM · {count ? `${count} selected` : "saved model"}
+        </summary>
+      )}
+      <div className={inHeader ? "assistant-cad-content" : undefined}>
+        <p className="my-2 text-muted-foreground">
+          Revision {context.revision_id} · Read-only inspection without AI inference
+        </p>
+        {context.dirty ? (
+          <p>Save or discard changes to inspect the saved model.</p>
+        ) : count > 16 ? (
+          <p>
+            Select up to 16 parts for a contact check, or clear the selection to browse the
+            model.
+          </p>
+        ) : (
+          <div className="flex items-center gap-2 pb-2">
+            <select
+              className="rounded border border-border bg-background p-1"
+              aria-label="Measurement unit"
+              value={unit}
+              disabled={pending}
+              onChange={(e) => {
+                setUnit(e.target.value);
+                setReport(undefined);
+              }}
+            >
+              {["m", "mm", "cm", "ft", "in"].map((u) => (
+                <option key={u}>{u}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="assistant-secondary"
+              disabled={pending}
+              onClick={() => void inspect(0)}
+            >
+              {pending ? "Inspecting…" : count ? "Inspect selection" : "Inspect first 16 parts"}
+            </button>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {report && !context.dirty && (
+          <div className="space-y-1.5 break-words">
+            <p role="status">
+              {report.inspected} of {report.total} parts · {report.contacts.length} contact pairs
+            </p>
+            {report.engineeringEvaluation && (
+              <GenerationEvaluationSummary evaluation={report.engineeringEvaluation} />
+            )}
+            {changes && (
+              <p>
+                Since revision {changes.previousRevisionId} · {changes.added.count} added,{" "}
+                {changes.changed.count} changed, {changes.removed.count} removed
+              </p>
+            )}
+            {report.contacts.map((pair, i) => (
+              <p key={i}>
+                {pair.ids.join(" / ")} · {pair.kind}
+                {pair.overlap_m3
+                  ? ` · ${number(pair.overlap_m3)} m³`
+                  : pair.gap_mm != null && ` · ${number(pair.gap_mm)} mm`}
+              </p>
+            ))}
+            {!!report.isolatedInSelection.length && (
+              <p>Isolated in selection · {report.isolatedInSelection.join(", ")}</p>
+            )}
+            {report.items.map((item) => (
+              <Part key={item.id} item={item} />
+            ))}
+            <p className="text-muted-foreground">{report.notice}</p>
+            {report.nextOffset !== null && (
+              <button
+                type="button"
+                className="assistant-link"
+                disabled={pending}
+                onClick={() => void inspect(report.nextOffset!)}
+              >
+                Inspect next page
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </details>
+  );
 }
 
-export function ProposalReview({ result, context, busy }: {result: ToolResult; context: AssistantContext; busy: boolean}) {
+type TierCounts = {
+  structure: number;
+  envelope: number;
+  foundations: number;
+  connections: number;
+  total: number;
+};
+
+function computeTierBreakdown(result: ToolResult): TierCounts {
+  const counts: TierCounts = {
+    structure: 0,
+    envelope: 0,
+    foundations: 0,
+    connections: 0,
+    total: 0,
+  };
+
+  const classify = (catalogId: string, category: string, n: number) => {
+    const key = `${catalogId} ${category}`.toLowerCase();
+    if (/geo\.|foundation|pile|footing|caisson|raft|pier_cap/.test(key)) {
+      counts.foundations += n;
+    } else if (/arch_|curtain|glaz|roof|cladding|panel|shell|facade|envelope|skylight/.test(key)) {
+      counts.envelope += n;
+    } else if (/conn|baseplate|gusset|bolt|anchor|pin|splice|joint|mero/.test(key)) {
+      counts.connections += n;
+    } else {
+      counts.structure += n;
+    }
+    counts.total += n;
+  };
+
+  const boq: UniversalBoqItem[] | undefined = result.verificationReport?.universalBoq;
+  if (Array.isArray(boq) && boq.length > 0) {
+    for (const item of boq) {
+      const n = typeof item.count === "number" && item.count > 0 ? item.count : 1;
+      classify(item.catalogId || "", item.category || "", n);
+    }
+    return counts;
+  }
+
+  const bp = (result.arguments?.blueprint ?? null) as Record<string, unknown> | null;
+  if (bp && typeof bp === "object") {
+    const members = Array.isArray(bp.members) ? bp.members.length : 0;
+    const panels = Array.isArray(bp.panels) ? bp.panels.length : 0;
+    const cables = Array.isArray(bp.cables) ? bp.cables.length : 0;
+    const footings = Array.isArray(bp.footings) ? bp.footings.length : 0;
+    const connections = Array.isArray(bp.connections) ? bp.connections.length : 0;
+    counts.structure = members + cables;
+    counts.envelope = panels;
+    counts.foundations = footings;
+    counts.connections = connections;
+    counts.total = counts.structure + counts.envelope + counts.foundations + counts.connections;
+  }
+  return counts;
+}
+
+/**
+ * Clean emerald-accented Structure Applied & Saved Card.
+ * Replaces raw JSON approval dumps with a crisp status banner, revision/component/GLB pills,
+ * 1-click non-dirty viewport actions, and collapsed technical metadata.
+ */
+export function StructureAppliedCard({
+  outcome,
+  title,
+}: {
+  outcome: ToolResult;
+  title?: string;
+}) {
+  const heatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
+  const setHeatmapEnabled = useProjectStore((s) => s.setUtilizationHeatmapEnabled);
+  const xrayMode = useProjectStore((s) => s.xrayMode);
+  const setXrayMode = useProjectStore((s) => s.setXrayMode);
+
+  const resolvedTitle =
+    outcome.title ||
+    outcome.structureLabel ||
+    title ||
+    "Structure Applied & Saved";
+  const revLabel =
+    typeof outcome.revisionNumber === "number"
+      ? `Revision #${outcome.revisionNumber}`
+      : typeof outcome.revisionId === "number"
+        ? `Revision #${outcome.revisionId}`
+        : null;
+  const compCount =
+    outcome.universalComponentCount ?? outcome.componentCount ?? null;
+  const hasGlb = typeof outcome.glbUrl === "string" && outcome.glbUrl.trim().length > 0;
+
+  const techMeta = [
+    outcome.scenarioId != null ? { k: "Scenario ID", v: String(outcome.scenarioId) } : null,
+    outcome.revisionId != null ? { k: "Revision ID", v: String(outcome.revisionId) } : null,
+    outcome.capabilityId ? { k: "Capability", v: outcome.capabilityId } : null,
+    outcome.generationRequestHash ? { k: "Request Hash", v: outcome.generationRequestHash } : null,
+    outcome.verificationDigest ? { k: "Verification Digest", v: outcome.verificationDigest } : null,
+    hasGlb ? { k: "GLB Asset", v: outcome.glbUrl! } : null,
+  ].filter((item): item is { k: string; v: string } => item !== null);
+
+  return (
+    <div
+      role="status"
+      aria-label={`Structure Applied & Saved: ${resolvedTitle}`}
+      className="my-2 overflow-hidden rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-white shadow-xs"
+    >
+      <div className="bg-emerald-50/60 px-3 py-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                Structure Applied &amp; Saved
+              </div>
+              <div className="truncate text-[13px] font-semibold text-[#0F172A]">
+                {resolvedTitle}
+              </div>
+            </div>
+          </div>
+          {revLabel && (
+            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-emerald-800">
+              {revLabel}
+            </span>
+          )}
+        </div>
+
+        {/* Metadata pills */}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+          {compCount !== null && (
+            <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-[#334155] ring-1 ring-[#E2E8F0]">
+              <Box className="h-3 w-3 text-[#0F766E]" />
+              <span>{compCount} Universal Components</span>
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ring-1 ${
+              hasGlb
+                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                : "bg-white text-[#475569] ring-[#E2E8F0]"
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            <span>{hasGlb ? "GLB Ready" : "3D Scene Synced"}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* 1-click non-dirty viewport actions */}
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E2E8F0] bg-white px-3 py-2">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("geoai:fit-project"))}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E]"
+        >
+          <Crosshair className="h-3 w-3" />
+          <span>Focus 3D Model</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setHeatmapEnabled(!heatmapEnabled)}
+          aria-pressed={heatmapEnabled}
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+            heatmapEnabled
+              ? "bg-[#0F766E] text-white"
+              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E]"
+          }`}
+        >
+          <Flame className="h-3 w-3" />
+          <span>FEA DCR Heatmap</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setXrayMode(xrayMode === "concrete" ? "off" : "concrete")}
+          aria-pressed={xrayMode === "concrete"}
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+            xrayMode === "concrete"
+              ? "bg-[#0F766E] text-white"
+              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E]"
+          }`}
+        >
+          <ScanEye className="h-3 w-3" />
+          <span>X-Ray Rebar</span>
+        </button>
+      </div>
+
+      {/* Collapsed technical metadata disclosure */}
+      {techMeta.length > 0 && (
+        <details className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B]">
+          <summary className="cursor-pointer font-medium text-[#475569] hover:text-[#0F172A]">
+            Technical metadata
+          </summary>
+          <dl className="mt-1.5 space-y-1 font-mono text-[10px]">
+            {techMeta.map((row) => (
+              <div key={row.k} className="flex items-start justify-between gap-2">
+                <dt className="shrink-0 text-[#64748B]">{row.k}</dt>
+                <dd className="min-w-0 break-all text-right text-[#0F172A]">{row.v}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function ProposalReview({
+  result,
+  context,
+  busy,
+  superseded = false,
+  hideVerificationCard = false,
+  onApproved,
+  onExportDossier,
+}: {
+  result: ToolResult;
+  context: AssistantContext;
+  busy: boolean;
+  superseded?: boolean;
+  hideVerificationCard?: boolean;
+  onApproved?: (outcome: ToolResult) => void;
+  onExportDossier?: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<ToolResult>();
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<RoutingIssue>();
+  const [expandedSuperseded, setExpandedSuperseded] = useState(false);
+
+  const tiers = useMemo(() => computeTierBreakdown(result), [result]);
+
   const allowInitialDirty =
     result.requestRevisionId == null &&
     context.revision_id == null &&
     (result.name === "build_master_structure" ||
       result.name === "generate_3d_model" ||
       result.name === "synthesize_universal_structure");
-  const changed = (!allowInitialDirty && context.dirty) || result.projectId !== context.project_id ||
-    result.requestRevisionId !== context.revision_id || JSON.stringify(context.selected_ids) !== JSON.stringify(result.selectedIds);
+  const changed =
+    (!allowInitialDirty && context.dirty) ||
+    result.projectId !== context.project_id ||
+    (result.requestRevisionId ?? null) !== (context.revision_id ?? null) ||
+    JSON.stringify(context.selected_ids) !== JSON.stringify(result.selectedIds || []);
+
+  const check =
+    result.name === "run_structural_check" || result.name === "verify_and_repair_3d_model";
+  const isUniversalSynthesis = result.name === "synthesize_universal_structure";
+  const proposalTitle =
+    result.title ||
+    result.verificationReport?.title ||
+    (isUniversalSynthesis
+      ? "Review verified 3D structure proposal"
+      : result.name === "generate_3d_model" || result.name === "build_master_structure"
+        ? "Review 3D model proposal"
+        : `Review · ${result.name?.replaceAll("_", " ")}`);
+  const revBadge =
+    result.requestRevisionId != null ? `Rev ${result.requestRevisionId}` : "Draft";
+
+  if (superseded && !outcome && !expandedSuperseded) {
+    return (
+      <div className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#64748B]">
+        <button
+          type="button"
+          onClick={() => setExpandedSuperseded(true)}
+          aria-expanded={false}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Archive className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+            <span className="truncate font-medium text-[#475569]">
+              Superseded proposal · {revBadge}
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[#0F766E]">
+            <span>View details</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   async function approve() {
     setPending(true);
     setIssue(undefined);
+    setError("");
     try {
       const accepted = await api.post<ToolResult>("/api/assistant/approve-proposal", {
-        ...context, task_id: result.taskId, proposal_id: result.proposalId, approve: true,
+        ...context,
+        task_id: result.taskId,
+        proposal_id: result.proposalId,
+        approve: true,
       });
       setOutcome(accepted);
-      if (accepted.jobId) window.dispatchEvent(new CustomEvent("geoai:design-job-started", {detail: accepted}));
+      onApproved?.(accepted);
+      if (accepted.jobId) {
+        window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: accepted }));
+      }
       if (
         accepted.kind === "model_updated" ||
         accepted.kind === "master_build_0_to_100" ||
         accepted.kind === "universal_structure_synthesized"
       ) {
-        window.dispatchEvent(new CustomEvent("geoai:model-updated", {detail: accepted}));
+        window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: accepted }));
       }
-      if (accepted.kind === "master_build_0_to_100") {
-        window.dispatchEvent(new CustomEvent("geoai:concept-built", {detail: accepted}));
-        if (accepted.progressiveReveal !== false) useProjectStore.getState().startProgressiveLayerBuild(accepted.buildStages, accepted.structureLabel);
+      if (
+        accepted.kind === "master_build_0_to_100" ||
+        accepted.kind === "universal_structure_synthesized"
+      ) {
+        window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: accepted }));
+        if (accepted.kind === "master_build_0_to_100" && accepted.progressiveReveal !== false) {
+          useProjectStore
+            .getState()
+            .startProgressiveLayerBuild(accepted.buildStages, accepted.structureLabel);
+        }
       }
     } catch (e) {
       const routing = e instanceof ApiError ? routingIssue(e.detail) : undefined;
       if (routing) setIssue(routing);
-      else setError(e instanceof Error ? e.message : "Recheck this proposal against the current saved revision.");
-    } finally { setPending(false); }
+      else
+        setError(
+          e instanceof Error
+            ? e.message
+            : "Recheck this proposal against the current saved revision.",
+        );
+    } finally {
+      setPending(false);
+    }
   }
-  const check = result.name === "run_structural_check" || result.name === "verify_and_repair_3d_model";
-  const isUniversalSynthesis = result.name === "synthesize_universal_structure";
-  return <details open={isUniversalSynthesis || undefined} className="assistant-proposal-review my-2 rounded-md border border-border p-2 text-xs">
-    <summary className="cursor-pointer font-medium">
-      {isUniversalSynthesis
-        ? "Review verified 3D structure proposal"
-        : result.name === "generate_3d_model" || result.name === "build_master_structure"
-          ? "Review 3D model proposal"
-          : `Review · ${result.name?.replaceAll("_", " ")}`}
-    </summary>
-    <p className="mt-2">Project {result.projectId} · {result.revisionId ? "Revision " + result.revisionId : "New model"}</p>
-    <p>{check ? "Run a preliminary check only." : "This action can save a new revision or start a generation job."}</p>
-    {result.verificationReport && (
-      <VerificationSummaryCard report={result.verificationReport} />
-    )}
-    {isUniversalSynthesis ? (
-      <details className="my-2">
-        <summary className="cursor-pointer text-[11px] text-muted-foreground">Proposal digest &amp; blueprint payload</summary>
-        <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({verificationDigest: result.verificationDigest, selection: result.selectedIds, inputs: result.arguments}, null, 2)}</pre>
-      </details>
-    ) : (
-      <pre className="my-2 max-h-56 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify({selection: result.selectedIds, inputs: result.arguments}, null, 2)}</pre>
-    )}
-    {outcome ? <><p role="status">Request accepted. Review the result in the project.</p>
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(outcome,null,2)}</pre></> :
-      changed ? <p>The saved context changed. Request a new proposal.</p> :
-      <button type="button" className="assistant-secondary" disabled={pending || busy || !!error}
-        onClick={() => void approve()}>{pending ? "Submitting…" : check ? "Run reviewed check" : "Approve and apply change"}</button>}
-    {error && <p role="alert">{error}</p>}
-    {issue && <GenerationIssueCard issue={issue} />}
-  </details>;
+
+  if (outcome) {
+    return (
+      <div className="my-1.5">
+        {!hideVerificationCard && result.verificationReport && (
+          <VerificationSummaryCard
+            report={result.verificationReport}
+            onExportDossier={onExportDossier}
+          />
+        )}
+        <StructureAppliedCard outcome={outcome} title={proposalTitle} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="my-2 space-y-2">
+      {!hideVerificationCard && result.verificationReport && (
+        <VerificationSummaryCard
+          report={result.verificationReport}
+          onExportDossier={onExportDossier}
+        />
+      )}
+
+      <div className="assistant-proposal-review overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs text-xs">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#0F766E]" />
+            <div className="min-w-0">
+              <div className="truncate text-[12.5px] font-semibold text-[#0F172A]">
+                {proposalTitle}
+              </div>
+              <div className="font-mono text-[10px] text-[#64748B]">
+                Project {result.projectId} ·{" "}
+                {result.revisionId ? `Revision ${result.revisionId}` : "New model"}
+                {result.verificationDigest ? ` · #${result.verificationDigest.slice(0, 8)}` : ""}
+              </div>
+            </div>
+          </div>
+          {superseded && (
+            <button
+              type="button"
+              onClick={() => setExpandedSuperseded(false)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[10.5px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            >
+              <ChevronDown className="h-3 w-3" />
+              <span>Collapse</span>
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2.5 px-3 py-2.5">
+          {tiers.total > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] text-[#64748B]">
+                <span className="font-medium text-[#334155]">Component Tier Breakdown</span>
+                <span className="font-mono tabular-nums">{tiers.total} total</span>
+              </div>
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                {tiers.structure > 0 && (
+                  <div
+                    style={{ width: `${(tiers.structure / tiers.total) * 100}%` }}
+                    className="bg-[#0F766E]"
+                    title={`Structure: ${tiers.structure}`}
+                  />
+                )}
+                {tiers.envelope > 0 && (
+                  <div
+                    style={{ width: `${(tiers.envelope / tiers.total) * 100}%` }}
+                    className="bg-sky-500"
+                    title={`Envelope & Glazing: ${tiers.envelope}`}
+                  />
+                )}
+                {tiers.foundations > 0 && (
+                  <div
+                    style={{ width: `${(tiers.foundations / tiers.total) * 100}%` }}
+                    className="bg-amber-500"
+                    title={`Foundations: ${tiers.foundations}`}
+                  />
+                )}
+                {tiers.connections > 0 && (
+                  <div
+                    style={{ width: `${(tiers.connections / tiers.total) * 100}%` }}
+                    className="bg-slate-500"
+                    title={`Connections: ${tiers.connections}`}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] tabular-nums text-[#475569]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#0F766E]" />
+                  Structure {tiers.structure}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-sky-500" />
+                  Envelope &amp; Glazing {tiers.envelope}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  Foundations {tiers.foundations}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-slate-500" />
+                  Connections {tiers.connections}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Collapsed technical payload accordion (closed by default) */}
+          <details className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#475569]">
+            <summary className="cursor-pointer font-medium text-[#334155]">
+              Technical payload
+            </summary>
+            <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-[#475569]">
+              {JSON.stringify(
+                {
+                  proposalId: result.proposalId,
+                  verificationDigest: result.verificationDigest,
+                  selection: result.selectedIds,
+                  inputs: result.arguments,
+                },
+                null,
+                2,
+              )}
+            </pre>
+          </details>
+
+          {changed ? (
+            <p className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#64748B]">
+              The saved context changed. Request a new proposal.
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={pending || busy || !!error}
+              onClick={() => void approve()}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>
+                {pending
+                  ? "Submitting…"
+                  : check
+                    ? "Run reviewed check"
+                    : isUniversalSynthesis
+                      ? "Approve & Save 3D Model"
+                      : "Approve and apply change"}
+              </span>
+            </button>
+          )}
+
+          {error && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+              {error}
+            </p>
+          )}
+          {issue && <GenerationIssueCard issue={issue} />}
+        </div>
+      </div>
+    </div>
+  );
 }

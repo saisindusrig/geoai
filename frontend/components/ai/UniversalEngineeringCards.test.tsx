@@ -164,16 +164,62 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Approve Plan & Build 3D/i }));
     expect(onApprove).toHaveBeenCalledTimes(1);
-    expect(onApprove).toHaveBeenCalledWith(samplePlan.approvePrompt);
+    const sent = onApprove.mock.calls[0][0] as string;
+    expect(sent).toContain("plan-cat-01");
+    expect(sent).toContain(samplePlan.title);
+    expect(sent).toContain("[CONCEPT_ASSUMPTION]");
+    expect(sent).toContain("simulate_universal_blueprint");
+    expect(sent).toContain("synthesize_universal_structure");
     window.removeEventListener("geoai:open-catalog", catalogListener);
   });
 
-  it("renders VerificationSummaryCard with Equilibrium, DCR, Deflection, Drift, Footing vs SBC, Auto-Sizing Diff, heatmap toggle, & locate dispatch", () => {
+  it("rewrites self-sabotaging concept-plan-only approvePrompt into a full 3D synthesis prompt", () => {
+    const onApprove = vi.fn();
+    render(
+      <EngineeringPlanCard
+        plan={{
+          ...samplePlan,
+          approvePrompt:
+            "Approve this concept plan only. Next, confirm native dimensions and the design basis so a UniversalStructureBlueprint can be composed.",
+        }}
+        onApprove={onApprove}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Approve Plan & Build 3D/i }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    const sent = onApprove.mock.calls[0][0] as string;
+    expect(sent).toContain("simulate_universal_blueprint");
+    expect(sent).toContain("synthesize_universal_structure");
+    expect(sent).not.toContain("concept plan only");
+  });
+
+  it("renders VerificationSummaryCard with 4-KPI strip, tabbed max-h-60 inspector, row.change, bearing fallback, compact disclaimer, & non-dirty toggles", () => {
     useProjectStore.getState().setUtilizationHeatmapEnabled(false);
+    useProjectStore.getState().setXrayMode("off");
     const locateListener = vi.fn();
     window.addEventListener("geoai:locate-component", locateListener);
 
-    render(<VerificationSummaryCard report={sampleReport} />);
+    const reportWithChangeAndFallback: UniversalVerificationReport = {
+      ...sampleReport,
+      summary: {
+        ...sampleReport.summary,
+        max_bearing_kpa: 0,
+      },
+      foundationChecks: [{ node_id: "F1", bearing_pressure_kpa: 96.2 }],
+      autoSizingDiff: [
+        ...sampleReport.autoSizingDiff!,
+        {
+          iteration: 2,
+          member_id: "ear_truss_1",
+          change: "SHS-100X100X5 -> SHS-150X150X6",
+          reason: "Slenderness",
+        },
+      ],
+      disclaimer:
+        "Preliminary automated engineering calculation for concept coordination only — independent licensed structural engineer review and wet-stamp sign-off is required before construction.",
+    };
+
+    render(<VerificationSummaryCard report={reportWithChangeAndFallback} />);
 
     expect(screen.getByText("Equilibrium: VERIFIED")).toBeInTheDocument();
     expect(screen.getByText("FEA PASSED")).toBeInTheDocument();
@@ -182,19 +228,41 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(screen.getByText("H/625")).toBeInTheDocument();
     expect(screen.getByText("96.2 / 200 kPa")).toBeInTheDocument();
     expect(screen.getByText("68")).toBeInTheDocument();
+
+    // Bounded max-h-60 scrollable tabpanel
+    const tabpanel = screen.getByRole("tabpanel");
+    expect(tabpanel.className).toContain("max-h-60");
+    expect(tabpanel.className).toContain("overflow-y-auto");
+
+    // Auto-Sizing Diff tab renders both legacy before/after and backend row.change with zero "— → —"
+    fireEvent.click(screen.getByRole("tab", { name: /Auto-Sizing Diff/i }));
     expect(screen.getByText("arch_rib_1")).toBeInTheDocument();
     expect(screen.getByText("CHS-60X4 → SHS-150X150X6")).toBeInTheDocument();
-    expect(screen.getByText(/1240.5 kg/)).toBeInTheDocument();
-    expect(screen.getByText(/Preliminary automated engineering calculation/)).toBeInTheDocument();
+    expect(screen.getByText("SHS-100X100X5 → SHS-150X150X6")).toBeInTheDocument();
+    expect(screen.queryByText(/—\s*(?:->|→)\s*—/)).toBeNull();
 
+    // Clicking element dispatches locate event
+    fireEvent.click(screen.getByRole("button", { name: "arch_rib_1" }));
+    expect(locateListener).toHaveBeenCalledTimes(1);
+    expect((locateListener.mock.calls[0][0] as CustomEvent).detail).toBe("arch_rib_1");
+
+    // Rebar & BBS tab shows weight and X-Ray Rebar display-only toggle
+    fireEvent.click(screen.getByRole("tab", { name: /Rebar & BBS/i }));
+    expect(screen.getByText(/1240.5 kg/)).toBeInTheDocument();
+    const xrayBtn = screen.getByRole("button", { name: /X-Ray Rebar/i });
+    fireEvent.click(xrayBtn);
+    expect(useProjectStore.getState().xrayMode).toBe("concrete");
+
+    // Compact disclaimer footer expands on demand
+    expect(screen.queryByText(/wet-stamp sign-off/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Full disclaimer" }));
+    expect(screen.getByText(/wet-stamp sign-off/)).toBeInTheDocument();
+
+    // Display-only FEA DCR Heatmap toggle
     const heatmapBtn = screen.getByRole("button", { name: /FEA DCR Heatmap/i });
     expect(heatmapBtn).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(heatmapBtn);
     expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(true);
-
-    fireEvent.click(screen.getByRole("button", { name: "arch_rib_1" }));
-    expect(locateListener).toHaveBeenCalledTimes(1);
-    expect((locateListener.mock.calls[0][0] as CustomEvent).detail).toBe("arch_rib_1");
     window.removeEventListener("geoai:locate-component", locateListener);
   });
 });

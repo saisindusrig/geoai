@@ -7,7 +7,7 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, BrainCircuit, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
@@ -17,10 +17,10 @@ import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/li
 import ArchitecturalSiteCard from "./ArchitecturalSiteCard";
 import AssistantMarkdown from "./AssistantMarkdown";
 import DesktopProjectAgent from "./DesktopProjectAgent";
-import { ProposalReview, SavedCadInspection } from "./SavedCadInspection";
+import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
-import ToolActivityGroup, { PASSIVE_READ_TOOLS } from "./ToolActivityGroup";
-import { AntigravityStepChecklist, EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
+import ToolActivityGroup, { PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
+import { EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
@@ -145,6 +145,8 @@ export default function SiteAssistant() {
   const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string; thumbUrl?: string } | null>(null);
   const [includeMapWithAttachment, setIncludeMapWithAttachment] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{ name: string; mime: string; content: string } | null>(null);
+  const [dismissedDrawingRef, setDismissedDrawingRef] = useState<string | null>(null);
+  const [approvedRevisionsByTask, setApprovedRevisionsByTask] = useState<Record<string, number>>({});
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
@@ -223,14 +225,15 @@ export default function SiteAssistant() {
     if (typeof window === "undefined") return 360;
     try {
       const stored = Number(window.localStorage.getItem("struvocivil.assistant.width"));
-      if (Number.isFinite(stored) && stored >= 320 && stored <= 720) return stored;
+      if (Number.isFinite(stored) && stored >= 360 && stored <= 620) return stored;
     } catch { /* ignore storage errors */ }
     return window.innerWidth >= 1280 ? 440 : 360;
   });
   const persistWidth = (next: number) => {
-    setWidth(next);
+    const clamped = Math.max(360, Math.min(620, next));
+    setWidth(clamped);
     try {
-      window.localStorage.setItem("struvocivil.assistant.width", String(next));
+      window.localStorage.setItem("struvocivil.assistant.width", String(clamped));
     } catch { /* ignore */ }
   };
   const [cancelled, setCancelled] = useState<string[]>([]);
@@ -289,6 +292,8 @@ export default function SiteAssistant() {
     setThreadsMenuOpen(false);
     setOutgoing(null);
     setError(null);
+    setDismissedDrawingRef(null);
+    setApprovedRevisionsByTask({});
   }, [projectId]);
   useEffect(() => {
     if (!open) return;
@@ -524,9 +529,34 @@ export default function SiteAssistant() {
     else { pendingNavigation.current = result; opening.current={href:result.href,label,projectId:result.projectId}; router.push(result.href); }
 
   };
-  const tool = (event: AssistantEvent, key: number | string) => {
+  const tool = (
+    event: AssistantEvent,
+    key: number | string,
+    opts?: { superseded?: boolean; hideVerificationCard?: boolean; taskId?: string },
+  ) => {
     const result = event.result, identity = `${key}:${result?.projectId}:${result?.revisionId}:${result?.componentId}`;
-    if (result?.kind === "review_proposal") return <ProposalReview key={result.proposalId} result={result} context={context} busy={busy}/>;
+    if (result?.kind === "review_proposal") {
+      return (
+        <ProposalReview
+          key={result.proposalId || String(key)}
+          result={result}
+          context={context}
+          busy={busy}
+          superseded={opts?.superseded}
+          hideVerificationCard={opts?.hideVerificationCard}
+          onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+          onApproved={(accepted) => {
+            const rev = accepted.revisionId ?? accepted.modelRevisionId;
+            if (opts?.taskId && typeof rev === "number") {
+              setApprovedRevisionsByTask((prev) => ({ ...prev, [opts.taskId!]: rev }));
+            }
+          }}
+        />
+      );
+    }
+    if (event.ok && result?.kind === "universal_structure_synthesized") {
+      return <StructureAppliedCard key={key} outcome={result} />;
+    }
     const dismissed = cancelled.includes(identity);
     const receipt=result?.kind==='workspace_action'?result as WorkspaceCommand:null;
     const receiptOutcome=receipt?workspaceOutcomes[`${String(key).split(':')[0]}:${receipt.actionId}`]:undefined;
@@ -640,7 +670,7 @@ export default function SiteAssistant() {
       {event.ok && result?.kind === "engineering_plan" && (
         <EngineeringPlanCard
           plan={result as unknown as EngineeringPlanArtifact}
-          busy={busy}
+          disabled={busy}
           onApprove={(approvePrompt) => {
             if (!busy && !sending.current && canSendAssistant(status)) {
               void request(false, approvePrompt);
@@ -658,27 +688,6 @@ export default function SiteAssistant() {
             }
           }}
         />
-      )}
-      {event.ok && result?.kind === "universal_blueprint_simulation" && (
-        <VerificationSummaryCard
-          report={result as unknown as UniversalVerificationReport}
-          onFollowUp={(followPrompt) => {
-            if (!busy && !sending.current && canSendAssistant(status)) {
-              void request(false, followPrompt);
-            } else {
-              setInput(followPrompt);
-              inputRef.current?.focus();
-            }
-          }}
-          onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
-        />
-      )}
-      {event.ok && result?.kind === "universal_structure_synthesized" && (
-        <div className="assistant-metric-strip">
-          {result.title && <span className="assistant-metric-pill">{result.title}</span>}
-          {result.revisionId && <span className="assistant-metric-pill">Revision {result.revisionId}</span>}
-          <span className="assistant-metric-pill">Verified 3D synthesized</span>
-        </div>
       )}
       {event.ok && result?.kind === "master_build_0_to_100" && Array.isArray(result.buildStages) && (
         <div className="mt-2 space-y-2 rounded-xl border border-primary/25 bg-primary/[0.03] p-2.5 text-xs" aria-label="0 to 100 percent progressive BIM build">
@@ -775,10 +784,53 @@ export default function SiteAssistant() {
       </>}
     </div>;
   };
+  const latestProposalScope = useMemo(() => {
+    if (events.some((e) => e.type === "tool_result" && e.result?.kind === "review_proposal")) {
+      return "active";
+    }
+    for (let i = tasks.length - 1; i >= 0; i -= 1) {
+      if (tasks[i].events.some((e) => e.type === "tool_result" && e.result?.kind === "review_proposal")) {
+        return tasks[i].id;
+      }
+    }
+    return null;
+  }, [tasks, events]);
+
+  const activeDrawingRef = useMemo(() => {
+    const extractFromEvents = (evList: AssistantEvent[]): string | null => {
+      for (let i = evList.length - 1; i >= 0; i -= 1) {
+        const ev = evList[i];
+        if (ev.type === "drawing_brief" && ev.brief && typeof ev.brief === "object") {
+          const b = ev.brief as Record<string, unknown>;
+          const label = String(b.source_filename || b.title || "").trim();
+          if (label) return label;
+        }
+        if (ev.type === "tool_result" && ev.ok && ev.name === "record_drawing_brief" && ev.result) {
+          const b = (ev.result.brief && typeof ev.result.brief === "object" ? ev.result.brief : ev.result) as Record<string, unknown>;
+          const label = String(b.source_filename || b.title || "").trim();
+          if (label) return label;
+        }
+      }
+      return null;
+    };
+    const fromActive = extractFromEvents(events);
+    if (fromActive) return fromActive;
+    for (let i = tasks.length - 1; i >= 0; i -= 1) {
+      const fromTaskEvents = extractFromEvents(tasks[i].events);
+      if (fromTaskEvents) return fromTaskEvents;
+      const imgName = tasks[i].request.attached_image_name?.trim();
+      if (imgName) return imgName;
+    }
+    return null;
+  }, [tasks, events]);
+
   const response = (items: AssistantEvent[], reply = "", scope = "active") => {
     const rawText = items.filter(e => e.type === "delta").map(e => e.text || "").join("") || reply;
     const text = rawText.replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "").trim();
     const thinkingText = items.filter(e => e.type === "thinking").map(e => e.text || "").join("").trim();
+    const roundNotes = items
+      .filter(e => e.type === "round_note" && typeof e.text === "string" && e.text.trim().length > 0)
+      .map(e => ({ text: e.text!.trim(), round: e.round }));
     const progressSteps = items.filter(e => e.type === "progress" && /\[\d+%\]/.test(e.text || "")).map(e => e.text || "");
     const planSteps = [
       ...items
@@ -790,35 +842,134 @@ export default function SiteAssistant() {
     const structuredStepPlan: StepPlanItem[] = latestStepPlan?.steps
       ? latestStepPlan.steps.filter((s): s is StepPlanItem => typeof s !== "string" && typeof s.title === "string")
       : [];
-    const isActivelyThinking = scope === "active" && busy && !text && (thinkingText.length > 0 || planSteps.length > 0);
+    const mergedSteps: StepPlanItem[] = structuredStepPlan.length > 0
+      ? structuredStepPlan
+      : planSteps.map((title, idx) => ({ id: `plan-${idx}`, title, status: scope === "active" && busy ? "in_progress" : "done" }));
+
+    const toolResults = items.filter(e => e.type === "tool_result");
+
+    // Resolve ONE canonical VerificationSummaryCard per turn:
+    // Prefer the latest review_proposal.verificationReport, else the latest ok simulate_universal_blueprint / verification_report.
+    let canonicalReport: UniversalVerificationReport | null = null;
+    for (let i = toolResults.length - 1; i >= 0; i -= 1) {
+      const r = toolResults[i].result;
+      if (toolResults[i].ok && r?.kind === "review_proposal" && r.verificationReport) {
+        canonicalReport = r.verificationReport;
+        break;
+      }
+    }
+    if (!canonicalReport) {
+      for (let i = toolResults.length - 1; i >= 0; i -= 1) {
+        const r = toolResults[i].result;
+        if (toolResults[i].ok && r?.kind === "universal_blueprint_simulation") {
+          canonicalReport = r as unknown as UniversalVerificationReport;
+          break;
+        }
+      }
+    }
+    if (!canonicalReport) {
+      const vrEvent = [...items].reverse().find(e => e.type === "verification_report" && e.report);
+      if (vrEvent?.report) canonicalReport = vrEvent.report;
+    }
+
+    const lastProposalIdxInTurn = (() => {
+      for (let i = toolResults.length - 1; i >= 0; i -= 1) {
+        if (toolResults[i].result?.kind === "review_proposal") return i;
+      }
+      return -1;
+    })();
+
+    const succeededTools = new Set(toolResults.filter(e => e.ok && e.name).map(e => e.name as string));
+    const isTransientSelfCorrection = (ev: AssistantEvent) =>
+      !ev.ok && !!ev.name && SELF_CORRECTABLE_TOOLS.has(ev.name) && succeededTools.has(ev.name);
+    const simEventsCount = toolResults.filter(e => e.name === "simulate_universal_blueprint").length;
+
+    const useUnifiedWorkflowTrace =
+      mergedSteps.length > 0 ||
+      roundNotes.length > 0 ||
+      thinkingText.length > 0 ||
+      simEventsCount > 0;
+
+    if (useUnifiedWorkflowTrace) {
+      const traceToolEvents: AssistantEvent[] = [];
+      const promotedSiteCards: AssistantEvent[] = [];
+      const visibleActionEvents: Array<{ ev: AssistantEvent; idx: number }> = [];
+
+      toolResults.forEach((ev, idx) => {
+        const isPassive = PASSIVE_READ_TOOLS.has(ev.name || "") && ev.result?.kind !== "review_proposal";
+        const isSim = ev.name === "simulate_universal_blueprint";
+        const isTransient = isTransientSelfCorrection(ev);
+        if (isPassive || isSim || isTransient) {
+          traceToolEvents.push(ev);
+          if (
+            ev.ok &&
+            (ev.result?.kind === "architectural_site_analysis" ||
+              (ev.name === "analyze_site_context" && Boolean(ev.result?.architecturalAnalysis)))
+          ) {
+            promotedSiteCards.push(ev);
+          }
+        } else {
+          visibleActionEvents.push({ ev, idx });
+        }
+      });
+
+      const nonProposalActions = visibleActionEvents.filter(({ ev }) => ev.result?.kind !== "review_proposal");
+      const proposalActions = visibleActionEvents.filter(({ ev }) => ev.result?.kind === "review_proposal");
+
+      return (
+        <>
+          <WorkflowTracePanel
+            steps={mergedSteps}
+            toolEvents={traceToolEvents}
+            roundNotes={roundNotes}
+            thinkingText={thinkingText}
+            round={latestStepPlan?.round}
+            maxRounds={latestStepPlan?.maxRounds}
+            active={scope === "active" && busy}
+          />
+          {text && <AssistantMarkdown text={text} />}
+          {promotedSiteCards.map((ev, pIdx) => (
+            <ArchitecturalSiteCard
+              key={`${scope}:prom:${pIdx}`}
+              result={ev.result?.kind === "architectural_site_analysis" ? ev.result : { ...ev.result, ...ev.result?.architecturalAnalysis }}
+              busy={busy}
+              onSelectPrompt={(promptText) => {
+                setInput(promptText);
+                inputRef.current?.focus();
+              }}
+            />
+          ))}
+          {nonProposalActions.map(({ ev, idx }) =>
+            tool(ev, `${scope}:${idx}`, { taskId: scope === "active" ? undefined : scope }),
+          )}
+          {canonicalReport && (
+            <VerificationSummaryCard
+              report={canonicalReport}
+              onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+            />
+          )}
+          {proposalActions.map(({ ev, idx }) => {
+            const r = ev.result;
+            const supersededByNewerProposal =
+              (latestProposalScope !== null && scope !== latestProposalScope) ||
+              idx !== lastProposalIdxInTurn;
+            const supersededBySavedRevision =
+              r?.requestRevisionId != null &&
+              context.revision_id != null &&
+              r.requestRevisionId < context.revision_id;
+            return tool(ev, `${scope}:${idx}`, {
+              superseded: supersededByNewerProposal || supersededBySavedRevision,
+              hideVerificationCard: Boolean(canonicalReport),
+              taskId: scope === "active" ? undefined : scope,
+            });
+          })}
+        </>
+      );
+    }
+
     return <>
-      {structuredStepPlan.length > 0 && (
-        <AntigravityStepChecklist
-          steps={structuredStepPlan}
-          round={latestStepPlan?.round}
-          maxRounds={latestStepPlan?.maxRounds}
-          active={scope === "active" && busy}
-        />
-      )}
       {text && <AssistantMarkdown text={text} />}
-      {(thinkingText || planSteps.length > 0) && (
-        <details className="assistant-thinking" open={isActivelyThinking || (scope === "active" && reasoningMode === "deep" && thinkingText.length > 0) || undefined}>
-          <summary>
-            <BrainCircuit size={13} aria-hidden="true" className={isActivelyThinking ? "animate-pulse text-primary" : "text-primary"} />
-            <span>{isActivelyThinking ? "Engineering reasoning…" : "Engineering reasoning"}</span>
-            {planSteps.length > 0 && <span className="assistant-thinking-count">{planSteps.length} step{planSteps.length > 1 ? "s" : ""}</span>}
-          </summary>
-          <div className="assistant-thinking-body">
-            {thinkingText && <p className="whitespace-pre-wrap">{thinkingText}</p>}
-            {planSteps.length > 0 && (
-              <ul>
-                {planSteps.map((step, idx) => <li key={idx}>{step}</li>)}
-              </ul>
-            )}
-          </div>
-        </details>
-      )}
-      {segmentToolEvents(items.filter(e => e.type === "tool_result")).map((seg) =>
+      {segmentToolEvents(toolResults).map((seg) =>
         seg.kind === "group" ? (
           <div key={`${scope}:grp:${seg.startIndex}`}>
             <ToolActivityGroup events={seg.events} selfCorrected={seg.selfCorrected} />
@@ -835,7 +986,17 @@ export default function SiteAssistant() {
             ))}
           </div>
         ) : (
-          tool(seg.event, `${scope}:${seg.index}`)
+          tool(seg.event, `${scope}:${seg.index}`, {
+            superseded:
+              seg.event.result?.kind === "review_proposal" &&
+              ((latestProposalScope !== null && scope !== latestProposalScope) ||
+                seg.index !== lastProposalIdxInTurn ||
+                (seg.event.result.requestRevisionId != null &&
+                  context.revision_id != null &&
+                  seg.event.result.requestRevisionId < context.revision_id)),
+            hideVerificationCard: false,
+            taskId: scope === "active" ? undefined : scope,
+          })
         ),
       )}
     </>;
@@ -853,6 +1014,8 @@ export default function SiteAssistant() {
     setError(null);
     setAttachedImage(null);
     setAttachedFile(null);
+    setDismissedDrawingRef(null);
+    setApprovedRevisionsByTask({});
     setThreadsMenuOpen(false);
     setActionStatus("Started a new conversation thread. Previous threads remain saved.");
     inputRef.current?.focus();
@@ -932,10 +1095,10 @@ export default function SiteAssistant() {
         setOpen(false);
       }
     }}>
-      <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={720} aria-valuenow={width} className="assistant-resizer"
-        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); const next = Math.max(320,Math.min(720,width+(e.key === "ArrowLeft" ? 24 : -24))); persistWidth(next); } }}
+      <div role="separator" tabIndex={0} aria-label="Resize assistant" aria-orientation="vertical" aria-valuemin={360} aria-valuemax={620} aria-valuenow={width} className="assistant-resizer"
+        onKeyDown={e => { if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); const next = Math.max(360,Math.min(620,width+(e.key === "ArrowLeft" ? 24 : -24))); persistWidth(next); } }}
         onPointerDown={e => { resizeStart.current={x:e.clientX,width}; e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(320,Math.min(720,resizeStart.current.width+(resizeStart.current.x-e.clientX)))); }}
+        onPointerMove={e => { if (resizeStart.current) setWidth(Math.max(360,Math.min(620,resizeStart.current.width+(resizeStart.current.x-e.clientX)))); }}
         onPointerUp={() => { if (resizeStart.current) persistWidth(width); resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
       <header className="assistant-header">
         <div className="assistant-brand">
@@ -1038,16 +1201,33 @@ export default function SiteAssistant() {
             {!historyLoading && !tasks.length && !outgoing && <div className="assistant-empty">
               <BrandLogo variant="icon" className="assistant-empty-logo" decorative />
               <h3>What are you working on?</h3>
-              <div className="assistant-prompts">{["Analyze site & plan architecture", "Compare 3 site design options", "Design a cable-stayed bridge on this site", "Verify & auto-fix 3D model", "Analyze terrain & earthworks"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
+              <div className="assistant-prompts">{["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar", "Analyze site & plan architecture", "Inspect saved model"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
               <p className="assistant-empty-note">Review engineering changes in the workspace before applying them.</p>
             </div>}
             {tasks.map(task => {
               const userThumb = task.request.attached_image_thumb || task.request.attached_image;
               const userImgName = task.request.attached_image_name || "Attached drawing";
+              const taskCreatedActiveRevision = Boolean(
+                context.revision_id != null &&
+                  (approvedRevisionsByTask[task.id] === context.revision_id ||
+                    task.events.some(
+                      (ev) =>
+                        ev.type === "tool_result" &&
+                        ev.ok &&
+                        (ev.result?.revisionId === context.revision_id ||
+                          ev.result?.modelRevisionId === context.revision_id) &&
+                        ["universal_structure_synthesized", "model_updated", "master_build_0_to_100"].includes(
+                          ev.result?.kind || "",
+                        ),
+                    )),
+              );
               const isStaleNotice = Boolean(
-                context.dirty ||
-                  task.request.project_id !== projectId ||
-                  (task.request.revision_id != null && context.revision_id != null && task.request.revision_id !== context.revision_id),
+                !taskCreatedActiveRevision &&
+                  (context.dirty ||
+                    task.request.project_id !== projectId ||
+                    (task.request.revision_id != null &&
+                      context.revision_id != null &&
+                      task.request.revision_id !== context.revision_id)),
               );
               const isDegeneration = task.error_code === "PROVIDER_DEGENERATION" || /corrupted output tokens/i.test(task.error || "");
               return <article key={task.id} className="assistant-turn">
@@ -1073,7 +1253,7 @@ export default function SiteAssistant() {
                 {task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
                 {isStaleNotice && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
                 {!busy && (
-                  <div className="assistant-turn-actions">
+                  <div className={`assistant-turn-actions${task.status !== "SUCCEEDED" || copiedTaskId === task.id ? " assistant-turn-actions--visible" : ""}`}>
                     {task.reply && (
                       <button
                         type="button"
@@ -1099,30 +1279,28 @@ export default function SiteAssistant() {
                       <Pencil size={11} aria-hidden="true" />
                       <span>Edit</span>
                     </button>
-                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && (
-                      <>
-                        <button
-                          type="button"
-                          className="assistant-turn-btn"
-                          onClick={() => void request(false, task.request.message)}
-                        >
-                          <RotateCcw size={11} aria-hidden="true" />
-                          <span>Retry turn</span>
-                        </button>
-                        {isDegeneration && model !== "moonshotai/Kimi-K3.1-Pro" && (
-                          <button
-                            type="button"
-                            className="assistant-turn-btn !border-primary/40 !text-primary"
-                            onClick={() => {
-                              setModel("moonshotai/Kimi-K3.1-Pro");
-                              setInput(task.request.message);
-                              inputRef.current?.focus();
-                            }}
-                          >
-                            <span>Switch to Kimi K3.1 Pro</span>
-                          </button>
-                        )}
-                      </>
+                    {canSendAssistant(status) && (
+                      <button
+                        type="button"
+                        className="assistant-turn-btn"
+                        onClick={() => void request(false, task.request.message)}
+                      >
+                        <RotateCcw size={11} aria-hidden="true" />
+                        <span>{task.status !== "SUCCEEDED" ? "Retry turn" : "Retry"}</span>
+                      </button>
+                    )}
+                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && model !== "moonshotai/Kimi-K3.1-Pro" && (
+                      <button
+                        type="button"
+                        className="assistant-turn-btn !border-primary/40 !text-primary"
+                        onClick={() => {
+                          setModel("moonshotai/Kimi-K3.1-Pro");
+                          setInput(task.request.message);
+                          inputRef.current?.focus();
+                        }}
+                      >
+                        <span>Switch to Kimi K3.1 Pro</span>
+                      </button>
                     )}
                   </div>
                 )}
@@ -1188,6 +1366,22 @@ export default function SiteAssistant() {
               </div>
             </div>
           )}
+          {!attachedImage && activeDrawingRef && activeDrawingRef !== dismissedDrawingRef && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] px-2 py-1 text-[11px] font-medium text-[#0F766E]">
+                <ImageIcon size={12} aria-hidden="true" />
+                <span className="max-w-[240px] truncate">Active drawing ref: {activeDrawingRef}</span>
+                <button
+                  type="button"
+                  aria-label="Clear active drawing reference"
+                  className="!min-h-0 cursor-pointer rounded p-0.5 hover:bg-[#CCFBF1]"
+                  onClick={() => setDismissedDrawingRef(activeDrawingRef)}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            </div>
+          )}
           {(attachedImage || attachedFile) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
               {attachedImage && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary">{attachedImage.dataUrl.startsWith("data:image/") ? <span aria-hidden="true" className="size-4 rounded bg-cover bg-center" style={{ backgroundImage: `url(${attachedImage.dataUrl})` }} /> : <ImageIcon size={12} aria-hidden="true" />}<span className="max-w-[150px] truncate">{attachedImage.name}</span><button type="button" aria-label="Remove attached image" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedImage(null)}><X size={11} /></button></span>}
@@ -1202,6 +1396,24 @@ export default function SiteAssistant() {
                     {includeMapWithAttachment ? "Pause map" : "Include map"}
                   </button>
                 </span>
+              )}
+              {attachedImage && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar"].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setInput(chip);
+                        inputRef.current?.focus();
+                      }}
+                      className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#334155] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E]"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
               )}
               {attachedFile && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary"><FileText size={12} aria-hidden="true" /><span className="max-w-[150px] truncate">{attachedFile.name}</span><button type="button" aria-label="Remove attached file" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedFile(null)}><X size={11} /></button></span>}
             </div>

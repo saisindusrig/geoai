@@ -1,5 +1,6 @@
 import type {
   AssistantTask,
+  AutoSizingDiffItem,
   EngineeringPlanArtifact,
   UniversalVerificationReport,
 } from "./site-assistant";
@@ -7,6 +8,87 @@ import type {
 function formatMaybe(val: unknown, digits = 2): string {
   if (typeof val !== "number" || !Number.isFinite(val)) return "—";
   return val.toFixed(digits);
+}
+
+function toFiniteNumber(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim() !== "") {
+    const parsed = Number(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Resolve a readable auto-sizing change string from `before`/`after`, `from`/`to`,
+ * or backend `change` (e.g. `"SHS-150X150X6 -> ISMB-300"`). Never emits `"— -> —"`.
+ */
+export function formatAutoSizingChange(row: AutoSizingDiffItem, arrow = "->"): string {
+  const before = row.before ?? row.from;
+  const after = row.after ?? row.to;
+  const beforeStr =
+    before !== null && before !== undefined && String(before).trim() !== "" ? String(before).trim() : "";
+  const afterStr =
+    after !== null && after !== undefined && String(after).trim() !== "" ? String(after).trim() : "";
+  if (beforeStr && afterStr) {
+    return `${beforeStr} ${arrow} ${afterStr}`;
+  }
+  if (typeof row.change === "string" && row.change.trim() !== "") {
+    return row.change.trim().replace(/\s*(?:->|→)\s*/g, ` ${arrow} `);
+  }
+  if (beforeStr) return beforeStr;
+  if (afterStr) return afterStr;
+  if (typeof row.description === "string" && row.description.trim() !== "") {
+    return row.description.trim();
+  }
+  return "Section updated";
+}
+
+/**
+ * Resolve real governing footing bearing pressure (kPa) from `summary.max_bearing_kpa`
+ * or `foundationChecks` (`bearing_pressure_kpa`, `q_max_kpa`, `max_bearing_kpa`, or load/area).
+ */
+export function resolveMaxBearingKpa(report: UniversalVerificationReport): number | null {
+  const summaryVal = toFiniteNumber(report.summary?.max_bearing_kpa);
+  if (summaryVal !== null && summaryVal > 0) return summaryVal;
+
+  const checks = Array.isArray(report.foundationChecks) ? report.foundationChecks : [];
+  let maxFromChecks: number | null = null;
+  for (const raw of checks) {
+    if (!raw || typeof raw !== "object") continue;
+    const fc = raw as Record<string, unknown>;
+    let candidate =
+      toFiniteNumber(fc.bearing_pressure_kpa) ??
+      toFiniteNumber(fc.q_max_kpa) ??
+      toFiniteNumber(fc.max_bearing_kpa) ??
+      toFiniteNumber(fc.bearing_kpa) ??
+      toFiniteNumber(fc.actual_bearing_kpa);
+    if (candidate === null) {
+      const loadKn =
+        toFiniteNumber(fc.service_compression_kn) ??
+        toFiniteNumber(fc.axial_load_kn) ??
+        toFiniteNumber(fc.vertical_load_kn);
+      const widthM =
+        toFiniteNumber(fc.cap_width_m) ?? toFiniteNumber(fc.width_m) ?? toFiniteNumber(fc.footing_width_m);
+      const lengthM =
+        toFiniteNumber(fc.cap_length_m) ??
+        toFiniteNumber(fc.length_m) ??
+        toFiniteNumber(fc.footing_length_m) ??
+        widthM;
+      if (loadKn !== null && widthM !== null && lengthM !== null && widthM > 0 && lengthM > 0) {
+        candidate = Math.abs(loadKn) / (widthM * lengthM);
+      }
+    }
+    if (candidate !== null && (maxFromChecks === null || candidate > maxFromChecks)) {
+      maxFromChecks = candidate;
+    }
+  }
+  if (maxFromChecks !== null && maxFromChecks > 0) return maxFromChecks;
+  return summaryVal;
+}
+
+export function resolveSoilBearingKpa(report: UniversalVerificationReport): number | null {
+  return toFiniteNumber(report.soilBearingKpa) ?? toFiniteNumber(report.summary?.soil_bearing_kpa);
 }
 
 export function buildEngineeringDossierMarkdown({
@@ -33,20 +115,40 @@ export function buildEngineeringDossierMarkdown({
     lines.push("");
 
     const plans: EngineeringPlanArtifact[] = [];
+    const seenPlanKeys = new Set<string>();
+    const addPlan = (cand: EngineeringPlanArtifact | null | undefined) => {
+      if (!cand || !cand.title) return;
+      const key =
+        (cand.planId || "").trim() ||
+        `${cand.title}::${cand.structuralSystem || ""}::${cand.designCode || ""}`;
+      if (seenPlanKeys.has(key)) return;
+      seenPlanKeys.add(key);
+      plans.push(cand);
+    };
     const reports: UniversalVerificationReport[] = [];
+    const seenReportKeys = new Set<string>();
+    const addReport = (cand: UniversalVerificationReport | null | undefined) => {
+      if (!cand) return;
+      const key =
+        (cand.verificationDigest || "").trim() ||
+        `${cand.title || ""}::${cand.status || ""}::${cand.summary?.max_member_dcr ?? ""}::${cand.summary?.universal_component_count ?? ""}`;
+      if (seenReportKeys.has(key)) return;
+      seenReportKeys.add(key);
+      reports.push(cand);
+    };
     for (const ev of task.events || []) {
       const res = ev.result;
       if (ev.type === "engineering_plan" && ev.plan) {
-        plans.push(ev.plan);
+        addPlan(ev.plan);
       } else if (ev.type === "tool_result" && ev.ok && res?.kind === "engineering_plan") {
-        plans.push(res as unknown as EngineeringPlanArtifact);
+        addPlan(res as unknown as EngineeringPlanArtifact);
       }
       if (ev.type === "verification_report" && ev.report) {
-        reports.push(ev.report);
+        addReport(ev.report);
       } else if (ev.type === "tool_result" && ev.ok && res?.kind === "universal_blueprint_simulation") {
-        reports.push(res as unknown as UniversalVerificationReport);
+        addReport(res as unknown as UniversalVerificationReport);
       } else if (ev.type === "tool_result" && ev.ok && res?.verificationReport) {
-        reports.push(res.verificationReport);
+        addReport(res.verificationReport);
       }
     }
 
@@ -90,11 +192,13 @@ export function buildEngineeringDossierMarkdown({
       const s = rep.summary || {};
       const eq = rep.equilibriumProof || {};
       const stab = rep.stability || {};
+      const maxBearing = resolveMaxBearingKpa(rep);
+      const sbcKpa = resolveSoilBearingKpa(rep);
       lines.push(`### FEA Verification Report: ${rep.title || "Universal Structure"}`);
       lines.push(`- **Status:** ${rep.passed ? "PASSED" : rep.status || "NEEDS REVIEW"}`);
       lines.push(`- **Equilibrium:** ${eq.verified ?? s.equilibrium_verified ? "VERIFIED" : "CHECK"} (ΔF = ${formatMaybe(eq.max_force_residual_kn ?? s.max_force_residual_kn, 4)} kN)`);
       lines.push(`- **Max Member DCR:** ${formatMaybe(s.max_member_dcr, 3)} | **Max Deflection:** ${formatMaybe(s.max_deflection_mm, 2)} mm`);
-      lines.push(`- **Footing Bearing vs SBC:** ${formatMaybe(s.max_bearing_kpa, 1)} / ${formatMaybe(rep.soilBearingKpa ?? s.soil_bearing_kpa, 0)} kPa (${rep.soilBearingSource ?? s.soil_bearing_source ?? "UNKNOWN"})`);
+      lines.push(`- **Footing Bearing vs SBC:** ${formatMaybe(maxBearing, 1)} / ${formatMaybe(sbcKpa, 0)} kPa (${rep.soilBearingSource ?? s.soil_bearing_source ?? "UNKNOWN"})`);
       lines.push(`- **Overturning FS:** ${formatMaybe(stab.overturning_fs ?? s.overturning_fs, 2)} | **Sliding FS:** ${formatMaybe(stab.sliding_fs ?? s.sliding_fs, 2)}`);
       if (rep.autoSizingDiff?.length) {
         lines.push("");
@@ -102,9 +206,8 @@ export function buildEngineeringDossierMarkdown({
         lines.push("| :--- | :--- | :--- | :--- |");
         for (const d of rep.autoSizingDiff) {
           const target = d.target || d.member_id || d.node_id || d.field || "Member";
-          const before = d.before ?? d.from ?? "—";
-          const after = d.after ?? d.to ?? "—";
-          lines.push(`| #${d.iteration} | ${target} | ${before} -> ${after} | ${d.reason || "Code DCR / stability"} |`);
+          const change = formatAutoSizingChange(d, "->");
+          lines.push(`| #${d.iteration} | ${target} | ${change} | ${d.reason || "Code DCR / stability"} |`);
         }
       }
       lines.push("");

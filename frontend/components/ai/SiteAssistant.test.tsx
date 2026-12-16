@@ -372,3 +372,139 @@ it("defaults dock width to 440px on wide viewports, suppresses stale notice for 
     Object.defineProperty(window, "innerWidth", { configurable: true, value: prevWidth });
   }
 });
+
+it("deduplicates VerificationSummaryCard to 1 per turn, collapses superseded proposals, suppresses false stale banner on created revision, and shows active drawing ref chip", async () => {
+  const report1 = {
+    kind: "universal_blueprint_simulation",
+    passed: false,
+    status: "NEEDS_REVIEW",
+    title: "Feline Pavilion",
+    summary: { max_member_dcr: 1.45, max_bearing_kpa: 210, soil_bearing_kpa: 200 },
+  };
+  const report2 = {
+    kind: "universal_blueprint_simulation",
+    passed: true,
+    status: "PASSED",
+    title: "Feline Pavilion",
+    verificationDigest: "digest-final-1",
+    summary: {
+      passed: true,
+      equilibrium_verified: true,
+      max_member_dcr: 0.68,
+      max_deflection_mm: 7.4,
+      max_bearing_kpa: 112.5,
+      soil_bearing_kpa: 200,
+      universal_component_count: 68,
+    },
+    autoSizingDiff: [{ iteration: 1, member_id: "arch_rib_1", change: "SHS-100X100X5 -> SHS-150X150X6", reason: "DCR" }],
+  };
+
+  const olderTask: AssistantTask = {
+    id: "turn-1",
+    status: "SUCCEEDED",
+    model: request.model,
+    reply: "Initial proposal.",
+    request: { ...request, revision_id: 7, attached_image_name: "feline-pavilion-sheet.png", message: "Analyze drawing" },
+    events: [
+      { type: "drawing_brief", brief: { title: "Feline Pavilion", source_filename: "feline-pavilion-sheet.png" } },
+      {
+        type: "tool_result",
+        name: "synthesize_universal_structure",
+        ok: true,
+        result: {
+          kind: "review_proposal",
+          name: "synthesize_universal_structure",
+          projectId: 1,
+          requestRevisionId: 7,
+          taskId: "turn-1",
+          proposalId: "prop-old",
+          selectedIds: [],
+          title: "Feline Pavilion",
+          verificationReport: report2,
+        },
+      },
+    ],
+  };
+
+  const latestTask: AssistantTask = {
+    id: "turn-2",
+    status: "SUCCEEDED",
+    model: request.model,
+    reply: "Generated and verified Feline Pavilion.",
+    request: { ...request, revision_id: 7, message: "generate 3d" },
+    events: [
+      {
+        type: "step_plan",
+        round: 4,
+        maxRounds: 12,
+        steps: [
+          { id: "1", title: "Analyze drawing", status: "done" },
+          { id: "2", title: "Run 3D FEA", status: "done" },
+        ],
+      },
+      { type: "round_note", round: 2, text: "Resized arch ribs on pass 2." },
+      { type: "tool_result", name: "simulate_universal_blueprint", ok: false, error: "Auto-retrying", result: report1 },
+      { type: "tool_result", name: "simulate_universal_blueprint", ok: true, result: report2 },
+      {
+        type: "tool_result",
+        name: "synthesize_universal_structure",
+        ok: true,
+        result: {
+          kind: "review_proposal",
+          name: "synthesize_universal_structure",
+          projectId: 1,
+          requestRevisionId: 8,
+          taskId: "turn-2",
+          proposalId: "prop-new",
+          selectedIds: ["beam"],
+          title: "Feline Pavilion",
+          verificationReport: report2,
+        },
+      },
+      {
+        type: "tool_result",
+        name: "approve_proposal",
+        ok: true,
+        result: {
+          kind: "universal_structure_synthesized",
+          title: "Feline Pavilion",
+          revisionId: 8,
+          revisionNumber: 8,
+          universalComponentCount: 68,
+          glbUrl: "/storage/rev8.glb",
+        },
+      },
+    ],
+  };
+
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [olderTask, latestTask] },
+  );
+
+  await open();
+  act(() => window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: request })));
+  await screen.findByText("Generated and verified Feline Pavilion.");
+
+  // Turn-1's superseded proposal collapses to a 1-line strip; Turn-2 renders EXACTLY ONE VerificationSummaryCard
+  // despite 2 simulate calls + review_proposal
+  const reportCards = screen.getAllByLabelText("FEA Verification Report: Feline Pavilion");
+  expect(reportCards).toHaveLength(1);
+
+  // Turn-2's WorkflowTracePanel is auto-collapsed with summary pill
+  expect(screen.getByText("2/2 steps · 4 rounds · 1 auto-repair")).toBeInTheDocument();
+
+  // Turn-1's proposal is auto-collapsed into 1-line superseded strip
+  expect(screen.getByText("Superseded proposal · Rev 7")).toBeInTheDocument();
+
+  // Turn-2 created revision 8 so only turn-1 shows stale context (turn-2 suppresses false stale banner!)
+  expect(screen.getAllByText(/Earlier or unsaved context/)).toHaveLength(1);
+
+  // Active drawing reference chip is displayed and dismissible
+  expect(screen.getByText("Active drawing ref: feline-pavilion-sheet.png")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear active drawing reference" }));
+  expect(screen.queryByText("Active drawing ref: feline-pavilion-sheet.png")).toBeNull();
+});

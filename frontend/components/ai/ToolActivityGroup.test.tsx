@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import ToolActivityGroup from "./ToolActivityGroup";
-import type { AssistantEvent } from "@/lib/site-assistant";
+import ToolActivityGroup, { WorkflowTracePanel } from "./ToolActivityGroup";
+import type { AssistantEvent, StepPlanItem } from "@/lib/site-assistant";
 
 afterEach(cleanup);
 
@@ -55,5 +55,47 @@ describe("ToolActivityGroup", () => {
     expect(screen.getByText("Auto-corrected")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.getByText("Schema normalized on retry")).toBeInTheDocument();
+  });
+
+  it("WorkflowTracePanel stays expanded while active and auto-collapses on completion with steps, rounds, and auto-repair counts", () => {
+    const steps: StepPlanItem[] = [
+      { id: "s1", title: "Inspect drawing brief", status: "done" },
+      { id: "s2", title: "Run 3D FEA verification", status: "done" },
+    ];
+    const toolEvents: AssistantEvent[] = [
+      { type: "tool_result", name: "simulate_universal_blueprint", ok: false, error: "DCR exceeded 1.0" },
+      { type: "tool_result", name: "simulate_universal_blueprint", ok: true, result: { passed: true } },
+    ];
+    const roundNotes = [{ round: 2, text: "Auto-resized ribs to SHS-150X150X6." }];
+
+    const { rerender } = render(
+      <WorkflowTracePanel
+        steps={steps}
+        toolEvents={toolEvents}
+        roundNotes={roundNotes}
+        round={4}
+        maxRounds={12}
+        active
+      />,
+    );
+    expect(screen.getByText("Inspect drawing brief")).toBeVisible();
+    expect(screen.getByText(/Auto-resized ribs/)).toBeVisible();
+
+    rerender(
+      <WorkflowTracePanel
+        steps={steps}
+        toolEvents={toolEvents}
+        roundNotes={roundNotes}
+        round={4}
+        maxRounds={12}
+        active={false}
+      />,
+    );
+    expect(screen.getByText("2/2 steps · 4 rounds · 1 auto-repair")).toBeInTheDocument();
+    expect(screen.queryByText("Inspect drawing brief")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByText("Inspect drawing brief")).toBeVisible();
+    expect(screen.getByText(/Auto-resized ribs/)).toBeVisible();
   });
 });
