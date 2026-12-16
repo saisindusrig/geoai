@@ -38,6 +38,8 @@ export function archGeometrySignature(
       "railing_guard",
       "elevator_system",
       "escalator_system",
+      "escalator_truss",
+      "site_security_fixture",
       "fitout_module",
       "bmu_maintenance",
     ].includes(p)
@@ -56,6 +58,7 @@ export function archGeometrySignature(
     "arch",
     detail,
     cid,
+    vid,
     p,
     g.width_mm ?? 0,
     g.height_mm ?? 0,
@@ -207,7 +210,27 @@ function buildArchBufferGeometry(
     return mergeWithCreaseNormals(parts, 36);
   }
 
-  if (p === "elevator_system" || p === "escalator_system") {
+  if (p === "elevator_system" || p === "escalator_system" || p === "escalator_truss") {
+    if (p === "escalator_truss") {
+      const span = lM;
+      const parts: THREE.BufferGeometry[] = [
+        transformPart(new THREE.BoxGeometry(span * 0.18, wM, Math.max(0.16, hM * 0.14)), 0, 0, 0, -0.41 * span, 0, -0.42 * hM),
+        transformPart(new THREE.BoxGeometry(span * 0.18, wM, Math.max(0.16, hM * 0.14)), 0, 0, 0, 0.41 * span, 0, 0.42 * hM),
+      ];
+      const diagLen = Math.hypot(0.88 * span, 0.80 * hM);
+      const tilt = Math.atan2(0.80 * hM, 0.88 * span);
+      for (const sy of [-0.46 * wM, 0.46 * wM]) {
+        parts.push(transformPart(new THREE.BoxGeometry(diagLen, Math.max(0.07, wM * 0.05), Math.max(0.08, hM * 0.04)), 0, -tilt, 0, 0, sy, 0));
+        parts.push(transformPart(new THREE.BoxGeometry(diagLen, Math.max(0.05, wM * 0.03), Math.max(0.06, hM * 0.03)), 0, -tilt, 0, 0, sy, 0.22 * hM));
+      }
+      if (detailed) {
+        for (let i = 0; i < 7; i++) {
+          const fx = (i + 0.5) / 7 - 0.5;
+          parts.push(transformPart(new THREE.BoxGeometry(span * 0.09, wM * 0.72, Math.max(0.06, hM * 0.04)), 0, 0, 0, fx * 0.72 * span, 0, fx * 0.72 * hM));
+        }
+      }
+      return mergeWithCreaseNormals(parts, 36);
+    }
     const parts: THREE.BufferGeometry[] = [
       transformPart(new THREE.BoxGeometry(wM, 0.2, lM), 0, 0, 0, 0, -hM * 0.48, 0),
       transformPart(new THREE.BoxGeometry(wM, 0.2, lM), 0, 0, 0, 0, hM * 0.48, 0),
@@ -237,6 +260,35 @@ function buildArchBufferGeometry(
       }
     }
     return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "site_security_fixture") {
+    const vU = vid.toUpperCase();
+    if (vU.includes("BOLLARD")) {
+      const baseT = Math.max(0.024, hM * 0.04);
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.BoxGeometry(Math.max(0.12, wM * 1.15), Math.max(0.12, tM * 1.15), baseT), 0, 0, 0, 0, 0, -0.5 * hM + baseT * 0.5),
+        transformPart(new THREE.CylinderGeometry(Math.max(0.04, Math.min(wM, tM) * 0.42), Math.max(0.04, Math.min(wM, tM) * 0.42), Math.max(0.10, hM - baseT), 12), Math.PI * 0.5, 0, 0, 0, 0, baseT * 0.5),
+      ], 36);
+    }
+    if (vU.includes("BARRIER")) {
+      const cabW = Math.max(0.24, Math.min(0.48, lM * 0.10));
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.BoxGeometry(cabW, tM, hM), 0, 0, 0, -0.5 * lM + cabW * 0.5, 0, 0),
+        transformPart(new THREE.BoxGeometry(Math.max(0.4, lM - cabW * 1.2), Math.max(0.04, tM * 0.22), Math.max(0.045, hM * 0.09)), 0, 0, 0, 0.06 * lM, 0, 0.34 * hM),
+      ], 36);
+    }
+    if (vU.includes("MANHOLE") || vU.includes("CATCH")) {
+      const rO = Math.max(0.12, Math.min(wM, tM) * 0.48);
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.CylinderGeometry(rO, rO, hM * 0.90, 14), Math.PI * 0.5, 0, 0, 0, 0, -0.05 * hM),
+        transformPart(new THREE.CylinderGeometry(rO * 0.88, rO * 0.88, Math.max(0.025, hM * 0.08), 14), Math.PI * 0.5, 0, 0, 0, 0, 0.46 * hM),
+      ], 36);
+    }
+    return mergeWithCreaseNormals([
+      new THREE.BoxGeometry(lM * 0.85, Math.max(0.02, tM * 0.72), Math.max(0.024, hM * 0.75)),
+      transformPart(new THREE.BoxGeometry(Math.max(0.03, lM * 0.18), Math.max(0.016, tM * 0.45), Math.max(0.02, hM * 0.35)), 0, 0, 0, 0.36 * lM, 0.35 * tM, 0.32 * hM),
+    ], 36);
   }
 
   return new THREE.BoxGeometry(wM, lM, Math.max(tM, hM * 0.25));

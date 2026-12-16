@@ -229,7 +229,7 @@ def classify_ifc_entity(
         if isinstance(univ, dict):
             ifc_raw = str((univ.get("bim") or {}).get("ifc_entity") or "").upper()
             if schema == "IFC4X3":
-                if "rail" in cat and "railing" not in cat and "sleeper" not in cat:
+                if "rail" in cat and "railing" not in cat and "sleeper" not in cat and "turnout" not in cat and ifc_raw != "IFCTRACKELEMENT":
                     return "IFCRAIL"
                 if "borehole" in cat:
                     return "IFCBOREHOLE"

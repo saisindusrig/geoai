@@ -1327,6 +1327,184 @@ def build_cad_universal_mesh(
             mixer.apply_translation([0.0, 0.0, -0.25 * h_m])
             parts.append(mixer)
 
+    elif profile in (
+        "bridge_pot_bearing", "bridge_finger_joint", "bridge_light_mast",
+        "rail_turnout_frog", "tunnel_jet_fan", "aviation_aerobridge",
+        "escalator_truss", "eot_bridge_crane", "hyd_radial_gate",
+        "mar_fender_bollard", "site_security_fixture", "mep_inline_valve",
+    ):
+        vid_u = variant_id.upper()
+        if profile == "bridge_pot_bearing":
+            rad_p = max(0.035, min(l_m, w_m) * 0.40)
+            bplate = trimesh.creation.box(extents=[l_m, w_m, max(0.012, h_m * 0.22)])
+            bplate.apply_translation([0.0, 0.0, -0.39 * h_m])
+            pot = trimesh.creation.cylinder(radius=rad_p, height=max(0.016, h_m * 0.44), sections=circ_sec)
+            tplate = trimesh.creation.box(extents=[l_m, w_m, max(0.012, h_m * 0.22)])
+            tplate.apply_translation([0.0, 0.0, 0.39 * h_m])
+            parts.extend([bplate, pot, tplate])
+        elif profile == "bridge_finger_joint":
+            for sgn in (-0.37 * l_m, 0.37 * l_m):
+                eb = trimesh.creation.box(extents=[max(0.03, l_m * 0.26), w_m, h_m])
+                eb.apply_translation([sgn, 0.0, 0.0])
+                parts.append(eb)
+            n_f = 8
+            pitch_y = w_m / (n_f + 1)
+            for fi in range(n_f):
+                fy = -0.5 * w_m + (fi + 1) * pitch_y
+                side = -1.0 if fi % 2 == 0 else 1.0
+                fg = trimesh.creation.box(extents=[max(0.024, l_m * 0.34), max(0.016, pitch_y * 0.44), max(0.012, h_m * 0.32)])
+                fg.apply_translation([side * 0.06 * l_m, fy, 0.32 * h_m])
+                parts.append(fg)
+        elif profile == "bridge_light_mast":
+            pole_r = max(0.045, min(t_m, 0.42) * 0.5)
+            pole = trimesh.creation.cone(radius=pole_r, height=max(0.5, h_m - 0.04), sections=8)
+            pole.apply_translation([0.0, 0.0, -0.5 * h_m + 0.04])
+            parts.append(pole)
+            fl = trimesh.creation.box(extents=[max(0.28, pole_r * 3.2), max(0.28, pole_r * 3.2), 0.04])
+            fl.apply_translation([0.0, 0.0, -0.5 * h_m + 0.02])
+            parts.append(fl)
+            arm_len = max(0.6, w_m * 0.45)
+            for sgn in ((-1.0, 1.0) if "TWIN" in vid_u else (1.0,)):
+                arm = trimesh.creation.box(extents=[arm_len, max(0.05, pole_r * 0.45), max(0.06, pole_r * 0.5)])
+                arm.apply_translation([sgn * arm_len * 0.52, 0.0, 0.44 * h_m])
+                lum = trimesh.creation.box(extents=[max(0.26, arm_len * 0.28), max(0.14, pole_r * 1.1), max(0.07, pole_r * 0.45)])
+                lum.apply_translation([sgn * arm_len * 0.96, 0.0, 0.42 * h_m])
+                parts.extend([arm, lum])
+        elif profile == "rail_turnout_frog":
+            n_s = max(6, min(14, int(l_m / 0.8)))
+            for si in range(n_s):
+                sx = -0.45 * l_m + (si / max(1, n_s - 1)) * 0.90 * l_m
+                slp = trimesh.creation.box(extents=[0.24, w_m * 0.92, max(0.04, h_m * 0.36)])
+                slp.apply_translation([sx, 0.0, -0.32 * h_m])
+                parts.append(slp)
+            for sy in (-0.28 * w_m, 0.28 * w_m):
+                rl = trimesh.creation.box(extents=[l_m, max(0.065, w_m * 0.045), max(0.04, h_m * 0.48)])
+                rl.apply_translation([0.0, sy, 0.25 * h_m])
+                parts.append(rl)
+            div = trimesh.creation.cylinder(radius=max(0.035, w_m * 0.025), segment=np.array([[-0.38 * l_m, -0.26 * w_m, 0.25 * h_m], [0.42 * l_m, 0.28 * w_m, 0.25 * h_m]]), sections=6)
+            parts.append(div)
+        elif profile == "tunnel_jet_fan":
+            r_o = max(0.12, d_m * 0.5)
+            wt = max(0.016, r_o * 0.08)
+            shroud = trimesh.creation.annulus(r_min=max(0.05, r_o - wt), r_max=r_o, height=l_m * 0.92, sections=circ_sec)
+            shroud.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
+            hub = trimesh.creation.cylinder(radius=max(0.035, r_o * 0.32), height=l_m * 0.36, sections=10)
+            hub.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
+            yoke = trimesh.creation.box(extents=[l_m * 0.26, r_o * 1.1, max(0.04, h_m * 0.12)])
+            yoke.apply_translation([0.0, 0.0, r_o + max(0.02, h_m * 0.07)])
+            parts.extend([shroud, hub, yoke])
+        elif profile == "aviation_aerobridge":
+            if "PAPI" in vid_u:
+                for x in np.linspace(-0.36 * l_m, 0.36 * l_m, 4):
+                    bx = trimesh.creation.box(extents=[max(0.3, l_m / 6.0), max(0.25, t_m), max(0.2, h_m * 0.75)])
+                    bx.apply_translation([float(x), 0.0, 0.0])
+                    parts.append(bx)
+            elif "ILS" in vid_u:
+                parts.append(trimesh.creation.cylinder(radius=max(0.06, t_m * 0.18), height=h_m, sections=10))
+                bar = trimesh.creation.box(extents=[w_m, max(0.08, t_m * 0.22), max(0.12, h_m * 0.04)])
+                bar.apply_translation([0.0, 0.0, 0.40 * h_m])
+                parts.append(bar)
+            else:
+                rot = trimesh.creation.cylinder(radius=max(0.35, w_m * 0.28), height=h_m * 0.92, sections=14)
+                rot.apply_translation([-0.42 * l_m, 0.0, -0.04 * h_m])
+                tun = trimesh.creation.box(extents=[l_m * 0.86, w_m, max(0.6, h_m * 0.44)])
+                tun.apply_translation([0.04 * l_m, 0.0, 0.20 * h_m])
+                bogie = trimesh.creation.cylinder(radius=max(0.18, w_m * 0.12), height=h_m * 0.58, sections=10)
+                bogie.apply_translation([0.34 * l_m, 0.0, -0.20 * h_m])
+                parts.extend([rot, tun, bogie])
+        elif profile == "escalator_truss":
+            for sy in (-0.46 * w_m, 0.46 * w_m):
+                parts.append(trimesh.creation.cylinder(radius=max(0.035, w_m * 0.035), segment=np.array([[-0.44 * l_m, sy, -0.40 * h_m], [0.44 * l_m, sy, 0.40 * h_m]]), sections=8))
+                parts.append(trimesh.creation.cylinder(radius=max(0.024, w_m * 0.024), segment=np.array([[-0.44 * l_m, sy, -0.18 * h_m], [0.44 * l_m, sy, 0.62 * h_m]]), sections=8))
+            for si in range(7):
+                fx = (si + 0.5) / 7.0 - 0.5
+                st = trimesh.creation.box(extents=[l_m * 0.09, w_m * 0.72, max(0.06, h_m * 0.04)])
+                st.apply_translation([fx * 0.72 * l_m, 0.0, fx * 0.72 * h_m])
+                parts.append(st)
+        elif profile == "eot_bridge_crane":
+            for sy in (-0.28 * t_m, 0.28 * t_m):
+                gd = trimesh.creation.box(extents=[w_m, max(0.18, t_m * 0.20), max(0.28, h_m * 0.54)])
+                gd.apply_translation([0.0, sy, 0.08 * h_m])
+                parts.append(gd)
+            for sx in (-0.47 * w_m, 0.47 * w_m):
+                et = trimesh.creation.box(extents=[max(0.26, w_m * 0.06), t_m, max(0.22, h_m * 0.44)])
+                et.apply_translation([sx, 0.0, 0.04 * h_m])
+                parts.append(et)
+            crab = trimesh.creation.box(extents=[max(0.45, w_m * 0.12), t_m * 0.46, max(0.22, h_m * 0.28)])
+            crab.apply_translation([0.0, 0.0, 0.38 * h_m])
+            hook = trimesh.creation.box(extents=[max(0.22, w_m * 0.05), max(0.16, t_m * 0.14), max(0.18, h_m * 0.22)])
+            hook.apply_translation([0.0, 0.0, -0.32 * h_m])
+            parts.extend([crab, hook])
+        elif profile == "hyd_radial_gate":
+            if "SLUICE" in vid_u:
+                leaf = trimesh.creation.box(extents=[w_m * 0.88, max(0.08, t_m * 0.48), h_m * 0.78])
+                leaf.apply_translation([0.0, 0.0, -0.08 * h_m])
+                parts.append(leaf)
+                for sx in (-0.47 * w_m, 0.47 * w_m):
+                    gpost = trimesh.creation.box(extents=[max(0.12, w_m * 0.06), t_m, h_m])
+                    gpost.apply_translation([sx, 0.0, 0.0])
+                    parts.append(gpost)
+            else:
+                for k in range(4):
+                    ang = (-1.5 + k) * 0.28
+                    seg = trimesh.creation.box(extents=[w_m * 0.24, max(0.08, t_m * 0.08), h_m * 0.88])
+                    seg.apply_translation([(-1.5 + k) * w_m * 0.24, 0.38 * t_m - 0.16 * t_m * abs(ang), 0.04 * h_m])
+                    parts.append(seg)
+                for sgn in (-1.0, 1.0):
+                    parts.append(trimesh.creation.cylinder(radius=max(0.06, w_m * 0.025), segment=np.array([[sgn * 0.36 * w_m, 0.28 * t_m, 0.25 * h_m], [sgn * 0.44 * w_m, -0.44 * t_m, -0.10 * h_m]]), sections=8))
+                    parts.append(trimesh.creation.cylinder(radius=max(0.06, w_m * 0.025), segment=np.array([[sgn * 0.36 * w_m, 0.28 * t_m, -0.25 * h_m], [sgn * 0.44 * w_m, -0.44 * t_m, -0.10 * h_m]]), sections=8))
+        elif profile == "mar_fender_bollard":
+            if "BOLLARD" in vid_u:
+                bp = trimesh.creation.box(extents=[w_m, t_m, max(0.03, h_m * 0.14)])
+                bp.apply_translation([0.0, 0.0, -0.43 * h_m])
+                col = trimesh.creation.cylinder(radius=max(0.045, min(w_m, t_m) * 0.22), height=h_m * 0.62, sections=12)
+                col.apply_translation([0.0, 0.0, -0.06 * h_m])
+                horn = trimesh.creation.cylinder(radius=max(0.04, min(w_m, t_m) * 0.18), height=max(0.12, w_m * 0.88), sections=12)
+                horn.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
+                horn.apply_translation([0.0, 0.0, 0.34 * h_m])
+                parts.extend([bp, col, horn])
+            else:
+                fc = trimesh.creation.cylinder(radius=max(0.05, min(w_m, h_m) * 0.28), height=t_m * 0.72, sections=12)
+                fc.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [1.0, 0.0, 0.0]))
+                fc.apply_translation([0.0, -0.14 * t_m, 0.0])
+                pan = trimesh.creation.box(extents=[w_m, max(0.04, t_m * 0.22), h_m])
+                pan.apply_translation([0.0, 0.39 * t_m, 0.0])
+                parts.extend([fc, pan])
+        elif profile == "site_security_fixture":
+            if "BOLLARD" in vid_u:
+                col = trimesh.creation.cylinder(radius=max(0.04, min(w_m, t_m) * 0.42), height=h_m, sections=12)
+                parts.append(col)
+            elif "BARRIER" in vid_u:
+                cab = trimesh.creation.box(extents=[max(0.24, min(0.48, l_m * 0.10)), t_m, h_m])
+                cab.apply_translation([-0.45 * l_m, 0.0, 0.0])
+                arm = trimesh.creation.box(extents=[max(0.4, l_m * 0.86), max(0.04, t_m * 0.22), max(0.045, h_m * 0.09)])
+                arm.apply_translation([0.06 * l_m, 0.0, 0.34 * h_m])
+                parts.extend([cab, arm])
+            elif "MANHOLE" in vid_u or "CATCH" in vid_u:
+                r_o = max(0.12, min(w_m, t_m) * 0.48)
+                ring = trimesh.creation.annulus(r_min=max(0.06, r_o * 0.78), r_max=r_o, height=h_m * 0.90, sections=14)
+                ring.apply_translation([0.0, 0.0, -0.05 * h_m])
+                lid = trimesh.creation.cylinder(radius=r_o * 0.88, height=max(0.025, h_m * 0.08), sections=14)
+                lid.apply_translation([0.0, 0.0, 0.46 * h_m])
+                parts.extend([ring, lid])
+            else:
+                parts.append(trimesh.creation.box(extents=[l_m * 0.85, max(0.02, t_m * 0.72), max(0.024, h_m * 0.75)]))
+        else:  # mep_inline_valve
+            if "VALVE" in vid_u:
+                body_r = max(0.035, min(w_m, h_m) * 0.30)
+                bd = trimesh.creation.cylinder(radius=body_r, height=l_m * 0.84, sections=12)
+                bd.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
+                stem = trimesh.creation.cylinder(radius=max(0.012, body_r * 0.24), height=max(0.04, h_m * 0.45), sections=8)
+                stem.apply_translation([0.0, 0.0, 0.22 * h_m])
+                whl = trimesh.creation.cylinder(radius=max(0.06, w_m * 0.42), height=max(0.016, h_m * 0.06), sections=14)
+                whl.apply_translation([0.0, 0.0, 0.45 * h_m])
+                parts.extend([bd, stem, whl])
+            else:
+                parts.append(trimesh.creation.box(extents=[w_m, t_m, h_m * 0.80]))
+                top_f = trimesh.creation.cylinder(radius=max(0.02, min(w_m, t_m) * 0.28), height=max(0.03, h_m * 0.35), sections=10)
+                top_f.apply_translation([0.0, 0.0, 0.35 * h_m])
+                parts.append(top_f)
+
     if not parts:
         if strict:
             raise UnsupportedCadProfileError(

@@ -1050,6 +1050,423 @@
           "grade": "M20 Concrete Encased HDPE"
         }
       ]
+    },
+    {
+      "catalog_id": "mep.hvac.vav_diffuser",
+      "name": "HVAC VAV Terminal Box & 4-Way Swirl / Linear Slot Air Diffuser",
+      "family": "mep_hvac",
+      "profile": "mep_inline_valve",
+      "service_discipline": "HVAC",
+      "default_system_id": "HVAC-SA",
+      "registry_ids": [
+        "COMP-C06-003"
+      ],
+      "standards": [
+        "ASHRAE 70",
+        "AHRI 880"
+      ],
+      "ifc_entity": "IFCAIRTERMINAL",
+      "ifc_predefined_type": "DIFFUSER",
+      "uniformat_code": "D3040",
+      "uniclass_code": "Pr_70_65_04",
+      "default_layer": "mep_hvac",
+      "default_category": "hvac_terminals",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "rectangular_duct",
+        "suspended_ceiling_grid"
+      ],
+      "material": {
+        "material_id": "al-powdercoat-diff",
+        "family": "steel",
+        "standard": "Extruded Al Powder-Coated White",
+        "density_kg_m3": 2700.0,
+        "finish": "powdercoat_white"
+      },
+      "appearance": {
+        "color": "#E2E8F0",
+        "roughness": 0.35,
+        "metalness": 0.25,
+        "finish": "matte_white_al"
+      },
+      "variants": [
+        {
+          "variant_id": "DIFFUSER-VAV-600X600",
+          "label": "600x600mm 4-Way Louver Ceiling Diffuser + VAV Actuator Box",
+          "width_mm": 600,
+          "height_mm": 280,
+          "thickness_mm": 600,
+          "length_mm": 600,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 0.35,
+          "flow_rate_unit": "m3/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "AHRI 880 / ASHRAE 70"
+        },
+        {
+          "variant_id": "DIFFUSER-LINEAR-1200",
+          "label": "1200mm 4-Slot Linear Architectural Plenums Diffuser",
+          "width_mm": 260,
+          "height_mm": 220,
+          "thickness_mm": 1200,
+          "length_mm": 1200,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 0.24,
+          "flow_rate_unit": "m3/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "Powdercoated Al"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep.plumb.gate_check_valve",
+      "name": "Flanged Resilient Gate Valve & Swing Check (NRV) Pipe Valve",
+      "family": "mep_plumbing",
+      "profile": "mep_inline_valve",
+      "service_discipline": "Plumbing",
+      "default_system_id": "PLUMB-CW",
+      "registry_ids": [
+        "COMP-C06-007",
+        "COMP-C06-008"
+      ],
+      "standards": [
+        "EN 1171",
+        "BS 5163 PN16",
+        "IS 14846"
+      ],
+      "ifc_entity": "IFCVALVE",
+      "ifc_predefined_type": "ISOLATING",
+      "uniformat_code": "D2020",
+      "uniclass_code": "Pr_65_54_96",
+      "default_layer": "mep_plumbing",
+      "default_category": "plumbing_valves",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "flanged_pipe_dn150",
+        "pump_header"
+      ],
+      "material": {
+        "material_id": "di-epoxy-valve",
+        "family": "steel",
+        "standard": "GGG50 Ductile Iron / EPDM Disc",
+        "density_kg_m3": 7100.0,
+        "finish": "fusion_epoxy_blue"
+      },
+      "appearance": {
+        "color": "#0284C7",
+        "roughness": 0.4,
+        "metalness": 0.55,
+        "finish": "epoxy_blue_valve"
+      },
+      "variants": [
+        {
+          "variant_id": "VALVE-GATE-DN150-PN16",
+          "label": "DN150 PN16 Resilient-Seated Handwheel Gate Valve",
+          "width_mm": 285,
+          "height_mm": 520,
+          "thickness_mm": 285,
+          "length_mm": 356,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 150.0,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "BS 5163 PN16"
+        },
+        {
+          "variant_id": "VALVE-NRV-DN200-PN16",
+          "label": "DN200 PN16 Bolted-Bonnet Swing Check Non-Return Valve",
+          "width_mm": 340,
+          "height_mm": 380,
+          "thickness_mm": 340,
+          "length_mm": 495,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 200.0,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "IS 5312 / BS 1868"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep.fire.sprinkler_hydrant",
+      "name": "UL/FM K80 Sprinkler Pendant Drop & External Pillar Fire Hydrant",
+      "family": "mep_fire",
+      "profile": "mep_inline_valve",
+      "service_discipline": "Fire",
+      "default_system_id": "FIRE-FPS",
+      "registry_ids": [
+        "COMP-C06-009"
+      ],
+      "standards": [
+        "NFPA 13",
+        "NFPA 24 / UL 246",
+        "IS 908"
+      ],
+      "ifc_entity": "IFCFIRESUPPRESSIONTERMINAL",
+      "ifc_predefined_type": "SPRINKLER",
+      "uniformat_code": "D4010",
+      "uniclass_code": "Pr_70_55_31",
+      "default_layer": "mep_fire",
+      "default_category": "fire_terminals",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "branch_tee",
+        "yard_ring_main"
+      ],
+      "material": {
+        "material_id": "red-enamel-fire",
+        "family": "steel",
+        "standard": "Brass/CI Epoxy Safety Red",
+        "density_kg_m3": 7800.0,
+        "finish": "safety_red_enamel"
+      },
+      "appearance": {
+        "color": "#DC2626",
+        "roughness": 0.35,
+        "metalness": 0.6,
+        "finish": "fire_red_enamel"
+      },
+      "variants": [
+        {
+          "variant_id": "SPRINKLER-PENDANT-K80",
+          "label": "K80 Standard-Response Pendent Sprinkler + Escutcheon",
+          "width_mm": 110,
+          "height_mm": 140,
+          "thickness_mm": 110,
+          "length_mm": 110,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 25.0,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 80.0,
+          "flow_rate_unit": "L/min",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "UL/FM 68C Glass Bulb"
+        },
+        {
+          "variant_id": "HYDRANT-PILLAR-DN100",
+          "label": "DN100 2-Way External Pillar Fire Hydrant + Storz Outlets",
+          "width_mm": 320,
+          "height_mm": 950,
+          "thickness_mm": 320,
+          "length_mm": 320,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 100.0,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 30.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "NFPA 24 / IS 908"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep.elec.busbar_riser",
+      "name": "1600A-2500A Sandwich Rising Main Busbar Trunking & Tap-Off Box",
+      "family": "mep_electrical",
+      "profile": "mep_inline_valve",
+      "service_discipline": "Electrical",
+      "default_system_id": "ELEC-LV",
+      "registry_ids": [
+        "COMP-C06-004",
+        "COMP-C06-005"
+      ],
+      "standards": [
+        "IEC 61439-6",
+        "UL 857"
+      ],
+      "ifc_entity": "IFCCABLECARRIERSEGMENT",
+      "ifc_predefined_type": "CONDUITSEGMENT",
+      "uniformat_code": "D5020",
+      "uniclass_code": "Pr_65_70_11",
+      "default_layer": "mep_electrical",
+      "default_category": "electrical_busway",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "lv_switchboard",
+        "riser_shaft_bracket"
+      ],
+      "material": {
+        "material_id": "cu-al-busway",
+        "family": "steel",
+        "standard": "Al/Cu Sandwich Busbars in IP55 Housing",
+        "density_kg_m3": 4800.0,
+        "finish": "epoxy_slate"
+      },
+      "appearance": {
+        "color": "#F59E0B",
+        "roughness": 0.34,
+        "metalness": 0.72,
+        "finish": "copper_clad_busway"
+      },
+      "variants": [
+        {
+          "variant_id": "BUSBAR-AL-1600A-3M",
+          "label": "1600A 4P Aluminum Rising Main Busbar + Tap-Off (3.0m)",
+          "width_mm": 220,
+          "height_mm": 3000,
+          "thickness_mm": 180,
+          "length_mm": 220,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 415,
+          "current_a": 1600,
+          "maintenance_clearance_m": null,
+          "grade": "IEC 61439-6 IP55"
+        },
+        {
+          "variant_id": "BUSBAR-CU-2500A-3M",
+          "label": "2500A 4P Electrolytic Copper Busway Riser Section (3.0m)",
+          "width_mm": 250,
+          "height_mm": 3000,
+          "thickness_mm": 210,
+          "length_mm": 250,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 415,
+          "current_a": 2500,
+          "maintenance_clearance_m": null,
+          "grade": "IEC 61439-6 Cu"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep.shm.sensor_station",
+      "name": "SHM MEMS Tri-Axial Tilt/Accelerometer & Ultrasonic Weather Station",
+      "family": "mep_smart_renewables",
+      "profile": "mep_inline_valve",
+      "service_discipline": "Smart",
+      "default_system_id": "SMART-SHM",
+      "registry_ids": [
+        "COMP-C10-001",
+        "COMP-C10-002"
+      ],
+      "standards": [
+        "IS 1893 SHM",
+        "FHWA Bridges SHM",
+        "WMO No. 8"
+      ],
+      "ifc_entity": "IFCSENSOR",
+      "ifc_predefined_type": "MOVEMENTSENSOR",
+      "uniformat_code": "D5090",
+      "uniclass_code": "Pr_75_51_52",
+      "default_layer": "smart_sensors",
+      "default_category": "smart_infrastructure",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "structural_pier_face",
+        "pylon_crown",
+        "modbus_rtu"
+      ],
+      "material": {
+        "material_id": "ss316-shm-sensor",
+        "family": "steel",
+        "standard": "SS316/Anodized Al IP68",
+        "density_kg_m3": 3500.0,
+        "finish": "anodized_teal"
+      },
+      "appearance": {
+        "color": "#0D9488",
+        "roughness": 0.3,
+        "metalness": 0.65,
+        "finish": "shm_sensor_teal"
+      },
+      "variants": [
+        {
+          "variant_id": "SHM-TILT-ACCEL-NODE",
+          "label": "MEMS Tri-Axial Accelerometer + Biaxial Tiltmeter + Antenna",
+          "width_mm": 220,
+          "height_mm": 340,
+          "thickness_mm": 160,
+          "length_mm": 220,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 24,
+          "current_a": 0.4,
+          "maintenance_clearance_m": null,
+          "grade": "IP68 +/-2g MEMS"
+        },
+        {
+          "variant_id": "SHM-WEATHER-MAST",
+          "label": "Ultrasonic 2D Anemometer, Rain/Temp Weather Mast (2.5m)",
+          "width_mm": 480,
+          "height_mm": 2500,
+          "thickness_mm": 480,
+          "length_mm": 480,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 24,
+          "current_a": 0.8,
+          "maintenance_clearance_m": null,
+          "grade": "WMO IP67 Mast"
+        }
+      ]
     }
   ]
 }

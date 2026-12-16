@@ -34,6 +34,12 @@ export function transportGeometrySignature(
       "transport_barrier",
       "transport_mast",
       "transport_cable_stay",
+      "bridge_pot_bearing",
+      "bridge_finger_joint",
+      "bridge_light_mast",
+      "rail_turnout_frog",
+      "tunnel_jet_fan",
+      "aviation_aerobridge",
     ].includes(p)
   ) {
     return null;
@@ -42,6 +48,7 @@ export function transportGeometrySignature(
     `tr:${p}`,
     detail,
     cid,
+    vid,
     p,
     g.width_mm ?? 0,
     g.height_mm ?? 0,
@@ -171,6 +178,111 @@ function buildTransportBufferGeometry(
       transformPart(new THREE.CylinderGeometry(0.035, 0.035, Math.hypot(wM * 0.7, hM * 0.28), 8), Math.PI * 0.5, 0.38, 0, wM * 0.35, 0, hM * 0.22),
     ];
     return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "bridge_pot_bearing") {
+    const radP = Math.max(0.035, Math.min(lM, wM) * 0.40);
+    const parts: THREE.BufferGeometry[] = [
+      transformPart(new THREE.BoxGeometry(lM, wM, Math.max(0.012, hM * 0.22)), 0, 0, 0, 0, 0, -0.39 * hM),
+      transformPart(new THREE.CylinderGeometry(radP, radP, Math.max(0.016, hM * 0.44), detailed ? 20 : 12), Math.PI * 0.5, 0, 0),
+      transformPart(new THREE.BoxGeometry(lM, wM, Math.max(0.012, hM * 0.22)), 0, 0, 0, 0, 0, 0.39 * hM),
+    ];
+    if (detailed) {
+      const studR = Math.max(0.006, Math.min(lM, wM) * 0.038);
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          parts.push(transformPart(new THREE.CylinderGeometry(studR, studR, Math.max(0.01, hM * 0.14), 8), Math.PI * 0.5, 0, 0, sx * 0.36 * lM, sy * 0.36 * wM, -0.57 * hM));
+        }
+      }
+    }
+    return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "bridge_finger_joint") {
+    const parts: THREE.BufferGeometry[] = [
+      transformPart(new THREE.BoxGeometry(Math.max(0.03, lM * 0.26), wM, hM), 0, 0, 0, -0.37 * lM, 0, 0),
+      transformPart(new THREE.BoxGeometry(Math.max(0.03, lM * 0.26), wM, hM), 0, 0, 0, 0.37 * lM, 0, 0),
+    ];
+    const nF = detailed ? 8 : 4;
+    const pitchY = wM / (nF + 1);
+    for (let i = 0; i < nF; i++) {
+      const fy = -0.5 * wM + (i + 1) * pitchY;
+      const side = i % 2 === 0 ? -1 : 1;
+      parts.push(transformPart(new THREE.BoxGeometry(Math.max(0.024, lM * 0.34), Math.max(0.016, pitchY * 0.44), Math.max(0.012, hM * 0.32)), 0, 0, 0, side * 0.06 * lM, fy, 0.32 * hM));
+    }
+    return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "bridge_light_mast") {
+    const poleR = Math.max(0.045, Math.min(tM, 0.42) * 0.5);
+    const parts: THREE.BufferGeometry[] = [
+      transformPart(new THREE.CylinderGeometry(poleR * 0.56, poleR, Math.max(0.5, hM - 0.04), 8), Math.PI * 0.5, 0, 0, 0, 0, 0.02),
+      transformPart(new THREE.BoxGeometry(Math.max(0.28, poleR * 3.2), Math.max(0.28, poleR * 3.2), 0.04), 0, 0, 0, 0, 0, -0.5 * hM + 0.02),
+    ];
+    const arms = vid.toUpperCase().includes("TWIN") ? [-1, 1] : [1];
+    const armLen = Math.max(0.6, wM * 0.45);
+    for (const sgn of arms) {
+      parts.push(transformPart(new THREE.BoxGeometry(armLen, Math.max(0.05, poleR * 0.45), Math.max(0.06, poleR * 0.5)), 0, 0, 0, sgn * armLen * 0.52, 0, 0.44 * hM));
+      parts.push(transformPart(new THREE.BoxGeometry(Math.max(0.26, armLen * 0.28), Math.max(0.14, poleR * 1.1), Math.max(0.07, poleR * 0.45)), 0, 0, 0, sgn * armLen * 0.96, 0, 0.42 * hM));
+    }
+    return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "rail_turnout_frog") {
+    const slpT = Math.max(0.04, hM * 0.36);
+    const railH = Math.max(0.04, hM * 0.48);
+    const parts: THREE.BufferGeometry[] = [];
+    const nS = Math.max(6, Math.min(14, Math.floor(lM / 0.8)));
+    for (let i = 0; i < nS; i++) {
+      const sx = -0.45 * lM + (i / Math.max(1, nS - 1)) * 0.90 * lM;
+      parts.push(transformPart(new THREE.BoxGeometry(0.24, wM * 0.92, slpT), 0, 0, 0, sx, 0, -0.5 * hM + slpT * 0.5));
+    }
+    for (const sy of [-0.28 * wM, 0.28 * wM]) {
+      parts.push(transformPart(new THREE.BoxGeometry(lM, Math.max(0.065, wM * 0.045), railH), 0, 0, 0, 0, sy, 0.5 * hM - railH * 0.5));
+    }
+    parts.push(transformPart(new THREE.BoxGeometry(lM * 0.84, Math.max(0.065, wM * 0.045), railH), 0, 0, Math.atan2(0.54 * wM, 0.80 * lM), 0.02 * lM, 0.01 * wM, 0.5 * hM - railH * 0.5));
+    parts.push(transformPart(new THREE.BoxGeometry(Math.max(0.22, lM * 0.16), Math.max(0.18, wM * 0.10), railH * 0.85), 0, 0, 0, 0.04 * lM, 0, 0.5 * hM - railH * 0.45));
+    return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "tunnel_jet_fan") {
+    const rO = Math.max(0.12, ((g.diameter_mm ?? 1120) / 2000));
+    const wt = Math.max(0.016, rO * 0.08);
+    const rI = Math.max(0.05, rO - wt);
+    const shp = new THREE.Shape();
+    shp.absarc(0, 0, rO, 0, Math.PI * 2, false);
+    const bore = new THREE.Path();
+    bore.absarc(0, 0, rI, 0, Math.PI * 2, true);
+    shp.holes.push(bore);
+    const shroud = transformPart(new THREE.ExtrudeGeometry(shp, { depth: lM * 0.92, bevelEnabled: false, curveSegments: detailed ? 20 : 10 }), 0, Math.PI * 0.5, 0, -0.46 * lM, 0, 0);
+    const hub = transformPart(new THREE.CylinderGeometry(Math.max(0.035, rI * 0.34), Math.max(0.035, rI * 0.34), lM * 0.36, 10), 0, 0, Math.PI * 0.5);
+    const yoke = transformPart(new THREE.BoxGeometry(lM * 0.26, rO * 1.1, Math.max(0.035, hM * 0.12)), 0, 0, 0, 0, 0, rO + Math.max(0.02, hM * 0.07));
+    return mergeWithCreaseNormals([shroud, hub, yoke], 36);
+  }
+
+  if (p === "aviation_aerobridge") {
+    const vUpper = vid.toUpperCase();
+    if (vUpper.includes("PAPI")) {
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 4; i++) {
+        const x = -0.36 * lM + (i / 3) * 0.72 * lM;
+        parts.push(transformPart(new THREE.BoxGeometry(Math.max(0.3, lM / 6), Math.max(0.25, tM), Math.max(0.2, hM * 0.75)), 0, 0, 0, x, 0, 0));
+      }
+      return mergeWithCreaseNormals(parts, 36);
+    }
+    if (vUpper.includes("ILS")) {
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.CylinderGeometry(Math.max(0.06, tM * 0.18), Math.max(0.06, tM * 0.18), hM, 10), Math.PI * 0.5, 0, 0),
+        transformPart(new THREE.BoxGeometry(wM, Math.max(0.08, tM * 0.22), Math.max(0.12, hM * 0.04)), 0, 0, 0, 0, 0, 0.40 * hM),
+        transformPart(new THREE.BoxGeometry(wM * 0.75, Math.max(0.08, tM * 0.20), Math.max(0.12, hM * 0.04)), 0, 0, 0, 0, 0, 0.10 * hM),
+      ], 36);
+    }
+    return mergeWithCreaseNormals([
+      transformPart(new THREE.CylinderGeometry(Math.max(0.35, wM * 0.28), Math.max(0.35, wM * 0.28), hM * 0.92, 14), Math.PI * 0.5, 0, 0, -0.42 * lM, 0, -0.04 * hM),
+      transformPart(new THREE.BoxGeometry(lM * 0.86, wM, Math.max(0.6, hM * 0.44)), 0, 0, 0, 0.04 * lM, 0, 0.20 * hM),
+      transformPart(new THREE.CylinderGeometry(Math.max(0.18, wM * 0.12), Math.max(0.18, wM * 0.12), hM * 0.58, 10), Math.PI * 0.5, 0, 0, 0.34 * lM, 0, -0.20 * hM),
+      transformPart(new THREE.BoxGeometry(Math.max(0.5, wM * 0.45), wM * 0.88, Math.max(0.22, hM * 0.10)), 0, 0, 0, 0.34 * lM, 0, -0.45 * hM),
+    ], 36);
   }
 
   // transport_cable_stay pylon + fanned stay harp

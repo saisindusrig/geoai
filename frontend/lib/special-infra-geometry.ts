@@ -38,6 +38,9 @@ export function specialInfraGeometrySignature(
       "eng_lattice_pylon",
       "eng_solar_array",
       "structural_footing",
+      "eot_bridge_crane",
+      "hyd_radial_gate",
+      "mar_fender_bollard",
     ].includes(p)
   ) {
     return null;
@@ -46,6 +49,7 @@ export function specialInfraGeometrySignature(
     `si:${p}`,
     detail,
     cid,
+    vid,
     p,
     g.width_mm ?? 0,
     g.height_mm ?? 0,
@@ -214,6 +218,61 @@ function buildSpecialInfraBufferGeometry(
       transformPart(new THREE.BoxGeometry(wM, lM, 0.055), 0, 0.35, 0, 0, 0, hM * 0.25),
     ];
     return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "eot_bridge_crane") {
+    return mergeWithCreaseNormals([
+      transformPart(new THREE.BoxGeometry(wM, Math.max(0.18, tM * 0.20), Math.max(0.28, hM * 0.54)), 0, 0, 0, 0, -0.28 * tM, 0.08 * hM),
+      transformPart(new THREE.BoxGeometry(wM, Math.max(0.18, tM * 0.20), Math.max(0.28, hM * 0.54)), 0, 0, 0, 0, 0.28 * tM, 0.08 * hM),
+      transformPart(new THREE.BoxGeometry(Math.max(0.26, wM * 0.06), tM, Math.max(0.22, hM * 0.44)), 0, 0, 0, -0.47 * wM, 0, 0.04 * hM),
+      transformPart(new THREE.BoxGeometry(Math.max(0.26, wM * 0.06), tM, Math.max(0.22, hM * 0.44)), 0, 0, 0, 0.47 * wM, 0, 0.04 * hM),
+      transformPart(new THREE.BoxGeometry(Math.max(0.45, wM * 0.12), tM * 0.46, Math.max(0.22, hM * 0.28)), 0, 0, 0, 0, 0, 0.38 * hM),
+      transformPart(new THREE.BoxGeometry(Math.max(0.22, wM * 0.05), Math.max(0.16, tM * 0.14), Math.max(0.18, hM * 0.22)), 0, 0, 0, 0, 0, -0.32 * hM),
+    ], 36);
+  }
+
+  if (p === "hyd_radial_gate") {
+    if (vid.toUpperCase().includes("SLUICE")) {
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.BoxGeometry(wM * 0.88, Math.max(0.08, tM * 0.48), hM * 0.78), 0, 0, 0, 0, 0, -0.08 * hM),
+        transformPart(new THREE.BoxGeometry(Math.max(0.12, wM * 0.06), tM, hM), 0, 0, 0, -0.47 * wM, 0, 0),
+        transformPart(new THREE.BoxGeometry(Math.max(0.12, wM * 0.06), tM, hM), 0, 0, 0, 0.47 * wM, 0, 0),
+        transformPart(new THREE.BoxGeometry(wM, tM, Math.max(0.16, hM * 0.08)), 0, 0, 0, 0, 0, 0.46 * hM),
+      ], 36);
+    }
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 4; k++) {
+      const ang = (-1.5 + k) * 0.28;
+      parts.push(transformPart(new THREE.BoxGeometry(wM * 0.24, Math.max(0.08, tM * 0.08), hM * 0.88), 0, 0, 0, (-1.5 + k) * wM * 0.24, 0.38 * tM - 0.16 * tM * Math.abs(ang), 0.04 * hM));
+    }
+    for (const sgn of [-1, 1]) {
+      for (const zOff of [-0.25 * hM, 0.25 * hM]) {
+        const p0 = new THREE.Vector3(sgn * 0.36 * wM, 0.28 * tM, zOff);
+        const p1 = new THREE.Vector3(sgn * 0.44 * wM, -0.44 * tM, -0.10 * hM);
+        const dir = p1.clone().sub(p0);
+        const arm = new THREE.CylinderGeometry(Math.max(0.06, wM * 0.025), Math.max(0.06, wM * 0.025), dir.length(), 8);
+        arm.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
+        const mid = p0.add(p1).multiplyScalar(0.5);
+        arm.translate(mid.x, mid.y, mid.z);
+        parts.push(arm);
+      }
+    }
+    return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "mar_fender_bollard") {
+    if (vid.toUpperCase().includes("BOLLARD")) {
+      const baseH = Math.max(0.03, hM * 0.14);
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.BoxGeometry(wM, tM, baseH), 0, 0, 0, 0, 0, -0.5 * hM + baseH * 0.5),
+        transformPart(new THREE.CylinderGeometry(Math.max(0.045, Math.min(wM, tM) * 0.22), Math.max(0.045, Math.min(wM, tM) * 0.26), Math.max(0.08, hM * 0.62), 12), Math.PI * 0.5, 0, 0, 0, 0, -0.06 * hM),
+        transformPart(new THREE.CylinderGeometry(Math.max(0.04, Math.min(wM, tM) * 0.18), Math.max(0.04, Math.min(wM, tM) * 0.18), Math.max(0.12, wM * 0.88), 12), 0, 0, Math.PI * 0.5, 0, 0, 0.34 * hM),
+      ], 36);
+    }
+    return mergeWithCreaseNormals([
+      transformPart(new THREE.CylinderGeometry(Math.max(0.04, Math.min(wM, hM) * 0.20), Math.max(0.06, Math.min(wM, hM) * 0.34), Math.max(0.08, tM * 0.72), 14), 0, 0, 0, 0, -0.14 * tM, 0),
+      transformPart(new THREE.BoxGeometry(wM, Math.max(0.04, tM * 0.22), hM), 0, 0, 0, 0, 0.39 * tM, 0),
+    ], 36);
   }
 
   // structural_footing (quay wall / jetty deck + relief platform)

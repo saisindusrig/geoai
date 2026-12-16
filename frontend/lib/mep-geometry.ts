@@ -26,7 +26,7 @@ export function mepGeometrySignature(
   const cid = u.identity?.catalog_id ?? "";
   const vid = u.identity?.variant ?? "";
   const p = resolveEffectiveProfile(g.profile, cid, vid);
-  if (!["mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray", "mep_equipment", "mep_terminal"].includes(p)) {
+  if (!["mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray", "mep_equipment", "mep_terminal", "mep_inline_valve"].includes(p)) {
     return null;
   }
   const clKey = (g.centerline_m ?? [])
@@ -36,6 +36,7 @@ export function mepGeometrySignature(
     "mep",
     detail,
     cid,
+    vid,
     p,
     g.width_mm ?? 0,
     g.height_mm ?? 0,
@@ -155,6 +156,28 @@ function buildMepBufferGeometry(
       parts.push(transformPart(new THREE.CylinderGeometry(wM * 0.25, wM * 0.28, 0.1, 16), Math.PI * 0.5, 0, 0, 0, 0, hM * 0.5 + 0.05));
     }
     return mergeWithCreaseNormals(parts, 36);
+  }
+
+  if (p === "mep_inline_valve") {
+    const vU = vid.toUpperCase();
+    const tM = Math.max(0.04, (g.thickness_mm ?? wM * 1000) / 1000);
+    if (vU.includes("VALVE")) {
+      const bodyR = Math.max(0.035, Math.min(wM, hM) * 0.30);
+      const flR = bodyR * 1.45;
+      const flT = Math.max(0.018, lM * 0.08);
+      const whR = Math.max(0.06, wM * 0.42);
+      return mergeWithCreaseNormals([
+        transformPart(new THREE.CylinderGeometry(bodyR, bodyR, lM * 0.84, 12), 0, 0, Math.PI * 0.5),
+        transformPart(new THREE.CylinderGeometry(flR, flR, flT, 12), 0, 0, Math.PI * 0.5, -0.5 * lM + flT * 0.5, 0, 0),
+        transformPart(new THREE.CylinderGeometry(flR, flR, flT, 12), 0, 0, Math.PI * 0.5, 0.5 * lM - flT * 0.5, 0, 0),
+        transformPart(new THREE.CylinderGeometry(Math.max(0.012, bodyR * 0.24), Math.max(0.012, bodyR * 0.24), Math.max(0.04, hM * 0.45), 8), Math.PI * 0.5, 0, 0, 0, 0, 0.22 * hM),
+        transformPart(new THREE.CylinderGeometry(whR, whR, Math.max(0.016, hM * 0.06), 14), Math.PI * 0.5, 0, 0, 0, 0, 0.45 * hM),
+      ], 36);
+    }
+    return mergeWithCreaseNormals([
+      new THREE.BoxGeometry(wM, tM, hM * 0.80),
+      transformPart(new THREE.CylinderGeometry(Math.max(0.02, Math.min(wM, tM) * 0.28), Math.max(0.02, Math.min(wM, tM) * 0.28), Math.max(0.03, hM * 0.35), 10), Math.PI * 0.5, 0, 0, 0, 0, 0.35 * hM),
+    ], 36);
   }
 
   // mep_terminal (BMS controller, SHM accelerometer, sprinkler head rosette)

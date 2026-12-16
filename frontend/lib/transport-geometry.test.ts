@@ -35,4 +35,35 @@ describe("Plan 07 Shared Transport Three.js Geometry", () => {
     expect(gRail).not.toBeNull();
     expect(gRail!.getAttribute("position").count).toBeGreaterThan(24);
   });
+
+  it("builds shared geometries for LOD 350 bridge bearings, finger joints, masts, turnouts, jet fans, and aerobridges", () => {
+    const cases: Array<[string, string, string, number, number, number, number]> = [
+      ["tr.bridge.pot_bearing", "POT-FIXED-3000KN", "bridge_pot_bearing", 760, 210, 760, 760],
+      ["tr.bridge.modular_finger_joint", "FINGER-160MM-12M", "bridge_finger_joint", 12000, 220, 920, 920],
+      ["tr.bridge.twin_arm_light_mast", "MAST-TWIN-12M", "bridge_light_mast", 3400, 12000, 360, 3400],
+      ["tr.rail.turnout_frog", "TURNOUT-1IN12-60E1", "rail_turnout_frog", 3600, 220, 3600, 12000],
+      ["tr.tunnel.jet_fan_assembly", "JETFAN-DN1120-37KW", "tunnel_jet_fan", 1320, 1320, 1320, 3800],
+      ["tr.aviation.aerobridge", "PBB-TELESCOPIC-28M", "aviation_aerobridge", 2600, 5200, 2600, 18000],
+    ];
+    for (const [catalogId, variant, profile, width_mm, height_mm, thickness_mm, length_mm] of cases) {
+      const comp = {
+        id: `test-${catalogId}`,
+        name: catalogId,
+        category: "transport",
+        material_family: "steel",
+        geometry: { kind: "box" as const, size: [length_mm / 1000, width_mm / 1000, height_mm / 1000] as [number, number, number] },
+        transform: { position: [0, 0, 0] as [number, number, number], rotation_deg: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
+        material: { name: "Steel", family: "steel", color: "#64748B", roughness: 0.35, metalness: 0.8 },
+        universal: {
+          identity: { component_id: catalogId, catalog_id: catalogId, family: "transport", variant, revision: 1 },
+          geometry: { profile, width_mm, height_mm, thickness_mm, length_mm },
+        },
+      } as unknown as Parameters<typeof getSharedTransportGeometry>[0];
+      const sig = transportGeometrySignature(comp, "detailed");
+      expect(sig).toContain(`tr:${profile}`);
+      const geom = getSharedTransportGeometry(comp, "detailed");
+      expect(geom).not.toBeNull();
+      expect(geom!.getAttribute("position").count).toBeGreaterThan(24);
+    }
+  });
 });

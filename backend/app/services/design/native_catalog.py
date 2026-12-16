@@ -792,6 +792,188 @@ class CatalogSolid:
                 [cylinder(w * 0.18, h, (x, 0, 0)) for x in (-w / 4, w / 4)]
                 + [box(w, length / 3, 0.32 * h, (0, -length / 3, -0.34 * h))]
             )
+        if p == "bridge_pot_bearing":
+            rad_p = max(35.0, min(length, w) * 0.40)
+            parts = [
+                box(length, w, max(12.0, h * 0.22), (0, 0, -0.39 * h)),
+                cylinder(rad_p, max(16.0, h * 0.44), (0, 0, 0)),
+                box(length, w, max(12.0, h * 0.22), (0, 0, 0.39 * h)),
+            ]
+            stud_r = max(6.0, min(length, w) * 0.038)
+            for sx in (-1.0, 1.0):
+                for sy in (-1.0, 1.0):
+                    parts.append(cylinder(stud_r, max(10.0, h * 0.14), (sx * 0.36 * length, sy * 0.36 * w, -0.57 * h)))
+            return compound(parts)
+        if p == "bridge_finger_joint":
+            parts = [
+                box(max(30.0, length * 0.26), w, h, (-0.37 * length, 0, 0)),
+                box(max(30.0, length * 0.26), w, h, (0.37 * length, 0, 0)),
+            ]
+            n_f = 8
+            pitch_y = w / (n_f + 1)
+            for fi in range(n_f):
+                fy = -0.5 * w + (fi + 1) * pitch_y
+                side = -1.0 if fi % 2 == 0 else 1.0
+                parts.append(box(max(24.0, length * 0.34), max(16.0, pitch_y * 0.44), max(12.0, h * 0.32), (side * 0.06 * length, fy, 0.32 * h)))
+            return compound(parts)
+        if p == "bridge_light_mast":
+            pole_d = max(90.0, min(t, 420.0))
+            flange_w = max(280.0, min(650.0, pole_d * 1.8))
+            parts = [
+                cone(pole_d * 0.5, pole_d * 0.28, max(200.0, h - 40.0), (0, 0, 20.0)),
+                box(flange_w, flange_w, 40.0, (0, 0, -0.5 * h + 20.0)),
+            ]
+            arms = (-1.0, 1.0) if "TWIN" in v else (1.0,)
+            arm_len = max(600.0, w * 0.45)
+            for sgn in arms:
+                parts.append(box(arm_len, max(50.0, pole_d * 0.24), max(60.0, pole_d * 0.26), (sgn * arm_len * 0.52, 0, 0.44 * h)))
+                parts.append(box(max(260.0, arm_len * 0.28), max(140.0, pole_d * 0.55), max(70.0, pole_d * 0.24), (sgn * (arm_len * 0.96), 0, 0.42 * h)))
+            return compound(parts)
+        if p == "rail_turnout_frog":
+            slp_t = max(40.0, h * 0.36)
+            rail_h = max(40.0, h * 0.48)
+            parts = []
+            n_s = max(6, min(14, int(length / 800.0)))
+            for si in range(n_s):
+                sx = -0.45 * length + (si / max(1, n_s - 1)) * 0.90 * length
+                parts.append(box(max(120.0, length / (n_s * 2.5)), w * 0.92, slp_t, (sx, 0, -0.5 * h + slp_t * 0.5)))
+            for sy in (-0.28 * w, 0.28 * w):
+                parts.append(box(length, max(65.0, w * 0.045), rail_h, (0, sy, 0.5 * h - rail_h * 0.5)))
+            parts.append(rod((-0.38 * length, -0.26 * w, 0.5 * h - rail_h * 0.5), (0.42 * length, 0.28 * w, 0.5 * h - rail_h * 0.5), max(35.0, w * 0.025)))
+            parts.append(box(max(220.0, length * 0.16), max(180.0, w * 0.10), rail_h * 0.85, (0.04 * length, 0.0, 0.5 * h - rail_h * 0.45)))
+            return compound(parts)
+        if p == "tunnel_jet_fan":
+            r_o = max(120.0, d * 0.5)
+            wt = max(16.0, r_o * 0.08)
+            r_i = max(60.0, r_o - wt)
+            shroud = along_x(cut(cylinder(r_o, length * 0.92), cylinder(r_i, length * 0.92 + 4.0)))
+            hub = along_x(cylinder(max(35.0, r_i * 0.34), length * 0.36))
+            yoke_top = box(length * 0.26, r_o * 1.1, max(35.0, h * 0.12), (0, 0, r_o + max(20.0, h * 0.07)))
+            return compound([shroud, hub, yoke_top])
+        if p == "aviation_aerobridge":
+            if "PAPI" in v:
+                return compound([box(max(300.0, length / 6.0), max(250.0, t), max(200.0, h * 0.75), (x, 0, 0)) for x in pattern(4, length * 0.24)])
+            if "ILS" in v:
+                return compound([
+                    cylinder(max(60.0, t * 0.18), h, (0, 0, 0)),
+                    box(w, max(80.0, t * 0.22), max(120.0, h * 0.04), (0, 0, 0.40 * h)),
+                    box(w * 0.75, max(80.0, t * 0.20), max(120.0, h * 0.04), (0, 0, 0.10 * h)),
+                ])
+            return compound([
+                cylinder(max(350.0, w * 0.28), h * 0.92, (-0.42 * length, 0, -0.04 * h)),
+                box(length * 0.86, w, max(600.0, h * 0.44), (0.04 * length, 0, 0.20 * h)),
+                cylinder(max(180.0, w * 0.12), h * 0.58, (0.34 * length, 0, -0.20 * h)),
+                box(max(500.0, w * 0.45), w * 0.88, max(220.0, h * 0.10), (0.34 * length, 0, -0.45 * h)),
+            ])
+        if p == "escalator_truss":
+            parts = [
+                box(length * 0.18, w, max(160.0, h * 0.14), (-0.41 * length, 0, -0.42 * h)),
+                box(length * 0.18, w, max(160.0, h * 0.14), (0.41 * length, 0, 0.42 * h)),
+            ]
+            for sy in (-0.46 * w, 0.46 * w):
+                parts.append(rod((-0.44 * length, sy, -0.40 * h), (0.44 * length, sy, 0.40 * h), max(35.0, w * 0.035)))
+                parts.append(rod((-0.44 * length, sy, -0.40 * h + 0.22 * h), (0.44 * length, sy, 0.40 * h + 0.22 * h), max(25.0, w * 0.024)))
+            n_st = 7
+            for si in range(n_st):
+                fx = (si + 0.5) / n_st - 0.5
+                parts.append(box(length * 0.09, w * 0.72, max(60.0, h * 0.04), (fx * 0.72 * length, 0, fx * 0.72 * h)))
+            return compound(parts)
+        if p == "eot_bridge_crane":
+            parts = [
+                box(w, max(180.0, t * 0.20), max(280.0, h * 0.54), (0, -0.28 * t, 0.08 * h)),
+                box(w, max(180.0, t * 0.20), max(280.0, h * 0.54), (0, 0.28 * t, 0.08 * h)),
+                box(max(260.0, w * 0.06), t, max(220.0, h * 0.44), (-0.47 * w, 0, 0.04 * h)),
+                box(max(260.0, w * 0.06), t, max(220.0, h * 0.44), (0.47 * w, 0, 0.04 * h)),
+                box(max(450.0, w * 0.12), t * 0.46, max(220.0, h * 0.28), (0, 0, 0.38 * h)),
+                box(max(220.0, w * 0.05), max(160.0, t * 0.14), max(180.0, h * 0.22), (0, 0, -0.32 * h)),
+            ]
+            return compound(parts)
+        if p == "hyd_radial_gate":
+            if "SLUICE" in v:
+                return compound([
+                    box(w * 0.88, max(80.0, t * 0.48), h * 0.78, (0, 0, -0.08 * h)),
+                    box(max(120.0, w * 0.06), t, h, (-0.47 * w, 0, 0)),
+                    box(max(120.0, w * 0.06), t, h, (0.47 * w, 0, 0)),
+                    box(w, t, max(160.0, h * 0.08), (0, 0, 0.46 * h)),
+                ])
+            parts = []
+            for k in range(4):
+                theta = (-1.5 + k) * 0.28
+                parts.append(box(w * 0.24, max(80.0, t * 0.08), h * 0.88, ((-1.5 + k) * w * 0.24, 0.38 * t - 0.16 * t * abs(theta), 0.04 * h)))
+            for sgn in (-1.0, 1.0):
+                parts.append(rod((sgn * 0.36 * w, 0.28 * t, 0.25 * h), (sgn * 0.44 * w, -0.44 * t, -0.10 * h), max(60.0, w * 0.025)))
+                parts.append(rod((sgn * 0.36 * w, 0.28 * t, -0.25 * h), (sgn * 0.44 * w, -0.44 * t, -0.10 * h), max(60.0, w * 0.025)))
+            return compound(parts)
+        if p == "mar_fender_bollard":
+            if "BOLLARD" in v:
+                base_h = max(30.0, h * 0.14)
+                return compound([
+                    box(w, t, base_h, (0, 0, -0.5 * h + base_h * 0.5)),
+                    cylinder(max(45.0, min(w, t) * 0.22), max(80.0, h * 0.62), (0, 0, -0.06 * h)),
+                    along_x(cylinder(max(40.0, min(w, t) * 0.18), max(120.0, w * 0.88), (0, 0, 0.34 * h))),
+                ])
+            return compound([
+                cone(max(60.0, min(w, h) * 0.34), max(40.0, min(w, h) * 0.20), max(80.0, t * 0.72), (0, -0.14 * t, 0), Y),
+                box(w, max(40.0, t * 0.22), h, (0, 0.39 * t, 0)),
+            ])
+        if p == "site_security_fixture":
+            if "BOLLARD" in v:
+                base_t = max(24.0, h * 0.04)
+                return compound([
+                    box(max(120.0, w * 1.15), max(120.0, t * 1.15), base_t, (0, 0, -0.5 * h + base_t * 0.5)),
+                    cylinder(max(40.0, min(w, t) * 0.42), max(100.0, h - base_t), (0, 0, base_t * 0.5)),
+                ])
+            if "BARRIER" in v:
+                cab_w = max(240.0, min(480.0, length * 0.10))
+                arm_l = max(400.0, length - cab_w * 1.2)
+                return compound([
+                    box(cab_w, t, h, (-0.5 * length + cab_w * 0.5, 0, 0)),
+                    box(arm_l, max(40.0, t * 0.22), max(45.0, h * 0.09), (0.06 * length, 0, 0.34 * h)),
+                ])
+            if "MANHOLE" in v or "CATCH" in v:
+                r_o = max(120.0, min(w, t) * 0.48)
+                wt = max(45.0, r_o * 0.16)
+                ch = cut(cylinder(r_o, h * 0.90, (0, 0, -0.05 * h)), cylinder(r_o - wt, h * 0.90 - wt, (0, 0, -0.05 * h + wt * 0.5)))
+                lid = cylinder(r_o * 0.88, max(25.0, h * 0.08), (0, 0, 0.46 * h))
+                return compound([ch, lid])
+            return compound([
+                box(length * 0.85, max(20.0, t * 0.72), max(24.0, h * 0.75), (0, 0, 0)),
+                box(max(30.0, length * 0.18), max(16.0, t * 0.45), max(20.0, h * 0.35), (0.36 * length, 0.35 * t, 0.32 * h)),
+            ])
+        if p == "mep_inline_valve":
+            if "VALVE" in v:
+                body_r = max(35.0, min(w, h) * 0.30)
+                fl_r = body_r * 1.45
+                fl_t = max(18.0, length * 0.08)
+                wheel_r = max(60.0, w * 0.42)
+                return compound([
+                    along_x(cylinder(body_r, length * 0.84)),
+                    along_x(cylinder(fl_r, fl_t), (-0.5 * length + fl_t * 0.5, 0, 0)),
+                    along_x(cylinder(fl_r, fl_t), (0.5 * length - fl_t * 0.5, 0, 0)),
+                    cylinder(max(12.0, body_r * 0.24), max(40.0, h * 0.45), (0, 0, 0.22 * h)),
+                    cylinder(wheel_r, max(16.0, h * 0.06), (0, 0, 0.45 * h)),
+                ])
+            if "DIFFUSER" in v:
+                return compound([
+                    box(w, t, max(25.0, h * 0.25), (0, 0, -0.35 * h)),
+                    box(w * 0.62, t * 0.62, max(40.0, h * 0.68), (0, 0, 0.14 * h)),
+                ])
+            if "SPRINKLER" in v or "HYDRANT" in v:
+                r_b = max(14.0, min(w, t) * 0.34)
+                return compound([
+                    cylinder(r_b * 1.35, max(12.0, h * 0.10), (0, 0, -0.45 * h)),
+                    cylinder(r_b * 0.72, max(25.0, h * 0.78), (0, 0, -0.02 * h)),
+                    box(w * 0.92, max(16.0, t * 0.38), max(16.0, h * 0.16), (0, 0, 0.25 * h)),
+                ])
+            if "BUSBAR" in v:
+                return compound([
+                    box(w, t, h, (0, 0, 0)),
+                    box(max(45.0, w * 0.45), max(45.0, t * 0.85), max(80.0, h * 0.16), (0.65 * w, 0, 0.18 * h)),
+                ])
+            return compound([
+                box(max(60.0, w * 0.55), max(50.0, t * 0.55), max(60.0, h * 0.45), (0, 0, -0.15 * h)),
+                cylinder(max(12.0, min(w, t) * 0.12), max(50.0, h * 0.55), (0, 0, 0.20 * h)),
+            ])
         raise ValueError(f"Unsupported native profile {p}")
 
     def build(self):
