@@ -18,6 +18,12 @@ from typing import Any
 
 import numpy as np
 
+from app.core.engineering_constants import (
+    GAMMA_WATER_KN_M3,
+    RCC_DENSITY_KG_M3,
+    STEEL_DENSITY_KG_M3,
+    TIMBER_GRADES_MPA,
+)
 from app.domain.universal_blueprint import (
     BlueprintMember,
     UniversalStructureBlueprint,
@@ -299,7 +305,7 @@ def _extract_blueprint_analytical_model(
         mat = u.get("material") or {}
         eng = u.get("engineering") or {}
         fam = str(mat.get("family") or "steel")
-        density = float(mat.get("density_kg_m3") or (2500.0 if fam == "concrete" else (500.0 if fam == "timber" else 7850.0)))
+        density = float(mat.get("density_kg_m3") or (RCC_DENSITY_KG_M3 if fam == "concrete" else (TIMBER_GRADES_MPA["GL32h"]["density_kg_m3"] if fam == "timber" else STEEL_DENSITY_KG_M3)))
         fy = float(eng.get("yield_strength_mpa") or (30.0 if fam == "concrete" else (28.0 if fam == "timber" else 350.0)))
         E_kpa, G_kpa = _material_moduli(fam, fy)
 
@@ -318,7 +324,7 @@ def _extract_blueprint_analytical_model(
         )
         w_m = float(geom_dict.get("width_mm") or geom_dict.get("flange_width_mm") or geom_dict.get("outer_diameter_mm") or 200.0) / 1000.0
 
-        w_sw = (props["A_m2"] * density * 9.81 / 1000.0) if include_member_self_weight else 0.0
+        w_sw = (props["A_m2"] * density * GAMMA_WATER_KN_M3 / 1000.0) if include_member_self_weight else 0.0
         w_dl_sup = float(geom_dict.get("load_udl_kn_m") or 0.0)
         w_ll = float(meta.get("live_udl_kn_m") or 0.0)
 

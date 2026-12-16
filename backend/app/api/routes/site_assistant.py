@@ -429,7 +429,7 @@ def provider_context(value, maximum=40000):
 def turn_tools(payload):
     """Keep simple read turns small and exclude write proposals from their allowlist while keeping site-planning tools available."""
     tools = site_tools.definitions()
-    if payload.attached_image:
+    if getattr(payload, "attached_image", None):
         return tools
     if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
         return tools
@@ -441,6 +441,8 @@ def turn_tools(payload):
              "select_components","focus_components","switch_workspace_view","open_project",
              "analyze_site_context","explore_architecture_options","plan_earthworks_grading","generate_site_tradeoffs",
              "search_universal_library","audit_reinforcement"}
+    if re.search(r"(?i)\b(site|architect|grading|earthwork|mistake|orientation|solar|brief|layout|massing)\b", payload.message):
+        names.add("prepare_design_brief")
     return [tool for tool in tools if tool["function"]["name"] in names]
 
 

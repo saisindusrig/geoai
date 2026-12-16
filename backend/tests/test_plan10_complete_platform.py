@@ -1,4 +1,4 @@
-"""Tests for Plan 10 — Complete 479-Structure Catalog, Assistant Orchestrator, Engineering Review & Deliverables."""
+"""Tests for Plan 10 — Complete 476-Structure Catalog, Assistant Orchestrator, Engineering Review & Deliverables."""
 
 from __future__ import annotations
 
@@ -25,15 +25,15 @@ def test_complete_coverage_zero_missing_components_across_all_775_entries():
     missing = [e["registry_id"] for e in entries if e.get("implementation_status") == "missing_component"]
     assert missing == [], f"Zero missing_component gaps expected, found: {missing[:10]}"
 
-    # Every one of the 84 component groups across 12 collections has an active implementation
+    # Every one of the 87 component groups across 12 collections has an active implementation
     comp_entries = [e for e in entries if e.get("source_document") == "component_list"]
-    assert len(comp_entries) == 84
+    assert len(comp_entries) == 87
     assert all(e["implementation_status"] == "implemented_generator" for e in comp_entries)
 
 
 def test_every_one_of_17_categories_generates_characteristic_3d_structure():
     mcat = build_master_structure_catalog()
-    assert mcat["total_entries"] == 479
+    assert mcat["total_entries"] == 476
     assert len(mcat["categories"]) == 17
 
     seen_cats: set[int] = set()

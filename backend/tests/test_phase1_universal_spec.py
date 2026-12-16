@@ -237,12 +237,13 @@ def test_site_store_allows_four_provider_rounds_for_think_first(monkeypatch, tmp
     quote = {"reserved_usd": 0.01, "tokens": 500, "state": "RESERVED"}
     task = {"id": "t1", "status": "RUNNING", "request": {"q": 1}, "requests": [dict(quote)], "reserved_usd": 0.01}
     assert site_store.reserve(1, 1, "t1", "zai-org/GLM-5.3", 0.01, 500, task) is None
-    for _ in range(3):
+    assert site_store.MAX_ROUNDS >= 4
+    for _ in range(site_store.MAX_ROUNDS - 1):
         site_store.reserve_next(1, "t1", dict(quote), task)
-    assert len(task["requests"]) == 4
+    assert len(task["requests"]) == site_store.MAX_ROUNDS
     try:
         site_store.reserve_next(1, "t1", dict(quote), task)
-        assert False, "5th provider round should be rejected"
+        assert False, "Exceeding MAX_ROUNDS provider round should be rejected"
     except HTTPException as exc:
         assert exc.status_code == 409
 

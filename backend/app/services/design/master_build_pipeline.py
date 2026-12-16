@@ -10,6 +10,10 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.engineering_constants import (
+    RCC_DENSITY_KG_M3,
+    STEEL_DENSITY_KG_M3,
+)
 from app.db.models import DesignScenario, ModelRevision, QuantityEstimate, SiteAnalysis
 from app.domain.routing_errors import MissingGeometryOrCrsError
 from app.domain.structure_intent import DimensionSpecification, StructureGenerationIntent, ValidatedDesignBasis
@@ -18,6 +22,8 @@ from app.services.design.assistant_design_orchestrator import (
     AssistantDesignRequest,
     orchestrate_structure_from_brief,
 )
+from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+from app.services.design.catalog_identity import ensure_component_identity, resolve_catalog_identity
 from app.services.design.editable_model import document_to_geometry_spec, validate_document
 from app.services.design.layer_taxonomy import classify_layer
 from app.services.design.semantic_intent import build_semantic_design_spec
@@ -166,12 +172,20 @@ def _detail_part(
         "outer_envelope_finishes": "cladding_panel",
     }
     part_profile = _tier_profiles.get(tier, "rcc_beam")
+    resolved_cid, resolved_fam, resolved_vid, _ = resolve_catalog_identity({
+        "id": comp_id,
+        "name": name,
+        "category": category,
+        "material_family": mat_family,
+        "metadata": {"profile": part_profile},
+    })
+    eff_variant = resolved_vid if lod <= 200 else f"{resolved_vid}"
     univ = UniversalComponentProperties(
         identity={
             "component_id": comp_id,
-            "catalog_id": f"master.tier.{tier}",
-            "family": category,
-            "variant": f"LOD-{lod}",
+            "catalog_id": resolved_cid,
+            "family": resolved_fam,
+            "variant": eff_variant,
             "revision": 1,
         },
         geometry={
@@ -193,7 +207,7 @@ def _detail_part(
     lm, am2, vm3, mkg = compute_hardware_volume_and_mass(univ.geometry, density, count=1)
     ud = univ.model_dump()
     ud["quantities"].update({"length_m": lm, "area_m2": am2, "volume_m3": vm3, "mass_kg": mkg})
-    return {
+    out_part = {
         "id": comp_id,
         "parent_id": None,
         "name": name,
@@ -207,8 +221,10 @@ def _detail_part(
         "transform": {"position": [float(pos[0]), float(pos[1]), float(pos[2])], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
         "material": {"name": category, "color": color, "roughness": 0.55, "metalness": 0.35},
         "quantity": {"included": True},
+        "metadata": {"catalog_id": resolved_cid, "variant_id": eff_variant, "profile": part_profile},
         "universal": ud,
     }
+    return ensure_component_identity(out_part, in_place=True)
 
 
 def normalize_components_for_layers(raw_components: list[dict[str, Any]], label: str) -> list[dict[str, Any]]:
@@ -287,25 +303,26 @@ def normalize_components_for_layers(raw_components: list[dict[str, Any]], label:
             univ.setdefault("construction", {})
             univ["construction"]["installation_stage"] = tier
 
-        normalized.append(
-            {
-                "id": cid,
-                "parent_id": None,
-                "name": str(comp.get("name") or cid),
-                "category": str(comp.get("category") or tier),
-                "structural_tier": tier,
-                "layer_group": str(comp.get("layer_group") or comp.get("category") or tier),
-                "material_family": str(comp.get("material_family") or "concrete"),
-                "visible": True,
-                "locked": False,
-                "geometry": geom,
-                "transform": transform,
-                "material": mat,
-                "quantity": {"included": bool((comp.get("quantity") or {}).get("included", True))},
-                "metadata": meta,
-                **({"universal": univ} if univ is not None else {}),
-            }
-        )
+        norm_entry = {
+            "id": cid,
+            "parent_id": None,
+            "name": str(comp.get("name") or cid),
+            "category": str(comp.get("category") or tier),
+            "structural_tier": tier,
+            "layer_group": str(comp.get("layer_group") or comp.get("category") or tier),
+            "material_family": str(comp.get("material_family") or "concrete"),
+            "visible": True,
+            "locked": False,
+            "geometry": geom,
+            "transform": transform,
+            "material": mat,
+            "quantity": {"included": bool((comp.get("quantity") or {}).get("included", True))},
+            "metadata": meta,
+            **({"catalog_id": comp["catalog_id"]} if isinstance(comp.get("catalog_id"), str) else {}),
+            **({"identity": comp["identity"]} if isinstance(comp.get("identity"), dict) else {}),
+            **({"universal": univ} if univ is not None else {}),
+        }
+        normalized.append(ensure_component_identity(norm_entry, in_place=True))
 
     # Ensure subsurface_foundation & internal_structural_detail are represented for coherent 0->100% inspection
     if tier_counts["subsurface_foundation"] == 0 and normalized:
@@ -321,7 +338,7 @@ def normalize_components_for_layers(raw_components: list[dict[str, Any]], label:
             "raft",
             "subsurface_foundation",
             "concrete",
-            2500.0,
+            RCC_DENSITY_KG_M3,
             "#475569",
             (cx, cy, -0.45),
             (w, d, 0.9),
@@ -336,7 +353,7 @@ def normalize_components_for_layers(raw_components: list[dict[str, Any]], label:
             "rebar_cages",
             "internal_structural_detail",
             "steel",
-            7850.0,
+            STEEL_DENSITY_KG_M3,
             "#F59E0B",
             (0.0, 0.0, 0.15),
             (1.6, 1.6, 0.3),
@@ -448,7 +465,7 @@ def persist_master_structure_build(
     include_mepf: bool | None = None,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """Orchestrate 1-of-479 Master Structure -> route via UnifiedStructureRouter & finalization_pipeline."""
+    """Orchestrate 1-of-476 Master Structure -> route via UnifiedStructureRouter & finalization_pipeline."""
     from app.services.design.finalization_pipeline import (
         finalize_generated_structure, reserve_generation,
     )
@@ -638,6 +655,13 @@ def persist_master_structure_build(
     build_stages = build_0_to_100_stages(components, label)
     if rev is not None:
         doc["components"] = components
+        bim_qa = enforce_pre_save_bim_qa(
+            doc,
+            strict_catalog_identity=True,
+            check_connectivity=True,
+            check_clashes=True,
+            check_rebar=True,
+        )
         doc.setdefault("metadata", {}).update({
             "cde_state": "WIP",
             "cde_suitability": "S0",
@@ -648,6 +672,7 @@ def persist_master_structure_build(
             "build_stages": build_stages,
             "lod_summary": lod_summary,
             "engineering_review": review,
+            "bim_qa_gate": {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa},
             "requirements_report": sem.requirements_report,
             "conceptual_transient_alignment": conceptual_transient_alignment,
         })

@@ -13,6 +13,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.engineering_constants import (
+    CONCRETE_GRADES_IS456,
+    GAMMA_WATER_KN_M3,
+    IS1893_SEISMIC_ZONE_FACTOR,
+    ISO_METRIC_BOLTS,
+    PCC_UNIT_WEIGHT_KN_M3,
+    REBAR_GRADES_MPA,
+    STEEL_E_MPA,
+    STRUCTURAL_STEEL_GRADES_MPA,
+    iso_bolt_geometry,
+)
 from app.services.design.bbs_and_clash import check_internal_rebar_clearances, generate_bar_bending_schedule
 from app.services.design.steel_fabrication import (
     check_steel_connections_and_load_path,
@@ -21,10 +32,20 @@ from app.services.design.steel_fabrication import (
 )
 from app.services.design.structural_solver import solve_compiled_structure
 
-SEISMIC_ZONE_Z = {"II": 0.10, "III": 0.16, "IV": 0.24, "V": 0.36}
-CONCRETE_FCK = {"M25": 25.0, "M30": 30.0, "M35": 35.0, "M40": 40.0, "M45": 45.0, "M50": 50.0, "M60": 60.0}
-STEEL_FY = {"E250": 250.0, "E300": 300.0, "E350": 350.0, "E410": 410.0, "A36": 250.0, "A992": 345.0, "S355": 355.0}
-REBAR_FY = {"Fe415": 415.0, "Fe500": 500.0, "Fe500D": 500.0, "Fe550D": 550.0, "Gr60": 414.0}
+SEISMIC_ZONE_Z = dict(IS1893_SEISMIC_ZONE_FACTOR)
+CONCRETE_FCK = {k: v.fck_mpa for k, v in CONCRETE_GRADES_IS456.items() if v.fck_mpa >= 25.0}
+STEEL_FY = {
+    **{k: v["fy"] for k, v in STRUCTURAL_STEEL_GRADES_MPA.items()},
+    "E300": 300.0,
+    "A36": 250.0,
+}
+REBAR_FY = {
+    "Fe415": REBAR_GRADES_MPA["Fe415"]["fy"],
+    "Fe500": REBAR_GRADES_MPA["Fe500"]["fy"],
+    "Fe500D": REBAR_GRADES_MPA["Fe500D"]["fy"],
+    "Fe550D": REBAR_GRADES_MPA["Fe550D"]["fy"],
+    "Gr60": 414.0,
+}
 
 
 class DesignBasisConfig(BaseModel):
@@ -367,9 +388,9 @@ def run_engineering_code_audit(
     if is_retaining:
         wall_h = float(dims.get("height_m") or 8.0)
         base_w = max(wall_h * 0.72, float(dims.get("width_m") or wall_h * 0.75))
-        ka_gamma = 9.81 if archetype == "dam" else 6.0
+        ka_gamma = GAMMA_WATER_KN_M3 if archetype == "dam" else 6.0
         h_ed = round(0.5 * ka_gamma * (wall_h ** 2), 1)
-        w_conc = round(0.58 * base_w * wall_h * 24.0, 1)
+        w_conc = round(0.58 * base_w * wall_h * PCC_UNIT_WEIGHT_KN_M3, 1)
         mu = 0.58
         h_rd = round(w_conc * mu, 1)
         fs_slide = round(h_rd / max(1.0, h_ed), 2)
@@ -442,7 +463,7 @@ def run_engineering_code_audit(
             r_min = math.sqrt(min(Iy, Iz) / max(1e-6, A_m2))
             kl_r = (0.85 * col_h) / max(0.01, r_min)
             # Perry-Robertson buckling curve (IS 800 Table 9c / AISC E3)
-            f_cc = (math.pi ** 2 * 200000.0) / max(1.0, kl_r ** 2)  # MPa
+            f_cc = (math.pi ** 2 * STEEL_E_MPA) / max(1.0, kl_r ** 2)  # MPa
             lam = math.sqrt(fy_steel / max(1.0, f_cc))
             phi = 0.5 * (1.0 + 0.34 * max(0.0, lam - 0.2) + lam ** 2)
             chi = min(1.0, 1.0 / (phi + math.sqrt(max(1e-6, phi ** 2 - lam ** 2))))
@@ -904,7 +925,8 @@ def run_engineering_code_audit(
 
         bolt_dia_mm = 24 if is_bridge else 20
         n_bolts_conn = 16 if is_bridge else 6
-        a_bolt_mm2 = 353.0 if bolt_dia_mm == 24 else 245.0  # Tensile stress area Asb
+        bolt_pitch_mm = ISO_METRIC_BOLTS[f"M{bolt_dia_mm}"].pitch_mm
+        a_bolt_mm2 = iso_bolt_geometry(float(bolt_dia_mm), bolt_pitch_mm)["tensile_stress_area_mm2"]
         v_dsb_kn = round((1000.0 / (math.sqrt(3.0) * 1.25)) * (a_bolt_mm2 * 1e-3), 1)
         t_db_kn = round((0.90 * 1000.0 / 1.25) * (a_bolt_mm2 * 1e-3), 1)
         v_per_bolt = round(v_member_kn / max(1, n_bolts_conn * (2 if is_bridge else 1)), 1)

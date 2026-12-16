@@ -723,9 +723,26 @@ def evaluate_reinforcement_validation_matrix(
                 for nb in norm_bars
                 if "column" in nb["bar_role"] and nb["host_local_pts_m"]
             ]
-            clear_len_mm = sz_mm if mtype in ("column", "pile") else sx_mm
-            b_mm = min(sx_mm, sy_mm) if mtype in ("column", "pile") else sy_mm
-            d_mm = max(sx_mm, sy_mm) if mtype in ("column", "pile") else sz_mm
+            member_axis = (
+                "z"
+                if mtype in ("column", "pile", "shear_wall")
+                else (str(hmeta.get("member_axis") or "").lower() or ("x" if sx_mm >= sy_mm else "y"))
+            )
+            if member_axis not in ("x", "y", "z"):
+                member_axis = "z" if mtype in ("column", "pile", "shear_wall") else "x"
+            axis_idx = {"x": 0, "y": 1, "z": 2}[member_axis]
+            if member_axis == "z":
+                clear_len_mm = sz_mm
+                b_mm = min(sx_mm, sy_mm)
+                d_mm = max(sx_mm, sy_mm)
+            elif member_axis == "y":
+                clear_len_mm = sy_mm
+                b_mm = sx_mm
+                d_mm = sz_mm
+            else:
+                clear_len_mm = sx_mm
+                b_mm = sy_mm
+                d_mm = sz_mm
             seis_req = compute_seismic_confinement_spec(
                 profile=cp,
                 member_type=mtype if mtype in ("beam", "column", "pile", "shear_wall") else "beam",  # type: ignore[arg-type]
@@ -773,40 +790,40 @@ def evaluate_reinforcement_validation_matrix(
                 ),
             )
 
-            # Check longitudinal axis tie/stirrup spacing within confinement zones vs mid-zone
-            axis_idx = 2 if mtype in ("column", "pile", "shear_wall") else 0
-            half_axis_mm = clear_len_mm * 0.5
-            lo_mm = float(seis_req.get("confinement_zone_length_mm") or 0.0)
-            axial_coords = sorted(
-                float(nb["host_local_pts_m"][0][axis_idx]) * 1000.0
-                for nb in transverse_bars
-                if nb["host_local_pts_m"] and nb["profile"] != "spiral"
-            )
-            if len(axial_coords) >= 2:
-                end_spacings: list[float] = []
-                mid_spacings: list[float] = []
-                for idx_c in range(len(axial_coords) - 1):
-                    sp_c = axial_coords[idx_c + 1] - axial_coords[idx_c]
-                    mid_c = 0.5 * (axial_coords[idx_c] + axial_coords[idx_c + 1])
-                    dist_from_end = min(abs(mid_c + half_axis_mm), abs(half_axis_mm - mid_c))
-                    if dist_from_end <= lo_mm:
-                        end_spacings.append(sp_c)
-                    else:
-                        mid_spacings.append(sp_c)
-                max_end_sp = max(end_spacings, default=max((axial_coords[i + 1] - axial_coords[i] for i in range(len(axial_coords) - 1)), default=0.0))
-                req_so = float(seis_req["confinement_spacing_max_mm"])
-                add_finding(
-                    rule_id="SEISMIC.CONFINEMENT_SPACING",
-                    rule_group="seismic",
-                    member_id=hid,
-                    affected_bar_ids=[tb["bar_id"] for tb in transverse_bars[:6]],
-                    status="PASS" if max_end_sp <= req_so + 5.0 else "FAIL",
-                    severity="CRITICAL",
-                    measured_value_mm=max_end_sp,
-                    required_value_mm=req_so,
-                    source_clause=seis_req["clause_ref"],
-                    evidence_summary=f"Max end confinement tie spacing = {round(max_end_sp, 1)} mm vs limit {round(req_so, 1)} mm in l_o={round(lo_mm, 0)} mm.",
+            # Check longitudinal axis tie/stirrup spacing within confinement zones vs mid-zone (not applicable to walls/shells)
+            if mtype in ("beam", "column", "girder", "prestressed_girder", "pile"):
+                half_axis_mm = clear_len_mm * 0.5
+                lo_mm = float(seis_req.get("confinement_zone_length_mm") or 0.0)
+                axial_coords = sorted(
+                    float(nb["host_local_pts_m"][0][axis_idx]) * 1000.0
+                    for nb in transverse_bars
+                    if nb["host_local_pts_m"] and nb["profile"] != "spiral"
                 )
+                if len(axial_coords) >= 2:
+                    end_spacings: list[float] = []
+                    mid_spacings: list[float] = []
+                    for idx_c in range(len(axial_coords) - 1):
+                        sp_c = axial_coords[idx_c + 1] - axial_coords[idx_c]
+                        mid_c = 0.5 * (axial_coords[idx_c] + axial_coords[idx_c + 1])
+                        dist_from_end = min(abs(mid_c + half_axis_mm), abs(half_axis_mm - mid_c))
+                        if dist_from_end <= lo_mm:
+                            end_spacings.append(sp_c)
+                        else:
+                            mid_spacings.append(sp_c)
+                    max_end_sp = max(end_spacings, default=max((axial_coords[i + 1] - axial_coords[i] for i in range(len(axial_coords) - 1)), default=0.0))
+                    req_so = float(seis_req["confinement_spacing_max_mm"])
+                    add_finding(
+                        rule_id="SEISMIC.CONFINEMENT_SPACING",
+                        rule_group="seismic",
+                        member_id=hid,
+                        affected_bar_ids=[tb["bar_id"] for tb in transverse_bars[:6]],
+                        status="PASS" if max_end_sp <= req_so + 5.0 else "FAIL",
+                        severity="CRITICAL",
+                        measured_value_mm=max_end_sp,
+                        required_value_mm=req_so,
+                        source_clause=seis_req["clause_ref"],
+                        evidence_summary=f"Max end confinement tie spacing = {round(max_end_sp, 1)} mm vs limit {round(req_so, 1)} mm in l_o={round(lo_mm, 0)} mm.",
+                    )
 
             # Check crossties ONLY for non-circular / non-spiral tied columns where unsupported face bar gap exceeds limit
             has_spiral = any(tb["profile"] == "spiral" for tb in transverse_bars)

@@ -16,6 +16,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -151,7 +152,7 @@ TRANSPORT_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_25_60",
         "coverage_registry_ids": ["COMP-C07-001"],
         "standards": ["PTI DC45.1", "FIB Bulletin 89"],
-        "material": _mat("steel-1860mpa-strand", "steel", "EN 10138 / ASTM A416", 7850.0, "hdpe_sheathed_strand"),
+        "material": _mat("steel-1860mpa-strand", "steel", "EN 10138 / ASTM A416", STEEL_DENSITY_KG_M3, "hdpe_sheathed_strand"),
         "appearance": _app("#F8FAFC", 0.35, 0.45, "hdpe_cable"),
         "variants": [
             _tv("STAY-37S-HDPE", "37-Strand HDPE Stay Cable (D160)", w=160, h=160, thk=160, length=55000, dia=160, grade="1860 MPa"),
@@ -309,7 +310,7 @@ TRANSPORT_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_30_30",
         "coverage_registry_ids": ["COMP-C07-002"],
         "standards": ["EN 1317", "AASHTO M180"],
-        "material": _mat("steel-galv-wbeam", "steel", "AASHTO M180 / IS 5986", 7850.0, "hot_dip_galv"),
+        "material": _mat("steel-galv-wbeam", "steel", "AASHTO M180 / IS 5986", STEEL_DENSITY_KG_M3, "hot_dip_galv"),
         "appearance": _app("#94A3B8", 0.38, 0.78, "galvanized_steel"),
         "variants": [
             _tv("WBEAM-4M-POST", "W-Beam Guardrail (312mm x 750mm H)", w=312, h=750, thk=312, length=4000, grade="Q235 Galv"),
@@ -334,7 +335,7 @@ TRANSPORT_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_30_20",
         "coverage_registry_ids": ["COMP-C07-003"],
         "standards": ["EN 13674-1 (60E1)", "IRS Track Manual", "AREMA"],
-        "material": _mat("steel-r260-rail", "steel", "EN 13674 R260 / IRS T-12", 7850.0, "rolled_rail_steel"),
+        "material": _mat("steel-r260-rail", "steel", "EN 13674 R260 / IRS T-12", STEEL_DENSITY_KG_M3, "rolled_rail_steel"),
         "appearance": _app("#64748B", 0.34, 0.85, "rail_steel"),
         "variants": [
             _tv("RAIL-SG-1435", "Standard Gauge 1435mm 60E1 Ballasted Track", w=3400, h=620, thk=300, length=25000, gauge_m=1.435, grade="R260 / M55 Sleeper"),
@@ -377,7 +378,7 @@ TRANSPORT_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Pr_65_70",
         "coverage_registry_ids": ["COMP-C07-003"],
         "standards": ["EN 50119", "CORE OHE Standards"],
-        "material": _mat("steel-galv-ohe", "steel", "EN 50119 / IS 2062 Galv", 7850.0, "hot_dip_galv"),
+        "material": _mat("steel-galv-ohe", "steel", "EN 50119 / IS 2062 Galv", STEEL_DENSITY_KG_M3, "hot_dip_galv"),
         "appearance": _app("#CBD5E1", 0.35, 0.82, "galv_mast"),
         "variants": [
             _tv("OHE-BFD-8.8M", "BFB 152x152 OHE Mast (8.8m H, 5.5m Contact Wire)", w=240, h=8800, thk=240, length=8800, clearance_m=5.5, grade="E250 Galv"),

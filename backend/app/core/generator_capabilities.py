@@ -782,14 +782,14 @@ _ADDITIONAL_BINDINGS = {
     "STRUC-16-011": "landscape_retaining_wall", "STRUC-16-012": "unpaved_haul_road",
     "STRUC-16-013": "cycle_ped_path", "STRUC-16-017": "pedestrian_bridge",
     "STRUC-16-018": "landscape_pavilion", "STRUC-16-019": "landscape_pavilion",
-    # Category 17: Defense & Emergency (STRUC-17-003 missile, 17-015 accelerator gated; 17-017..019 composition_only)
+    # Category 17: Defense & Emergency (STRUC-17-003 missile, 17-015 accelerator gated; former 17-017..019 formwork strips moved to Collection 8 COMP-C08-004..006)
     "STRUC-17-001": "emergency_cyclone_shelter", "STRUC-17-002": "emergency_cyclone_shelter",
     "STRUC-17-005": "emergency_cyclone_shelter", "STRUC-17-006": "radome_observatory",
     "STRUC-17-007": "radome_observatory", "STRUC-17-013": "acoustic_wind_tunnel",
     "STRUC-17-014": "radome_observatory", "STRUC-17-016": "compiler.bridge_truss",
 }
 
-_COMPOSITION_ONLY_STRUC = frozenset({"STRUC-17-017", "STRUC-17-018", "STRUC-17-019"})
+_COMPOSITION_ONLY_STRUC: frozenset[str] = frozenset()
 
 _FIDELITY_ALTERNATIVES = {
     "STRUC-06-008": ("compiler.bridge_cable_stayed",),

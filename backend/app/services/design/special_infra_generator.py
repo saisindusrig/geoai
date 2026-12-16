@@ -25,6 +25,13 @@ from app.services.design.special_infra_calculations import (
     calculate_tower_wind_overturning,
 )
 from app.services.design.special_infra_catalog import get_special_infra_catalog_entry
+from app.services.design.standard_physics_sizer import (
+    size_breakwater_marine_physics,
+    size_dam_physics,
+    size_industrial_physics,
+    size_tower_mast_physics,
+    size_water_tank_physics,
+)
 
 
 def _make_special_comp(
@@ -111,31 +118,36 @@ def _make_special_comp(
     if extra_metadata:
         meta.update(extra_metadata)
 
-    return {
-        "id": comp_id,
-        "name": name,
-        "category": entry["category"],
-        "structural_tier": entry["structural_tier"],
-        "layer_group": entry["layer_group"],
-        "material_family": var["material_family"],
-        "material": {
-            "name": entry["material"].get("finish") or var["label"],
-            "color": entry["appearance"]["color"],
-            "roughness": entry["appearance"]["roughness"],
-            "metalness": entry["appearance"]["metalness"],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": comp_id,
+            "name": name,
+            "category": entry["category"],
+            "structural_tier": entry["structural_tier"],
+            "layer_group": entry["layer_group"],
+            "material_family": var["material_family"],
+            "material": {
+                "name": entry["material"].get("finish") or var["label"],
+                "color": entry["appearance"]["color"],
+                "roughness": entry["appearance"]["roughness"],
+                "metalness": entry["appearance"]["metalness"],
+            },
+            "transform": {
+                "position": [round(v, 3) for v in position_m],
+                "rotation_deg": [round(v, 2) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "geometry": {"kind": "box", "size": [round(max(0.05, v), 3) for v in size_m]},
+            "visible": True,
+            "locked": False,
+            "parent_id": parent_id,
+            "metadata": meta,
+            "universal": univ_dict,
         },
-        "transform": {
-            "position": [round(v, 3) for v in position_m],
-            "rotation_deg": [round(v, 2) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
-        },
-        "geometry": {"kind": "box", "size": [round(max(0.05, v), 3) for v in size_m]},
-        "visible": True,
-        "locked": False,
-        "parent_id": parent_id,
-        "metadata": meta,
-        "universal": univ_dict,
-    }
+        in_place=True,
+    )
 
 
 def _rollup_quantities(components: list[dict[str, Any]]) -> dict[str, Any]:
@@ -188,6 +200,13 @@ class DamHydraulicSpec(BaseModel):
 
 def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
     ox, oy, oz = spec.origin_m
+    dam_phys = size_dam_physics(
+        dam_height_m=spec.dam_height_m,
+        water_depth_m=spec.water_depth_m,
+        crest_width_m=spec.crest_width_m,
+        base_width_m=spec.base_width_m,
+    )
+    solved_base_w = max(spec.base_width_m, float(dam_phys["recommended_base_width_m"]))
     components: list[dict[str, Any]] = []
 
     if spec.form == "canal_lock":
@@ -232,7 +251,7 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
                     f"Pneumatic Inflatable Rubber Dam Bladder Bay {bi + 1}",
                     "si.hyd.penstock_surge",
                     "PEN-3.2M-32MM",
-                    position_m=(ox, oy - 8.5 + bi * 17.0, oz + 3.6),
+                    position_m=(ox, oy - 8.5 + bi * 17.0, oz + 4.0),
                     size_m=(16.0, 3.2, 3.2),
                     rotation_deg=(0.0, 0.0, 90.0),
                     interface_tag="spillway_stilling_chute",
@@ -292,7 +311,7 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
     else:  # gravity_dam / arch_dam / embankment_dam / buttress_dam
         is_emb = spec.form == "embankment_dam"
         dam_var = "DAM-EMB-25H" if is_emb else "DAM-GRAV-30H"
-        eff_base = 80.0 if is_emb else spec.base_width_m
+        eff_base = 80.0 if is_emb else solved_base_w
         for idx in range(spec.monolith_count):
             cy = oy + (idx - (spec.monolith_count - 1) * 0.5) * spec.monolith_length_m
             components.append(
@@ -317,20 +336,49 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
                         f"Inclined Upstream Face Slab B{idx + 1}",
                         "si.hyd.canal_lock",
                         "CANAL-12M-LINED",
-                        position_m=(ox - eff_base * 0.25, cy, oz + spec.dam_height_m * 0.45),
+                        position_m=(ox - eff_base * 0.25, cy, oz + spec.dam_height_m * 0.40),
                         size_m=(spec.monolith_length_m, eff_base * 0.85, 1.4),
-                        rotation_deg=(0.0, 35.0, 90.0),
+                        rotation_deg=(35.0, 0.0, 90.0),
                         interface_tag="grout_curtain_joint",
                     )
                 )
-        # Ogee Spillway Bay + Stilling Basin + Intake Tower + Penstock
+        if spec.form == "buttress_dam":
+            from app.services.design.geotech_catalog import build_geotech_component
+
+            apron_y = oy + 7.0
+            apron_w = max(eff_base + 14.0, 36.0)
+            apron_l = max(spec.monolith_count * spec.monolith_length_m + 34.0, 72.0)
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    variant_id="PAD-FLAT-2x2",
+                    component_id="hyd-dam-apron",
+                    position_m=(ox + 4.0, apron_y, oz - 0.50),
+                    custom_dimensions={
+                        "width_mm": apron_w * 1000.0,
+                        "height_mm": apron_l * 1000.0,
+                        "thickness_mm": 900.0,
+                        "top_width_mm": apron_w * 1000.0,
+                        "top_height_mm": apron_l * 1000.0,
+                    },
+                    assembly_id="hyd-buttress-substructure",
+                    assembly_role="foundation",
+                    name_override="Buttress Dam Cutoff & Apron Foundation Mat",
+                )
+            )
+        # Ogee Spillway Bay + Stilling Basin + Intake Tower + Penstock (clear of buttress/gravity monoliths)
+        butt_span_y = spec.monolith_count * spec.monolith_length_m
+        aux_y = oy + (butt_span_y * 0.5 + 14.0 if spec.form == "buttress_dam" else 0.0)
+        pen_y = aux_y + 12.0 if spec.form != "buttress_dam" else aux_y + 16.0
+        spill_x = ox + (0.0 if spec.form == "buttress_dam" else eff_base * 0.35)
+        intake_x = ox - eff_base * 0.45 - 6.0
         components.append(
             _make_special_comp(
                 "hyd-spillway-1",
                 "Ogee Spillway & Radial Tainter Gate",
                 "si.hyd.spillway_gate",
                 "OGEE-12M-TAINTER",
-                position_m=(ox + eff_base * 0.35, oy, oz + spec.dam_height_m * 0.42),
+                position_m=(spill_x, aux_y, oz + spec.dam_height_m * 0.42),
                 size_m=(12.0, 20.0, spec.dam_height_m * 0.8),
                 rotation_deg=(0.0, 0.0, 90.0),
                 interface_tag="spillway_stilling_chute",
@@ -342,7 +390,7 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
                 "USBR Type III Stilling Basin",
                 "si.hyd.spillway_gate",
                 "STILL-BASIN-III",
-                position_m=(ox + eff_base * 0.85 + 8.0, oy, oz + 1.5),
+                position_m=(spill_x + 18.0, aux_y, oz + 1.5),
                 size_m=(16.0, 24.0, 3.0),
                 interface_tag="spillway_stilling_chute",
             )
@@ -353,11 +401,12 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
                 "Submerged Intake Tower & Trash Racks",
                 "si.hyd.penstock_surge",
                 "INTAKE-TOWER-28M",
-                position_m=(ox - eff_base * 0.45 - 6.0, oy + 12.0, oz + spec.dam_height_m * 0.48),
-                size_m=(6.0, 6.0, spec.dam_height_m * 0.95),
+                position_m=(intake_x, pen_y, oz + spec.dam_height_m * 0.48 - 0.5),
+                size_m=(6.0, 6.0, spec.dam_height_m * 0.96),
                 tank_diameter_m=6.0,
-                tower_height_m=spec.dam_height_m * 0.95,
+                tower_height_m=spec.dam_height_m * 0.96,
                 interface_tag="penstock_flange",
+                extra_metadata={"grounded_support": True},
             )
         )
         components.append(
@@ -366,19 +415,21 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
                 "High-Head Steel Penstock Main (3.2m OD)",
                 "si.hyd.penstock_surge",
                 "PEN-3.2M-32MM",
-                position_m=(ox + eff_base * 0.25, oy + 12.0, oz + 3.0),
-                size_m=(28.0, 3.2, 3.2),
+                position_m=(0.5 * (intake_x + ox + eff_base * 0.35), pen_y, oz + 3.0),
+                size_m=(max(28.0, eff_base * 0.8 + 10.0), 3.2, 3.2),
                 shell_thickness_m=0.032,
                 interface_tag="penstock_flange",
+                parent_id="hyd-intake-1",
             )
         )
 
+    stab_base_w = solved_base_w if spec.form != "embankment_dam" else spec.base_width_m
     stab = calculate_gravity_dam_stability(
         GravityDamStabilityRequest(
             dam_height_m=spec.dam_height_m,
             water_depth_m=spec.water_depth_m,
             crest_width_m=spec.crest_width_m,
-            base_width_m=spec.base_width_m,
+            base_width_m=stab_base_w,
         )
     )
     flow = calculate_hydraulic_flow(HydraulicFlowRequest())
@@ -388,6 +439,7 @@ def generate_dam_hydraulic_project(spec: DamHydraulicSpec) -> dict[str, Any]:
         "system": "dams_hydraulic",
         "spec": spec.model_dump(),
         "calculations": {"dam_stability": stab, "hydraulic_flow": flow},
+        "solved_physics": dam_phys,
         "quantities_summary": _rollup_quantities(components),
         "components": components,
     }
@@ -413,11 +465,18 @@ class WaterTreatmentSpec(BaseModel):
     ] = "water_treatment_plant"
     tank_diameter_m: float = Field(default=12.4, gt=3.0)
     liquid_depth_m: float = Field(default=5.8, gt=1.0)
+    allowable_hoop_mpa: float = Field(default=1.5, gt=0.5)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]:
     ox, oy, oz = spec.origin_m
+    water_phys = size_water_tank_physics(
+        tank_diameter_m=spec.tank_diameter_m,
+        liquid_depth_m=spec.liquid_depth_m,
+        allowable_hoop_mpa=spec.allowable_hoop_mpa,
+    )
+    eff_shell_thk = float(water_phys["recommended_wall_thickness_m"])
     components: list[dict[str, Any]] = []
 
     if spec.form == "landfill_cell":
@@ -442,7 +501,7 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
                 position_m=(ox, oy, oz + 12.5),
                 size_m=(spec.tank_diameter_m, spec.tank_diameter_m, 25.0),
                 tank_diameter_m=spec.tank_diameter_m,
-                shell_thickness_m=0.24,
+                shell_thickness_m=eff_shell_thk,
                 tower_height_m=25.0,
                 interface_tag="pump_riser_flange",
             )
@@ -462,6 +521,19 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
                 interface_tag="process_pipe_flange",
             )
         )
+        from app.services.design.geotech_catalog import build_geotech_component
+
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="wat-pump-sump-fdn",
+                position_m=(ox + 12.0, oy, oz - 0.35),
+                custom_dimensions={"width_mm": 21000.0, "height_mm": 15000.0, "thickness_mm": 900.0},
+                assembly_id="wat-pumping-substructure",
+                assembly_role="foundation",
+                name_override="Wet-Well Pump Station Raft Foundation",
+            )
+        )
         components.append(
             _make_special_comp(
                 "wat-pump-sump",
@@ -471,6 +543,7 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
                 position_m=(ox + 12.0, oy, oz + 2.5),
                 size_m=(20.0, 14.0, 5.0),
                 interface_tag="pump_riser_flange",
+                parent_id="wat-pump-sump-fdn",
             )
         )
     elif spec.form == "well_shaft_baoli":
@@ -517,21 +590,53 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
                 "Curb Inlet Catch Basin & Settling Forebay",
                 "si.hyd.spillway_gate",
                 "STILL-BASIN-III",
-                position_m=(ox - 24.0, oy, oz + 0.8),
+                position_m=(ox - 28.2, oy, oz + 0.8),
                 size_m=(8.0, 10.0, 2.4),
                 interface_tag="spillway_stilling_chute",
             )
         )
     elif spec.form == "mrf_slurry_cutoff":
+        from app.services.design.geotech_catalog import build_geotech_component
+
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                variant_id="PAD-FLAT-2x2",
+                component_id="wat-mrf-fdn",
+                position_m=(ox, oy, oz - 1.1),
+                custom_dimensions={
+                    "width_mm": 54000.0,
+                    "height_mm": 38000.0,
+                    "thickness_mm": 800.0,
+                    "top_width_mm": 54000.0,
+                    "top_height_mm": 38000.0,
+                },
+                assembly_id="wat-mrf-substructure",
+                assembly_role="foundation",
+                name_override="MRF Sub-Grade Lean Concrete & Gravel Mat",
+            )
+        )
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="wat-digester-fdn",
+                position_m=(ox + 36.0, oy - 8.0, oz - 0.47),
+                custom_dimensions={"width_mm": 15000.0, "height_mm": 15000.0, "thickness_mm": 900.0},
+                assembly_id="wat-digester-substructure",
+                assembly_role="foundation",
+                name_override="Biomethanation Digester Raft Pad",
+            )
+        )
         components.append(
             _make_special_comp(
                 "wat-mrf-floor",
                 "Waste Transfer / MRF Bunded Tipping Slab",
                 "si.wat.pumping_landfill",
                 "LANDFILL-60x40-HDPE",
-                position_m=(ox, oy, oz - 0.4),
-                size_m=(52.0, 36.0, 0.8),
+                position_m=(ox, oy, oz - 0.30),
+                size_m=(52.0, 36.0, 0.78),
                 interface_tag="leachate_riser_header",
+                parent_id="wat-mrf-fdn",
             )
         )
         components.append(
@@ -551,12 +656,13 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
                 "Enclosed Biomethanation Digester Reactor",
                 "si.wat.clarifier_digester",
                 "DIGEST-EGG-16M",
-                position_m=(ox + 18.0, oy - 8.0, oz + 7.5),
+                position_m=(ox + 36.0, oy - 8.0, oz + 7.5),
                 size_m=(14.0, 14.0, 15.0),
                 tank_diameter_m=14.0,
                 shell_thickness_m=0.35,
                 tower_height_m=15.0,
                 interface_tag="process_pipe_flange",
+                parent_id="wat-digester-fdn",
             )
         )
     else:
@@ -604,7 +710,8 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
         TankSiloHoopRequest(
             tank_diameter_m=spec.tank_diameter_m,
             liquid_depth_m=spec.liquid_depth_m,
-            wall_thickness_m=0.28,
+            wall_thickness_m=eff_shell_thk,
+            allowable_hoop_mpa=spec.allowable_hoop_mpa,
         )
     )
 
@@ -613,6 +720,7 @@ def generate_water_treatment_project(spec: WaterTreatmentSpec) -> dict[str, Any]
         "system": "water_env",
         "spec": spec.model_dump(),
         "calculations": {"tank_hoop": hoop},
+        "solved_physics": water_phys,
         "quantities_summary": _rollup_quantities(components),
         "components": components,
     }
@@ -643,6 +751,11 @@ class MarineProjectSpec(BaseModel):
 
 def generate_marine_project(spec: MarineProjectSpec) -> dict[str, Any]:
     ox, oy, oz = spec.origin_m
+    marine_phys = size_breakwater_marine_physics(
+        sig_wave_height_m=spec.sig_wave_height_m,
+        water_depth_m=spec.water_depth_m,
+    )
+    armor_sz = max(3.2, round(float(marine_phys["recommended_armor_size_m"]) * 1.65, 2))
     components: list[dict[str, Any]] = []
 
     if spec.form == "breakwater_revetment":
@@ -665,7 +778,7 @@ def generate_marine_project(spec: MarineProjectSpec) -> dict[str, Any]:
                     "si.mar.breakwater_tetrapod",
                     "BW-TETRAPOD-12T",
                     position_m=(ox - 12.0 + i * 8.0, oy - 11.0, oz + 4.5),
-                    size_m=(3.2, 3.2, 3.0),
+                    size_m=(armor_sz, armor_sz, round(armor_sz * 0.94, 2)),
                     interface_tag="armor_revetment_toe",
                 )
             )
@@ -741,6 +854,26 @@ def generate_marine_project(spec: MarineProjectSpec) -> dict[str, Any]:
             )
         )
     elif spec.form == "tidal_barrage_island":
+        from app.services.design.geotech_catalog import build_geotech_component
+
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                variant_id="PAD-FLAT-2x2",
+                component_id="mar-barrage-sill-fdn",
+                position_m=(ox, oy, oz - 3.5),
+                custom_dimensions={
+                    "width_mm": 42000.0,
+                    "height_mm": 22000.0,
+                    "thickness_mm": 1800.0,
+                    "top_width_mm": 42000.0,
+                    "top_height_mm": 22000.0,
+                },
+                assembly_id="mar-barrage-substructure",
+                assembly_role="foundation",
+                name_override="Tidal Barrage Submerged Concrete Sill Foundation",
+            )
+        )
         for gi in range(2):
             components.append(
                 _make_special_comp(
@@ -751,6 +884,7 @@ def generate_marine_project(spec: MarineProjectSpec) -> dict[str, Any]:
                     position_m=(ox + (gi - 0.5) * 18.0, oy, oz + 5.0),
                     size_m=(14.0, 16.0, 16.0),
                     interface_tag="spillway_stilling_chute",
+                    parent_id="mar-barrage-sill-fdn",
                 )
             )
         components.append(
@@ -847,6 +981,7 @@ def generate_marine_project(spec: MarineProjectSpec) -> dict[str, Any]:
         "system": "marine",
         "spec": spec.model_dump(),
         "calculations": {"breakwater_armor": armor},
+        "solved_physics": marine_phys,
         "quantities_summary": _rollup_quantities(components),
         "components": components,
     }
@@ -868,11 +1003,19 @@ class IndustrialProjectSpec(BaseModel):
         "horton_sphere",
         "hyperscale_data_center",
     ] = "factory_crane_bay"
+    span_m: float = Field(default=24.0, gt=4.0)
+    crane_capacity_tons: float = Field(default=25.0, gt=1.0)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
     ox, oy, oz = spec.origin_m
+    ind_phys = size_industrial_physics(
+        form=spec.form,
+        span_m=spec.span_m,
+        crane_capacity_tons=spec.crane_capacity_tons,
+    )
+    eff_girder_d = max(0.95, float(ind_phys["recommended_crane_girder_depth_m"]))
     components: list[dict[str, Any]] = []
 
     if spec.form == "silo_tank_farm":
@@ -947,6 +1090,19 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                 interface_tag="ring_beam_raker",
             )
         )
+        from app.services.design.geotech_catalog import build_geotech_component
+
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="ind-chimney-fdn",
+                position_m=(ox + 35.0, oy, oz - 0.5),
+                custom_dimensions={"width_mm": 16000.0, "height_mm": 16000.0, "thickness_mm": 1200.0},
+                assembly_id="ind-chimney-substructure",
+                assembly_role="foundation",
+                name_override="Industrial Chimney Octagonal Raft Foundation",
+            )
+        )
         components.append(
             _make_special_comp(
                 "ind-chimney-1",
@@ -960,6 +1116,7 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                 shell_thickness_m=0.42,
                 tower_height_m=110.0,
                 interface_tag="chimney_raft_pad",
+                parent_id="ind-chimney-fdn",
             )
         )
     elif spec.form == "horton_sphere":
@@ -1011,7 +1168,7 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                 "Closed-Loop Cooling Tower Array & Chiller Yard",
                 "si.ind.chimney_cooling_tower",
                 "NDCT-HYPER-95H",
-                position_m=(ox + 28.0, oy + 8.0, oz + 9.0),
+                position_m=(ox + 36.0, oy + 14.0, oz + 9.0),
                 size_m=(16.0, 16.0, 18.0),
                 base_diameter_m=16.0,
                 top_diameter_m=12.0,
@@ -1026,7 +1183,7 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                 "Backup UPS / BESS Power Container Bank",
                 "si.eng.solar_pv_tracker",
                 "BESS-40FT-4MWH",
-                position_m=(ox - 24.0, oy - 12.0, oz + 1.45),
+                position_m=(ox - 32.0, oy - 14.0, oz + 1.45),
                 size_m=(12.2, 2.44, 2.9),
                 interface_tag="inverter_hv_bus",
             )
@@ -1041,10 +1198,23 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                         "si.ind.crane_factory_bay",
                         "CRANE-GIRDER-25T",
                         position_m=(ox + i * 8.0, oy + sy, oz + 7.5),
-                        size_m=(8.0, 0.45, 0.95),
+                        size_m=(8.0, 0.45, eff_girder_d),
                         interface_tag="crane_corbel_rail",
                     )
                 )
+        from app.services.design.geotech_catalog import build_geotech_component
+
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="ind-silo-raw-fdn",
+                position_m=(ox + 32.0, oy, oz - 0.45),
+                custom_dimensions={"width_mm": 15000.0, "height_mm": 15000.0, "thickness_mm": 1100.0},
+                assembly_id="ind-silo-substructure",
+                assembly_role="foundation",
+                name_override="Raw-Material Silo Ringwall Pad Foundation",
+            )
+        )
         components.append(
             _make_special_comp(
                 "ind-silo-raw",
@@ -1058,6 +1228,7 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
                 shell_thickness_m=0.32,
                 tower_height_m=32.0,
                 interface_tag="silo_ringwall_anchor",
+                parent_id="ind-silo-raw-fdn",
             )
         )
 
@@ -1075,6 +1246,7 @@ def generate_industrial_project(spec: IndustrialProjectSpec) -> dict[str, Any]:
         "system": "industrial",
         "spec": spec.model_dump(),
         "calculations": {"tank_hoop": hoop},
+        "solved_physics": ind_phys,
         "quantities_summary": _rollup_quantities(components),
         "components": components,
     }
@@ -1102,25 +1274,47 @@ class EnergyTelecomSpec(BaseModel):
         "district_plant",
     ] = "wind_turbine_farm"
     turbine_height_m: float = Field(default=105.0, gt=20.0)
+    wind_speed_ms: float = Field(default=44.0, gt=5.0)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
     ox, oy, oz = spec.origin_m
+    tower_h_ref = spec.turbine_height_m if spec.form == "wind_turbine_farm" else 45.0
+    tower_phys = size_tower_mast_physics(
+        tower_height_m=tower_h_ref,
+        wind_speed_ms=spec.wind_speed_ms,
+    )
+    eff_wtg_fdn_d = max(20.0, float(tower_phys["recommended_foundation_diameter_m"]))
     components: list[dict[str, Any]] = []
 
     if spec.form == "solar_pv_plant":
+        from app.services.design.geotech_catalog import build_geotech_component
+
         for row in range(4):
+            ry = oy + row * 6.5
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    component_id=f"eng-pv-fdn-{row + 1}",
+                    position_m=(ox, ry, oz - 0.55),
+                    custom_dimensions={"width_mm": 26000.0, "height_mm": 1200.0, "thickness_mm": 1000.0},
+                    assembly_id="eng-pv-substructure",
+                    assembly_role="foundation",
+                    name_override=f"Solar Tracker Row {row + 1} Driven-Pile Grade Beam",
+                )
+            )
             components.append(
                 _make_special_comp(
                     f"eng-pv-row-{row + 1}",
                     f"Single-Axis 2P Solar Tracker Array Row {row + 1}",
                     "si.eng.solar_pv_tracker",
                     "PV-TRACKER-2P-28M",
-                    position_m=(ox, oy + row * 6.5, oz + 1.2),
+                    position_m=(ox, ry, oz + 1.95),
                     size_m=(28.0, 4.4, 2.1),
                     rotation_deg=(22.0, 0.0, 0.0),
                     interface_tag="pv_torque_tube_post",
+                    parent_id=f"eng-pv-fdn-{row + 1}",
                 )
             )
         components.append(
@@ -1135,19 +1329,45 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
             )
         )
     elif spec.form == "hv_substation_pylon":
+        from app.services.design.geotech_catalog import build_geotech_component
+
         for i in range(2):
+            gx = ox + i * 16.0
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    component_id=f"eng-gantry-fdn-{i + 1}",
+                    position_m=(gx, oy, oz - 0.52),
+                    custom_dimensions={"width_mm": 15000.0, "height_mm": 2200.0, "thickness_mm": 1000.0},
+                    assembly_id="eng-gantry-substructure",
+                    assembly_role="foundation",
+                    name_override=f"Switchyard Gantry Bay G{i + 1} Pedestal Footing",
+                )
+            )
             components.append(
                 _make_special_comp(
                     f"eng-gantry-{i + 1}",
                     f"132/220kV Switchyard Gantry Bay G{i + 1}",
                     "si.eng.switchyard_pylon",
                     "GANTRY-AIS-132KV",
-                    position_m=(ox + i * 16.0, oy, oz + 5.5),
+                    position_m=(gx, oy, oz + 5.5),
                     size_m=(14.0, 0.8, 11.0),
                     tower_height_m=11.0,
                     interface_tag="switchyard_busbar",
+                    parent_id=f"eng-gantry-fdn-{i + 1}",
                 )
             )
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="eng-pylon-fdn-1",
+                position_m=(ox + 42.0, oy, oz - 0.62),
+                custom_dimensions={"width_mm": 7500.0, "height_mm": 7500.0, "thickness_mm": 1200.0},
+                assembly_id="eng-pylon-substructure",
+                assembly_role="foundation",
+                name_override="220kV Transmission Pylon T1 Pier Footing",
+            )
+        )
         components.append(
             _make_special_comp(
                 "eng-pylon-1",
@@ -1160,6 +1380,7 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
                 top_diameter_m=1.8,
                 tower_height_m=32.0,
                 interface_tag="hv_insulator_crossarm",
+                parent_id="eng-pylon-fdn-1",
             )
         )
     elif spec.form == "telecom_tower":
@@ -1310,7 +1531,7 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
                 "si.hyd.canal_lock",
                 "CANAL-12M-LINED",
                 position_m=(ox, oy, oz - 1.5),
-                size_m=(36.0, 2.4, 1.6),
+                size_m=(31.4, 2.4, 1.6),
                 interface_tag="inverter_hv_bus",
             )
         )
@@ -1334,7 +1555,7 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
                     f"Transmission Pipeline Header & Pig Launcher {mi + 1}",
                     "si.hyd.penstock_surge",
                     "PEN-3.2M-32MM",
-                    position_m=(ox, oy - 3.5 + mi * 7.0, oz + 1.8),
+                    position_m=(ox, oy + (-8.5 if mi == 0 else 8.5), oz + 1.8),
                     size_m=(42.0, 1.4, 1.4),
                     shell_thickness_m=0.022,
                     interface_tag="penstock_flange",
@@ -1382,12 +1603,12 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
         components.append(
             _make_special_comp(
                 "eng-wtg-found-1",
-                "Octagon WTG Foundation + Anchor Bolt Cage (20m D)",
+                f"Octagon WTG Foundation + Anchor Bolt Cage ({eff_wtg_fdn_d:.0f}m D)",
                 "si.eng.wind_turbine",
                 "WTG-FOUND-OCT20M",
                 position_m=(ox, oy, oz - 1.6),
-                size_m=(20.0, 20.0, 3.2),
-                base_diameter_m=20.0,
+                size_m=(eff_wtg_fdn_d, eff_wtg_fdn_d, 3.2),
+                base_diameter_m=eff_wtg_fdn_d,
                 top_diameter_m=6.0,
                 shell_thickness_m=3.2,
                 tower_height_m=3.2,
@@ -1411,15 +1632,14 @@ def generate_energy_telecom_project(spec: EnergyTelecomSpec) -> dict[str, Any]:
             )
         )
 
-    tower_calc = calculate_tower_wind_overturning(
-        TowerWindRequest(tower_height_m=spec.turbine_height_m if spec.form == "wind_turbine_farm" else 45.0)
-    )
+    tower_calc = tower_phys["tower_wind"]
 
     return {
         "project_type": "energy_telecom",
         "system": "energy_telecom",
         "spec": spec.model_dump(),
         "calculations": {"tower_overturning": tower_calc},
+        "solved_physics": tower_phys,
         "quantities_summary": _rollup_quantities(components),
         "components": components,
     }

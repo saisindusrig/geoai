@@ -1,0 +1,616 @@
+"""Pre-Save BIM QA Gate & Physical Validation Firewall.
+
+Enforces 4 deterministic quality gates before any generated or edited 3D model
+can be published as a saved revision or GLB/IFC artifact:
+  1. Strict Catalog Identity (`identity_and_catalog`):
+       Every component must carry a non-null top-level `identity` dict and a
+       registered Universal Component Library `catalog_id` (zero `identity: null`,
+       zero missing `catalog_id`, zero placeholder prefixes).
+  2. Structural Load-Path Connectivity (`structural_connectivity`):
+       Every primary structural element (`STR`) must connect through a continuous
+       3D load path (gap <= 0.48 m or explicit parent/host link) down to a
+       grounded support/foundation/`GEO` element — blocking floating beams, columns,
+       or detached structural islands.
+  3. Multi-Discipline BIM Clashes (`bim_clashes`):
+       Blocks critical/major hard penetrations (`STR×MEP`, `DET×MEP`,
+       `STR×ARCH(window/door)`, unmitigated `STR×STR`) and `STR`/`MEP` duplicates
+       via `run_bim_clash_detection`.
+  4. Code-Profiled Rebar Validation (`rebar_validation`):
+       Blocks cover violations, spacing violations, mandrel bend failures,
+       seismic hook/tie failures, PT-duct clashes, and opening encroachments via
+       `check_internal_rebar_clearances`.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from typing import Any
+
+from app.domain.routing_errors import GeneratorExecutionError
+from app.services.design.bbs_and_clash import check_internal_rebar_clearances
+from app.services.design.bim_coordination import (
+    _SpatialProxy,
+    _build_spatial_proxy,
+    _obb_obb_metrics,
+    _segment_obb_metrics,
+    _segment_segment_closest,
+    run_bim_clash_detection,
+)
+from app.services.design.catalog_identity import (
+    is_placeholder_catalog_id,
+    is_registered_catalog_id,
+)
+
+
+class BimQaGateError(GeneratorExecutionError):
+    """Raised when a model fails the Pre-Save BIM QA Gate."""
+
+    def __init__(self, report: dict[str, Any]) -> None:
+        summary = report.get("summary") or "Model failed Pre-Save BIM QA Gate."
+        super().__init__(summary, details=report)
+        self.report = report
+
+
+def _check_component_identity(
+    comp: dict[str, Any],
+    idx: int,
+    *,
+    exempt_cad_mesh: bool = False,
+    exempt_conceptual_platform: bool = False,
+) -> list[dict[str, Any]]:
+    violations: list[dict[str, Any]] = []
+    cid_str = str(comp.get("id") or comp.get("name") or f"components[{idx}]")
+    geom = comp.get("geometry") if isinstance(comp.get("geometry"), dict) else {}
+    kind = str(geom.get("kind") or comp.get("kind") or "").lower()
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_ident = univ.get("identity") if isinstance(univ.get("identity"), dict) else {}
+
+    # Always reject explicit null identity/catalog_id or placeholder/unregistered catalog_id values
+    if "identity" in comp and comp["identity"] is None:
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "IDENTITY_NULL",
+            "message": f"{cid_str}: explicit `identity: null` is forbidden.",
+        })
+        return violations
+
+    if "catalog_id" in comp and comp["catalog_id"] is None:
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "CATALOG_ID_NULL",
+            "message": f"{cid_str}: explicit `catalog_id: null` is forbidden.",
+        })
+        return violations
+
+    ident = comp.get("identity")
+    top_cat = comp.get("catalog_id")
+    ident_cat = ident.get("catalog_id") if isinstance(ident, dict) else None
+    u_cat = u_ident.get("catalog_id") if u_ident else None
+    meta_cat = meta.get("catalog_id")
+
+    for label_src, cand in (
+        ("catalog_id", top_cat),
+        ("identity.catalog_id", ident_cat),
+        ("universal.identity.catalog_id", u_cat),
+        ("metadata.catalog_id", meta_cat),
+    ):
+        if isinstance(cand, str) and cand.strip():
+            if is_placeholder_catalog_id(cand):
+                violations.append({
+                    "gate": "identity_and_catalog",
+                    "component_id": cid_str,
+                    "code": "PLACEHOLDER_CATALOG_ID",
+                    "message": f"{cid_str}: placeholder {label_src} '{cand}' is forbidden.",
+                })
+            elif label_src != "metadata.catalog_id" and not is_registered_catalog_id(cand):
+                violations.append({
+                    "gate": "identity_and_catalog",
+                    "component_id": cid_str,
+                    "code": "UNREGISTERED_CATALOG_ID",
+                    "message": f"{cid_str}: unregistered {label_src} '{cand}'.",
+                })
+
+    if isinstance(top_cat, str) and isinstance(ident_cat, str) and top_cat.strip() != ident_cat.strip():
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "CATALOG_ID_MISMATCH",
+            "message": f"{cid_str}: top-level catalog_id '{top_cat}' != identity.catalog_id '{ident_cat}'.",
+        })
+
+    is_exempt = (exempt_cad_mesh and kind == "cad_mesh") or (
+        exempt_conceptual_platform and meta.get("engineering_status") == "conceptual_unverified"
+    )
+    if is_exempt:
+        return violations
+
+    if not isinstance(ident, dict) or not str(ident.get("component_id") or "").strip():
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "MISSING_IDENTITY",
+            "message": f"{cid_str}: missing valid non-null top-level `identity` object.",
+        })
+        return violations
+
+    if not isinstance(top_cat, str) or not is_registered_catalog_id(top_cat):
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "MISSING_REGISTERED_CATALOG_ID",
+            "message": f"{cid_str}: missing registered top-level `catalog_id` (got {top_cat!r}).",
+        })
+
+    if not isinstance(ident_cat, str) or not is_registered_catalog_id(ident_cat):
+        violations.append({
+            "gate": "identity_and_catalog",
+            "component_id": cid_str,
+            "code": "MISSING_IDENTITY_CATALOG_ID",
+            "message": f"{cid_str}: missing registered `identity.catalog_id` (got {ident_cat!r}).",
+        })
+
+    return violations
+
+
+def _aabb_gap_m(a: _SpatialProxy, b: _SpatialProxy) -> float:
+    gx = max(0.0, max(a.aabb_min[0] - b.aabb_max[0], b.aabb_min[0] - a.aabb_max[0]))
+    gy = max(0.0, max(a.aabb_min[1] - b.aabb_max[1], b.aabb_min[1] - a.aabb_max[1]))
+    gz = max(0.0, max(a.aabb_min[2] - b.aabb_max[2], b.aabb_min[2] - a.aabb_max[2]))
+    return (gx * gx + gy * gy + gz * gz) ** 0.5
+
+
+def _exact_proxy_gap_m(a: _SpatialProxy, b: _SpatialProxy) -> float:
+    if a.shape == "segment" and b.shape == "segment":
+        dist, _ = _segment_segment_closest(a.seg_start, a.seg_end, b.seg_start, b.seg_end)
+        return dist - (a.radius_m + b.radius_m)
+    if a.shape == "segment" and b.shape == "obb":
+        pen, _ = _segment_obb_metrics(a, b)
+        return -pen
+    if a.shape == "obb" and b.shape == "segment":
+        pen, _ = _segment_obb_metrics(b, a)
+        return -pen
+    pen, _ = _obb_obb_metrics(a, b)
+    return -pen
+
+
+def _is_connector_det(comp: dict[str, Any], proxy: _SpatialProxy) -> bool:
+    if proxy.discipline != "DET":
+        return False
+    cat = proxy.category.lower()
+    name = proxy.name.lower()
+    hay = f"{cat} {name}"
+    if any(tok in hay for tok in ("rebar", "stirrup", "pt_duct", "tendon", "bolt", "stud")):
+        return False
+    return any(tok in hay for tok in ("gusset", "end_plate", "endplate", "base_plate", "baseplate", "splice", "stiffener"))
+
+
+def _is_grounded_root(
+    comp: dict[str, Any],
+    proxy: _SpatialProxy,
+    *,
+    has_subsurface_roots: bool,
+    min_str_z: float,
+    max_foundation_top_z: float | None,
+) -> bool:
+    cat = proxy.category.lower()
+    name = proxy.name.lower()
+    hay = f"{cat} {name}"
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+
+    if proxy.discipline == "GEO" or proxy.role == "foundation":
+        return True
+    if any(
+        tok in hay
+        for tok in (
+            "pile_cap",
+            "pilecap",
+            "abutment",
+            "wingwall",
+            "slab_on_grade",
+            "slab-on-grade",
+            "plinth",
+            "raft",
+            "runway",
+            "apron",
+            "pavement",
+            "ballast",
+            "sleeper",
+            "subbase",
+            "subgrade",
+            "submat",
+            "rail",
+            "tunnel",
+            "lining",
+            "invert",
+            "breakwater",
+            "gravity_dam",
+            "dam_monolith",
+            "monolith",
+            "riprap",
+            "retaining",
+            "seawall",
+            "helipad",
+        )
+    ):
+        return True
+    if meta.get("support_node_id") or meta.get("grounded_support") or meta.get("foundation_kind"):
+        return True
+
+    if proxy.discipline == "STR" and proxy.role in ("column", "wall", "bearing", "cap", "slab"):
+        if not has_subsurface_roots and proxy.aabb_min[2] <= min_str_z + 0.40:
+            return True
+        if (
+            has_subsurface_roots
+            and max_foundation_top_z is not None
+            and proxy.role in ("column", "wall")
+            and proxy.aabb_min[2] <= max_foundation_top_z + 0.25
+        ):
+            return True
+    return False
+
+
+def _is_non_loadpath_str_accessory(comp: dict[str, Any], proxy: _SpatialProxy) -> bool:
+    """Exclude purely non-primary landscape/signage accessories while checking every structural element."""
+    cat = proxy.category.lower()
+    name = proxy.name.lower()
+    hay = f"{cat} {name}"
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    if proxy.federated or meta.get("non_structural_accessory"):
+        return True
+    return any(
+        tok in hay
+        for tok in (
+            "signage",
+            "marking",
+            "pavement_marking",
+            "beacon",
+            "sensor",
+            "shm",
+            "mast_arm",
+            "luminaire",
+        )
+    )
+
+
+def _check_structural_connectivity(
+    components: list[dict[str, Any]],
+    *,
+    gap_tol_m: float = 0.48,
+) -> list[dict[str, Any]]:
+    node_items: list[tuple[int, dict[str, Any], _SpatialProxy]] = []
+    for idx, comp in enumerate(components):
+        if not isinstance(comp, dict) or comp.get("visible") is False:
+            continue
+        p = _build_spatial_proxy(comp, idx)
+        if p is None:
+            continue
+        if p.discipline in ("STR", "GEO") or _is_connector_det(comp, p):
+            node_items.append((len(node_items), comp, p))
+
+    str_indices = [
+        k
+        for k, comp, p in node_items
+        if p.discipline == "STR" and not _is_non_loadpath_str_accessory(comp, p)
+    ]
+    if len(str_indices) <= 1:
+        # Single isolated STR element only checked when foundations/GEO exist too
+        if not str_indices:
+            return []
+        has_geo_or_found = any(p.discipline == "GEO" or p.role == "foundation" for _, _, p in node_items)
+        if not has_geo_or_found:
+            return []
+
+    has_subsurface_roots = any(
+        p.discipline == "GEO"
+        or p.role == "foundation"
+        or any(tok in f"{p.category.lower()} {p.name.lower()}" for tok in ("pile_cap", "pilecap", "abutment", "raft", "invert"))
+        for _, _, p in node_items
+    )
+    min_str_z = min((node_items[k][2].aabb_min[2] for k in str_indices), default=0.0)
+    found_tops = [
+        p.aabb_max[2]
+        for _, _, p in node_items
+        if p.role == "foundation" or "pile_cap" in p.category.lower() or "raft" in p.category.lower()
+    ]
+    max_foundation_top_z = max(found_tops) if found_tops else None
+
+    roots: list[int] = [
+        k
+        for k, comp, p in node_items
+        if _is_grounded_root(
+            comp,
+            p,
+            has_subsurface_roots=has_subsurface_roots,
+            min_str_z=min_str_z,
+            max_foundation_top_z=max_foundation_top_z,
+        )
+    ]
+    if not roots and str_indices:
+        # Fallback: lowest structural supports anchor the load-path check
+        low_z = min(node_items[k][2].aabb_min[2] for k in str_indices)
+        roots = [k for k in str_indices if node_items[k][2].aabb_min[2] <= low_z + 0.35]
+
+    n = len(node_items)
+    adj: list[list[int]] = [[] for _ in range(n)]
+    id_to_node_idx: dict[str, int] = {}
+    for k, comp, p in node_items:
+        id_to_node_idx[p.comp_id] = k
+        if comp.get("id"):
+            id_to_node_idx[str(comp["id"])] = k
+
+    # Explicit parent/host edges
+    for k, comp, _ in node_items:
+        meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+        univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        u_conn = univ.get("connections") if isinstance(univ.get("connections"), dict) else {}
+        for ref in (
+            comp.get("parent_id"),
+            meta.get("assembly_parent"),
+            meta.get("parent_id"),
+            meta.get("host_component_id"),
+            u_conn.get("host_component_id"),
+        ):
+            if isinstance(ref, str) and ref in id_to_node_idx:
+                j = id_to_node_idx[ref]
+                if j != k:
+                    adj[k].append(j)
+                    adj[j].append(k)
+
+    # Sweep-and-prune 3D proximity adjacency
+    broad_tol = gap_tol_m + 0.12
+    order = sorted(range(n), key=lambda k: node_items[k][2].aabb_min[0])
+    for pos_i, idx_a in enumerate(order):
+        pa = node_items[idx_a][2]
+        max_x = pa.aabb_max[0] + broad_tol
+        for pos_j in range(pos_i + 1, n):
+            idx_b = order[pos_j]
+            pb = node_items[idx_b][2]
+            if pb.aabb_min[0] > max_x:
+                break
+            if _aabb_gap_m(pa, pb) > broad_tol:
+                continue
+            if _exact_proxy_gap_m(pa, pb) <= gap_tol_m:
+                adj[idx_a].append(idx_b)
+                adj[idx_b].append(idx_a)
+
+    visited = [False] * n
+    q: deque[int] = deque()
+    for r in roots:
+        if not visited[r]:
+            visited[r] = True
+            q.append(r)
+
+    while q:
+        cur = q.popleft()
+        for nxt in adj[cur]:
+            if not visited[nxt]:
+                visited[nxt] = True
+                q.append(nxt)
+
+    violations: list[dict[str, Any]] = []
+    for k in str_indices:
+        if visited[k]:
+            continue
+        _, comp, p = node_items[k]
+        # Compute nearest gap to any visited/root structural element for diagnostics
+        nearest_gap: float | None = None
+        for r_idx in range(n):
+            if not visited[r_idx]:
+                continue
+            g = _exact_proxy_gap_m(p, node_items[r_idx][2])
+            if nearest_gap is None or g < nearest_gap:
+                nearest_gap = g
+        violations.append({
+            "gate": "structural_connectivity",
+            "component_id": p.comp_id,
+            "component_name": p.name,
+            "role": p.role,
+            "z_min_m": round(p.aabb_min[2], 3),
+            "nearest_support_gap_m": round(nearest_gap, 3) if nearest_gap is not None else None,
+            "code": "FLOATING_DISCONNECTED_MEMBER",
+            "message": (
+                f"{p.name} ({p.comp_id}, z_min={round(p.aabb_min[2], 3)}m) is disconnected from any grounded "
+                f"structural load path (nearest gap={round(nearest_gap, 3) if nearest_gap is not None else '?'}m > {gap_tol_m}m)."
+            ),
+        })
+    return violations
+
+
+def _check_bim_clashes(components: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    clash_report = run_bim_clash_detection(components)
+    violations: list[dict[str, Any]] = []
+    for c in clash_report.get("clashes") or []:
+        ctype = c.get("clash_type")
+        sev = c.get("severity")
+        da = c.get("discipline_a")
+        db = c.get("discipline_b")
+        pair = frozenset((da, db))
+
+        blocking = False
+        if ctype == "duplicate" and ("STR" in pair or "MEP" in pair):
+            blocking = True
+        elif ctype == "hard":
+            if sev == "critical":
+                blocking = True
+            elif sev == "major" and pair in (
+                frozenset(("STR", "MEP")),
+                frozenset(("DET", "MEP")),
+                frozenset(("STR", "ARCH")),
+                frozenset(("STR", "STR")),
+            ):
+                blocking = True
+
+        if blocking:
+            violations.append({
+                "gate": "bim_clashes",
+                "code": f"BIM_{str(ctype).upper()}_{str(sev).upper()}",
+                "clash_key": c.get("clash_key"),
+                "component_a_id": c.get("component_a_id"),
+                "component_b_id": c.get("component_b_id"),
+                "severity": sev,
+                "penetration_mm": c.get("penetration_mm"),
+                "message": c.get("title") or c.get("description"),
+            })
+    return violations, clash_report
+
+
+def _check_rebar(components: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    has_rebar = any(
+        isinstance(c, dict)
+        and (
+            str(c.get("category") or c.get("layer") or "").lower() in ("rebar_cages", "pt_ducts")
+            or str(c.get("catalog_id") or "").startswith(("det.rebar.", "det.pt."))
+            or isinstance((c.get("metadata") or {}).get("reinforcement_model"), dict)
+            or isinstance((c.get("metadata") or {}).get("detailing_spec"), dict)
+        )
+        for c in components
+    )
+    if not has_rebar:
+        return [], None
+
+    audit = check_internal_rebar_clearances(components)
+    violations: list[dict[str, Any]] = []
+
+    for key, code in (
+        ("cover_violations", "REBAR_COVER_FAIL"),
+        ("spacing_violations", "REBAR_SPACING_FAIL"),
+        ("bend_violations", "REBAR_BEND_FAIL"),
+        ("seismic_violations", "REBAR_SEISMIC_FAIL"),
+        ("pt_clash_details", "PT_REBAR_CLASH"),
+        ("opening_clashes", "REBAR_OPENING_CLASH"),
+    ):
+        for msg in audit.get(key) or []:
+            violations.append({
+                "gate": "rebar_validation",
+                "code": code,
+                "message": str(msg),
+            })
+
+    # Catch any discrete FAIL finding in cover/spacing/seismic/fabrication/coordination not already listed
+    seen_msgs = {v["message"] for v in violations}
+    for fd in audit.get("findings") or []:
+        if fd.get("status") != "FAIL":
+            continue
+        rgroup = str(fd.get("rule_group") or "").lower()
+        if rgroup not in ("cover", "spacing", "seismic", "fabrication", "coordination"):
+            continue
+        # Only raise matrix cover/spacing/seismic/fabrication failures when universal detailing hosts triggered them
+        if rgroup == "cover" or (audit.get("rebar_assemblies_audited", 0) > 0):
+            summary = f"{fd.get('rule_id')} ({fd.get('member_id')}): {fd.get('evidence_summary')}"
+            if str(fd.get("evidence_summary") or "") not in seen_msgs and summary not in seen_msgs:
+                # Skip duplicate report if COVER already passed in audit cover_violations check? No, COVER.MIN_OUTER_SURFACE is authoritative!
+                violations.append({
+                    "gate": "rebar_validation",
+                    "code": str(fd.get("rule_id") or "REBAR_CODE_FAIL"),
+                    "member_id": fd.get("member_id"),
+                    "message": summary,
+                })
+                seen_msgs.add(summary)
+
+    return violations, audit
+
+
+def evaluate_pre_save_bim_qa(
+    document: dict[str, Any],
+    *,
+    strict_catalog_identity: bool = True,
+    check_connectivity: bool = True,
+    check_clashes: bool = True,
+    check_rebar: bool = True,
+    exempt_cad_mesh: bool = False,
+    exempt_conceptual_platform: bool = False,
+) -> dict[str, Any]:
+    """Evaluate all Pre-Save BIM QA checks on a document or object list without mutating it."""
+    components = list(document.get("components") or document.get("objects") or [])
+    if not components:
+        return {
+            "passed": False,
+            "strict_catalog_identity": strict_catalog_identity,
+            "violations": [{"gate": "empty_model", "code": "EMPTY_COMPONENTS", "message": "Model contains zero components."}],
+            "counts": {"identity_and_catalog": 0, "structural_connectivity": 0, "bim_clashes": 0, "rebar_validation": 0},
+            "summary": "Pre-Save BIM QA Gate blocked empty model.",
+        }
+
+    identity_violations: list[dict[str, Any]] = []
+    if strict_catalog_identity:
+        for idx, comp in enumerate(components):
+            if not isinstance(comp, dict):
+                identity_violations.append({
+                    "gate": "identity_and_catalog",
+                    "component_id": f"components[{idx}]",
+                    "code": "INVALID_COMPONENT",
+                    "message": f"components[{idx}] must be an object.",
+                })
+                continue
+            identity_violations.extend(
+                _check_component_identity(
+                    comp,
+                    idx,
+                    exempt_cad_mesh=exempt_cad_mesh,
+                    exempt_conceptual_platform=exempt_conceptual_platform,
+                )
+            )
+
+    connectivity_violations = _check_structural_connectivity(components) if check_connectivity else []
+    clash_violations, clash_report = _check_bim_clashes(components) if check_clashes else ([], {})
+    rebar_violations, rebar_audit = _check_rebar(components) if check_rebar else ([], None)
+
+    all_violations = [
+        *identity_violations,
+        *connectivity_violations,
+        *clash_violations,
+        *rebar_violations,
+    ]
+    counts = {
+        "identity_and_catalog": len(identity_violations),
+        "structural_connectivity": len(connectivity_violations),
+        "bim_clashes": len(clash_violations),
+        "rebar_validation": len(rebar_violations),
+    }
+    passed = len(all_violations) == 0
+    if passed:
+        summary = f"Pre-Save BIM QA Gate passed ({len(components)} components verified)."
+    else:
+        non_zero = [f"{k}={v}" for k, v in counts.items() if v > 0]
+        first_msg = all_violations[0].get("message") or ""
+        summary = f"Pre-Save BIM QA Gate blocked save ({', '.join(non_zero)}): {first_msg}"
+
+    return {
+        "passed": passed,
+        "strict_catalog_identity": strict_catalog_identity,
+        "component_count": len(components),
+        "counts": counts,
+        "violations": all_violations[:50],
+        "total_violations": len(all_violations),
+        "clash_readiness_score": clash_report.get("readiness_score") if isinstance(clash_report, dict) else None,
+        "rebar_release_status": (rebar_audit or {}).get("release_status") if isinstance(rebar_audit, dict) else None,
+        "summary": summary,
+    }
+
+
+def enforce_pre_save_bim_qa(
+    document: dict[str, Any],
+    *,
+    strict_catalog_identity: bool = True,
+    check_connectivity: bool = True,
+    check_clashes: bool = True,
+    check_rebar: bool = True,
+    exempt_cad_mesh: bool = False,
+    exempt_conceptual_platform: bool = False,
+) -> dict[str, Any]:
+    """Run `evaluate_pre_save_bim_qa` and raise `BimQaGateError` if any blocking defect is found."""
+    report = evaluate_pre_save_bim_qa(
+        document,
+        strict_catalog_identity=strict_catalog_identity,
+        check_connectivity=check_connectivity,
+        check_clashes=check_clashes,
+        check_rebar=check_rebar,
+        exempt_cad_mesh=exempt_cad_mesh,
+        exempt_conceptual_platform=exempt_conceptual_platform,
+    )
+    if not report["passed"]:
+        raise BimQaGateError(report)
+    return report

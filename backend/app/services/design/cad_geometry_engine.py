@@ -1289,12 +1289,26 @@ def build_cad_universal_mesh(
             cn.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
             parts.append(cn)
         elif profile == "formwork_panel":
-            outer = [(-0.5 * w_m, -0.5 * h_m), (0.5 * w_m, -0.5 * h_m), (0.5 * w_m, 0.5 * h_m), (-0.5 * w_m, 0.5 * h_m)]
-            inner = [(-0.5 * w_m + 0.04, -0.5 * h_m + 0.04), (0.5 * w_m - 0.04, -0.5 * h_m + 0.04), (0.5 * w_m - 0.04, 0.5 * h_m - 0.04), (-0.5 * w_m + 0.04, 0.5 * h_m - 0.04)]
-            rim = extrude_profile_z(outer, max(0.065, t_m), [inner], centered=True)
-            face_p = trimesh.creation.box(extents=[w_m * 0.96, h_m * 0.96, 0.008])
-            face_p.apply_translation([0.0, 0.0, 0.5 * max(0.065, t_m) - 0.004])
-            parts.extend([rim, face_p])
+            vid_fw = variant_id.upper()
+            if "CHAMFER" in vid_fw:
+                tri = [(-0.5 * w_m, -0.5 * t_m), (0.5 * w_m, -0.5 * t_m), (-0.5 * w_m, 0.5 * t_m)]
+                parts.append(extrude_profile_z(tri, h_m, centered=True))
+            elif "DRIP" in vid_fw:
+                trap = [(-0.5 * w_m, -0.5 * t_m), (0.5 * w_m, -0.5 * t_m), (0.32 * w_m, 0.5 * t_m), (-0.32 * w_m, 0.5 * t_m)]
+                parts.append(extrude_profile_z(trap, h_m, centered=True))
+            elif "LINER" in vid_fw:
+                parts.append(trimesh.creation.box(extents=[w_m, 0.45 * t_m, h_m], transform=trimesh.transformations.translation_matrix([0.0, -0.275 * t_m, 0.0])))
+                for ri in range(8):
+                    rx = (-3.5 + ri) * (w_m / 9.0)
+                    parts.append(trimesh.creation.box(extents=[w_m / 18.0, 0.55 * t_m, h_m], transform=trimesh.transformations.translation_matrix([rx, 0.225 * t_m, 0.0])))
+            else:
+                fw = min(0.04, 0.2 * min(w_m, h_m))
+                outer = [(-0.5 * w_m, -0.5 * h_m), (0.5 * w_m, -0.5 * h_m), (0.5 * w_m, 0.5 * h_m), (-0.5 * w_m, 0.5 * h_m)]
+                inner = [(-0.5 * w_m + fw, -0.5 * h_m + fw), (0.5 * w_m - fw, -0.5 * h_m + fw), (0.5 * w_m - fw, 0.5 * h_m - fw), (-0.5 * w_m + fw, 0.5 * h_m - fw)]
+                rim = extrude_profile_z(outer, max(0.065, t_m), [inner], centered=True)
+                face_p = trimesh.creation.box(extents=[w_m * 0.96, h_m * 0.96, 0.008])
+                face_p.apply_translation([0.0, 0.0, 0.5 * max(0.065, t_m) - 0.004])
+                parts.extend([rim, face_p])
         elif profile == "trench_shoring":
             for sy in (-0.45 * w_m, 0.45 * w_m):
                 pnl = trimesh.creation.box(extents=[l_m, 0.1, h_m])

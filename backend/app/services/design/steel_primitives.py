@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.core.engineering_constants import ISO_METRIC_BOLTS, STEEL_DENSITY_KG_M3, iso_bolt_geometry
 from app.services.design.parametric_primitives import prim_box, prim_cylinder, prim_extrusion
 
 
@@ -176,6 +177,7 @@ def build_column_baseplate_assembly(
     rotation_z_deg: float = 0.0,
     n_bolts: int = 4,
     bolt_dia_mm: int = 24,
+    plate_thk_m: float | None = None,
 ) -> tuple[list[dict[str, Any]], float]:
     """Exact zero-gap column baseplate assembly: 50mm grout pad -> thick steel baseplate -> batched anchor bolts -> wing stiffeners.
 
@@ -183,7 +185,7 @@ def build_column_baseplate_assembly(
     """
     cx, cy = base_xy
     grout_h = 0.05
-    plate_h = 0.036
+    plate_h = round(max(0.025, float(plate_thk_m)), 4) if plate_thk_m is not None else 0.036
     plate_w = round(max(col_flange_w + 0.28, 0.56), 3)
     plate_d = round(max(col_depth + 0.28, 0.56), 3)
     rad = math.radians(rotation_z_deg)
@@ -220,7 +222,7 @@ def build_column_baseplate_assembly(
             quantity_included=False,
             meta={
                 "column_baseplate": True,
-                "steel_plate_kg": round(plate_w * plate_d * plate_h * 7850.0, 1),
+                "steel_plate_kg": round(plate_w * plate_d * plate_h * STEEL_DENSITY_KG_M3, 1),
                 "z_bottom": round(z_grout_top, 4),
                 "z_top": round(z_plate_top, 4),
             },
@@ -256,6 +258,13 @@ def build_column_baseplate_assembly(
             "end": list(world_pt(lx, ly, z_plate_top + 0.032)),
             "radius_m": nut_r,
         })
+    bolt_tag = f"M{bolt_dia_mm}"
+    bolt_spec = ISO_METRIC_BOLTS.get(bolt_tag)
+    iso_geom = (
+        iso_bolt_geometry(bolt_spec.nominal_dia_mm, bolt_spec.pitch_mm)
+        if bolt_spec is not None
+        else None
+    )
     objs.append(
         prim_box(
             f"{prefix}_anchor_bolts",
@@ -274,6 +283,7 @@ def build_column_baseplate_assembly(
                 "fastener_role": "Steel Column Baseplate Holding-Down Anchorage",
                 "pretension_kn": 180 if bolt_dia_mm >= 24 else 125,
                 "nut_washer_sets": len(bolt_coords) * 2,
+                **({"iso_bolt": iso_geom} if iso_geom else {}),
             },
         )
     )
@@ -293,7 +303,7 @@ def build_column_baseplate_assembly(
                     (0.022, stiff_w, stiff_h),
                     rotation_z_deg=rotation_z_deg,
                     quantity_included=False,
-                    meta={"baseplate_stiffener": True, "steel_plate_kg": round(0.022 * stiff_w * stiff_h * 7850.0, 1)},
+                    meta={"baseplate_stiffener": True, "steel_plate_kg": round(0.022 * stiff_w * stiff_h * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
 
@@ -312,11 +322,12 @@ def build_beam_column_connection(
     include_haunch: bool = False,
     include_continuity_plates: bool = True,
     bolt_dia_mm: int = 20,
+    plate_thk_m: float | None = None,
 ) -> list[dict[str, Any]]:
     """Bolted extended end-plate moment connection + batched HSFG bolts + column web continuity plates + optional eave haunch."""
     jx, jy, jz = joint_center
     s = 1.0 if side_sign >= 0 else -1.0
-    ep_thk = 0.026
+    ep_thk = round(max(0.018, float(plate_thk_m)), 4) if plate_thk_m is not None else 0.026
     ep_h = beam_depth + 0.16
     ep_w = beam_flange_w + 0.06
     objs: list[dict[str, Any]] = []
@@ -354,8 +365,15 @@ def build_beam_column_connection(
             ep_pos,
             ep_size,
             quantity_included=False,
-            meta={"moment_end_plate": True, "steel_plate_kg": round(ep_thk * ep_w * ep_h * 7850.0, 1)},
+            meta={"moment_end_plate": True, "steel_plate_kg": round(ep_thk * ep_w * ep_h * STEEL_DENSITY_KG_M3, 1)},
         )
+    )
+    hsfg_tag = f"M{bolt_dia_mm}"
+    hsfg_spec = ISO_METRIC_BOLTS.get(hsfg_tag)
+    hsfg_iso = (
+        iso_bolt_geometry(hsfg_spec.nominal_dia_mm, hsfg_spec.pitch_mm)
+        if hsfg_spec is not None
+        else None
     )
     objs.append(
         prim_box(
@@ -374,6 +392,7 @@ def build_beam_column_connection(
                 "fastener_role": "Extended End-Plate Moment Frame Connection",
                 "pretension_kn": 160 if bolt_dia_mm <= 20 else 220,
                 "nut_washer_sets": len(bolt_segs) * 3,
+                **({"iso_bolt": hsfg_iso} if hsfg_iso else {}),
             },
         )
     )
@@ -388,7 +407,7 @@ def build_beam_column_connection(
                     (jx, jy, round(jz + fz, 3)),
                     (col_half_w * 1.85, col_half_w * 1.85, 0.022),
                     quantity_included=False,
-                    meta={"continuity_plate": True, "steel_plate_kg": round((col_half_w * 1.85) ** 2 * 0.022 * 7850.0, 1)},
+                    meta={"continuity_plate": True, "steel_plate_kg": round((col_half_w * 1.85) ** 2 * 0.022 * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
 
@@ -408,7 +427,7 @@ def build_beam_column_connection(
                     beam_flange_w * 0.92,
                     center=(jx, round(jy + s * (col_half_w + ep_thk), 3), round(jz - beam_depth * 0.46, 3)),
                     rotation_deg=(90.0, 0.0, 90.0),
-                    meta={"welded_eave_haunch": True, "steel_plate_kg": round(0.5 * haunch_len * haunch_d * 0.018 * 7850.0, 1)},
+                    meta={"welded_eave_haunch": True, "steel_plate_kg": round(0.5 * haunch_len * haunch_d * 0.018 * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
     return objs
@@ -492,7 +511,7 @@ def build_truss_node_gusset(
                 (plate_w, 0.022, plate_h),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"truss_node_gusset": True, "steel_plate_kg": round(plate_w * 0.022 * plate_h * 7850.0, 1)},
+                meta={"truss_node_gusset": True, "steel_plate_kg": round(plate_w * 0.022 * plate_h * STEEL_DENSITY_KG_M3, 1)},
             )
         )
     # 6-bolt HSFG cluster spanning through both gusset plates & chord web
@@ -559,7 +578,7 @@ def build_plate_girder_stiffeners_and_crossframe(
                 (stiff_thk, 0.44, stiff_h),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"plate_girder_stiffener": True, "is_bearing_stiffener": is_support, "steel_plate_kg": round(stiff_thk * 0.44 * stiff_h * 7850.0, 1)},
+                meta={"plate_girder_stiffener": True, "is_bearing_stiffener": is_support, "steel_plate_kg": round(stiff_thk * 0.44 * stiff_h * STEEL_DENSITY_KG_M3, 1)},
             )
         )
 
@@ -581,7 +600,7 @@ def build_plate_girder_stiffeners_and_crossframe(
                 (0.020, 0.38, 0.34),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"cross_frame_gusset": True, "steel_plate_kg": round(0.020 * 0.38 * 0.34 * 7850.0, 1)},
+                meta={"cross_frame_gusset": True, "steel_plate_kg": round(0.020 * 0.38 * 0.34 * STEEL_DENSITY_KG_M3, 1)},
             )
         )
         # 6xM20 HSFG bolt cluster fastening cross-frame X-diagonals & corner tabs to web stiffeners and center gusset
@@ -649,7 +668,7 @@ def build_plate_girder_field_splice(
                 (splice_len, plate_thk, web_h),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"field_splice_plate": True, "steel_plate_kg": round(splice_len * plate_thk * web_h * 7850.0, 1)},
+                meta={"field_splice_plate": True, "steel_plate_kg": round(splice_len * plate_thk * web_h * STEEL_DENSITY_KG_M3, 1)},
             )
         )
     for tag, fz in (("top", girder_d * 0.5 + 0.012), ("bot", -girder_d * 0.5 - 0.012)):
@@ -661,7 +680,7 @@ def build_plate_girder_field_splice(
                 (splice_len * 0.88, flange_w * 0.92, plate_thk),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"field_splice_plate": True, "steel_plate_kg": round(splice_len * 0.88 * flange_w * 0.92 * plate_thk * 7850.0, 1)},
+                meta={"field_splice_plate": True, "steel_plate_kg": round(splice_len * 0.88 * flange_w * 0.92 * plate_thk * STEEL_DENSITY_KG_M3, 1)},
             )
         )
 
@@ -739,7 +758,7 @@ def build_floor_beam_girder_connection(
                     (0.18, 0.022, plate_h),
                     rotation_z_deg=bearing_deg,
                     quantity_included=False,
-                    meta={"floor_beam_clip_plate": True, "steel_plate_kg": round(0.18 * 0.022 * plate_h * 7850.0, 1)},
+                    meta={"floor_beam_clip_plate": True, "steel_plate_kg": round(0.18 * 0.022 * plate_h * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
             for bx in (-0.055, 0.055):
@@ -820,7 +839,7 @@ def build_stay_cable_deck_anchorage(
                 (0.026, reach + 0.12, brk_h),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"stay_outrigger_gusset": True, "steel_plate_kg": round(0.026 * (reach + 0.12) * brk_h * 7850.0, 1)},
+                meta={"stay_outrigger_gusset": True, "steel_plate_kg": round(0.026 * (reach + 0.12) * brk_h * STEEL_DENSITY_KG_M3, 1)},
             )
         )
     objs.append(
@@ -831,7 +850,7 @@ def build_stay_cable_deck_anchorage(
             (0.58, 0.58, brk_h * 0.78),
             rotation_z_deg=bearing_deg,
             quantity_included=False,
-            meta={"stay_anchor_blister": True, "steel_plate_kg": round(0.58 * 0.58 * 0.032 * 4 * 7850.0, 1)},
+            meta={"stay_anchor_blister": True, "steel_plate_kg": round(0.58 * 0.58 * 0.032 * 4 * STEEL_DENSITY_KG_M3, 1)},
         )
     )
 
@@ -983,7 +1002,7 @@ def build_pylon_cable_saddle_box(
             quantity_included=False,
             meta={
                 "pylon_steel_anchor_box": True,
-                "steel_plate_kg": round(2.0 * (leg_dx + leg_dy) * box_h * 0.036 * 7850.0, 1),
+                "steel_plate_kg": round(2.0 * (leg_dx + leg_dy) * box_h * 0.036 * STEEL_DENSITY_KG_M3, 1),
             },
         )
     ]
@@ -1039,7 +1058,7 @@ def build_pylon_cable_saddle_box(
                 (leg_dx * 0.68, 0.024, box_h * 0.82),
                 rotation_z_deg=bearing_deg,
                 quantity_included=False,
-                meta={"pylon_inspection_cover": True, "steel_plate_kg": round(leg_dx * 0.68 * 0.024 * box_h * 0.82 * 7850.0, 1)},
+                meta={"pylon_inspection_cover": True, "steel_plate_kg": round(leg_dx * 0.68 * 0.024 * box_h * 0.82 * STEEL_DENSITY_KG_M3, 1)},
             )
         )
         for bx in (-leg_dx * 0.28, leg_dx * 0.28):

@@ -10,6 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.core.engineering_constants import (
+    CONCRETE_GRADES_IS456,
+    IS456_NOMINAL_COVER_MM,
+    REBAR_GRADES_MPA,
+    STEEL_DENSITY_KG_M3,
+)
+
 CodeProfileId = Literal[
     "IN_IS456_2000_IS13920_2016",
     "US_ACI318_25_CRSI_31",
@@ -184,28 +191,35 @@ CODE_PROFILES: dict[CodeProfileId, CodeProfile] = {
         amendments=("IS 13920 Amend 1 (2017)", "IS 13920 Amend 2 (2020)"),
         effective_date="2026-12-15",
         units="mm",
-        density_kg_m3=7850.0,
+        density_kg_m3=STEEL_DENSITY_KG_M3,
         nominal_mass_kg_per_m=_METRIC_NOMINAL_MASS,
         allowed_rebar_grades=("Fe415", "Fe415D", "Fe500", "Fe500D", "Fe550D", "Fe600"),
-        yield_mpa_by_grade={"Fe415": 415.0, "Fe415D": 415.0, "Fe500": 500.0, "Fe500D": 500.0, "Fe550D": 550.0, "Fe600": 600.0},
+        yield_mpa_by_grade={
+            "Fe415": REBAR_GRADES_MPA["Fe415"]["fy"],
+            "Fe415D": REBAR_GRADES_MPA["Fe415"]["fy"],
+            "Fe500": REBAR_GRADES_MPA["Fe500"]["fy"],
+            "Fe500D": REBAR_GRADES_MPA["Fe500D"]["fy"],
+            "Fe550D": REBAR_GRADES_MPA["Fe550D"]["fy"],
+            "Fe600": 600.0,
+        },
         nominal_cover_mm={
-            "mild": 20,          # IS 456 Table 16 (min 20mm; columns >= 40mm unless <=200mm & 12mm bar -> 25mm)
-            "moderate": 30,
-            "severe": 45,
-            "very_severe": 50,
-            "extreme": 75,
-            "against_earth": 75,  # Foundations / in direct soil / blinding -> 50-75mm (75mm against earth)
+            "mild": int(IS456_NOMINAL_COVER_MM["mild"]),
+            "moderate": int(IS456_NOMINAL_COVER_MM["moderate"]),
+            "severe": int(IS456_NOMINAL_COVER_MM["severe"]),
+            "very_severe": int(IS456_NOMINAL_COVER_MM["very_severe"]),
+            "extreme": int(IS456_NOMINAL_COVER_MM["extreme"]),
+            "against_earth": int(IS456_NOMINAL_COVER_MM["earth_cast_footing"]),
             "column_min": 40,     # IS 456 Cl. 26.4.2.1
             "beam_min": 25,       # IS 456 Table 16 Mild (30mm typical moderate)
-            "slab_min": 20,       # IS 456 Table 16 Mild (15mm allowed only <= 12mm bar mild)
-            "footing_blinding_min": 50,
-            "footing_earth_min": 75,  # IS 456 Cl. 26.4.2.2
-            "pile_min": 50,
+            "slab_min": int(IS456_NOMINAL_COVER_MM["mild"]),
+            "footing_blinding_min": int(IS456_NOMINAL_COVER_MM["very_severe"]),
+            "footing_earth_min": int(IS456_NOMINAL_COVER_MM["earth_cast_footing"]),
+            "pile_min": int(IS456_NOMINAL_COVER_MM["very_severe"]),
             "wall_min": 25,
         },
         cover_reference_surface="outer_link_surface",
         cover_clause="IS 456:2000 Cl. 26.4 & Table 16",
-        plain_bond_tau_bd_mpa={"M20": 1.2, "M25": 1.4, "M30": 1.5, "M35": 1.7, "M40": 1.9, "M45": 1.9, "M50": 1.9, "M60": 1.9},
+        plain_bond_tau_bd_mpa={k: v.tau_bd_plain_mpa for k, v in CONCRETE_GRADES_IS456.items()},
         deformed_bond_multiplier=1.6,
         compression_bond_multiplier=1.25,
         bundled_ld_factors={1: 1.0, 2: 1.10, 3: 1.20, 4: 1.33},
@@ -278,7 +292,7 @@ CODE_PROFILES: dict[CodeProfileId, CodeProfile] = {
         amendments=(),
         effective_date="2026-12-15",
         units="mm",
-        density_kg_m3=7850.0,
+        density_kg_m3=STEEL_DENSITY_KG_M3,
         nominal_mass_kg_per_m=_US_NOMINAL_MASS,
         allowed_rebar_grades=("Gr40", "Gr60", "Gr80", "Gr100"),
         yield_mpa_by_grade={"Gr40": 276.0, "Gr60": 414.0, "Gr80": 552.0, "Gr100": 690.0},
@@ -372,7 +386,7 @@ CODE_PROFILES: dict[CodeProfileId, CodeProfile] = {
         amendments=("BS 8666:2020 supersedes BS 8666:2005",),
         effective_date="2026-12-15",
         units="mm",
-        density_kg_m3=7850.0,
+        density_kg_m3=STEEL_DENSITY_KG_M3,
         nominal_mass_kg_per_m=_METRIC_NOMINAL_MASS,
         allowed_rebar_grades=("B500A", "B500B", "B500C"),
         yield_mpa_by_grade={"B500A": 500.0, "B500B": 500.0, "B500C": 500.0},
@@ -466,7 +480,7 @@ CODE_PROFILES: dict[CodeProfileId, CodeProfile] = {
         amendments=("ISO 3766:2003 R2026",),
         effective_date="2026-12-15",
         units="mm",
-        density_kg_m3=7850.0,
+        density_kg_m3=STEEL_DENSITY_KG_M3,
         nominal_mass_kg_per_m=_METRIC_NOMINAL_MASS,
         allowed_rebar_grades=("B500A", "B500B", "B500C"),
         yield_mpa_by_grade={"B500A": 500.0, "B500B": 500.0, "B500C": 500.0},
@@ -582,7 +596,7 @@ def resolve_nominal_mass_kg_per_m(dia_mm: float, profile: CodeProfile) -> float:
     key = int(round(float(dia_mm)))
     if abs(float(dia_mm) - key) <= 0.35 and key in profile.nominal_mass_kg_per_m:
         return profile.nominal_mass_kg_per_m[key]
-    return round(7850.0 * (3.141592653589793 * ((float(dia_mm) / 1000.0) * 0.5) ** 2), 4)
+    return round(STEEL_DENSITY_KG_M3 * (3.141592653589793 * ((float(dia_mm) / 1000.0) * 0.5) ** 2), 4)
 
 
 def resolve_required_cover_mm(

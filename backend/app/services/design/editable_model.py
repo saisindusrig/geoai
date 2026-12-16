@@ -8,6 +8,10 @@ import re
 from typing import Any
 from uuid import uuid4
 
+from app.core.engineering_constants import (
+    PCC_DENSITY_KG_M3,
+    STEEL_DENSITY_KG_M3,
+)
 from app.domain.universal_component import (
     UniversalGeometryMeta,
     compute_fastener_stress_metrics,
@@ -16,6 +20,7 @@ from app.domain.universal_component import (
     resolve_effective_profile,
     validate_universal_block,
 )
+from app.services.design.catalog_identity import ensure_component_identity
 from app.services.design.layer_taxonomy import LAYER_SPECS, classify_layer
 from app.services.design.parametric_primitives import polygon_area_xy
 
@@ -108,8 +113,13 @@ def geometry_spec_to_document(project: Any, scenario: Any, geometry_spec: dict[s
         }
         if comp_meta:
             comp_entry["metadata"] = comp_meta
+        if isinstance(obj.get("catalog_id"), str):
+            comp_entry["catalog_id"] = obj["catalog_id"]
+        if isinstance(obj.get("identity"), dict):
+            comp_entry["identity"] = deepcopy(obj["identity"])
         if isinstance(obj.get("universal"), dict):
             comp_entry["universal"] = deepcopy(obj["universal"])
+        ensure_component_identity(comp_entry, project_type=getattr(project, "project_type", None), in_place=True)
         components.append(comp_entry)
 
     doc_meta: dict[str, Any] = {"source": "ai_generate", "frame": "local_enu_meters"}
@@ -257,6 +267,10 @@ def document_to_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
             common["layer_group"] = component["layer_group"]
         if component.get("material_family"):
             common["material_family"] = component["material_family"]
+        if isinstance(component.get("catalog_id"), str):
+            common["catalog_id"] = component["catalog_id"]
+        if isinstance(component.get("identity"), dict):
+            common["identity"] = deepcopy(component["identity"])
         if isinstance(component.get("metadata"), dict):
             common["metadata"] = deepcopy(component["metadata"])
         if isinstance(component.get("universal"), dict):
@@ -464,7 +478,7 @@ def _compute_revision_impact_with_rates(document: dict[str, Any], rates: dict[st
                 lighting_count += 1
         elif classify_layer(layer).material_family == "steel" or "steel" in layer or "truss" in layer or "arch" in layer or "girder" in layer:
             factor = 0.12 if kind in {"box", "extrusion"} else (0.75 if layer == "cables" else 0.18)
-            steel += volume * 7850 * factor
+            steel += volume * STEEL_DENSITY_KG_M3 * factor
         elif "pipe" not in layer:
             concrete += volume
             if str(obj.get("name") or "") not in concrete_with_modeled_rebar:
@@ -631,7 +645,7 @@ def _recompute_component_metrics(component: dict[str, Any], patched_keys: set[st
 
         try:
             ug_meta = UniversalGeometryMeta.model_validate(u_geom)
-            density = float(u_mat.get("density_kg_m3") or 2400.0)
+            density = float(u_mat.get("density_kg_m3") or PCC_DENSITY_KG_M3)
             count = int(u_qty.get("count") or 1)
             lm, am2, vm3, mkg = compute_hardware_volume_and_mass(ug_meta, density, count=count)
             u_qty.update({"length_m": lm, "area_m2": am2, "volume_m3": vm3, "mass_kg": mkg})
@@ -681,7 +695,7 @@ def _recompute_component_metrics(component: dict[str, Any], patched_keys: set[st
             vol = area * ln
         if vol > 0.0:
             mat_fam = str(component.get("material_family") or "concrete").lower()
-            dens = 7850.0 if mat_fam in ("steel", "rebar") else (2300.0 if mat_fam == "asphalt" else 2400.0)
+            dens = STEEL_DENSITY_KG_M3 if mat_fam in ("steel", "rebar") else (2300.0 if mat_fam == "asphalt" else PCC_DENSITY_KG_M3)
             component["quantity"] = {
                 "included": True,
                 "length_m": round(ln, 4),

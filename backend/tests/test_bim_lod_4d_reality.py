@@ -26,12 +26,22 @@ from app.services.exports.ifc_export import generate_ifc
 
 def test_collection_8_and_12_coverage_promotion_and_temp_works():
     cat = list_temp_works_catalog()
-    assert cat["total_items"] == 3
+    assert cat["total_items"] == 4
     assert {f["id"] for f in cat["families"]} == {"temp_formwork", "temp_scaffolding", "temp_site_plant"}
 
     reg = load_coverage_registry()
     by_id = {e["registry_id"]: e for e in reg["entries"]}
-    for cid in ("COMP-C08-001", "COMP-C08-002", "COMP-C08-003", "COMP-C12-001", "COMP-C12-002", "COMP-C12-003"):
+    for cid in (
+        "COMP-C08-001",
+        "COMP-C08-002",
+        "COMP-C08-003",
+        "COMP-C08-004",
+        "COMP-C08-005",
+        "COMP-C08-006",
+        "COMP-C12-001",
+        "COMP-C12-002",
+        "COMP-C12-003",
+    ):
         assert by_id[cid]["implementation_status"] == "implemented_generator"
         assert by_id[cid]["target_plan"] == "PLAN_09"
 

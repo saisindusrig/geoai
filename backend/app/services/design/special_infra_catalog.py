@@ -18,6 +18,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -163,7 +164,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_50_40",
         "coverage_registry_ids": ["COMP-C07-005"],
         "standards": ["ASCE Manuals & Reports No. 79", "ASME BPVC Sec VIII"],
-        "material": _mat("steel-s355-pen", "steel", "ASTM A516 Gr70 / EN 10025", 7850.0, "epoxy_steel"),
+        "material": _mat("steel-s355-pen", "steel", "ASTM A516 Gr70 / EN 10025", STEEL_DENSITY_KG_M3, "epoxy_steel"),
         "appearance": _app("#38BDF8", 0.38, 0.72, "coated_steel"),
         "variants": [
             _sv("PEN-3.2M-32MM", "High-Head Steel Penstock (3.2m OD, 32mm Thk)", w=3200, h=3200, thk=3200, length=24000, od=3200, wall=32, shell_t_m=0.032, head_m=120.0, grade="S355/A516"),
@@ -323,7 +324,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_25_85",
         "coverage_registry_ids": ["COMP-C07-006"],
         "standards": ["DNV-ST-0126", "API RP 2A-WSD"],
-        "material": _mat("steel-s355ml-off", "steel", "EN 10225 S355G10+M", 7850.0, "marine_epoxy_yellow"),
+        "material": _mat("steel-s355ml-off", "steel", "EN 10225 S355G10+M", STEEL_DENSITY_KG_M3, "marine_epoxy_yellow"),
         "appearance": _app("#EAB308", 0.42, 0.65, "offshore_yellow"),
         "variants": [
             _sv("MONOPILE-7.5M-55H", "Offshore XXL Monopile + Transition Piece (7.5m D)", w=7500, h=55000, thk=85, length=7500, tank_d_m=7.5, base_d_m=7.5, top_d_m=6.5, shell_t_m=0.085, tower_h_m=55.0, water_el_m=32.0, grade="S355G10"),
@@ -348,7 +349,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_25_30",
         "coverage_registry_ids": ["COMP-C07-007"],
         "standards": ["IS 807", "CMAA Spec 70", "AISC Design Guide 7"],
-        "material": _mat("steel-e350-crane", "steel", "IS 2062 E350 / ASTM A992", 7850.0, "industrial_yellow"),
+        "material": _mat("steel-e350-crane", "steel", "IS 2062 E350 / ASTM A992", STEEL_DENSITY_KG_M3, "industrial_yellow"),
         "appearance": _app("#F59E0B", 0.38, 0.72, "crane_girder"),
         "variants": [
             _sv("CRANE-GIRDER-25T", "250 kN EOT Crane Runway Box/Plate Girder (8m Bay)", w=450, h=950, thk=24, length=8000, crane_kn=250.0, grade="E350 Welded"),
@@ -369,7 +370,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_55_30",
         "coverage_registry_ids": ["COMP-C07-009"],
         "standards": ["ACI 313 Silos", "API 650 Storage Tanks"],
-        "material": _mat("steel-api650", "steel", "API 650 / ACI 313", 7850.0, "industrial_coated"),
+        "material": _mat("steel-api650", "steel", "API 650 / ACI 313", STEEL_DENSITY_KG_M3, "industrial_coated"),
         "appearance": _app("#CBD5E1", 0.44, 0.58, "tank_steel"),
         "variants": [
             _sv("API650-TANK-18D", "API 650 Atmospheric Steel Tank (18m D x 14m H)", w=18000, h=14000, thk=16, length=18000, base_d_m=18.0, top_d_m=18.0, shell_t_m=0.016, tower_h_m=14.0, grade="A36/A516"),
@@ -391,7 +392,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_25_35",
         "coverage_registry_ids": ["COMP-C07-007"],
         "standards": ["PIP STC01015", "ASCE Pipe Rack Guidelines"],
-        "material": _mat("steel-galv-rack", "steel", "ASTM A992 / IS 2062", 7850.0, "hot_dip_galv"),
+        "material": _mat("steel-galv-rack", "steel", "ASTM A992 / IS 2062", STEEL_DENSITY_KG_M3, "hot_dip_galv"),
         "appearance": _app("#64748B", 0.40, 0.78, "galv_steel"),
         "variants": [
             _sv("PRACK-2TIER-6Mx9H", "Two-Tier Steel Pipe Rack Module (6m W x 9m H)", w=6000, h=9000, thk=350, length=8000, grade="E350 Galv"),
@@ -460,7 +461,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_65_60",
         "coverage_registry_ids": ["COMP-C07-007"],
         "standards": ["IEC 61400-1", "DNV-ST-0126"],
-        "material": _mat("steel-s355-wtg", "steel", "EN 10025 S355J2 / GFRP", 7850.0, "turbine_white"),
+        "material": _mat("steel-s355-wtg", "steel", "EN 10025 S355J2 / GFRP", STEEL_DENSITY_KG_M3, "turbine_white"),
         "appearance": _app("#F8FAFC", 0.35, 0.25, "turbine_coating"),
         "variants": [
             _sv("WTG-4.2MW-105H", "4.2 MW Wind Turbine (105m Hub, 4.5m Base, 3.0m Top)", w=4500, h=105000, thk=35, length=4500, base_d_m=4.5, top_d_m=3.0, shell_t_m=0.035, tower_h_m=105.0, mw=4.2, grade="S355J2+GFRP"),
@@ -482,7 +483,7 @@ SPECIAL_INFRA_CATALOG_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Ss_65_50",
         "coverage_registry_ids": ["COMP-C07-007"],
         "standards": ["ASCE 10-15", "TIA-222-H", "IEC 60826"],
-        "material": _mat("steel-galv-lattice", "steel", "ASTM A572 Gr50 / IS 802", 7850.0, "hot_dip_galv"),
+        "material": _mat("steel-galv-lattice", "steel", "ASTM A572 Gr50 / IS 802", STEEL_DENSITY_KG_M3, "hot_dip_galv"),
         "appearance": _app("#94A3B8", 0.36, 0.80, "galv_lattice"),
         "variants": [
             _sv("PYLON-220KV-32H", "220kV Double-Circuit Lattice Pylon (32m H)", w=6500, h=32000, thk=6500, length=6500, tower_h_m=32.0, base_d_m=6.5, top_d_m=1.8, grade="A572 Gr50 Galv"),

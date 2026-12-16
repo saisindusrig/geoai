@@ -14,6 +14,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -304,7 +305,7 @@ def _build_geotech_items() -> list[dict[str, Any]]:
             ],
             material_id="steel-sheet-s355",
             material_family="steel",
-            density=7850.0,
+            density=STEEL_DENSITY_KG_M3,
             color="#475569",
             metalness=0.72,
             roughness=0.38,
@@ -334,7 +335,9 @@ def _find_variant(entry: dict[str, Any], variant_id: str | None) -> dict[str, An
 
 
 def _geotech_bbox_m(profile: str, geom: dict[str, Any]) -> list[float]:
-    if profile in ("pile", "helical_pile", "micropile", "caisson"):
+    if profile in ("pile", "helical_pile", "micropile", "caisson", "ground_anchor", "stone_column") or (
+        not geom.get("width_mm") and (geom.get("diameter_mm") or geom.get("outer_diameter_mm"))
+    ):
         d_m = max(0.1, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 600.0) / 1000.0)
         l_m = max(0.3, float(geom.get("length_mm") or geom.get("thickness_mm") or 12000.0) / 1000.0)
         return [round(d_m, 4), round(d_m, 4), round(l_m, 4)]
@@ -532,45 +535,54 @@ def build_geotech_component(
     univ.quantities.mass_kg = mass_kg
 
     geom_spec: dict[str, Any] = {"kind": "box", "size": bbox}
-    if entry["profile"] in ("pile", "helical_pile", "micropile") or (entry["profile"] == "caisson" and variant["variant_id"].startswith("WELL")):
+    if (
+        entry["profile"] in ("pile", "helical_pile", "micropile", "ground_anchor", "stone_column")
+        or (entry["profile"] == "caisson" and variant["variant_id"].startswith("WELL"))
+        or (not geom_dict.get("width_mm") and (geom_dict.get("diameter_mm") or geom_dict.get("outer_diameter_mm")))
+    ):
         r_m = round(bbox[0] * 0.5, 4)
         hl = round(bbox[2] * 0.5, 4)
         geom_spec = {"kind": "cylinder", "start": [0.0, 0.0, -hl], "end": [0.0, 0.0, hl], "radius_m": r_m}
 
-    return {
-        "id": component_id,
-        "parent_id": parent_id,
-        "name": name_override or f"{entry['name']} ({variant['variant_id']})",
-        "category": layer,
-        "structural_tier": entry["structural_tier"],
-        "layer_group": "Subsurface & Foundation",
-        "material_family": mat_dict["family"],
-        "visible": True,
-        "locked": False,
-        "geometry": geom_spec,
-        "transform": {
-            "position": [round(float(v), 5) for v in position_m],
-            "rotation_deg": [round(float(v), 3) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "parent_id": parent_id,
+            "name": name_override or f"{entry['name']} ({variant['variant_id']})",
+            "category": layer,
+            "structural_tier": entry["structural_tier"],
+            "layer_group": "Subsurface & Foundation",
+            "material_family": mat_dict["family"],
+            "visible": True,
+            "locked": False,
+            "geometry": geom_spec,
+            "transform": {
+                "position": [round(float(v), 5) for v in position_m],
+                "rotation_deg": [round(float(v), 3) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {
+                "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
+                "color": color_override or entry["appearance"]["color"],
+                "roughness": entry["appearance"]["roughness"],
+                "metalness": entry["appearance"]["metalness"],
+            },
+            "quantity": {"included": included},
+            "metadata": {
+                "source": "universal_geotech_catalog",
+                "catalog_id": catalog_id,
+                "variant_id": variant["variant_id"],
+                "hardware_profile": entry["profile"],
+                "assembly_id": assembly_id,
+                "assembly_role": assembly_role,
+                "terrain_anchored": bool(terrain_anchored),
+            },
+            "universal": univ.model_dump(mode="json"),
         },
-        "material": {
-            "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
-            "color": color_override or entry["appearance"]["color"],
-            "roughness": entry["appearance"]["roughness"],
-            "metalness": entry["appearance"]["metalness"],
-        },
-        "quantity": {"included": included},
-        "metadata": {
-            "source": "universal_geotech_catalog",
-            "catalog_id": catalog_id,
-            "variant_id": variant["variant_id"],
-            "hardware_profile": entry["profile"],
-            "assembly_id": assembly_id,
-            "assembly_role": assembly_role,
-            "terrain_anchored": bool(terrain_anchored),
-        },
-        "universal": univ.model_dump(mode="json"),
-    }
+        in_place=True,
+    )
 
 
 def export_geotech_catalog_payload() -> dict[str, Any]:

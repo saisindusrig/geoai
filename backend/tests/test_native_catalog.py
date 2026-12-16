@@ -88,7 +88,7 @@ def test_catalog_solids(path):
 
 def test_all_master_structure_defaults():
     entries = build_master_structure_catalog()["items"]
-    assert len(entries) >= 479
+    assert len(entries) >= 476
     checked = set()
     for entry in entries:
         components = generate_master_structure(entry["registry_id"])["components"]

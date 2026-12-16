@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "plan": "PLAN_10",
-  "total_entries": 479,
+  "total_entries": 476,
   "categories": [
     {
       "category_number": 1,
@@ -86,7 +86,7 @@
     {
       "category_number": 17,
       "title": "Defense, Emergency & Specialized Structures",
-      "count": 19
+      "count": 16
     }
   ],
   "items": [
@@ -5323,39 +5323,6 @@
       "canonical_name": "clean_water_emergency_rapid_deployment_modular_bridge",
       "sub_heading": null,
       "discipline": "STR",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null
-    },
-    {
-      "registry_id": "STRUC-17-017",
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "label": "mber chamfer strip (45\u00b0 concrete edge bevel)",
-      "canonical_name": "mber_chamfer_strip_45_concrete_edge_bevel",
-      "sub_heading": null,
-      "discipline": "DET",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null
-    },
-    {
-      "registry_id": "STRUC-17-018",
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "label": "Trapezoidal drip-groove form strip & Architectural rustication strip",
-      "canonical_name": "trapezoidal_drip_groove_form_strip_architectural_rustication_str",
-      "sub_heading": null,
-      "discipline": "DET",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null
-    },
-    {
-      "registry_id": "STRUC-17-019",
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "label": "Textured elastomeric / polyurethane architectural concrete form liner",
-      "canonical_name": "textured_elastomeric_polyurethane_architectural_concrete_form_li",
-      "sub_heading": null,
-      "discipline": "DET",
       "implementation_status": "implemented_generator",
       "duplicate_of": null
     }

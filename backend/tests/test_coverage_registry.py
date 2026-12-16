@@ -9,15 +9,15 @@ from app.main import app
 def test_coverage_registry_accounts_for_all_source_entries():
     reg = load_coverage_registry()
     summary = reg["summary"]
-    assert summary["master_structures_count"] == 479
+    assert summary["master_structures_count"] == 476
     assert summary["master_categories_count"] == 17
     assert summary["component_collections_count"] == 12
-    assert summary["component_groups_count"] == 84
-    assert summary["component_sub_items_count"] == 685
+    assert summary["component_groups_count"] == 87
+    assert summary["component_sub_items_count"] == 688
     assert summary["asset_catalog_count"] == 197
     assert summary["asset_catalog_supports_generation_count"] == 14
     assert summary["archetypes_count"] == 15
-    assert summary["total_registry_entries"] == 479 + 84 + 197 + 15
+    assert summary["total_registry_entries"] == 476 + 87 + 197 + 15
 
     ids = [e["registry_id"] for e in reg["entries"]]
     assert len(ids) == len(set(ids)), "All registry_id values must be unique and permanent"

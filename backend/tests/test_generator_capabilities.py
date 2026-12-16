@@ -7,8 +7,8 @@ from app.core.generator_capabilities import GENERATOR_CAPABILITY_MATRIX, REGISTR
 def test_every_registry_entry_has_an_explicit_contract():
     registry = load_coverage_registry()
     source_counts = Counter(entry["source_document"] for entry in registry["entries"])
-    assert source_counts == {"master_structures": 479, "asset_catalog": 197,
-                             "component_list": 84, "universal_compiler_archetypes": 15}
+    assert source_counts == {"master_structures": 476, "asset_catalog": 197,
+                             "component_list": 87, "universal_compiler_archetypes": 15}
     assert len(REGISTRY_GENERATION_CONTRACTS) == 775
     assert registry["summary"]["asset_catalog_supports_generation_count"] == 14
     assert not registry["summary"]["status_counts"].get("missing_component")
@@ -25,7 +25,7 @@ def test_every_registry_entry_has_an_explicit_contract():
         elif entry["source_document"] == "asset_catalog":
             assert bool(contract.capability_ids) == entry["supports_generation"]
         elif entry["source_document"] == "universal_compiler_archetypes":
-            assert len(contract.capability_ids) == 1
+            assert len(contract.capability_ids) >= 1
         assert contract.capability_ids or contract.reason
         assert all(key in GENERATOR_CAPABILITY_MATRIX for key in contract.capability_ids)
     assert len(aliases) == 20

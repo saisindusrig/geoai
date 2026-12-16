@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.core.engineering_constants import REBAR_GRADES_MPA
 from app.domain.rebar_detailing_schema import (
     CoverByFaceSpec,
     DesignIntentStatus,
@@ -29,6 +30,7 @@ from app.domain.rebar_standards import (
     resolve_required_cover_mm,
 )
 from app.services.design.rebar_anchorage_seismic import (
+    _concrete_fck_mpa,
     compute_development_and_lap,
     compute_seismic_confinement_spec,
 )
@@ -312,13 +314,14 @@ def build_code_profiled_member_cage(
         }
         has_structural_analysis_forces = True
         if required_ast_mm2 is None:
-            fy_mpa = 500.0 if "500" in grade_use else (415.0 if "415" in grade_use else 420.0)
+            fy_mpa = cp.yield_mpa_by_grade.get(grade_use) or (REBAR_GRADES_MPA.get(grade_use) or {}).get("fy", 500.0)
+            fck_mpa = max(20.0, _concrete_fck_mpa(concrete_grade))
             b_mm = (sy if axis == "x" else sx) * 1000.0
             d_eff_mm = max(120.0, (sz if axis != "z" else sy) * 1000.0 - max(25.0, float(cover_m if cover_m is not None else 0.04) * 1000.0) - 20.0)
             m_tot_nmm = math.hypot(m_ux_knm, m_uy_knm) * 1.0e6
             ast_flex = m_tot_nmm / max(1.0, 0.87 * fy_mpa * 0.82 * d_eff_mm)
-            ast_min = (0.008 * b_mm * (d_eff_mm + 45.0)) if mtype == "column" else (0.85 * b_mm * d_eff_mm / fy_mpa)
-            ast_axial = max(0.0, (n_u_kn * 1000.0 - 0.35 * 30.0 * b_mm * (d_eff_mm + 45.0)) / max(1.0, 0.67 * fy_mpa)) if mtype == "column" else 0.0
+            ast_min = (cp.column_rho_min * b_mm * (d_eff_mm + 45.0)) if mtype == "column" else (0.85 * b_mm * d_eff_mm / fy_mpa)
+            ast_axial = max(0.0, (n_u_kn * 1000.0 - 0.35 * fck_mpa * b_mm * (d_eff_mm + 45.0)) / max(1.0, 0.67 * fy_mpa)) if mtype == "column" else 0.0
             required_ast_mm2 = round(max(ast_min, ast_flex, ast_axial), 1)
 
     # Nominal sizes & effective cover (preserve true bar diameter contrast in 3D/X-Ray viewport)
@@ -399,7 +402,7 @@ def build_code_profiled_member_cage(
     link_half_d = max(0.03, depth_m * 0.5 - cov_m - tie_d_m * 0.5)
     main_half_w = max(0.025, width_m * 0.5 - cov_m - tie_d_m - main_d_m * 0.5)
     main_half_d = max(0.025, depth_m * 0.5 - cov_m - tie_d_m - main_d_m * 0.5)
-    end_clear = min(cov_m + main_d_m * 0.5, length_m * 0.12)
+    end_clear = min(length_m * 0.28, cov_m + main_d_m * 0.5)
     half_l = max(0.10, length_m * 0.5 - end_clear)
 
     def to_world(pt: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -446,21 +449,76 @@ def build_code_profiled_member_cage(
             (main_half_w, 0.0, "longitudinal_column" if mtype == "column" else "longitudinal_side_face", 3),
         ]
     if bar_count_override is not None and bar_count_override > 8:
-        extra = bar_count_override - 8
-        for k in range(extra):
-            frac = -0.6 + 1.2 * ((k + 1) / (extra + 1))
-            long_coords_ab.append((round(frac * main_half_w, 4), -main_half_d, "longitudinal_bottom", 1))
+        n_bot = 3 + (bar_count_override - 8)
+        bot_role = "longitudinal_column" if mtype == "column" else "longitudinal_bottom"
+        long_coords_ab = [item for item in long_coords_ab if abs(item[1] - (-main_half_d)) > 1e-6]
+        min_clear_m = max(main_d_m, (max_aggregate_mm + 5.0) / 1000.0, 0.025)
+        max_per_row = max(2, int(math.floor((2.0 * main_half_w) / max(1e-4, main_d_m + min_clear_m))) + 1)
+        row1_n = min(n_bot, max_per_row)
+        row2_n = max(0, n_bot - row1_n)
+        for k in range(row1_n):
+            t_pos = -main_half_w + (2.0 * main_half_w) * (k / max(1, row1_n - 1))
+            long_coords_ab.append((round(t_pos, 4), -main_half_d, bot_role, 1))
+        if row2_n > 0:
+            pb_row2 = round(-main_half_d + max(0.05, main_d_m + min_clear_m), 4)
+            if row2_n == 1:
+                long_coords_ab.append((0.0, pb_row2, bot_role, 2))
+            else:
+                for k in range(row2_n):
+                    t_pos = -main_half_w + (2.0 * main_half_w) * (k / (row2_n - 1))
+                    long_coords_ab.append((round(t_pos, 4), pb_row2, bot_role, 2))
 
-    hook_leg_m = min(0.24, max(0.14, 12.0 * main_d_m))
+    r_cl_main_m = (
+        cp.mandrel.inner_mandrel_diameter_mm(main_d_mm, is_stirrup_or_tie=False) * 0.5 + main_d_mm * 0.5
+    ) / 1000.0
+    min_legal_l_leg_m = max(
+        0.10,
+        r_cl_main_m / 0.46 + 0.005,
+        r_cl_main_m + (cp.mandrel.min_straight_before_bend_d + 0.6) * main_d_m,
+    )
+    hook_leg_m = max(0.14, 12.0 * main_d_m, min_legal_l_leg_m)
     for idx, (pa, pb, role, lidx) in enumerate(long_coords_ab, start=1):
-        # Slight inward radial offset on L-hook foot so starter anchor points toward column core
+        # Slight inward offset on L-hook foot so starter anchor points toward column core while respecting cover & mandrel rules
         pts_local = [local_from_uab(-half_l, pa, pb), local_from_uab(half_l, pa, pb)]
         shape_c = "00"
         h_ang = None
         h_ext = None
         if include_l_hooks:
-            in_a = pa - math.copysign(min(hook_leg_m, max(0.09, abs(pa) * 0.8)), pa) if abs(pa) > 1e-4 else pa
-            in_b = pb - math.copysign(min(hook_leg_m, max(0.09, abs(pb) * 0.8)), pb) if abs(pb) > 1e-4 else pb
+            da = -math.copysign(1.0, pa) if abs(pa) > 1e-4 else 0.0
+            db = -math.copysign(1.0, pb) if abs(pb) > 1e-4 else 0.0
+            if abs(da) < 1e-6 and abs(db) < 1e-6:
+                da = -1.0
+            d_mag = max(1e-6, math.hypot(da, db))
+            ua, ub = da / d_mag, db / d_mag
+
+            def _max_inward_step(dir_a: float, dir_b: float) -> float:
+                sa = ((main_half_w - pa) / dir_a if dir_a > 1e-6 else (-main_half_w - pa) / dir_a if dir_a < -1e-6 else 1e9)
+                sb = ((main_half_d - pb) / dir_b if dir_b > 1e-6 else (-main_half_d - pb) / dir_b if dir_b < -1e-6 else 1e9)
+                return max(0.02, min(sa, sb))
+
+            max_step = _max_inward_step(ua, ub)
+            if max_step + 1e-4 < min_legal_l_leg_m:
+                # Fall back to perpendicular or diagonal direction inside the wider dimension while staying inside cover
+                candidates = []
+                if abs(pa) <= 1e-4:
+                    candidates.append((1.0 if idx % 2 == 0 else -1.0, 0.0))
+                if abs(pb) <= 1e-4:
+                    candidates.append((0.0, 1.0 if idx % 2 == 0 else -1.0))
+                for sx_c in (-1.0, 1.0):
+                    for sy_c in (-1.0, 1.0):
+                        candidates.append((sx_c / math.sqrt(2.0), sy_c / math.sqrt(2.0)))
+                best_pair = (ua, ub)
+                best_step = max_step
+                for ca, cb in candidates:
+                    c_step = _max_inward_step(ca, cb)
+                    if c_step > best_step:
+                        best_step = c_step
+                        best_pair = (ca, cb)
+                ua, ub, max_step = best_pair[0], best_pair[1], best_step
+
+            step = min(max_step, hook_leg_m)
+            in_a = round(pa + ua * step, 4)
+            in_b = round(pb + ub * step, 4)
             pts_local = [local_from_uab(-half_l, in_a, in_b)] + pts_local
             shape_c = "11"
             h_ang = 90.0
@@ -570,15 +628,19 @@ def build_code_profiled_member_cage(
     # Guarantee straight hook leg >= tangent + max(4.5 * tie_d, 45 mm) so both IS 13920 135-deg
     # seismic tail and IS 2502 / BS 8666 minimum 4d machine pin-grip clearance pass cleanly.
     tangent_135_m = r_cl_tie_m * math.tan(math.radians(67.5))
+    min_bend_135_m = max(
+        tangent_135_m / 0.46 + 0.005,
+        tangent_135_m + max(0.050, (cp.mandrel.min_straight_before_bend_d + 0.6) * tie_d_m),
+    )
     min_hook_leg_m = max(
         float(seis.get("hook_tail_min_mm", max(10.0 * tie_d_mm, 75.0))) / 1000.0,
-        tangent_135_m + max(0.045, 4.5 * tie_d_m),
+        min_bend_135_m,
     )
     hook_ext_mm = round(min_hook_leg_m * 1000.0, 1)
     min_hook_in_m = min_hook_leg_m / math.sqrt(2.0)
     hook_in_m = min(
-        link_half_w * 0.92,
-        link_half_d * 0.92,
+        link_half_w * 1.75,
+        link_half_d * 1.75,
         min_hook_in_m,
     )
     hook_off_m = tie_d_m * 1.1  # slight axial offset to avoid overlapping adjacent hook leg
@@ -651,8 +713,8 @@ def build_code_profiled_member_cage(
         if seis.get("crossties_required") and "confinement" in z_tag:
             min_hk_c = min_hook_leg_m / math.sqrt(2.0)
             hk_c = min(
-                link_half_w * 0.90,
-                link_half_d * 0.90,
+                link_half_w * 1.75,
+                link_half_d * 0.94,
                 max(min_hk_c, hook_in_m),
             )
             ct_pts = [
@@ -684,10 +746,26 @@ def build_code_profiled_member_cage(
             r_bend_ct = ct_info["bend"].centerline_bend_radius_mm / 1000.0 if ct_info["bend"].bend_events else r_cl_tie_m
             segments.extend(_polyline_segments([to_world(p) for p in ct_pts], tie_r_vis * 0.92, bend_radius_m=r_bend_ct))
 
-            # Add alternating 45-deg Diamond Inner Core Hoop tying mid-face longitudinal bars in columns
-            if mtype == "column" and ri % 2 == 0 and min(link_half_w, link_half_d) >= 0.11:
-                # Diamond hoop hook runs straight along local b-axis (no 45-deg sqrt(2) projection)
-                hk_d = min(link_half_d * 0.90, max(min_hook_leg_m, 0.088))
+            # Add alternating 45-deg Diamond Inner Core Hoop tying mid-face longitudinal bars in genuine slender columns
+            dia_side_len_m = math.hypot(link_half_w, link_half_d)
+            theta_dia_rad = math.pi - math.atan2(max(1e-4, link_half_w), max(1e-4, link_half_d))
+            trim_dia_m = r_cl_tie_m * math.tan(theta_dia_rad * 0.5)
+            req_dia_leg_m = max(
+                min_hook_leg_m,
+                trim_dia_m / 0.46 + 0.005,
+                trim_dia_m + max(0.050, (cp.mandrel.min_straight_before_bend_d + 0.6) * tie_d_m),
+            )
+            if (
+                mtype == "column"
+                and length_m >= 1.2
+                and min(width_m, depth_m) >= 0.36
+                and max(width_m, depth_m) / max(0.1, min(width_m, depth_m)) <= 2.2
+                and ri % 2 == 0
+                and dia_side_len_m >= req_dia_leg_m * 0.98
+                and req_dia_leg_m <= link_half_d * 1.75
+            ):
+                # Diamond hoop hook runs straight along local b-axis sized cleanly for shallow/acute mandrel tangent
+                hk_d = req_dia_leg_m
                 u_dia = u_pos + tie_d_m * 1.15
                 dia_pts = [
                     local_from_uab(u_dia - hook_off_m * 0.45, 0.0, -link_half_d + hk_d),
@@ -713,7 +791,7 @@ def build_code_profiled_member_cage(
                     is_stirrup=True,
                     cover_mm=cov_mm,
                     hook_angle_deg=135.0,
-                    hook_ext_mm=hook_ext_mm,
+                    hook_ext_mm=round(hk_d * 1000.0, 1),
                     layer_index=0,
                     assembly_order=3,
                 )
@@ -722,9 +800,9 @@ def build_code_profiled_member_cage(
                 segments.extend(_polyline_segments([to_world(p) for p in dia_pts], tie_r_vis * 0.92, bend_radius_m=r_bend_dia))
         elif mtype == "beam" and not is_pt_box_web and "confinement" in z_tag and ri % 2 == 1 and link_half_d >= 0.14:
             # Beam confinement zones get interior vertical crossties restraining top & bottom middle bars.
-            # Hook legs project at 45 deg (0.707*hk_b in both a and b), so lateral clearance permits up to 1.25*link_half_w.
-            min_hk_b = min_hook_leg_m
-            hk_b = min(link_half_w * 1.25, link_half_d * 0.85, max(min_hk_b, 0.088))
+            # Hook legs project at 45 deg (0.707*hk_b in both a and b), so lateral clearance permits up to 1.75*link_half_w.
+            min_hk_b = min_hook_leg_m / math.sqrt(2.0)
+            hk_b = min(link_half_w * 1.75, link_half_d * 1.75, max(min_hk_b, 0.088))
             ct_b_pts = [
                 local_from_uab(u_pos + tie_d_m, -hk_b * 0.707, link_half_d - hk_b * 0.707),
                 local_from_uab(u_pos + tie_d_m, 0.0, link_half_d),
@@ -844,6 +922,8 @@ def build_code_profiled_member_cage(
             "code_profile_id": cp.profile_id,
             "required_cover_mm": req_cov_mm,
             "cover_compliant": req_cov_ok,
+            "has_structural_analysis_forces": bool(has_structural_analysis_forces),
+            **({"design_forces": clean_forces} if clean_forces else {}),
             "reinforcement_model": rmodel,
             "universal_catalog_refs": universal_refs,
             "detailing_spec": {

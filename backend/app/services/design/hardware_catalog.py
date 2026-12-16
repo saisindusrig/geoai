@@ -12,6 +12,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -92,7 +93,7 @@ def _entry(
     material_id: str = "steel-carbon-10.9",
     material_family: str = "steel",
     material_standard: str = "ISO 898-1",
-    density: float = 7850.0,
+    density: float = STEEL_DENSITY_KG_M3,
     finish: str = "Hot-dip galvanized",
     color: str = "#475569",
     roughness: float = 0.30,
@@ -875,43 +876,48 @@ def build_hardware_component(
     if is_custom and not name_override:
         comp_name = f"{entry['name']} (Custom)"
 
-    return {
-        "id": component_id,
-        "parent_id": parent_id,
-        "name": comp_name,
-        "category": entry["layer"],
-        "structural_tier": entry["structural_tier"],
-        "layer_group": univ_prelim.visualization.xray_layer["layer_group"],
-        "material_family": mat_dict["family"],
-        "visible": True,
-        "locked": False,
-        "geometry": {"kind": "box", "size": bbox},
-        "transform": {
-            "position": [round(float(v), 5) for v in position_m],
-            "rotation_deg": [round(float(v), 3) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "parent_id": parent_id,
+            "name": comp_name,
+            "category": entry["layer"],
+            "structural_tier": entry["structural_tier"],
+            "layer_group": univ_prelim.visualization.xray_layer["layer_group"],
+            "material_family": mat_dict["family"],
+            "visible": True,
+            "locked": False,
+            "geometry": {"kind": "box", "size": bbox},
+            "transform": {
+                "position": [round(float(v), 5) for v in position_m],
+                "rotation_deg": [round(float(v), 3) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {
+                "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
+                "color": entry["appearance"]["color"],
+                "roughness": entry["appearance"]["roughness"],
+                "metalness": entry["appearance"]["metalness"],
+            },
+            "quantity": {"included": True},
+            "metadata": {
+                "source": "universal_hardware_catalog",
+                "catalog_id": catalog_id,
+                "variant_id": variant["variant_id"],
+                "hardware_profile": entry["profile"],
+                "fastener_spec": f"{entry['name']} {variant['variant_id']}",
+                "bolt_dia_mm": geom_dict.get("diameter_mm"),
+                "bolt_grade": mat_dict["grade"],
+                "steel_plate_kg": mass_kg if entry["profile"] == "steel_plate" else None,
+                "assembly_id": assembly_id,
+                "assembly_role": assembly_role,
+            },
+            "universal": univ_prelim.model_dump(mode="json"),
         },
-        "material": {
-            "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
-            "color": entry["appearance"]["color"],
-            "roughness": entry["appearance"]["roughness"],
-            "metalness": entry["appearance"]["metalness"],
-        },
-        "quantity": {"included": True},
-        "metadata": {
-            "source": "universal_hardware_catalog",
-            "catalog_id": catalog_id,
-            "variant_id": variant["variant_id"],
-            "hardware_profile": entry["profile"],
-            "fastener_spec": f"{entry['name']} {variant['variant_id']}",
-            "bolt_dia_mm": geom_dict.get("diameter_mm"),
-            "bolt_grade": mat_dict["grade"],
-            "steel_plate_kg": mass_kg if entry["profile"] == "steel_plate" else None,
-            "assembly_id": assembly_id,
-            "assembly_role": assembly_role,
-        },
-        "universal": univ_prelim.model_dump(mode="json"),
-    }
+        in_place=True,
+    )
 
 
 def export_hardware_catalog_payload() -> dict[str, Any]:

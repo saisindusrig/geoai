@@ -15,6 +15,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -132,7 +133,7 @@ MEP_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "m",
         "included_in_qty": True,
         "compatible_interfaces": ["ahu_supply_port", "vcd_damper", "diffuser_tap", "trapeze_hanger"],
-        "material": _mat("gi-duct-z180", "steel", "ASTM A653 / IS 277 Z180", 7850.0, "Lock-forming GI w/ TDC flanges"),
+        "material": _mat("gi-duct-z180", "steel", "ASTM A653 / IS 277 Z180", STEEL_DENSITY_KG_M3, "Lock-forming GI w/ TDC flanges"),
         "appearance": _app("#38bdf8", roughness=0.34, metalness=0.78, finish="galvanized_duct"),
         "variants": [
             _mv("DUCT-600X300", "600x300 mm Galvanized Supply Main Duct (1.0mm)", w=600, h=300, dw=600, dh=300, wall=1.0, insul=25.0, length=6000, flow=1100.0, flow_unit="L/s", grade="20G SMACNA + 25mm Nitrile"),
@@ -157,7 +158,7 @@ MEP_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "m",
         "included_in_qty": True,
         "compatible_interfaces": ["chiller_header", "ahu_coil_port", "vibration_isolator"],
-        "material": _mat("ms-erw-sch40", "steel", "ASTM A53 Gr.B Sch.40", 7850.0, "Armacell NBR thermal insulation cladding"),
+        "material": _mat("ms-erw-sch40", "steel", "ASTM A53 Gr.B Sch.40", STEEL_DENSITY_KG_M3, "Armacell NBR thermal insulation cladding"),
         "appearance": _app("#0284c7", roughness=0.45, metalness=0.45, finish="insulated_chws"),
         "variants": [
             _mv("CHWS-DN150-INS", "DN150 (168.3mm) Chilled-Water Supply Main + 50mm Insul", dn=168.3, wall=7.11, insul=50.0, length=6000, flow=35.0, flow_unit="L/s", grade="Sch.40 Carbon Steel + PUF"),
@@ -208,7 +209,7 @@ MEP_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "m",
         "included_in_qty": True,
         "compatible_interfaces": ["mdb_feeder_port", "floor_db", "trapeze_hanger"],
-        "material": _mat("hdg-tray-2mm", "steel", "BS EN ISO 1461 HDG", 7850.0, "Hot-dip galvanized perforated steel"),
+        "material": _mat("hdg-tray-2mm", "steel", "BS EN ISO 1461 HDG", STEEL_DENSITY_KG_M3, "Hot-dip galvanized perforated steel"),
         "appearance": _app("#f59e0b", roughness=0.35, metalness=0.80, finish="cable_tray_gold"),
         "variants": [
             _mv("TRAY-300X75-PERF", "300x75x2.0 mm Perforated Power Cable Tray", w=300, h=75, wall=2.0, length=6000, v_v=415, i_a=400, grade="HDG 2.0mm NEMA VE1"),
@@ -287,7 +288,7 @@ MEP_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "m",
         "included_in_qty": True,
         "compatible_interfaces": ["fire_pump_riser", "sprinkler_head", "firestop_sleeve"],
-        "material": _mat("fire-red-sch40", "steel", "ASTM A795 Sch.40", 7850.0, "RAL 3000 Fire-Red Epoxy"),
+        "material": _mat("fire-red-sch40", "steel", "ASTM A795 Sch.40", STEEL_DENSITY_KG_M3, "RAL 3000 Fire-Red Epoxy"),
         "appearance": _app("#dc2626", roughness=0.38, metalness=0.55, finish="fire_red"),
         "variants": [
             _mv("FPS-MAIN-DN100", "DN100 (114.3mm) Wet Sprinkler Distribution Main", dn=114.3, wall=6.02, length=6000, flow=32.0, flow_unit="L/s", grade="UL/FM Listed Sch.40"),
@@ -574,33 +575,38 @@ def build_mep_component(
         },
     }
 
-    return {
-        "id": component_id,
-        "name": name or variant["label"],
-        "category": category or entry["default_category"],
-        "layer": layer or entry["default_layer"],
-        "layer_group": "MEPF & Smart Infrastructure",
-        "structural_tier": "mepf_services",
-        "material_family": entry["material"]["family"],
-        "transform": {
-            "position": [round(float(v), 4) for v in position_m],
-            "rotation_deg": [round(float(v), 2) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "name": name or variant["label"],
+            "category": category or entry["default_category"],
+            "layer": layer or entry["default_layer"],
+            "layer_group": "MEPF & Smart Infrastructure",
+            "structural_tier": "mepf_services",
+            "material_family": entry["material"]["family"],
+            "transform": {
+                "position": [round(float(v), 4) for v in position_m],
+                "rotation_deg": [round(float(v), 2) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "dimensions": {
+                "length_m": bbox[0],
+                "width_m": bbox[1],
+                "height_m": bbox[2],
+                "thickness_m": bbox[2],
+            },
+            "geometry": {"kind": "box", "size": bbox},
+            "metadata": {
+                "catalog_id": catalog_id,
+                "variant_id": variant["variant_id"],
+                "system_id": tmp.geometry.system_id,
+                "service_discipline": entry["service_discipline"],
+                "floor_index": floor_index,
+                **(extras or {}),
+            },
+            "universal": universal,
         },
-        "dimensions": {
-            "length_m": bbox[0],
-            "width_m": bbox[1],
-            "height_m": bbox[2],
-            "thickness_m": bbox[2],
-        },
-        "geometry": {"kind": "box", "size": bbox},
-        "metadata": {
-            "catalog_id": catalog_id,
-            "variant_id": variant["variant_id"],
-            "system_id": tmp.geometry.system_id,
-            "service_discipline": entry["service_discipline"],
-            "floor_index": floor_index,
-            **(extras or {}),
-        },
-        "universal": universal,
-    }
+        in_place=True,
+    )

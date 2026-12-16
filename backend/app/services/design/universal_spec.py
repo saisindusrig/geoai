@@ -234,6 +234,10 @@ class UniversalStructuralSpec(BaseModel):
     materials: MaterialGradeSpec = Field(default_factory=MaterialGradeSpec)
     layers: LayerFlags = Field(default_factory=LayerFlags)
     site_constraints: SiteConstraintSummary = Field(default_factory=SiteConstraintSummary)
+    soil_bearing_kpa: float | None = Field(default=None, ge=40.0, le=2000.0)
+    wind_speed_ms: float | None = Field(default=None, ge=15.0, le=85.0)
+    seismic_zone: str | None = None
+    live_load_kpa: float | None = Field(default=None, ge=0.5, le=40.0)
     custom_modules: list[CustomModuleSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")

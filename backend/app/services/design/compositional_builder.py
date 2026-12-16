@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.services.design.mep_routing import BuildingMepfSpec, generate_coordinated_building_mepf
 from app.services.design.parametric_primitives import (
     build_batched_rebar_cage,
@@ -28,6 +29,11 @@ from app.services.design.parametric_primitives import (
     build_rebar_mat,
     prim_box,
     prim_cylinder,
+)
+from app.services.design.standard_physics_sizer import (
+    size_mep_building_physics,
+    size_peb_portal_physics,
+    size_rcc_frame_physics,
 )
 from app.services.design.steel_primitives import (
     build_beam_column_connection,
@@ -221,6 +227,9 @@ def _emit_roof_system(
                         )
                     )
                 objs.append(prim_box(f"{tag}_ridge_beam", "beams", (wg.cx, wg.cy, roof_z + ridge_h - 0.12), (wg.width_m, 0.28, 0.38)))
+                kp_xs = (-wg.width_m * 0.45, 0.0, wg.width_m * 0.45) if wg.width_m > 10.0 else (-wg.width_m * 0.44, wg.width_m * 0.44)
+                for ki, kpx in enumerate(kp_xs):
+                    objs.append(prim_box(f"{tag}_king_post_{ki}", "columns", (wg.cx + kpx, wg.cy, roof_z + ridge_h * 0.5), (0.24, 0.24, ridge_h)))
                 if roof_style == "gable":
                     for end_tag, sx in (("w", -1.0), ("e", 1.0)):
                         objs.append(prim_box(f"{tag}_gable_{end_tag}", "cladding", (wg.cx + sx * wg.width_m * 0.49, wg.cy, roof_z + ridge_h * 0.42), (0.22, wg.depth_m * 0.84, ridge_h * 0.78)))
@@ -242,6 +251,9 @@ def _emit_roof_system(
                         )
                     )
                 objs.append(prim_box(f"{tag}_ridge_beam", "beams", (wg.cx, wg.cy, roof_z + ridge_h - 0.12), (0.28, wg.depth_m, 0.38)))
+                kp_ys = (-wg.depth_m * 0.45, 0.0, wg.depth_m * 0.45) if wg.depth_m > 10.0 else (-wg.depth_m * 0.44, wg.depth_m * 0.44)
+                for ki, kpy in enumerate(kp_ys):
+                    objs.append(prim_box(f"{tag}_king_post_{ki}", "columns", (wg.cx, wg.cy + kpy, roof_z + ridge_h * 0.5), (0.24, 0.24, ridge_h)))
         elif roof_style == "barrel_vault":
             # Curved vaulted roof formed from 9 chorded barrel ribs + shell bands
             span_y = wg.depth_m * 0.5 + overhang * 0.4
@@ -328,15 +340,32 @@ def _emit_roof_system(
     primary_wg = max(wings, key=lambda wg: wg.width_m * wg.depth_m)
     bulk_w = min(6.2, primary_wg.width_m * 0.28)
     bulk_d = min(4.8, primary_wg.depth_m * 0.28)
+    roof_keepouts: list[tuple[float, float, float, float]] = []
+    if roof_style == "flat" and spec.layers.include_outer_finishes and wings:
+        w0 = wings[0]
+        roof_keepouts.append(
+            (
+                w0.cx,
+                w0.cy,
+                min(w0.width_m * 0.32, 6.5) * 0.5 + 1.35,
+                min(w0.depth_m * 0.32, 6.5) * 0.5 + 0.95,
+            )
+        )
     if roof_style == "flat":
-        objs.append(prim_box("roof_penthouse_core", "roofing", (primary_wg.cx - primary_wg.width_m * 0.18, primary_wg.cy + primary_wg.depth_m * 0.18, roof_z + 1.4), (bulk_w, bulk_d, 2.8)))
+        ph_cx = primary_wg.cx - primary_wg.width_m * 0.18
+        ph_cy = primary_wg.cy + primary_wg.depth_m * 0.18
+        objs.append(prim_box("roof_penthouse_core", "roofing", (ph_cx, ph_cy, roof_z + 1.4), (bulk_w, bulk_d, 2.8)))
+        roof_keepouts.append((ph_cx, ph_cy, bulk_w * 0.5 + 1.35, bulk_d * 0.5 + 0.95))
     if profile.include_helipad:
         pad_r = max(4.2, min(8.5, min(primary_wg.width_m, primary_wg.depth_m) * 0.34))
         hz = roof_z + (2.0 if roof_style == "flat" else 0.4)
-        objs.append(prim_cylinder("rooftop_helipad_deck", "helipad", (primary_wg.cx + primary_wg.width_m * 0.12, primary_wg.cy, roof_z + 0.25), (primary_wg.cx + primary_wg.width_m * 0.12, primary_wg.cy, roof_z + 0.75), pad_r))
-        objs.append(prim_box("rooftop_helipad_H_bar1", "markings", (primary_wg.cx + primary_wg.width_m * 0.12 - 1.2, primary_wg.cy, roof_z + 0.78), (0.45, 3.8, 0.05), quantity_included=False))
-        objs.append(prim_box("rooftop_helipad_H_bar2", "markings", (primary_wg.cx + primary_wg.width_m * 0.12 + 1.2, primary_wg.cy, roof_z + 0.78), (0.45, 3.8, 0.05), quantity_included=False))
-        objs.append(prim_box("rooftop_helipad_H_cross", "markings", (primary_wg.cx + primary_wg.width_m * 0.12, primary_wg.cy, roof_z + 0.78), (2.4, 0.45, 0.05), quantity_included=False))
+        hp_cx = primary_wg.cx + primary_wg.width_m * 0.12
+        hp_cy = primary_wg.cy
+        objs.append(prim_cylinder("rooftop_helipad_deck", "helipad", (hp_cx, hp_cy, roof_z + 0.25), (hp_cx, hp_cy, roof_z + 0.75), pad_r))
+        objs.append(prim_box("rooftop_helipad_H_bar1", "markings", (hp_cx - 1.2, hp_cy, roof_z + 0.78), (0.45, 3.8, 0.05), quantity_included=False))
+        objs.append(prim_box("rooftop_helipad_H_bar2", "markings", (hp_cx + 1.2, hp_cy, roof_z + 0.78), (0.45, 3.8, 0.05), quantity_included=False))
+        objs.append(prim_box("rooftop_helipad_H_cross", "markings", (hp_cx, hp_cy, roof_z + 0.78), (2.4, 0.45, 0.05), quantity_included=False))
+        roof_keepouts.append((hp_cx, hp_cy, pad_r + 1.35, pad_r + 0.95))
     if profile.include_solar_canopy or "solar_bess" in profile.mepf_subsystems:
         n_rows = max(2, min(5, int(primary_wg.depth_m // 4.5)))
         n_cols = max(2, min(6, int(primary_wg.width_m // 4.5)))
@@ -345,6 +374,8 @@ def _emit_roof_system(
             py = primary_wg.cy - primary_wg.depth_m * 0.32 + ri * (primary_wg.depth_m * 0.64 / max(1, n_rows - 1))
             for ci in range(n_cols):
                 px = primary_wg.cx - primary_wg.width_m * 0.34 + ci * (primary_wg.width_m * 0.68 / max(1, n_cols - 1))
+                if any(abs(px - kx) < khx and abs(py - ky) < khy for kx, ky, khx, khy in roof_keepouts):
+                    continue
                 objs.append(prim_box(f"roof_solar_pv_{ri}_{ci}", "solar_panels", (px, py, sz_base), (2.2, 1.35, 0.06), rotation_deg=(-22.0, 0.0, 0.0), quantity_included=False))
 
 
@@ -410,7 +441,7 @@ def _emit_facade_edge(
         for bi in range(n_bays):
             bx = -span_m * 0.47 + (bi + 0.5) * bay_l
             objs.append(prim_box(f"{tag}_win_{bi}", "glazing", (*_step_pt(bx, 0.02), z0 + 1.0 + (floor_h - 1.5) * 0.5), _box_size(bay_l * 0.62, 0.08, max(0.8, floor_h - 1.55))))
-            objs.append(prim_box(f"{tag}_pier_{bi}", "masonry_walls", (*_step_pt(bx - bay_l * 0.42, 0.05), z_mid), _box_size(max(0.32, bay_l * 0.22), 0.24, floor_h - 0.2)))
+            objs.append(prim_box(f"{tag}_pier_{bi}", "masonry_walls", (*_step_pt(bx - bay_l * 0.42, 0.22), z_mid), _box_size(max(0.32, bay_l * 0.22), 0.24, floor_h - 0.2)))
     elif facade_style == "precast_ribbed":
         objs.append(prim_box(f"{tag}_ribbon_glass", "glazing", (*_offset_pt(0.0), z_mid), _box_size(span_m * 0.94, 0.08, floor_h - 0.45)))
         n_rib = max(3, min(14, int(round(span_m / 1.8))))
@@ -434,7 +465,8 @@ def _emit_facade_edge(
     if cardinal in shading_sides and facade_style != "louvered_brise_soleil":
         dir_word = {"s": "south", "n": "north", "w": "west", "e": "east"}[edge]
         hood_name = f"solar_hood_{dir_word}_f{floor_idx+1}" if tag.startswith("fac_main_") or tag.startswith("fac_podium_") or tag.startswith("fac_terrace_") or tag.startswith("fac_plinth_") or tag.startswith("fac_south_") else f"{tag}_solar_hood"
-        objs.append(prim_box(hood_name, "solar_louvers", (*_offset_pt(0.45), z0 + floor_h - 0.18), _box_size(span_m * 0.94, max(0.75, overhang_m * 0.6), 0.10)))
+        hood_d = max(0.70, overhang_m * 0.55)
+        objs.append(prim_box(hood_name, "solar_louvers", (*_offset_pt(0.28 + hood_d * 0.5), z0 + floor_h - 0.18), _box_size(span_m * 0.94, hood_d, 0.10)))
 
 
 def _convert_mepf_to_objects(
@@ -445,6 +477,11 @@ def _convert_mepf_to_objects(
     base_z: float,
     *,
     avoid_xy: list[tuple[float, float, float, float]] | None = None,
+    beam_avoid_xy: list[tuple[float, float, float, float]] | None = None,
+    beam_clear_z: float | None = None,
+    wings_by_floor: list[list[WingRect]] | None = None,
+    col_y_lines: list[float] | None = None,
+    col_y_by_floor: list[list[float]] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate coordinated MEPF networks scoped strictly inside the primary structural wing."""
     profile = spec.semantic_profile
@@ -477,14 +514,107 @@ def _convert_mepf_to_objects(
     plinth_top = base_z + max(slab_thk_eff, 0.42) + 0.06
     wing_half_w = max(2.5, primary_wing.width_m * 0.5 - 1.5)
     wing_half_d = max(2.5, primary_wing.depth_m * 0.5 - 1.5)
-    # Place coordinated MEPF ceiling corridor cleanly in open north structural bay away from y=0 core/columns
-    corr_y = round(primary_wing.cy + max(1.9, min(wing_half_d - 0.5, primary_wing.depth_m * 0.24)), 3)
-    riser_x = round(primary_wing.cx - wing_half_w + 1.15, 3)
-    run_x0 = round(riser_x + 1.1, 3)
-    run_x1 = round(primary_wing.cx + wing_half_w - 0.4, 3)
-    run_cx = round((run_x0 + run_x1) * 0.5, 3)
-    run_len = round(max(3.0, run_x1 - run_x0), 3)
-    placed_equip_boxes: list[tuple[float, float, float, float]] = list(avoid_xy or [])
+
+    floor_primary = [fw[0] for fw in (wings_by_floor or []) if fw] or [primary_wing]
+    safe_x_lo = max(wg.cx - wg.width_m * 0.5 + 1.15 for wg in floor_primary)
+    safe_x_hi = min(wg.cx + wg.width_m * 0.5 - 1.15 for wg in floor_primary)
+    if safe_x_lo >= safe_x_hi - 1.5:
+        safe_x_lo = primary_wing.cx - wing_half_w + 1.15
+        safe_x_hi = primary_wing.cx + wing_half_w - 1.15
+    safe_y_lo = max(wg.cy - wg.depth_m * 0.5 + 0.95 for wg in floor_primary)
+    safe_y_hi = min(wg.cy + wg.depth_m * 0.5 - 0.95 for wg in floor_primary)
+    if safe_y_lo >= safe_y_hi - 1.0:
+        safe_y_lo = primary_wing.cy - wing_half_d + 0.95
+        safe_y_hi = primary_wing.cy + wing_half_d - 0.95
+
+    all_col_ys = sorted(
+        {round(float(y), 3) for row in (col_y_by_floor or []) for y in row}
+        | {round(float(y), 3) for y in (col_y_lines or [])}
+    )
+    blocked_y_zones = [
+        (float(ey), float(ewy) * 0.5 + 0.55)
+        for _ex, ey, ewx, ewy in (avoid_xy or [])
+        if ewx > 1.0
+    ]
+
+    def _y_is_clear(yc: float, col_ys: list[float], pad_col: float = 0.65) -> bool:
+        if any(abs(yc - cy_l) < pad_col for cy_l in col_ys):
+            return False
+        if any(abs(yc - by_c) < by_half for by_c, by_half in blocked_y_zones):
+            return False
+        return True
+
+    target_corr_pref = 0.5 * (safe_y_lo + safe_y_hi) + 0.18 * max(1.0, safe_y_hi - safe_y_lo)
+    cand_ys: list[float] = []
+    if col_y_by_floor and col_y_by_floor[-1]:
+        top_cys = sorted(float(v) for v in col_y_by_floor[-1])
+        cand_ys.extend(
+            0.5 * (top_cys[i] + top_cys[i + 1])
+            for i in range(len(top_cys) - 1)
+            if (top_cys[i + 1] - top_cys[i]) >= 1.8
+        )
+    cand_ys.extend(
+        0.5 * (all_col_ys[i] + all_col_ys[i + 1])
+        for i in range(len(all_col_ys) - 1)
+        if (all_col_ys[i + 1] - all_col_ys[i]) >= 1.8
+    )
+    n_sweep = max(4, int(round((safe_y_hi - safe_y_lo) / 0.25)) + 1)
+    for si in range(n_sweep):
+        cand_ys.append(safe_y_lo + si * 0.25)
+    cand_ys.append(safe_y_hi)
+
+    valid_cands = [yc for yc in cand_ys if safe_y_lo - 1e-4 <= yc <= safe_y_hi + 1e-4 and _y_is_clear(yc, all_col_ys, pad_col=0.65)]
+    if not valid_cands:
+        valid_cands = [yc for yc in cand_ys if safe_y_lo - 1e-4 <= yc <= safe_y_hi + 1e-4 and _y_is_clear(yc, all_col_ys, pad_col=0.50)]
+    if valid_cands:
+        corr_y = round(min(valid_cands, key=lambda yc: abs(yc - target_corr_pref)), 3)
+    else:
+        raw_corr = primary_wing.cy + max(1.9, min(wing_half_d - 0.5, primary_wing.depth_m * 0.24))
+        corr_y = round(max(safe_y_lo, min(safe_y_hi, raw_corr)), 3)
+
+    riser_x = round(min(safe_x_lo, safe_x_hi - 0.80), 3)
+    placed_equip_boxes: list[tuple[float, float, float, float]] = [
+        *(avoid_xy or []),
+        # Reserve both vertical MEPF riser shaft zones spaced along X on corr_y
+        (riser_x, corr_y, 1.3, 1.4),
+        (round(riser_x + 0.70, 3), corr_y, 1.3, 1.4),
+    ]
+
+    def _floor_run_bounds(fl_idx: int, layer_name: str = "") -> tuple[float, float, float, float, float]:
+        fl_wg = (
+            wings_by_floor[fl_idx][0]
+            if (wings_by_floor and 0 <= fl_idx < len(wings_by_floor) and wings_by_floor[fl_idx])
+            else primary_wing
+        )
+        fl_cols = (
+            col_y_by_floor[fl_idx]
+            if (col_y_by_floor and 0 <= fl_idx < len(col_y_by_floor))
+            else all_col_ys
+        )
+        fx0 = round(max(fl_wg.cx - fl_wg.width_m * 0.5 + 1.05, riser_x + 1.15), 3)
+        fx1 = round(fl_wg.cx + fl_wg.width_m * 0.5 - 1.05, 3)
+        if fx1 - fx0 < 1.5:
+            fx1 = round(fl_wg.cx + fl_wg.width_m * 0.5 - 0.85, 3)
+        if fx1 - fx0 < 1.5:
+            half_s = max(0.8, fl_wg.width_m * 0.5 - 0.85)
+            fx0 = round(fl_wg.cx - half_s, 3)
+            fx1 = round(fl_wg.cx + half_s, 3)
+
+        fl_ylo = fl_wg.cy - fl_wg.depth_m * 0.5 + 0.95
+        fl_yhi = fl_wg.cy + fl_wg.depth_m * 0.5 - 0.95
+        if fl_ylo > fl_yhi:
+            fl_ylo = fl_yhi = fl_wg.cy
+        ty = round(max(fl_ylo, min(fl_yhi, corr_y)), 3)
+        if fl_cols and not _y_is_clear(ty, fl_cols, pad_col=0.60):
+            fl_cands: list[float] = []
+            cur_y = fl_ylo
+            while cur_y <= fl_yhi + 1e-4:
+                if _y_is_clear(cur_y, fl_cols, pad_col=0.60):
+                    fl_cands.append(cur_y)
+                cur_y += 0.25
+            if fl_cands:
+                ty = round(min(fl_cands, key=lambda yc: abs(yc - corr_y)), 3)
+        return fx0, fx1, round((fx0 + fx1) * 0.5, 3), round(max(1.5, fx1 - fx0), 3), ty
 
     for comp in mep_res.get("components") or []:
         cat = str(comp.get("category") or "").lower()
@@ -514,8 +644,8 @@ def _convert_mepf_to_objects(
             )
             is_hvac_riser = ("hvac" in low_nm) or (layer == "mep_hvac")
             if is_vert_riser:
-                ry = round(corr_y + (-0.65 if is_hvac_riser else 0.65), 3)
-                rx = round(riser_x + (0.0 if is_hvac_riser else 0.55), 3)
+                ry = corr_y
+                rx = round(riser_x + (0.0 if is_hvac_riser else 0.70), 3)
                 p0 = [rx, ry, round(plinth_top + 0.15, 3)]
                 p1 = [rx, ry, round(base_z + floors * floor_h - 0.85, 3)]
             else:
@@ -523,7 +653,7 @@ def _convert_mepf_to_objects(
                 fl = min(floors - 1, max(0, int(max(0.0, z_mid - base_z) // max(2.4, floor_h))))
                 fl_ceil = base_z + (fl + 1) * floor_h
                 fl_base = base_z + fl * floor_h
-                beam_drop = 0.58
+                beam_drop = max(0.58, round(base_z + floor_h - beam_clear_z, 4)) if beam_clear_z is not None else 0.58
                 band_drop = (
                     beam_drop + r_m + 0.10
                     if layer == "mep_electrical"
@@ -531,11 +661,13 @@ def _convert_mepf_to_objects(
                     if layer == "mep_fire"
                     else beam_drop + r_m + 0.58
                     if layer == "mep_hvac"
-                    else beam_drop + r_m + 0.88
+                    else beam_drop + r_m + 1.02
                 )
-                target_z = round(max(fl_base + 1.75, fl_ceil - band_drop), 4)
-                p0 = [run_x0, corr_y, target_z]
-                p1 = [run_x1, corr_y, target_z]
+                min_z = fl_base + (1.62 if layer == "mep_plumbing" else 1.90 if layer == "mep_hvac" else 2.08)
+                target_z = round(max(min_z, fl_ceil - band_drop), 4)
+                fl_x0, fl_x1, _fl_cx, _fl_len, fl_ty = _floor_run_bounds(fl, layer)
+                p0 = [fl_x0, fl_ty, target_z]
+                p1 = [fl_x1, fl_ty, target_z]
             out.append(
                 prim_cylinder(
                     name,
@@ -558,8 +690,8 @@ def _convert_mepf_to_objects(
 
         if is_vert_riser:
             is_hvac_riser = ("hvac" in low_nm) or (layer == "mep_hvac")
-            rx = round(riser_x + (0.0 if is_hvac_riser else 0.55), 3)
-            ry = round(corr_y + (-0.65 if is_hvac_riser else 0.65), 3)
+            rx = round(riser_x + (0.0 if is_hvac_riser else 0.70), 3)
+            ry = corr_y
             z_bot = plinth_top + 0.12
             z_top = max(z_bot + 1.2, base_z + floors * floor_h - 0.85)
             out.append(
@@ -576,7 +708,7 @@ def _convert_mepf_to_objects(
             fl = min(floors - 1, max(0, int(max(0.0, raw_pos[2] - base_z) // max(2.4, floor_h))))
             fl_ceil = base_z + (fl + 1) * floor_h
             fl_base = base_z + fl * floor_h
-            beam_drop = 0.58
+            beam_drop = max(0.58, round(base_z + floor_h - beam_clear_z, 4)) if beam_clear_z is not None else 0.58
             eff_sy = min(sz[1], 0.65) if "trunk" in low_nm else sz[1]
             half_h = sz[2] * 0.5
             band_drop = (
@@ -586,55 +718,93 @@ def _convert_mepf_to_objects(
                 if layer == "mep_fire"
                 else beam_drop + half_h + 0.62
                 if layer == "mep_hvac"
-                else beam_drop + half_h + 0.96
+                else beam_drop + half_h + 1.24
             )
-            target_z = round(max(fl_base + 1.70, fl_ceil - band_drop), 4)
-            target_y = round(corr_y + (-0.55 if layer == "mep_plumbing" else 0.0), 3)
+            min_z = fl_base + (1.32 if layer == "mep_plumbing" else 1.90 if layer == "mep_hvac" else 2.08)
+            target_z = round(max(min_z, fl_ceil - band_drop), 4)
+            _fl_x0, _fl_x1, fl_cx, fl_len, target_y = _floor_run_bounds(fl, layer)
             out.append(
                 prim_box(
                     name,
                     layer,
-                    (run_cx, target_y, target_z),
-                    (run_len, round(eff_sy, 4), round(sz[2], 4)),
+                    (fl_cx, target_y, target_z),
+                    (fl_len, round(eff_sy, 4), round(sz[2], 4)),
                     quantity_included=False,
                     meta={"mep_system_id": sys_id},
                 )
             )
         else:
-            # Place equipment skids cleanly in south plant zone below ceiling corridor and clear of all columns/core/stairs
-            max_skid_y = min(primary_wing.cy + wing_half_d - sz[1] * 0.5 - 0.25, corr_y - 0.95 - sz[1] * 0.5)
-            min_skid_y = primary_wing.cy - wing_half_d + sz[1] * 0.5 + 0.25
-            min_skid_x = primary_wing.cx - wing_half_w + sz[0] * 0.5 + 0.25
-            max_skid_x = primary_wing.cx + wing_half_w - sz[0] * 0.5 - 0.25
-            px = round(max(min_skid_x, min(max_skid_x, raw_pos[0])), 3)
-            py = round(max(min_skid_y, min(max(min_skid_y, max_skid_y), raw_pos[1])), 3)
+            # Place equipment skids cleanly inside open bay zones away from columns, core, stairs & overhead beam soffits (when tall)
+            skid_half_w = max(2.8, primary_wing.width_m * 0.5 - 0.55)
+            skid_half_d = max(2.8, primary_wing.depth_m * 0.5 - 0.55)
+            skid_top_z = max(plinth_top + 0.06 + sz[2], raw_pos[2] + sz[2] * 0.5)
+            eff_clear_z = beam_clear_z if beam_clear_z is not None else (base_z + floor_h - 0.85)
+            check_beams = skid_top_z >= (eff_clear_z - 0.05)
+            blocked_boxes = placed_equip_boxes + (list(beam_avoid_xy or []) if check_beams else [])
 
-            def _skid_ok(cx_t: float, cy_t: float) -> bool:
-                return not any(
-                    abs(cx_t - ex) < (sz[0] + ewx) * 0.5 + 0.20 and abs(cy_t - ey) < (sz[1] + ewy) * 0.5 + 0.20
-                    for ex, ey, ewx, ewy in placed_equip_boxes
-                )
+            def _try_orient(sw: float, sd: float) -> tuple[float, float] | None:
+                min_sx = primary_wing.cx - skid_half_w + sw * 0.5 + 0.15
+                max_sx = primary_wing.cx + skid_half_w - sw * 0.5 - 0.15
+                min_sy = primary_wing.cy - skid_half_d + sd * 0.5 + 0.15
+                max_sy = primary_wing.cy + skid_half_d - sd * 0.5 - 0.15
+                if min_sx > max_sx + 1e-3 or min_sy > max_sy + 1e-3:
+                    return None
+                corr_h = 0.60 + sd * 0.5
 
-            if not _skid_ok(px, py):
-                found_spot = False
-                y_cur = min_skid_y
-                while y_cur <= max(min_skid_y, max_skid_y) + 1e-3 and not found_spot:
-                    x_cur = min_skid_x
-                    while x_cur <= max_skid_x + 1e-3:
-                        if _skid_ok(x_cur, y_cur):
-                            px, py = round(x_cur, 3), round(y_cur, 3)
-                            found_spot = True
-                            break
-                        x_cur += 0.65
-                    y_cur += 0.65
-            placed_equip_boxes.append((px, py, sz[0], sz[1]))
+                def _ok(cx_t: float, cy_t: float) -> bool:
+                    if abs(cy_t - corr_y) < corr_h:
+                        return False
+                    return not any(
+                        abs(cx_t - ex) < (sw + ewx) * 0.5 + 0.12 and abs(cy_t - ey) < (sd + ewy) * 0.5 + 0.12
+                        for ex, ey, ewx, ewy in blocked_boxes
+                    )
+
+                px0 = round(max(min_sx, min(max_sx, raw_pos[0])), 3)
+                py0 = round(max(min_sy, min(max_sy, raw_pos[1])), 3)
+                if _ok(px0, py0):
+                    return px0, py0
+                y_cur = min_sy
+                while y_cur <= max_sy + 1e-3:
+                    if abs(y_cur - corr_y) >= corr_h:
+                        x_cur = min_sx
+                        while x_cur <= max_sx + 1e-3:
+                            if _ok(x_cur, y_cur):
+                                return round(x_cur, 3), round(y_cur, 3)
+                            x_cur += 0.35
+                    y_cur += 0.35
+                # Second pass ignoring non-intersecting ceiling corridor if compact floorplate leaves no other clear bay
+                y_cur = min_sy
+                while y_cur <= max_sy + 1e-3:
+                    x_cur = min_sx
+                    while x_cur <= max_sx + 1e-3:
+                        if not any(
+                            abs(x_cur - ex) < (sw + ewx) * 0.5 + 0.12 and abs(y_cur - ey) < (sd + ewy) * 0.5 + 0.12
+                            for ex, ey, ewx, ewy in blocked_boxes
+                        ):
+                            return round(x_cur, 3), round(y_cur, 3)
+                        x_cur += 0.35
+                    y_cur += 0.35
+                return None
+
+            placed_xy = _try_orient(sz[0], sz[1])
+            eff_sx, eff_sy = sz[0], sz[1]
+            if placed_xy is None and abs(sz[0] - sz[1]) > 0.15:
+                placed_xy = _try_orient(sz[1], sz[0])
+                if placed_xy is not None:
+                    eff_sx, eff_sy = sz[1], sz[0]
+            if placed_xy is None:
+                px = round(primary_wing.cx - skid_half_w + eff_sx * 0.5 + 0.15, 3)
+                py = round(primary_wing.cy - skid_half_d + eff_sy * 0.5 + 0.15, 3)
+            else:
+                px, py = placed_xy
+            placed_equip_boxes.append((px, py, eff_sx, eff_sy))
             pz = round(max(plinth_top + sz[2] * 0.5 + 0.06, raw_pos[2]), 4)
             out.append(
                 prim_box(
                     name,
                     "mep_equipment",
                     (px, py, pz),
-                    (sz[0], sz[1], sz[2]),
+                    (eff_sx, eff_sy, sz[2]),
                     quantity_included=False,
                     meta={"mep_system_id": sys_id},
                 )
@@ -664,6 +834,62 @@ def compose_building_objects(
     is_timber = struct_sys == "timber_glulam"
     col_layer = "timber" if is_timber else ("steel" if is_steel else "columns")
     beam_layer = "timber" if is_timber else ("steel" if is_steel else "beams")
+
+    soil_kpa = float(spec.soil_bearing_kpa or 200.0)
+    wind_ms = float(spec.wind_speed_ms or 44.0)
+    seismic_zone = str(spec.seismic_zone or "III")
+    live_kpa = float(spec.live_load_kpa or 3.0)
+    bays_x = max(1, round(w / max(2.4, bx)))
+    bays_y = max(1, round(d / max(2.4, by)))
+    if struct_sys == "peb_truss":
+        phys = size_peb_portal_physics(
+            span_m=w,
+            bays=bays_x,
+            bay_spacing_m=bx,
+            eave_height_m=max(5.5, floor_h),
+            wind_speed_ms=wind_ms,
+            soil_bearing_kpa=soil_kpa,
+        )
+        col_design_forces = None
+        beam_design_forces = None
+        fdn_design_forces = None
+        raw_fdn_side = float((phys.get("footing_size_m") or (2.4, 2.4, 0.6))[0])
+        fdn_thk = float((phys.get("footing_size_m") or (2.4, 2.4, 0.6))[2])
+        col_size = max(0.35, float(phys.get("col_depth_m") or (0.50 if floors >= 5 else 0.42)))
+        beam_b_m = max(0.28, float(phys.get("flange_w_m") or 0.34))
+        beam_d_m = max(0.40, float(phys.get("rafter_depth_m") or 0.50))
+        bp_cfg = {
+            "n_bolts": phys.get("n_bolts", 6),
+            "bolt_dia_mm": phys.get("bolt_dia_mm", 24),
+            "plate_thk_mm": round(float(phys.get("baseplate_thk_m", 0.032)) * 1000.0, 1),
+        }
+    else:
+        phys = size_rcc_frame_physics(
+            width_m=w,
+            depth_m=d,
+            bays_x=bays_x,
+            bays_y=bays_y,
+            stories=floors,
+            floor_height_m=floor_h,
+            soil_bearing_kpa=soil_kpa,
+            wind_speed_ms=wind_ms,
+            seismic_zone=seismic_zone,
+            live_load_kpa=live_kpa,
+            concrete_grade=spec.materials.concrete_grade or "M30",
+            rebar_grade=spec.materials.rebar_grade or "Fe500",
+        )
+        col_design_forces = (phys.get("design_forces") or {}).get("column")
+        beam_design_forces = (phys.get("design_forces") or {}).get("beam")
+        fdn_design_forces = (phys.get("design_forces") or {}).get("footing")
+        raw_fdn_side = float((phys.get("footing_plan_m") or (2.4, 2.4))[0])
+        fdn_thk = float(phys.get("footing_thickness_m") or 0.60)
+        col_pair = phys.get("column_size_m") or (0.45, 0.45)
+        beam_pair = phys.get("beam_size_m") or (0.34, 0.50)
+        col_size = max(0.35, float(col_pair[0] if isinstance(col_pair, (tuple, list)) else col_pair))
+        beam_b_m = max(0.28, float(beam_pair[0] if isinstance(beam_pair, (tuple, list)) else 0.34))
+        beam_d_m = max(0.40, float(beam_pair[1] if isinstance(beam_pair, (tuple, list)) else 0.50))
+        bp_cfg = {"n_bolts": 6, "bolt_dia_mm": 24, "plate_thk_mm": 32.0}
+    mepf_phys = size_mep_building_physics(width_m=w, depth_m=d, floors=floors, floor_height_m=floor_h) if profile.include_mepf else None
 
     # Base ground elevation offsets if elevated on stilts
     super_base_z = 3.2 if profile.include_stilts else 0.0
@@ -715,6 +941,16 @@ def compose_building_objects(
                 )
             )
     else:
+        raw_fdn_side = max(2.2, raw_fdn_side)
+        if len(ground_col_xy) >= 2:
+            min_sep = min(
+                math.hypot(x1 - x2, y1 - y2)
+                for idx1, (x1, y1) in enumerate(ground_col_xy)
+                for x2, y2 in ground_col_xy[idx1 + 1 :]
+            )
+            fdn_side = round(min(raw_fdn_side, max(1.6, min_sep * 0.78)), 2)
+        else:
+            fdn_side = round(raw_fdn_side, 2)
         for idx_c, (x, y) in enumerate(ground_col_xy):
             objs.extend(
                 build_foundation_assembly(
@@ -722,11 +958,13 @@ def compose_building_objects(
                     spec.foundation_type,
                     (x, y),
                     fnd_z,
-                    (2.4, 2.4),
+                    (fdn_side, fdn_side),
                     fd_depth,
+                    footing_thickness_m=fdn_thk,
                     pile_diameter_m=dims.pile_diameter_m,
                     piles_per_cap=2 if floors <= 4 else 4,
                     include_rebar=spec.layers.include_rebar_detail,
+                    design_forces=fdn_design_forces,
                 )
             )
 
@@ -737,27 +975,55 @@ def compose_building_objects(
 
     # 3. Framing, Slabs, Core, Interior Partitions & Facades per Floor
     shading_sides = {str(s).upper() for s in (sc.solar_shading_sides or [])}
-    col_size = 0.50 if floors >= 5 else 0.42
-    steel_col_d, steel_col_bf = (0.45, 0.30) if floors >= 5 else (0.35, 0.25)
-    steel_beam_d, steel_beam_bf = 0.42, 0.20
+    steel_col_d = max(0.35, col_size)
+    steel_col_bf = round(max(0.24, steel_col_d * 0.68), 3)
+    steel_beam_d = max(0.40, beam_d_m)
+    steel_beam_bf = round(max(0.20, beam_b_m * 0.65), 3)
+
+    def _overlaps_collinear(
+        coord: float,
+        span_lo: float,
+        span_hi: float,
+        existing: list[tuple[float, float, float]],
+        tol: float = 0.35,
+    ) -> bool:
+        for ec, elo, ehi in existing:
+            if abs(coord - ec) < tol and (min(span_hi, ehi) - max(span_lo, elo)) > 0.20:
+                return True
+        return False
 
     last_wings = ground_wings
+    wings_by_floor: list[list[WingRect]] = []
+    col_y_by_floor: list[list[float]] = []
     for f in range(floors):
         z0 = super_base_z + f * floor_h
         z1 = z0 + floor_h
         wings = compute_floor_wings(spec, f, floors, w, d)
         last_wings = wings
+        wings_by_floor.append(wings)
         placed_cols_floor: list[tuple[float, float]] = []
+        placed_plinth_x: list[tuple[float, float, float]] = []
+        placed_plinth_y: list[tuple[float, float, float]] = []
+        placed_beam_x: list[tuple[float, float, float]] = []
+        placed_beam_y: list[tuple[float, float, float]] = []
 
         for w_idx, wg in enumerate(wings):
             xs = _grid_coords(wg.cx, wg.width_m, bx)
             ys = _grid_coords(wg.cy, wg.depth_m, by)
 
-            # Ground floor tie beams
+            # Ground floor tie beams (deduplicated across multi-wing shared grid seams)
             if f == 0:
+                y_lo, y_hi = wg.cy - wg.depth_m * 0.5, wg.cy + wg.depth_m * 0.5
+                x_lo, x_hi = wg.cx - wg.width_m * 0.5, wg.cx + wg.width_m * 0.5
                 for x in xs:
+                    if _overlaps_collinear(x, y_lo, y_hi, placed_plinth_y):
+                        continue
+                    placed_plinth_y.append((x, y_lo, y_hi))
                     objs.append(prim_box(f"plinth_y_{wg.wing_id}_{round(x,1)}", "plinth_beams", (x, wg.cy, super_base_z + 0.15), (0.32, wg.depth_m, 0.45)))
                 for y in ys:
+                    if _overlaps_collinear(y, x_lo, x_hi, placed_plinth_x):
+                        continue
+                    placed_plinth_x.append((y, x_lo, x_hi))
                     objs.append(prim_box(f"plinth_x_{wg.wing_id}_{round(y,1)}", "plinth_beams", (wg.cx, y, super_base_z + 0.15), (wg.width_m, 0.32, 0.45)))
 
             slab_thk = 0.24 if is_timber else (0.18 if is_steel else 0.22)
@@ -775,7 +1041,14 @@ def compose_building_objects(
                         col_name = f"col_f{f+1}_{ci}_{cj}" if w_idx == 0 else f"col_f{f+1}_{wg.wing_id}_{ci}_{cj}"
                         if f == 0:
                             bp_objs, z_pt = build_column_baseplate_assembly(
-                                bp_prefix, (x, y), super_base_z, steel_col_d, steel_col_bf, n_bolts=6, bolt_dia_mm=24
+                                bp_prefix,
+                                (x, y),
+                                super_base_z,
+                                steel_col_d,
+                                steel_col_bf,
+                                n_bolts=int(bp_cfg.get("n_bolts", 6)),
+                                bolt_dia_mm=int(bp_cfg.get("bolt_dia_mm", 24)),
+                                plate_thk_m=float(bp_cfg.get("plate_thk_mm", 28.0)) / 1000.0,
                             )
                             objs.extend(bp_objs)
                             z_col_bot = z_pt
@@ -811,13 +1084,19 @@ def compose_building_objects(
                                     include_l_hooks=(f == 0),
                                     bar_dia_mm=20,
                                     stirrup_dia_mm=10,
+                                    design_forces=col_design_forces,
                                 )
                             )
 
-            # Primary & secondary beams at floor ceiling z1
+            # Primary & secondary beams at floor ceiling z1 (deduplicated across multi-wing shared seams)
             beam_top_z = z1 - slab_thk
             beam_z = round(beam_top_z - steel_beam_d * 0.5, 4) if is_steel else (z1 - 0.28)
+            bx_lo, bx_hi = wg.cx - wg.width_m * 0.5, wg.cx + wg.width_m * 0.5
+            by_lo, by_hi = wg.cy - wg.depth_m * 0.5, wg.cy + wg.depth_m * 0.5
             for j_idx, y in enumerate(ys):
+                if _overlaps_collinear(y, bx_lo, bx_hi, placed_beam_x):
+                    continue
+                placed_beam_x.append((y, bx_lo, bx_hi))
                 if is_steel:
                     bx_name = f"beam_x_f{f+1}_{j_idx}" if w_idx == 0 else f"beam_x_f{f+1}_{wg.wing_id}_{j_idx}"
                     objs.append(build_i_section_member(bx_name, beam_layer, (wg.cx, y, beam_z), wg.width_m, steel_beam_d, steel_beam_bf, axis="X", section_label="ISMB 450"))
@@ -832,10 +1111,13 @@ def compose_building_objects(
                             )
                         )
                 else:
-                    objs.append(prim_box(f"beam_x_f{f+1}_{wg.wing_id}_{round(y,1)}", beam_layer, (wg.cx, y, beam_z), (wg.width_m, 0.34, 0.50)))
+                    objs.append(prim_box(f"beam_x_f{f+1}_{wg.wing_id}_{round(y,1)}", beam_layer, (wg.cx, y, beam_z), (wg.width_m, beam_b_m, beam_d_m)))
                     if spec.layers.include_rebar_detail and beam_layer == "beams":
-                        objs.append(build_batched_rebar_cage(f"beam_x_rebar_f{f+1}_{wg.wing_id}_{round(y,1)}", (wg.cx, y, beam_z), (wg.width_m, 0.34, 0.50), cover_m=0.035, bar_radius_m=0.015))
+                        objs.append(build_batched_rebar_cage(f"beam_x_rebar_f{f+1}_{wg.wing_id}_{round(y,1)}", (wg.cx, y, beam_z), (wg.width_m, beam_b_m, beam_d_m), cover_m=0.035, bar_radius_m=0.015, design_forces=beam_design_forces))
             for i_idx, x in enumerate(xs):
+                if _overlaps_collinear(x, by_lo, by_hi, placed_beam_y):
+                    continue
+                placed_beam_y.append((x, by_lo, by_hi))
                 if is_steel:
                     by_name = f"beam_y_f{f+1}_{i_idx}" if w_idx == 0 else f"beam_y_f{f+1}_{wg.wing_id}_{i_idx}"
                     objs.append(build_i_section_member(by_name, beam_layer, (x, wg.cy, beam_z), wg.depth_m, steel_beam_d, steel_beam_bf, axis="Y", section_label="ISMB 450"))
@@ -850,9 +1132,9 @@ def compose_building_objects(
                             )
                         )
                 else:
-                    objs.append(prim_box(f"beam_y_f{f+1}_{wg.wing_id}_{round(x,1)}", beam_layer, (x, wg.cy, beam_z), (0.34, wg.depth_m, 0.50)))
+                    objs.append(prim_box(f"beam_y_f{f+1}_{wg.wing_id}_{round(x,1)}", beam_layer, (x, wg.cy, beam_z), (beam_b_m, wg.depth_m, beam_d_m)))
                     if spec.layers.include_rebar_detail and beam_layer == "beams":
-                        objs.append(build_batched_rebar_cage(f"beam_y_rebar_f{f+1}_{wg.wing_id}_{round(x,1)}", (x, wg.cy, beam_z), (0.34, wg.depth_m, 0.50), cover_m=0.035, bar_radius_m=0.015))
+                        objs.append(build_batched_rebar_cage(f"beam_y_rebar_f{f+1}_{wg.wing_id}_{round(x,1)}", (x, wg.cy, beam_z), (beam_b_m, wg.depth_m, beam_d_m), cover_m=0.035, bar_radius_m=0.015, design_forces=beam_design_forces))
 
             # True Wing Floor & Ceiling Slabs (never fills courtyards or L-voids!)
             slab_layer = "timber" if is_timber else "slabs"
@@ -912,7 +1194,7 @@ def compose_building_objects(
                                     (gx_g, by_v, gz_g),
                                     (0.42, 0.022, 0.36),
                                     quantity_included=False,
-                                    meta={"bracing_gusset": True, "steel_plate_kg": round(0.42 * 0.022 * 0.36 * 7850.0, 1)},
+                                    meta={"bracing_gusset": True, "steel_plate_kg": round(0.42 * 0.022 * 0.36 * STEEL_DENSITY_KG_M3, 1)},
                                 )
                             )
 
@@ -951,20 +1233,24 @@ def compose_building_objects(
             for sy_v in (-d * 0.36, d * 0.36):
                 objs.append(prim_cylinder(f"cantilever_raker_{round(sy_v,1)}", "bracing", (w * 0.24, sy_v, super_base_z + 0.2), (w * 0.5 + over * 0.72, sy_v, z1), 0.16))
 
-        # Interior Acoustic Partitions & Room Corridors per Program
+        # Interior Acoustic Partitions & Room Corridors per Program (stopped below MEP ceiling plenum)
         if profile.include_interior_partitions and wings:
+            beam_drop_est = max(0.58, (0.18 + steel_beam_d) if is_steel else (0.28 + beam_d_m * 0.5))
+            part_h = round(min(floor_h - 0.26, max(1.50, floor_h - (beam_drop_est + 1.18))), 3)
+            part_cz = round(z0 + part_h * 0.5, 4)
             for iw, mw in enumerate(wings[:2]):
                 cor_off = min(mw.depth_m * 0.22, 2.2)
                 if profile.program_type in ("hospital", "residential", "hotel", "school"):
                     for cside, cy_p in (("s", mw.cy - cor_off), ("n", mw.cy + cor_off)):
-                        objs.append(prim_box(f"corridor_part_{iw}_{cside}_f{f+1}", "partitions", (mw.cx, cy_p, z0 + floor_h * 0.5), (mw.width_m * 0.76, 0.14, floor_h - 0.26), quantity_included=False))
+                        objs.append(prim_box(f"corridor_part_{iw}_{cside}_f{f+1}", "partitions", (mw.cx, cy_p, part_cz), (mw.width_m * 0.76, 0.14, part_h), quantity_included=False))
                     n_rooms = max(2, min(6, int(mw.width_m // 5.5)))
                     for ri in range(1, n_rooms):
                         rx = mw.cx - mw.width_m * 0.38 + (ri / n_rooms) * (mw.width_m * 0.76)
-                        objs.append(prim_box(f"room_div_{iw}_s_f{f+1}_{ri}", "partitions", (rx, mw.cy - mw.depth_m * 0.34, z0 + floor_h * 0.5), (0.14, max(1.8, mw.depth_m * 0.24), floor_h - 0.26), quantity_included=False))
-                        objs.append(prim_box(f"room_div_{iw}_n_f{f+1}_{ri}", "partitions", (rx, mw.cy + mw.depth_m * 0.34, z0 + floor_h * 0.5), (0.14, max(1.8, mw.depth_m * 0.24), floor_h - 0.26), quantity_included=False))
+                        objs.append(prim_box(f"room_div_{iw}_s_f{f+1}_{ri}", "partitions", (rx, mw.cy - mw.depth_m * 0.39, part_cz), (0.14, max(1.2, mw.depth_m * 0.16), part_h), quantity_included=False))
+                        objs.append(prim_box(f"room_div_{iw}_n_f{f+1}_{ri}", "partitions", (rx, mw.cy + mw.depth_m * 0.39, part_cz), (0.14, max(1.2, mw.depth_m * 0.16), part_h), quantity_included=False))
                 elif iw == 0 and profile.program_type in ("office", "retail"):
-                    objs.append(prim_box(f"office_spine_f{f+1}", "partitions", (mw.cx, mw.cy, z0 + floor_h * 0.5), (mw.width_m * 0.52, 0.14, floor_h - 0.26), quantity_included=False))
+                    objs.append(prim_box(f"office_spine_f{f+1}", "partitions", (mw.cx, mw.cy, part_cz), (mw.width_m * 0.52, 0.14, part_h), quantity_included=False))
+        col_y_by_floor.append(sorted({round(py, 3) for _, py in placed_cols_floor}))
 
     # Podium terrace railings on step-back level
     if profile.massing_style == "podium_tower" and floors >= 2:
@@ -1015,18 +1301,21 @@ def compose_building_objects(
     # Site-Frontage Oriented Entry Canopy (always emitted on primaryFrontageSide)
     front_wing = ground_wings[0]
     front_side = (sc.primary_frontage_side or "S").upper()
+    canopy_z = super_base_z + min(3.15, max(2.6, floor_h - 0.70))
+    canopy_proj = 2.8
+    canopy_off = 0.30 + canopy_proj * 0.5  # inner face 0.30 m outside perimeter column centerlines
     if front_side == "N":
-        canopy_center = (front_wing.cx, d * 0.5 + 1.55, super_base_z + min(3.8, floor_h - 0.1))
-        canopy_size = (min(10.0, front_wing.width_m * 0.45), 3.1, 0.24)
+        canopy_center = (front_wing.cx, d * 0.5 + canopy_off, canopy_z)
+        canopy_size = (min(10.0, front_wing.width_m * 0.45), canopy_proj, 0.24)
     elif front_side == "E":
-        canopy_center = (w * 0.5 + 1.55, front_wing.cy, super_base_z + min(3.8, floor_h - 0.1))
-        canopy_size = (3.1, min(10.0, front_wing.depth_m * 0.45), 0.24)
+        canopy_center = (w * 0.5 + canopy_off, front_wing.cy, canopy_z)
+        canopy_size = (canopy_proj, min(10.0, front_wing.depth_m * 0.45), 0.24)
     elif front_side == "W":
-        canopy_center = (-w * 0.5 - 1.55, front_wing.cy, super_base_z + min(3.8, floor_h - 0.1))
-        canopy_size = (3.1, min(10.0, front_wing.depth_m * 0.45), 0.24)
+        canopy_center = (-w * 0.5 - canopy_off, front_wing.cy, canopy_z)
+        canopy_size = (canopy_proj, min(10.0, front_wing.depth_m * 0.45), 0.24)
     else:
-        canopy_center = (front_wing.cx, -d * 0.5 - 1.55, super_base_z + min(3.8, floor_h - 0.1))
-        canopy_size = (min(10.0, front_wing.width_m * 0.45), 3.1, 0.24)
+        canopy_center = (front_wing.cx, -d * 0.5 - canopy_off, canopy_z)
+        canopy_size = (min(10.0, front_wing.width_m * 0.45), canopy_proj, 0.24)
     objs.append(prim_box("entry_canopy", "cantilevers", canopy_center, canopy_size))
 
     # 5. Architectural Roof Crown & Outer Site Plinth Protection / Drainage
@@ -1041,15 +1330,44 @@ def compose_building_objects(
             ry_p = fw0.cy + cy_s * (fw0.depth_m * 0.5 + 0.18)
             objs.append(prim_cylinder(f"roof_downpipe_{c_tag}", "drainage", (rx_p, ry_p, super_base_z + 0.1), (rx_p, ry_p, roof_z + 0.22), 0.085, quantity_included=False, meta={"rainwater_downpipe": True}))
 
-    # 6. Coordinated MEPF Networks inside ceiling plenums (strictly clear of columns, core & stairs)
+    # 6. Coordinated MEPF Networks inside ceiling plenums (strictly clear of columns, beam lines, core & stairs)
     mep_avoid_xy: list[tuple[float, float, float, float]] = [(gx, gy, 0.75, 0.75) for gx, gy in ground_col_xy]
+    mep_beam_avoid_xy: list[tuple[float, float, float, float]] = []
+    for xg in sorted({round(gx, 3) for gx, _ in ground_col_xy}):
+        mep_beam_avoid_xy.append((xg, primary_w.cy, 0.36, primary_w.depth_m))
+    for yg in sorted({round(gy, 3) for _, gy in ground_col_xy}):
+        mep_beam_avoid_xy.append((primary_w.cx, yg, primary_w.width_m, 0.36))
     if spec.layers.include_shear_core:
         c_w_av = min(4.2, max(2.4, primary_w.width_m * 0.18))
         c_d_av = min(4.2, max(2.4, primary_w.depth_m * 0.20))
         mep_avoid_xy.append((core_cx, core_cy, c_w_av + 0.8, c_d_av + 0.8))
     if spec.layers.include_stairs and floors >= 2:
         mep_avoid_xy.append((core_cx + min(3.0, primary_w.width_m * 0.18), core_cy, 4.2, 2.2))
-    objs.extend(_convert_mepf_to_objects(spec, ground_wings[0], floors, floor_h, super_base_z, avoid_xy=mep_avoid_xy))
+    for obj in objs:
+        if obj.get("layer") == "partitions" and "center" in obj and "size" in obj:
+            oc, osz = obj["center"], obj["size"]
+            if oc[2] < super_base_z + floor_h:
+                mep_avoid_xy.append((float(oc[0]), float(oc[1]), float(osz[0]) + 0.30, float(osz[1]) + 0.30))
+    beam_clear_z = (
+        super_base_z + floor_h - (0.18 + steel_beam_d)
+        if is_steel
+        else super_base_z + floor_h - (0.28 + beam_d_m * 0.5)
+    )
+    objs.extend(
+        _convert_mepf_to_objects(
+            spec,
+            ground_wings[0],
+            floors,
+            floor_h,
+            super_base_z,
+            avoid_xy=mep_avoid_xy,
+            beam_avoid_xy=mep_beam_avoid_xy,
+            beam_clear_z=beam_clear_z,
+            wings_by_floor=wings_by_floor,
+            col_y_lines=sorted({round(gy, 3) for _, gy in ground_col_xy}),
+            col_y_by_floor=col_y_by_floor,
+        )
+    )
 
     # 7. Apply parcel/solar site orientation rotation in local ENU XY
     rot_deg = float(dims.site_bearing_deg or 0.0)
@@ -1093,6 +1411,8 @@ def compose_building_objects(
         "include_mepf": bool(profile.include_mepf),
         "wing_count": len(ground_wings),
         "site_bearing_deg": rot_deg,
+        "solved_physics": phys,
+        **({"mepf_physics": mepf_phys} if mepf_phys is not None else {}),
     }
 
 
@@ -1107,6 +1427,14 @@ def augment_industrial_shed(
     w = dims.width_m or dims.length_m or 36.0
     d = dims.depth_m or 22.0
     eave_h = dims.height_m or 8.5
+
+    peb_phys = derived.get("solved_physics") or size_peb_portal_physics(
+        span_m=max(w, d),
+        bay_spacing_m=dims.bay_spacing_x_m or 6.0,
+        eave_height_m=max(5.5, eave_h),
+        wind_speed_ms=float(spec.wind_speed_ms or 44.0),
+        soil_bearing_kpa=float(spec.soil_bearing_kpa or 200.0),
+    )
 
     if profile.include_crane_runway:
         crane_z = round(eave_h * 0.74, 2)
@@ -1130,5 +1458,6 @@ def augment_industrial_shed(
         "roof_style": str(profile.roof_style),
         "facade_style": str(profile.facade_style),
         "include_crane_runway": bool(profile.include_crane_runway),
+        "solved_physics": peb_phys,
     }
     return objs, derived

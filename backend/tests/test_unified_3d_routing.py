@@ -112,7 +112,7 @@ def test_all_master_structures_and_aliases_resolve_cleanly():
     router = UnifiedStructureRouter()
     registry = load_coverage_registry()
     master_entries = [e for e in registry["entries"] if e["source_document"] == "master_structures"]
-    assert len(master_entries) == 479
+    assert len(master_entries) == 476
 
     alias_count = 0
     gen_count = 0
@@ -138,10 +138,12 @@ def test_all_master_structures_and_aliases_resolve_cleanly():
                 router.resolve_intent(StructureGenerationIntent(master_registry_id=rid))
     assert alias_count == 20
     assert gen_count == 453
-    assert comp_only_count == 3
+    assert comp_only_count == 0
     assert len(gated_ids) == 23
     assert {"STRUC-14-004", "STRUC-17-003", "STRUC-17-015", "STRUC-10-016", "STRUC-05-014"}.issubset(set(gated_ids))
-    assert gen_count + comp_only_count + len(gated_ids) == 479
+    assert gen_count + comp_only_count + len(gated_ids) == 476
+    for c08_id in ("COMP-C08-001", "COMP-C08-002", "COMP-C08-003", "COMP-C08-004", "COMP-C08-005", "COMP-C08-006"):
+        assert REGISTRY_GENERATION_CONTRACTS[c08_id].disposition == "composition_only"
 
 
 def test_legacy_api_and_site_tools_route_through_unified_router(generation_store, sample_alignment, monkeypatch):

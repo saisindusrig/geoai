@@ -12,6 +12,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.engineering_constants import (
+    highway_superelevation_sum,
+    rail_equilibrium_cant_mm,
+)
 from app.services.design.alignment_geometry import (
     polyline_length_xy,
     sample_station,
@@ -134,7 +138,7 @@ def calculate_highway_geometry(req: HighwayGeometryRequest) -> dict[str, Any]:
     """IRC:73 / AASHTO Green Book curve superelevation, widening & Stopping Sight Distance."""
     V = req.design_speed_kmh
     R = req.curve_radius_m
-    e_req_plus_f = (V * V) / (127.0 * R)
+    e_req_plus_f = highway_superelevation_sum(V, R)
     e_prov = req.provided_superelevation_pct / 100.0
     f_developed = max(0.0, e_req_plus_f - e_prov)
     curve_ok = f_developed <= req.max_side_friction + 1e-9
@@ -176,7 +180,7 @@ class RailwayCantRequest(BaseModel):
 def calculate_railway_cant(req: RailwayCantRequest) -> dict[str, Any]:
     """IRS / EN 13803 Railway Equilibrium Cant & Cant Deficiency Check."""
     # Equilibrium cant: C_eq = G * V^2 / (127 * R) (mm)
-    c_eq = (req.track_gauge_mm * (req.design_speed_kmh**2)) / (127.0 * req.curve_radius_m)
+    c_eq = rail_equilibrium_cant_mm(req.design_speed_kmh, req.curve_radius_m, gauge_mm=req.track_gauge_mm)
     cant_def = c_eq - req.provided_cant_mm
     cant_ok = cant_def <= req.max_cant_deficiency_mm + 1e-6 and cant_def >= -100.0
     v_max_kmh = math.sqrt((127.0 * req.curve_radius_m * (req.provided_cant_mm + req.max_cant_deficiency_mm)) / req.track_gauge_mm)

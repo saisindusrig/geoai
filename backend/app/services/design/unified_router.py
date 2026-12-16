@@ -21,6 +21,7 @@ from app.domain.structure_intent import (
     DimensionSpecification, IntentCandidate, StructureGenerationIntent, ValidatedDesignBasis,
 )
 from app.services.design.alignment_geometry import AlignmentContext, polyline_length_xy
+from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
 from app.services.design.editable_model import document_to_geometry_spec, geometry_spec_to_document, validate_document
 from app.services.design.transport_alignment import ParametricAlignmentSpec
 from app.services.design.semantic_intent import build_semantic_design_spec
@@ -461,6 +462,10 @@ class UnifiedStructureRouter:
                 "materials": intent.design_basis.materials,
                 **({"foundation_type": intent.foundation_type} if intent.foundation_type else {}),
             }
+            for basis_key in ("soil_bearing_kpa", "wind_speed_ms", "seismic_zone", "live_load_kpa"):
+                basis_val = getattr(intent.design_basis, basis_key, None)
+                if basis_val is not None and basis_key not in spec_payload:
+                    spec_payload[basis_key] = basis_val
             if intent.semantic_profile and "semantic_profile" not in spec_payload:
                 spec_payload["semantic_profile"] = intent.semantic_profile
             spec = UniversalStructuralSpec.model_validate(spec_payload, strict=True, extra="forbid")
@@ -487,6 +492,17 @@ class UnifiedStructureRouter:
                 payload["start_elevation_m"] = -config.overburden_depth_m
             inputs["alignment"] = ParametricAlignmentSpec.model_validate(payload, strict=True)
         spec = capability.build_spec(inputs)
+        # Propagate validated design-basis physics parameters to schemas that accept them
+        schema_fields = getattr(capability.schema, "model_fields", {}) or {}
+        basis_patch: dict = {}
+        for basis_key in ("soil_bearing_kpa", "wind_speed_ms", "seismic_zone", "live_load_kpa"):
+            basis_val = getattr(intent.design_basis, basis_key, None)
+            if basis_val is not None and basis_key in schema_fields and basis_key not in inputs:
+                basis_patch[basis_key] = basis_val
+        if intent.design_basis.soil_bearing_kpa is not None and "allowable_bearing_kpa" in schema_fields and "allowable_bearing_kpa" not in inputs:
+            basis_patch["allowable_bearing_kpa"] = intent.design_basis.soil_bearing_kpa
+        if basis_patch:
+            spec = capability.build_spec({**inputs, **basis_patch})
         if capability.structure_form in {"gravity_dam", "arch_dam", "embankment_dam"}:
             if spec.water_depth_m >= spec.dam_height_m or spec.crest_width_m >= spec.base_width_m:
                 raise DimensionOutOfEnvelopeError("Dam geometry requires water below the crest and a base wider than the crest.")
@@ -717,10 +733,37 @@ class UnifiedStructureRouter:
             errors = validate_document(document, project_id=project.id, scenario_id=scenario.id, project_type=project.project_type)
             if not document["components"] or errors:
                 raise GeneratorExecutionError("Generator produced an invalid editable model.", details={"violations": errors})
+            bim_qa = enforce_pre_save_bim_qa(
+                document,
+                strict_catalog_identity=True,
+                check_connectivity=True,
+                check_clashes=True,
+                check_rebar=True,
+            )
+            solved_phys = (
+                output.get("solved_physics")
+                or (output.get("derived") or {}).get("solved_physics")
+                or (result.get("solved_physics") if capability.geometry_mode != "compiler" and capability.capability_id != "compiler.universal_blueprint" and isinstance(locals().get("result"), dict) else None)
+            )
+            if solved_phys is None and capability.capability_id == "compiler.universal_blueprint":
+                solved_phys = {
+                    "system": bp.structural_system,
+                    "solver": "12-DOF Direct Stiffness FEA + Auto-Sizing",
+                    "soil_bearing_kpa": bp.soil_bearing_kpa,
+                    "summary": compact_verification.get("summary"),
+                }
+            if solved_phys is not None:
+                output["solved_physics"] = solved_phys
+                output.setdefault("derived", {})["solved_physics"] = solved_phys
+                document.setdefault("metadata", {})["solved_physics"] = solved_phys
             output["engineering_evaluation"] = evaluate_unified_engineering(document, geometry, prepared.intent.design_basis, capability)
+            if solved_phys is not None:
+                output["engineering_evaluation"]["solved_physics"] = solved_phys
+            output["engineering_evaluation"]["bim_qa_gate"] = bim_qa
             if "universal_blueprint_verification" in output:
                 output["engineering_evaluation"]["universal_blueprint_verification"] = output["universal_blueprint_verification"]
             document["metadata"]["engineering_evaluation"] = output["engineering_evaluation"]
+            document["metadata"]["bim_qa_gate"] = {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa}
             return document, output
         except UnifiedRoutingError:
             raise

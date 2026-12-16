@@ -24,7 +24,7 @@ export function tempWorksGeometrySignature(
   if (!["formwork_panel", "scaffolding_bay", "tower_crane", "trench_shoring", "batching_plant"].includes(p)) {
     return null;
   }
-  return `tw:${detail}|${cid}|${p}|${g.width_mm ?? 0}|${g.height_mm ?? 0}|${g.length_mm ?? 0}|${g.thickness_mm ?? 0}|${g.tower_height_m ?? 0}`;
+  return `tw:${detail}|${cid}|${vid}|${p}|${g.width_mm ?? 0}|${g.height_mm ?? 0}|${g.length_mm ?? 0}|${g.thickness_mm ?? 0}|${g.tower_height_m ?? 0}`;
 }
 
 function buildTempWorksBufferGeometry(
@@ -34,15 +34,43 @@ function buildTempWorksBufferGeometry(
   const g = component.universal!.geometry;
   const cid = component.universal?.identity?.catalog_id ?? "";
   const vid = component.universal?.identity?.variant ?? "";
+  const vidUp = vid.toUpperCase();
   const p = resolveEffectiveProfile(g.profile, cid, vid);
   const detailed = detail === "detailed";
-  const wM = Math.max(0.2, (g.width_mm ?? 1800) / 1000);
-  const hM = Math.max(0.2, (g.height_mm ?? 2400) / 1000);
-  const lM = Math.max(0.2, (g.length_mm ?? 2400) / 1000);
-  const tM = Math.max(0.04, (g.thickness_mm ?? 65) / 1000);
+  const wM = Math.max(0.01, (g.width_mm ?? 1800) / 1000);
+  const hM = Math.max(0.01, (g.height_mm ?? 2400) / 1000);
+  const lM = Math.max(0.01, (g.length_mm ?? 2400) / 1000);
+  const tM = Math.max(0.01, (g.thickness_mm ?? 65) / 1000);
 
   if (p === "formwork_panel") {
-    const fw = 0.04;
+    if (vidUp.includes("CHAMFER")) {
+      const tri = new THREE.Shape();
+      tri.moveTo(-wM * 0.5, -tM * 0.5);
+      tri.lineTo(wM * 0.5, -tM * 0.5);
+      tri.lineTo(-wM * 0.5, tM * 0.5);
+      tri.closePath();
+      return transformPart(new THREE.ExtrudeGeometry(tri, { depth: hM, bevelEnabled: false }), 0, 0, 0, 0, 0, -hM * 0.5);
+    }
+    if (vidUp.includes("DRIP")) {
+      const trap = new THREE.Shape();
+      trap.moveTo(-wM * 0.5, -tM * 0.5);
+      trap.lineTo(wM * 0.5, -tM * 0.5);
+      trap.lineTo(wM * 0.32, tM * 0.5);
+      trap.lineTo(-wM * 0.32, tM * 0.5);
+      trap.closePath();
+      return transformPart(new THREE.ExtrudeGeometry(trap, { depth: hM, bevelEnabled: false }), 0, 0, 0, 0, 0, -hM * 0.5);
+    }
+    if (vidUp.includes("LINER")) {
+      const linerParts: THREE.BufferGeometry[] = [
+        transformPart(new THREE.BoxGeometry(wM, 0.45 * tM, hM), 0, 0, 0, 0, -0.275 * tM, 0),
+      ];
+      for (let i = 0; i < 8; i += 1) {
+        const rx = (-3.5 + i) * (wM / 9);
+        linerParts.push(transformPart(new THREE.BoxGeometry(wM / 18, 0.55 * tM, hM), 0, 0, 0, rx, 0.225 * tM, 0));
+      }
+      return mergeWithCreaseNormals(linerParts, 36);
+    }
+    const fw = Math.min(0.04, 0.2 * Math.min(wM, hM));
     const shp = new THREE.Shape();
     shp.moveTo(-wM * 0.5, -hM * 0.5);
     shp.lineTo(wM * 0.5, -hM * 0.5);

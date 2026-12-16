@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.services.design.arch_catalog import build_arch_component
 from app.services.design.arch_parametric import generate_architectural_schedules, sync_openings_and_wall_finishes
+from app.services.design.standard_physics_sizer import size_rcc_frame_physics
 from app.services.design.structural_frames import RccFrameSpec, generate_rcc_building_frame
 
 
@@ -28,6 +29,10 @@ class ResidentialBuildingSpec(BaseModel):
     include_structural_frame: bool = True
     residential_form: Literal["standard", "stilt_house", "earth_sheltered", "floating_house", "courtyard_vernacular"] = "standard"
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    wind_speed_ms: float = Field(default=44.0, ge=15.0, le=85.0)
+    seismic_zone: str = "III"
+    soil_bearing_kpa: float = Field(default=220.0, ge=50.0, le=2000.0)
+    live_load_kn_m2: float = Field(default=3.0, ge=1.0, le=20.0)
 
 
 class CommercialOfficeSpec(BaseModel):
@@ -39,6 +44,10 @@ class CommercialOfficeSpec(BaseModel):
     include_structural_frame: bool = True
     include_basement_parking: bool = True
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    wind_speed_ms: float = Field(default=44.0, ge=15.0, le=85.0)
+    seismic_zone: str = "III"
+    soil_bearing_kpa: float = Field(default=220.0, ge=50.0, le=2000.0)
+    live_load_kn_m2: float = Field(default=4.0, ge=1.0, le=20.0)
 
 
 def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, Any]:
@@ -46,6 +55,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
     ox, oy, oz = spec.origin_m
     components: list[dict[str, Any]] = []
 
+    solved_phys: dict[str, Any] | None = None
     if spec.include_structural_frame:
         rcc = generate_rcc_building_frame(
             RccFrameSpec(
@@ -58,8 +68,13 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 story_height_m=spec.floor_height_m,
                 include_core_and_stair=True,
                 origin_m=spec.origin_m,
+                live_load_kn_m2=spec.live_load_kn_m2,
+                wind_speed_ms=spec.wind_speed_ms,
+                seismic_zone=spec.seismic_zone,
+                soil_bearing_kpa=spec.soil_bearing_kpa,
             )
         )
+        solved_phys = rcc.get("solved_physics")
         for idx, c in enumerate(rcc["components"]):
             # Annotate floor index for parametric height updates
             u = c.get("universal") or {}
@@ -101,7 +116,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
             component_id=f"{spec.assembly_id}-ada-ramp",
             variant_id="RAMP-ADA-1TO12",
             name="Accessible Entrance Ramp (1:12)",
-            position_m=(ox + half_w, oy - 1.8, oz + 0.15),
+            position_m=(ox + spec.width_m * 0.28, oy - 1.8, oz + 0.15),
             dimension_overrides_mm={"roof_pitch_deg": 4.76},
             room_name="Main Entrance",
             room_zone="accessibility",
@@ -114,6 +129,9 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
     for fl in range(spec.floors):
         z_bot = oz + fl * fh
         z_mid = z_bot + fh * 0.5
+        door_sill = 0.28 if (spec.residential_form == "stilt_house" and fl == 0) else (0.18 if fl > 0 else 0.0)
+        door_h_m = min(2.10, max(1.75, fh - door_sill - 0.55))
+        door_bot = z_bot + door_sill
 
         # South Front Exterior Cavity Wall (with Main Entrance Door & Living Windows)
         w_s_id = f"{spec.assembly_id}-wS-{fl}"
@@ -140,7 +158,9 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                     component_id=f"{spec.assembly_id}-door-entry-{fl}",
                     variant_id="DOOR-RES-1000X2100",
                     name="Apartment Lobby Entrance Door",
-                    position_m=(ox + half_w, oy, z_bot + 1.05),
+                    position_m=(ox + spec.width_m * 0.28, oy, door_bot + door_h_m * 0.5),
+                    dimension_overrides_mm={"height_mm": round(door_h_m * 1000.0, 1)},
+                    sill_height_m=door_sill,
                     host_component_id=w_s_id,
                     floor_index=fl,
                     room_name="Entrance Lobby",
@@ -169,7 +189,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 component_id=f"{spec.assembly_id}-winS-W-{fl}",
                 variant_id="WIN-SLIDE-1800X1400",
                 name=f"Living Room Sliding Window L{fl+1}",
-                position_m=(ox + spec.width_m * 0.25, oy, z_bot + 1.6),
+                position_m=(ox + spec.width_m * 0.78, oy, z_bot + 1.6),
                 host_component_id=w_s_id,
                 floor_index=fl,
                 room_name="Living / Dining",
@@ -230,6 +250,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
             )
 
         # Internal Apartment Partition + Bedroom Door + Wet Core Washroom Fit-Out + Floor/Ceiling Finishes
+        part_x = ox + half_w + 1.4
         part_id = f"{spec.assembly_id}-part-C-{fl}"
         components.append(
             build_arch_component(
@@ -237,7 +258,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 component_id=part_id,
                 variant_id="DW-STC50-125",
                 name=f"Internal Apartment Acoustic Partition L{fl+1}",
-                position_m=(ox + half_w, oy + half_d, z_mid),
+                position_m=(part_x, oy + half_d, z_mid),
                 rotation_deg=(0.0, 0.0, 90.0),
                 dimension_overrides_mm={"length_mm": spec.depth_m * 0.9 * 1000.0, "height_mm": fh * 1000.0},
                 floor_index=fl,
@@ -253,8 +274,10 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 component_id=f"{spec.assembly_id}-door-bed-{fl}",
                 variant_id="DOOR-INT-900X2100",
                 name=f"Bedroom Flush Door L{fl+1}",
-                position_m=(ox + half_w, oy + half_d * 0.7, z_bot + 1.05),
+                position_m=(part_x, oy + spec.depth_m * 0.72, door_bot + door_h_m * 0.5),
                 rotation_deg=(0.0, 0.0, 90.0),
+                dimension_overrides_mm={"height_mm": round(door_h_m * 1000.0, 1)},
+                sill_height_m=door_sill,
                 host_component_id=part_id,
                 floor_index=fl,
                 room_name="Master Bedroom",
@@ -270,7 +293,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 component_id=f"{spec.assembly_id}-flr-liv-{fl}",
                 variant_id="FLR-VITRIFIED-600",
                 name=f"Living/Kitchen Vitrified Floor Finish L{fl+1}",
-                position_m=(ox + spec.width_m * 0.25, oy + half_d, z_bot + 0.03),
+                position_m=(ox + spec.width_m * 0.25, oy + half_d, z_bot + (0.19 if fl > 0 else 0.03)),
                 dimension_overrides_mm={"width_mm": half_w * 920.0, "length_mm": spec.depth_m * 920.0},
                 floor_index=fl,
                 room_name="Living / Dining",
@@ -370,6 +393,19 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
                 )
             )
 
+    if solved_phys is None:
+        solved_phys = size_rcc_frame_physics(
+            width_m=spec.width_m,
+            depth_m=spec.depth_m,
+            bays_x=2,
+            bays_y=2,
+            stories=spec.floors,
+            floor_height_m=spec.floor_height_m,
+            live_load_kpa=spec.live_load_kn_m2,
+            wind_speed_ms=spec.wind_speed_ms,
+            seismic_zone=spec.seismic_zone,
+            soil_bearing_kpa=spec.soil_bearing_kpa,
+        )
     sync_openings_and_wall_finishes(components)
     schedules = generate_architectural_schedules(components)
     return {
@@ -380,6 +416,7 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
         "component_count": len(components),
         "components": components,
         "schedules": schedules,
+        "solved_physics": solved_phys,
     }
 
 
@@ -387,6 +424,7 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
     """Generate an editable commercial office building w/ curtain wall, elevators, escalators & BMU."""
     ox, oy, oz = spec.origin_m
     components: list[dict[str, Any]] = []
+    solved_phys: dict[str, Any] | None = None
 
     if spec.include_structural_frame:
         rcc = generate_rcc_building_frame(
@@ -401,8 +439,13 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                 slab_system="flat_drop_panel",
                 include_core_and_stair=True,
                 origin_m=spec.origin_m,
+                live_load_kn_m2=spec.live_load_kn_m2,
+                wind_speed_ms=spec.wind_speed_ms,
+                seismic_zone=spec.seismic_zone,
+                soil_bearing_kpa=spec.soil_bearing_kpa,
             )
         )
+        solved_phys = rcc.get("solved_physics")
         for c in rcc["components"]:
             u = c.get("universal") or {}
             geom = u.get("geometry") or {}
@@ -458,7 +501,7 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                     component_id=f"{spec.assembly_id}-park-stop-{p_idx+1}",
                     variant_id="PARK-STOP-GUARD",
                     name=f"Podium Parking Bay Stopper & Corner Guard #{p_idx+1}",
-                    position_m=(ox + 2.5 + p_idx * 2.8, oy + 1.2, oz + 0.05),
+                    position_m=(ox + 2.5 + p_idx * 2.8, oy + spec.depth_m - 1.5, oz + 0.05),
                     floor_index=0,
                     room_name="Parking Zone",
                     room_zone="parking",
@@ -471,6 +514,11 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
         z_bot = oz + fl * fh
         z_mid = z_bot + fh * 0.5
         transom_sp = round(fh / max(2, round(fh / 1.2)), 3)
+        fire_door_sill = 0.28 if fl > 0 else 0.0
+        fire_door_h_m = min(2.10, max(1.85, fh - fire_door_sill - 0.55))
+        fire_door_bot = z_bot + fire_door_sill
+        core_part_len_m = min(5.0, max(2.8, spec.width_m / 3.0 - 0.9))
+        core_part_y = oy + half_d + max(2.2, min(2.8, spec.depth_m * 0.16))
 
         # Unitized Curtain Wall North & South + Sunshade Louver Screen + Cladding Sides
         for side, cy in (("S", oy), ("N", oy + spec.depth_m)):
@@ -532,8 +580,8 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                 component_id=core_part_id,
                 variant_id="DW-STC50-125",
                 name=f"Service Core Acoustic Partition L{fl+1}",
-                position_m=(ox + half_w, oy + half_d + 2.2, z_mid),
-                dimension_overrides_mm={"length_mm": 6000.0, "height_mm": fh * 1000.0},
+                position_m=(ox + half_w, core_part_y, z_mid),
+                dimension_overrides_mm={"length_mm": round(core_part_len_m * 1000.0, 1), "height_mm": fh * 1000.0},
                 floor_index=fl,
                 room_name="Service Core",
                 room_zone="core",
@@ -547,7 +595,9 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                 component_id=f"{spec.assembly_id}-fire-door-{fl}",
                 variant_id="DOOR-FD120-PANIC",
                 name=f"2-Hr Fire-Rated Exit Door L{fl+1}",
-                position_m=(ox + half_w - 1.2, oy + half_d + 2.2, z_bot + 1.1),
+                position_m=(ox + half_w - 0.8, core_part_y, fire_door_bot + fire_door_h_m * 0.5),
+                dimension_overrides_mm={"height_mm": round(fire_door_h_m * 1000.0, 1)},
+                sill_height_m=fire_door_sill,
                 host_component_id=core_part_id,
                 floor_index=fl,
                 room_name="Fire Escape Core",
@@ -562,7 +612,7 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                 component_id=f"{spec.assembly_id}-wc-ada-{fl}",
                 variant_id="FIT-WASHROOM-ADA",
                 name=f"Accessible Washroom Core Pod L{fl+1}",
-                position_m=(ox + half_w + 1.8, oy + half_d + 1.5, z_bot + 1.05),
+                position_m=(ox + half_w + min(1.6, core_part_len_m * 0.35), oy + half_d + 1.5, z_bot + 1.05),
                 floor_index=fl,
                 room_name="Washroom Core",
                 room_zone="wet_core",
@@ -576,7 +626,7 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
                 component_id=f"{spec.assembly_id}-raf-{fl}",
                 variant_id="FLR-RAISED-ACCESS",
                 name=f"Office Raised Access Floor L{fl+1}",
-                position_m=(ox + half_w, oy + half_d, z_bot + 0.04),
+                position_m=(ox + half_w, oy + half_d, z_bot + (0.19 if fl > 0 else 0.04)),
                 dimension_overrides_mm={"width_mm": spec.width_m * 920.0, "length_mm": spec.depth_m * 920.0},
                 floor_index=fl,
                 room_name="Open Plan Office",
@@ -621,13 +671,26 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
             component_id=f"{spec.assembly_id}-bmu-1",
             variant_id="BMU-DAVIT-EN795",
             name="Rooftop BMU Facade Maintenance Davit & Anchor",
-            position_m=(ox + 2.0, oy + 1.0, oz + spec.floors * fh + 1.1),
+            position_m=(ox + 2.0, oy + 1.0, oz + spec.floors * fh + 0.55),
             floor_index=spec.floors - 1,
             assembly_id=spec.assembly_id,
             assembly_role="bmu_maintenance",
         )
     )
 
+    if solved_phys is None:
+        solved_phys = size_rcc_frame_physics(
+            width_m=spec.width_m,
+            depth_m=spec.depth_m,
+            bays_x=3,
+            bays_y=2,
+            stories=spec.floors,
+            floor_height_m=spec.floor_height_m,
+            live_load_kpa=spec.live_load_kn_m2,
+            wind_speed_ms=spec.wind_speed_ms,
+            seismic_zone=spec.seismic_zone,
+            soil_bearing_kpa=spec.soil_bearing_kpa,
+        )
     sync_openings_and_wall_finishes(components)
     schedules = generate_architectural_schedules(components)
     return {
@@ -638,6 +701,7 @@ def generate_commercial_office(spec: CommercialOfficeSpec) -> dict[str, Any]:
         "component_count": len(components),
         "components": components,
         "schedules": schedules,
+        "solved_physics": solved_phys,
     }
 
 
@@ -649,6 +713,10 @@ class ParkingGarageSpec(BaseModel):
     floor_height_m: float = Field(default=3.2, ge=2.8, le=5.0)
     garage_form: Literal["mlcp_ramp", "automated_tower", "ev_plaza_canopy"] = "mlcp_ramp"
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    wind_speed_ms: float = Field(default=44.0, ge=15.0, le=85.0)
+    seismic_zone: str = "III"
+    soil_bearing_kpa: float = Field(default=220.0, ge=50.0, le=2000.0)
+    live_load_kn_m2: float = Field(default=5.0, ge=2.0, le=20.0)
 
 
 def generate_parking_or_canopy(spec: ParkingGarageSpec) -> dict[str, Any]:
@@ -668,6 +736,10 @@ def generate_parking_or_canopy(spec: ParkingGarageSpec) -> dict[str, Any]:
             slab_system="flat_drop_panel" if spec.garage_form == "mlcp_ramp" else "two_way_solid",
             include_core_and_stair=spec.garage_form != "ev_plaza_canopy",
             origin_m=spec.origin_m,
+            live_load_kn_m2=spec.live_load_kn_m2,
+            wind_speed_ms=spec.wind_speed_ms,
+            seismic_zone=spec.seismic_zone,
+            soil_bearing_kpa=spec.soil_bearing_kpa,
         )
     )
     components = list(rcc["components"])
@@ -724,4 +796,5 @@ def generate_parking_or_canopy(spec: ParkingGarageSpec) -> dict[str, Any]:
         "component_count": len(components),
         "components": components,
         "schedules": schedules,
+        "solved_physics": rcc.get("solved_physics"),
     }

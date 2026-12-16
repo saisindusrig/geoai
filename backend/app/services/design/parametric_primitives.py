@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
+from app.services.design.catalog_identity import ensure_component_identity
 from app.services.design.layer_taxonomy import classify_layer
 
 
@@ -46,7 +48,7 @@ def prim_box(
         obj["rotation_deg"] = _round3(rotation_deg)
     if meta:
         obj["metadata"] = dict(meta)
-    return obj
+    return ensure_component_identity(obj, in_place=True)
 
 
 def prim_cylinder(
@@ -80,7 +82,7 @@ def prim_cylinder(
     }
     if meta:
         obj["metadata"] = dict(meta)
-    return obj
+    return ensure_component_identity(obj, in_place=True)
 
 
 def polygon_area_xy(footprint_xy: list[list[float]] | list[tuple[float, float]]) -> float:
@@ -137,7 +139,7 @@ def prim_extrusion(
         obj["rotation_deg"] = _round3(rotation_deg)
     if meta:
         obj["metadata"] = dict(meta)
-    return obj
+    return ensure_component_identity(obj, in_place=True)
 
 
 def build_batched_rebar_cage(
@@ -163,6 +165,8 @@ def build_batched_rebar_cage(
     seismic_zone: str | None = "III",
     required_ast_mm2: float | None = None,
     has_structural_analysis_forces: bool = False,
+    bar_count_override: int | None = None,
+    design_forces: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     from app.services.design.rebar_member_integration import build_code_profiled_member_cage
 
@@ -188,6 +192,8 @@ def build_batched_rebar_cage(
         seismic_zone=seismic_zone,
         required_ast_mm2=required_ast_mm2,
         has_structural_analysis_forces=has_structural_analysis_forces,
+        bar_count_override=bar_count_override,
+        design_forces=design_forces,
     )
 
 
@@ -345,6 +351,13 @@ def build_circular_column_cage(
     starter_dowel_m: float = 0.45,
     n_bars: int = 10,
     bar_radius_m: float = 0.022,
+    bar_dia_mm: int = 25,
+    stirrup_dia_mm: int = 12,
+    concrete_grade: str = "M35",
+    rebar_grade: str = "Fe500D",
+    required_ast_mm2: float | None = None,
+    has_structural_analysis_forces: bool = False,
+    design_forces: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Mathematically accurate circular pier/column rebar cage (exact cover, circumferential bars, closed circular hoops + dowels)."""
     cx, cy = center_xy
@@ -353,10 +366,38 @@ def build_circular_column_cage(
     height = max(0.5, z_dowel_top - z_bottom)
     cz = (z_bottom + z_dowel_top) * 0.5
 
+    eff_has_forces = bool(has_structural_analysis_forces or design_forces is not None)
+    eff_req_ast = float(required_ast_mm2) if required_ast_mm2 is not None else None
+    if eff_req_ast is None and design_forces:
+        n_u = abs(float(design_forces.get("N_u_kn") or design_forces.get("N_kn") or 0.0))
+        m_ux = abs(float(design_forces.get("M_ux_knm") or design_forces.get("M_knm") or 0.0))
+        v_u = abs(float(design_forces.get("V_u_kn") or design_forces.get("V_kn") or 0.0))
+        ag_mm2 = math.pi * ((column_radius_m * 1000.0) ** 2)
+        d_col_mm = max(300.0, column_radius_m * 2000.0)
+        eff_req_ast = round(max(0.008 * ag_mm2, ((n_u * 0.35 + (m_ux * 1000.0) / (0.4 * d_col_mm) + v_u * 0.45) * 1.15)), 1)
+
+    eff_bar_dia = int(bar_dia_mm)
+    eff_n_bars = int(n_bars)
+    if eff_req_ast is not None and eff_req_ast > 0.0:
+        provided = eff_n_bars * math.pi * ((eff_bar_dia * 0.5) ** 2)
+        if provided < eff_req_ast:
+            for cand_dia in (eff_bar_dia, 28, 32):
+                area_one = math.pi * ((cand_dia * 0.5) ** 2)
+                needed_n = max(eff_n_bars, int(math.ceil(eff_req_ast / area_one)))
+                if needed_n <= 24:
+                    eff_bar_dia = max(eff_bar_dia, cand_dia)
+                    eff_n_bars = needed_n
+                    break
+            else:
+                eff_bar_dia = max(eff_bar_dia, 32)
+                eff_n_bars = max(eff_n_bars, min(28, int(math.ceil(eff_req_ast / (math.pi * (16.0 ** 2))))))
+
+    eff_bar_radius_m = max(float(bar_radius_m), (eff_bar_dia / 2000.0) * 1.4)
+
     segments: list[dict[str, Any]] = []
     l_leg = min(0.32, max(0.18, r * 0.42))
-    for bi in range(n_bars):
-        ang = (2.0 * math.pi * bi) / n_bars
+    for bi in range(eff_n_bars):
+        ang = (2.0 * math.pi * bi) / eff_n_bars
         ca, sa = math.cos(ang), math.sin(ang)
         bx, by = round(cx + r * ca, 3), round(cy + r * sa, 3)
         z_bot = round(z_bottom + 0.08, 3)
@@ -365,12 +406,12 @@ def build_circular_column_cage(
             "kind": "cylinder",
             "start": [bx, by, z_bot],
             "end": [bx, by, z_top_d],
-            "radius_m": bar_radius_m,
+            "radius_m": eff_bar_radius_m,
         })
         # 90-deg radially splayed L-bent anchorage legs at bottom (into pile cap) and top (into pier cap)
         lx_out, ly_out = round(cx + (r + l_leg) * ca, 3), round(cy + (r + l_leg) * sa, 3)
-        segments.append({"kind": "cylinder", "start": [bx, by, z_bot], "end": [lx_out, ly_out, z_bot], "radius_m": bar_radius_m})
-        segments.append({"kind": "cylinder", "start": [bx, by, z_top_d], "end": [lx_out, ly_out, z_top_d], "radius_m": bar_radius_m})
+        segments.append({"kind": "cylinder", "start": [bx, by, z_bot], "end": [lx_out, ly_out, z_bot], "radius_m": eff_bar_radius_m})
+        segments.append({"kind": "cylinder", "start": [bx, by, z_top_d], "end": [lx_out, ly_out, z_top_d], "radius_m": eff_bar_radius_m})
 
     # Circular confinement hoops (denser at bottom & top plastic hinge zones) + 135-deg inward lock-hooks
     clear_h = max(0.4, z_top - z_bottom - 0.16)
@@ -392,13 +433,33 @@ def build_circular_column_cage(
                 "kind": "cylinder",
                 "start": [round(cx + (r + 0.014) * math.cos(a0), 3), round(cy + (r + 0.014) * math.sin(a0), 3), zl],
                 "end": [round(cx + (r + 0.014) * math.cos(a1), 3), round(cy + (r + 0.014) * math.sin(a1), 3), zl],
-                "radius_m": bar_radius_m * 0.64,
+                "radius_m": eff_bar_radius_m * 0.64,
             })
         # Staggered 135-deg seismic lock hook into circular core
         ha = (2.0 * math.pi * (zi % ring_sides)) / ring_sides
         hx0, hy0 = round(cx + (r + 0.014) * math.cos(ha), 3), round(cy + (r + 0.014) * math.sin(ha), 3)
         hx1, hy1 = round(cx + (r - hook_in) * math.cos(ha + 0.35), 3), round(cy + (r - hook_in) * math.sin(ha + 0.35), 3)
-        segments.append({"kind": "cylinder", "start": [hx0, hy0, zl], "end": [hx1, hy1, zl], "radius_m": bar_radius_m * 0.60})
+        segments.append({"kind": "cylinder", "start": [hx0, hy0, zl], "end": [hx1, hy1, zl], "radius_m": eff_bar_radius_m * 0.60})
+
+    meta_out: dict[str, Any] = {
+        "batched_segments": segments,
+        "internal_detail": True,
+        "circular_pier_cage": True,
+        "rebar_bar_count": eff_n_bars,
+        "hoop_rings": len(z_levels),
+        "seismic_hooks_135": len(z_levels),
+        "l_hooks_90": eff_n_bars * 2,
+        "bar_dia_mm": eff_bar_dia,
+        "stirrup_dia_mm": int(stirrup_dia_mm),
+        "concrete_grade": concrete_grade,
+        "rebar_grade": rebar_grade,
+        "cover_m": cover_m,
+        "has_structural_analysis_forces": eff_has_forces,
+    }
+    if eff_req_ast is not None:
+        meta_out["required_ast_mm2"] = round(eff_req_ast, 1)
+    if design_forces:
+        meta_out["design_forces"] = dict(design_forces)
 
     return prim_box(
         name,
@@ -406,18 +467,7 @@ def build_circular_column_cage(
         (cx, cy, cz),
         (r * 2.08, r * 2.08, height),
         quantity_included=False,
-        meta={
-            "batched_segments": segments,
-            "internal_detail": True,
-            "circular_pier_cage": True,
-            "rebar_bar_count": n_bars,
-            "hoop_rings": len(z_levels),
-            "seismic_hooks_135": len(z_levels),
-            "l_hooks_90": n_bars * 2,
-            "bar_dia_mm": 25,
-            "stirrup_dia_mm": 12,
-            "cover_m": cover_m,
-        },
+        meta=meta_out,
     )
 
 
@@ -435,10 +485,13 @@ def build_rebar_mat(
 ) -> dict[str, Any]:
     """Mathematically accurate 2-way orthogonal rebar mesh (top+bottom for slabs/caps/rafts, or front+back for walls/abutments)."""
     sx, sy, sz = (max(0.16, float(v)) for v in size)
-    cov_x = min(cover_m, sx * 0.16)
-    cov_y = min(cover_m, sy * 0.16)
-    cov_z = min(cover_m, sz * 0.18)
-    hx, hy, hz = max(0.04, sx * 0.5 - cov_x), max(0.04, sy * 0.5 - cov_y), max(0.04, sz * 0.5 - cov_z)
+    # Inset mat bar centerlines by (clear cover + bar radius + tolerance margin) so outer surface cover complies strictly
+    model_bar_r_m = 0.006
+    req_cl_inset_m = max(float(cover_m), 0.020) + model_bar_r_m + 0.006
+    cov_x = min(req_cl_inset_m, max(0.025, sx * 0.30))
+    cov_y = min(req_cl_inset_m, max(0.025, sy * 0.30))
+    cov_z = min(req_cl_inset_m, max(0.025, sz * 0.30))
+    hx, hy, hz = max(0.03, sx * 0.5 - cov_x), max(0.03, sy * 0.5 - cov_y), max(0.03, sz * 0.5 - cov_z)
     cx, cy, cz = center
     rz = math.radians(rotation_deg[2] if rotation_deg else rotation_z_deg)
     ry = math.radians(rotation_deg[1] if rotation_deg else 0.0)
@@ -757,13 +810,13 @@ def build_pier_diaphragm_with_manhole(
     """Solid internal pier-line concrete diaphragm framed around a central inspection manhole opening + perimeter trimmer rebar."""
     cx, cy, cz = center
     wy = max(2.4, float(width_y))
-    hz = max(1.2, float(height_z))
+    hz = max(0.45, float(height_z))
     tx = max(0.35, float(thickness_x))
     mw = min(manhole_w, wy * 0.36)
-    mh = min(manhole_h, hz * 0.62)
+    mh = min(manhole_h, hz * 0.56)
     cheek_w = max(0.45, (wy - mw) * 0.5)
-    sill_h = max(0.22, (hz - mh) * 0.45)
-    head_h = max(0.22, hz - mh - sill_h)
+    sill_h = max(0.12, (hz - mh) * 0.45)
+    head_h = max(0.12, hz - mh - sill_h)
 
     rad = math.radians(rotation_z_deg)
     c, s = math.cos(rad), math.sin(rad)
@@ -874,11 +927,14 @@ def build_foundation_assembly(
     pile_diameter_m: float = 1.0,
     piles_per_cap: int = 4,
     include_rebar: bool = True,
+    footing_thickness_m: float | None = None,
+    design_forces: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     cx, cy = center_xy
     pw, pd = plan_size
     objs: list[dict[str, Any]] = []
-    cap_h = min(1.8, max(0.8, depth_m * 0.25))
+    cap_h = round(max(0.60, float(footing_thickness_m)), 3) if footing_thickness_m is not None else min(1.8, max(0.8, depth_m * 0.25))
+    fdn_meta = {"footing_design_forces": dict(design_forces)} if design_forces else None
     objs.append(
         prim_box(
             f"{prefix}_excavation",
@@ -890,7 +946,7 @@ def build_foundation_assembly(
     )
     if foundation_type == "pile_group":
         objs.append(prim_box(f"{prefix}_blinding", "blinding", (cx, cy, ground_z - cap_h - 0.05), (pw + 0.3, pd + 0.3, 0.1), rotation_z_deg=rotation_z_deg))
-        objs.append(prim_box(f"{prefix}_pile_cap", "pile_caps", (cx, cy, ground_z - cap_h / 2), (pw, pd, cap_h), rotation_z_deg=rotation_z_deg))
+        objs.append(prim_box(f"{prefix}_pile_cap", "pile_caps", (cx, cy, ground_z - cap_h / 2), (pw, pd, cap_h), rotation_z_deg=rotation_z_deg, meta=fdn_meta))
         cols = 2 if piles_per_cap <= 4 else 3
         rows = 2
         rad = math.radians(rotation_z_deg)
@@ -923,21 +979,36 @@ def build_foundation_assembly(
         if include_rebar:
             objs.append(build_rebar_mat(f"{prefix}_cap_rebar", (cx, cy, ground_z - cap_h / 2), (pw, pd, cap_h), rotation_z_deg=rotation_z_deg, cover_m=0.075, max_bars_per_dir=7))
     elif foundation_type == "raft":
-        raft_h = max(0.9, min(1.8, depth_m * 0.45))
+        raft_h = round(max(0.65, float(footing_thickness_m)), 3) if footing_thickness_m is not None else max(0.9, min(1.8, depth_m * 0.45))
         objs.append(prim_box(f"{prefix}_blinding", "blinding", (cx, cy, ground_z - raft_h - 0.05), (pw + 0.4, pd + 0.4, 0.1), rotation_z_deg=rotation_z_deg))
-        objs.append(prim_box(f"{prefix}_raft", "raft", (cx, cy, ground_z - raft_h / 2), (pw, pd, raft_h), rotation_z_deg=rotation_z_deg))
+        objs.append(prim_box(f"{prefix}_raft", "raft", (cx, cy, ground_z - raft_h / 2), (pw, pd, raft_h), rotation_z_deg=rotation_z_deg, meta=fdn_meta))
         if include_rebar:
             objs.append(build_rebar_mat(f"{prefix}_raft_rebar", (cx, cy, ground_z - raft_h / 2), (pw, pd, raft_h), rotation_z_deg=rotation_z_deg, cover_m=0.075, max_bars_per_dir=10))
     else:
         # Stepped footing (lower pad + upper pedestal)
-        h1 = min(1.0, depth_m * 0.45)
-        h2 = min(0.8, depth_m * 0.35)
+        if footing_thickness_m is not None:
+            h1 = round(max(0.45, float(footing_thickness_m)), 3)
+            h2 = round(max(0.45, h1 * 0.65), 3)
+        else:
+            h1 = min(1.0, depth_m * 0.45)
+            h2 = min(0.8, depth_m * 0.35)
         objs.append(prim_box(f"{prefix}_blinding", "blinding", (cx, cy, ground_z - h1 - h2 - 0.05), (pw + 0.3, pd + 0.3, 0.1), rotation_z_deg=rotation_z_deg))
-        objs.append(prim_box(f"{prefix}_footing_base", "footings", (cx, cy, ground_z - h2 - h1 / 2), (pw, pd, h1), rotation_z_deg=rotation_z_deg))
-        objs.append(prim_box(f"{prefix}_footing_step", "footings", (cx, cy, ground_z - h2 / 2), (pw * 0.65, pd * 0.65, h2), rotation_z_deg=rotation_z_deg))
+        objs.append(prim_box(f"{prefix}_footing_base", "footings", (cx, cy, ground_z - h2 - h1 / 2), (pw, pd, h1), rotation_z_deg=rotation_z_deg, meta=fdn_meta))
+        objs.append(prim_box(f"{prefix}_footing_step", "footings", (cx, cy, ground_z - h2 / 2), (pw * 0.65, pd * 0.65, h2), rotation_z_deg=rotation_z_deg, meta=fdn_meta))
         if include_rebar:
             objs.append(build_rebar_mat(f"{prefix}_footing_rebar", (cx, cy, ground_z - h2 - h1 / 2), (pw, pd, h1), rotation_z_deg=rotation_z_deg, cover_m=0.075, max_bars_per_dir=6))
-            objs.append(build_batched_rebar_cage(f"{prefix}_pedestal_rebar", (cx, cy, ground_z - h2 / 2), (pw * 0.65, pd * 0.65, h2), rotation_z_deg=rotation_z_deg, cover_m=0.05))
+            objs.append(
+                build_batched_rebar_cage(
+                    f"{prefix}_pedestal_rebar",
+                    (cx, cy, ground_z - h2 / 2),
+                    (pw * 0.65, pd * 0.65, h2),
+                    rotation_z_deg=rotation_z_deg,
+                    cover_m=0.05,
+                    member_type="column",
+                    has_structural_analysis_forces=bool(design_forces),
+                    design_forces=design_forces,
+                )
+            )
     return objs
 
 
@@ -1026,7 +1097,7 @@ def build_bearing_pedestal_and_shear_keys(
                 (0.82, 0.82, masonry_h),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"bearing_masonry_plate": True, "steel_plate_kg": round(0.82 * 0.82 * masonry_h * 7850.0, 1)},
+                meta={"bearing_masonry_plate": True, "steel_plate_kg": round(0.82 * 0.82 * masonry_h * STEEL_DENSITY_KG_M3, 1)},
             )
         )
         m_top = grout_h + masonry_h
@@ -1107,7 +1178,7 @@ def build_bearing_pedestal_and_shear_keys(
                     center=world_pt(0.0, by_off, pot_top_lz),
                     rotation_deg=(90.0, 0.0, rotation_z_deg),
                     quantity_included=False,
-                    meta={"bearing_sole_plate": True, "tapered_wedge_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * 7850.0, 1)},
+                    meta={"bearing_sole_plate": True, "tapered_wedge_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
         else:
@@ -1119,7 +1190,7 @@ def build_bearing_pedestal_and_shear_keys(
                     (sole_len, sole_w, max(0.025, bearing_h - pot_top_lz)),
                     rotation_z_deg=rotation_z_deg,
                     quantity_included=False,
-                    meta={"bearing_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * 7850.0, 1)},
+                    meta={"bearing_sole_plate": True, "steel_plate_kg": round(sole_len * sole_w * sole_h * STEEL_DENSITY_KG_M3, 1)},
                 )
             )
 
@@ -1174,7 +1245,7 @@ def build_bearing_pedestal_and_shear_keys(
                 (0.52, 0.52, 0.04),
                 rotation_z_deg=rotation_z_deg,
                 quantity_included=False,
-                meta={"jacking_pocket": True, "steel_plate_kg": round(0.52 * 0.52 * 0.04 * 7850.0, 1)},
+                meta={"jacking_pocket": True, "steel_plate_kg": round(0.52 * 0.52 * 0.04 * STEEL_DENSITY_KG_M3, 1)},
             )
         )
         if include_shear_keys:
@@ -1876,7 +1947,7 @@ def build_guardrail_stanchion_assembly(
             (0.16, 0.16, 0.014),
             rotation_z_deg=rotation_z_deg,
             quantity_included=False,
-            meta={"guardrail_baseplate": True, "steel_plate_kg": round(0.16 * 0.16 * 0.014 * 7850.0, 2)},
+            meta={"guardrail_baseplate": True, "steel_plate_kg": round(0.16 * 0.16 * 0.014 * STEEL_DENSITY_KG_M3, 2)},
         ),
         prim_cylinder(
             prefix,
@@ -1961,7 +2032,7 @@ def build_bridge_light_pole_assembly(
             (0.26, 0.20, 0.022),
             rotation_z_deg=rotation_z_deg,
             quantity_included=False,
-            meta={"light_pole_baseplate": True, "steel_plate_kg": round(0.26 * 0.20 * 0.022 * 7850.0, 2)},
+            meta={"light_pole_baseplate": True, "non_structural_accessory": True, "steel_plate_kg": round(0.26 * 0.20 * 0.022 * STEEL_DENSITY_KG_M3, 2)},
         ),
         prim_box(
             f"{prefix}_anchor_bolts",

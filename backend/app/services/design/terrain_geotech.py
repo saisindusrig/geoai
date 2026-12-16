@@ -82,6 +82,10 @@ class ShallowFoundationSpec(BaseModel):
     overdig_m: float = Field(default=0.30, ge=0.0, le=2.0)
     inner_diameter_m: float = Field(default=4.0, ge=0.0, le=30.0)
     outer_diameter_m: float = Field(default=7.0, gt=0.5, le=40.0)
+    column_load_kn: float = Field(default=800.0, gt=1.0, le=50000.0)
+    soil_bearing_kpa: float = Field(default=200.0, gt=20.0, le=5000.0)
+    moment_x_knm: float = 0.0
+    moment_y_knm: float = 0.0
     missing_evidence: list[str] = Field(default_factory=list)
     terrain_anchored: bool = True
 
@@ -110,6 +114,7 @@ class DeepFoundationSpec(BaseModel):
     pile_length_m: float = Field(default=14.0, gt=1.0, le=60.0)
     cap_thickness_m: float = Field(default=1.0, gt=0.3, le=4.0)
     include_tie_beam: bool = True
+    applied_load_kn: float = Field(default=1800.0, gt=10.0, le=100000.0)
     missing_evidence: list[str] = Field(default_factory=list)
     terrain_anchored: bool = True
 
@@ -142,6 +147,8 @@ class RetainingWallSpec(BaseModel):
     embedment_m: float = Field(default=1.2, ge=0.2, le=15.0)
     base_width_m: float = Field(default=2.8, gt=0.5, le=12.0)
     stem_thickness_m: float = Field(default=0.40, gt=0.15, le=3.0)
+    surcharge_kpa: float = Field(default=10.0, ge=0.0, le=200.0)
+    allowable_bearing_kpa: float = Field(default=200.0, gt=20.0, le=2000.0)
     include_shear_key: bool = True
     include_drain: bool = True
     include_backfill_wedge: bool = True
@@ -431,32 +438,48 @@ def generate_shallow_foundation_system(
     terrain: TerrainSurfaceModel | None = None,
 ) -> dict[str, Any]:
     """Generate a terrain-connected shallow foundation assembly with blinding, footing, stub & excavation volume."""
+    from app.services.design.standard_physics_sizer import size_shallow_footing_physics
+
     asm_id = spec.assembly_id
     gx, gy = spec.origin_xy_m
     z_ground = sample_terrain_elevation(terrain, gx, gy, spec.ground_elev_m) if spec.terrain_anchored and terrain else spec.ground_elev_m
 
+    phys = size_shallow_footing_physics(
+        width_m=spec.width_m,
+        length_m=spec.length_m,
+        thickness_m=spec.thickness_m,
+        embedment_m=spec.embedment_m,
+        column_load_kn=spec.column_load_kn,
+        soil_bearing_kpa=spec.soil_bearing_kpa,
+        moment_x_knm=spec.moment_x_knm,
+        moment_y_knm=spec.moment_y_knm,
+    )
+    eff_w = float(phys["width_m"])
+    eff_l = float(phys["length_m"])
+    eff_thk = float(phys["thickness_m"])
+
     ft_type = spec.footing_type
     base_z = z_ground - spec.embedment_m
-    ft_center_z = base_z + spec.thickness_m * 0.5
+    ft_center_z = base_z + eff_thk * 0.5
     blinding_z = base_z - spec.blinding_thk_m * 0.5
 
     components: list[dict[str, Any]] = []
     if ft_type == "ring":
         cat_id, var_id = "geo.shallow.raft_ring_grillage", "RING-OD8.0-ID4.8"
-        c_dims = {"outer_diameter_mm": spec.outer_diameter_m * 1000.0, "inner_diameter_mm": spec.inner_diameter_m * 1000.0, "thickness_mm": spec.thickness_m * 1000.0}
+        c_dims = {"outer_diameter_mm": spec.outer_diameter_m * 1000.0, "inner_diameter_mm": spec.inner_diameter_m * 1000.0, "thickness_mm": eff_thk * 1000.0}
     elif ft_type in ("raft", "grillage"):
         cat_id, var_id = "geo.shallow.raft_ring_grillage", "RAFT-12x10x0.9" if ft_type == "raft" else "GRILLAGE-3x3"
-        c_dims = {"width_mm": spec.width_m * 1000.0, "height_mm": spec.length_m * 1000.0, "thickness_mm": spec.thickness_m * 1000.0, "outer_diameter_mm": max(spec.width_m, spec.length_m) * 1000.0, "inner_diameter_mm": 0.0}
+        c_dims = {"width_mm": eff_w * 1000.0, "height_mm": eff_l * 1000.0, "thickness_mm": eff_thk * 1000.0, "outer_diameter_mm": max(eff_w, eff_l) * 1000.0, "inner_diameter_mm": 0.0}
     elif ft_type in ("combined", "strap", "strip"):
         var_id = "COMB-4.5x2.0" if ft_type == "combined" else ("STRAP-4.0x0.5" if ft_type == "strap" else "STRIP-8.0x1.2")
         cat_id = "geo.shallow.combined_strap_strip"
-        c_dims = {"width_mm": spec.width_m * 1000.0, "height_mm": spec.length_m * 1000.0, "thickness_mm": spec.thickness_m * 1000.0}
+        c_dims = {"width_mm": eff_w * 1000.0, "height_mm": eff_l * 1000.0, "thickness_mm": eff_thk * 1000.0}
     else:
         cat_id = "geo.shallow.pad_footing"
         var_id = "PAD-FLAT-2x2" if ft_type == "isolated_flat" else ("PAD-STEP-2.5x2.5" if ft_type == "isolated_stepped" else "PAD-SLOPED-2.4x2.4")
-        top_w = spec.width_m * 1000.0 if ft_type == "isolated_flat" else max(spec.column_stub_width_m + 0.15, spec.width_m * 0.42) * 1000.0
-        top_h = spec.length_m * 1000.0 if ft_type == "isolated_flat" else max(spec.column_stub_width_m + 0.15, spec.length_m * 0.42) * 1000.0
-        c_dims = {"width_mm": spec.width_m * 1000.0, "height_mm": spec.length_m * 1000.0, "thickness_mm": spec.thickness_m * 1000.0, "top_width_mm": top_w, "top_height_mm": top_h}
+        top_w = eff_w * 1000.0 if ft_type == "isolated_flat" else max(spec.column_stub_width_m + 0.15, eff_w * 0.42) * 1000.0
+        top_h = eff_l * 1000.0 if ft_type == "isolated_flat" else max(spec.column_stub_width_m + 0.15, eff_l * 0.42) * 1000.0
+        c_dims = {"width_mm": eff_w * 1000.0, "height_mm": eff_l * 1000.0, "thickness_mm": eff_thk * 1000.0, "top_width_mm": top_w, "top_height_mm": top_h}
 
     footing = build_geotech_component(
         cat_id,
@@ -475,6 +498,7 @@ def generate_shallow_foundation_system(
         name_override=f"{spec.name} ({ft_type.replace('_', ' ').title()})",
     )
     footing["metadata"]["geotech_spec"] = {"kind": "shallow", **spec.model_dump(mode="json")}
+    footing["metadata"]["solved_physics"] = {k: v for k, v in phys.items() if k != "geotech_report"}
     components.append(footing)
 
     blinding = build_geotech_component(
@@ -483,7 +507,7 @@ def generate_shallow_foundation_system(
         variant_id="BLINDING-PCC",
         position_m=(gx, gy, round(blinding_z, 4)),
         rotation_deg=spec.rotation_deg,
-        custom_dimensions={"width_mm": (spec.width_m + 0.2) * 1000.0, "height_mm": (spec.length_m + 0.2) * 1000.0, "thickness_mm": spec.blinding_thk_m * 1000.0},
+        custom_dimensions={"width_mm": (eff_w + 0.2) * 1000.0, "height_mm": (eff_l + 0.2) * 1000.0, "thickness_mm": spec.blinding_thk_m * 1000.0},
         custom_material={"family": "concrete", "grade": "M15 PCC Blinding", "density_kg_m3": 2350.0, "finish": "Lean PCC blinding"},
         layer_override="blinding",
         color_override="#94A3B8",
@@ -496,8 +520,8 @@ def generate_shallow_foundation_system(
     components.append(blinding)
 
     # Pedestal / starter column stub reaching up to ground + 0.15m
-    ped_h = max(0.30, z_ground + 0.15 - (base_z + spec.thickness_m))
-    ped_z = base_z + spec.thickness_m + ped_h * 0.5
+    ped_h = max(0.30, z_ground + 0.15 - (base_z + eff_thk))
+    ped_z = base_z + eff_thk + ped_h * 0.5
     ped = build_geotech_component(
         "geo.shallow.combined_strap_strip",
         component_id=f"{asm_id}:pedestal",
@@ -515,8 +539,8 @@ def generate_shallow_foundation_system(
     )
     components.append(ped)
 
-    ex_w = spec.width_m + 2.0 * spec.overdig_m
-    ex_l = spec.length_m + 2.0 * spec.overdig_m
+    ex_w = eff_w + 2.0 * spec.overdig_m
+    ex_l = eff_l + 2.0 * spec.overdig_m
     ex_depth = spec.embedment_m + spec.blinding_thk_m
     cut_vol = round(ex_w * ex_l * ex_depth, 3)
     footing_vol = float(footing["universal"]["quantities"]["volume_m3"]) + float(blinding["universal"]["quantities"]["volume_m3"])
@@ -545,6 +569,7 @@ def generate_shallow_foundation_system(
         "assembly_id": asm_id,
         "ground_elev_m": z_ground,
         "earthwork": {"cut_volume_m3": cut_vol, "backfill_volume_m3": backfill_vol},
+        "solved_physics": phys,
         "components": components,
     }
 
@@ -555,11 +580,25 @@ def generate_deep_foundation_system(
     terrain: TerrainSurfaceModel | None = None,
 ) -> dict[str, Any]:
     """Generate a terrain-connected deep foundation system (piles, shafts, helical, caissons, secant walls + pile cap)."""
+    from app.services.design.standard_physics_sizer import size_deep_pile_physics
+
     asm_id = spec.assembly_id
     gx, gy = spec.origin_xy_m
     z_ground = sample_terrain_elevation(terrain, gx, gy, spec.ground_elev_m) if spec.terrain_anchored and terrain else spec.ground_elev_m
 
-    cap_bot_z = z_ground - spec.cutoff_below_ground_m - spec.cap_thickness_m * 0.5
+    rows = 1 if spec.system_type == "caisson_well" else spec.pile_rows
+    cols = 1 if spec.system_type == "caisson_well" else spec.pile_cols
+    phys = size_deep_pile_physics(
+        pile_diameter_m=spec.pile_diameter_m,
+        pile_length_m=spec.pile_length_m,
+        piles_x=cols,
+        piles_y=rows,
+        applied_load_kn=spec.applied_load_kn,
+    )
+    eff_pile_len = max(spec.pile_length_m, float(phys["pile_length_m"]))
+    eff_cap_thk = max(spec.cap_thickness_m, float(phys["cap_thickness_m"]))
+
+    cap_bot_z = z_ground - spec.cutoff_below_ground_m - eff_cap_thk * 0.5
     if spec.system_type == "caisson_well":
         cap_bot_z = z_ground - 0.5
         cap_w = max(spec.pile_diameter_m + 0.6, 4.0)
@@ -572,12 +611,12 @@ def generate_deep_foundation_system(
         "geo.deep.caisson_cap",
         component_id=f"{asm_id}:pile-cap",
         variant_id="PILECAP-3.2x3.2x1.1",
-        position_m=(gx, gy, round(cap_bot_z + spec.cap_thickness_m * 0.5, 4)),
+        position_m=(gx, gy, round(cap_bot_z + eff_cap_thk * 0.5, 4)),
         rotation_deg=spec.rotation_deg,
-        custom_dimensions={"width_mm": cap_w * 1000.0, "height_mm": cap_l * 1000.0, "thickness_mm": spec.cap_thickness_m * 1000.0},
+        custom_dimensions={"width_mm": cap_w * 1000.0, "height_mm": cap_l * 1000.0, "thickness_mm": eff_cap_thk * 1000.0},
         crs=terrain.crs if terrain else None,
         vertical_datum=terrain.vertical_datum if terrain else None,
-        embedment_m=spec.cutoff_below_ground_m + spec.cap_thickness_m,
+        embedment_m=spec.cutoff_below_ground_m + eff_cap_thk,
         terrain_anchored=spec.terrain_anchored,
         missing_evidence=spec.missing_evidence,
         assembly_id=asm_id,
@@ -585,6 +624,7 @@ def generate_deep_foundation_system(
         name_override=f"{spec.name} Cap ({cap_w:.1f}×{cap_l:.1f} m)",
     )
     cap["metadata"]["geotech_spec"] = {"kind": "deep", **spec.model_dump(mode="json")}
+    cap["metadata"]["solved_physics"] = {k: v for k, v in phys.items() if k != "geotech_report"}
     components: list[dict[str, Any]] = [cap]
 
     pile_var_map = {
@@ -598,10 +638,8 @@ def generate_deep_foundation_system(
         "diaphragm_wall": ("geo.deep.caisson_cap", "DIAPHRAGM-6x0.8x18"),
     }
     p_cat, p_var = pile_var_map[spec.system_type]
-    pile_center_z = cap_bot_z - spec.pile_length_m * 0.5
+    pile_center_z = cap_bot_z - eff_pile_len * 0.5
 
-    rows = 1 if spec.system_type == "caisson_well" else spec.pile_rows
-    cols = 1 if spec.system_type == "caisson_well" else spec.pile_cols
     for r in range(rows):
         for c in range(cols):
             ox = (c - (cols - 1) * 0.5) * spec.pile_spacing_m
@@ -614,14 +652,14 @@ def generate_deep_foundation_system(
                     variant_id=p_var,
                     position_m=(wx, wy, wz),
                     rotation_deg=spec.rotation_deg,
-                    custom_dimensions={"diameter_mm": spec.pile_diameter_m * 1000.0, "length_mm": spec.pile_length_m * 1000.0},
-                    embedment_m=spec.pile_length_m,
+                    custom_dimensions={"diameter_mm": spec.pile_diameter_m * 1000.0, "length_mm": eff_pile_len * 1000.0},
+                    embedment_m=eff_pile_len,
                     terrain_anchored=True,
                     host_component_id=cap["id"],
                     parent_id=cap["id"],
                     assembly_id=asm_id,
                     assembly_role="deep_pile",
-                    name_override=f"{spec.system_type.replace('_', ' ').title()} R{r + 1}C{c + 1} (L={spec.pile_length_m:.1f} m)",
+                    name_override=f"{spec.system_type.replace('_', ' ').title()} R{r + 1}C{c + 1} (L={eff_pile_len:.1f} m)",
                 )
             )
 
@@ -631,7 +669,7 @@ def generate_deep_foundation_system(
                 "geo.shallow.combined_strap_strip",
                 component_id=f"{asm_id}:tie-beam",
                 variant_id="STRAP-4.0x0.5",
-                position_m=(gx, gy, round(cap_bot_z + spec.cap_thickness_m * 0.5, 4)),
+                position_m=(gx, gy, round(cap_bot_z + eff_cap_thk * 0.5, 4)),
                 rotation_deg=spec.rotation_deg,
                 custom_dimensions={"width_mm": (cap_w + 1.5) * 1000.0, "height_mm": 450.0, "thickness_mm": 550.0},
                 host_component_id=cap["id"],
@@ -643,7 +681,7 @@ def generate_deep_foundation_system(
             )
         )
 
-    return {"assembly_id": asm_id, "ground_elev_m": z_ground, "components": components}
+    return {"assembly_id": asm_id, "ground_elev_m": z_ground, "solved_physics": phys, "components": components}
 
 
 def generate_retaining_system(
@@ -652,9 +690,22 @@ def generate_retaining_system(
     terrain: TerrainSurfaceModel | None = None,
 ) -> dict[str, Any]:
     """Generate a retaining wall or ground improvement system anchored to terrain toe level."""
+    from app.services.design.standard_physics_sizer import size_retaining_wall_physics
+
     asm_id = spec.assembly_id
     gx, gy = spec.origin_xy_m
     z_ground = sample_terrain_elevation(terrain, gx, gy, spec.ground_elev_m) if spec.terrain_anchored and terrain else spec.ground_elev_m
+
+    phys = size_retaining_wall_physics(
+        retained_height_m=spec.retained_height_m,
+        base_width_m=spec.base_width_m,
+        stem_thickness_m=spec.stem_thickness_m,
+        base_thickness_m=min(0.65, max(0.30, spec.retained_height_m * 0.10)),
+        surcharge_kpa=spec.surcharge_kpa,
+        allowable_bearing_kpa=spec.allowable_bearing_kpa,
+    )
+    eff_base_w = max(spec.base_width_m, float(phys["base_width_m"]))
+    eff_stem_t = max(spec.stem_thickness_m, float(phys["stem_thickness_m"]))
 
     total_h = spec.retained_height_m + spec.embedment_m
     base_z = z_ground - spec.embedment_m
@@ -667,7 +718,7 @@ def generate_retaining_system(
             variant_id="DIAPHRAGM-6x0.8x18",
             position_m=(gx, gy, round(base_z + total_h * 0.5, 4)),
             rotation_deg=spec.rotation_deg,
-            custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": max(450.0, spec.stem_thickness_m * 1000.0), "thickness_mm": total_h * 1000.0},
+            custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": max(450.0, eff_stem_t * 1000.0), "thickness_mm": total_h * 1000.0},
             embedment_m=spec.embedment_m,
             terrain_anchored=spec.terrain_anchored,
             missing_evidence=spec.missing_evidence,
@@ -747,7 +798,7 @@ def generate_retaining_system(
             "ground_anchor_shotcrete": "CANT-H4.5M",
             "avalanche_shed": "COUNTERFORT-H7.0M",
         }
-        base_thk = min(0.65, max(0.30, spec.retained_height_m * 0.10))
+        base_thk = min(0.85, max(0.30, float(phys["base_thickness_m"])))
         stem_h = max(0.5, total_h - base_thk)
         wall = build_geotech_component(
             "geo.retaining.wall",
@@ -755,7 +806,7 @@ def generate_retaining_system(
             variant_id=var_map.get(spec.wall_type, "CANT-H4.5M"),
             position_m=(gx, gy, round(base_z + base_thk + stem_h * 0.5, 4)),
             rotation_deg=spec.rotation_deg,
-            custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": spec.stem_thickness_m * 1000.0, "thickness_mm": stem_h * 1000.0},
+            custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": eff_stem_t * 1000.0, "thickness_mm": stem_h * 1000.0},
             embedment_m=spec.embedment_m,
             terrain_anchored=spec.terrain_anchored,
             missing_evidence=spec.missing_evidence,
@@ -764,6 +815,7 @@ def generate_retaining_system(
             name_override=f"{spec.wall_type.replace('_', ' ').title()} Wall Stem (H={spec.retained_height_m:.1f} m)",
         )
         wall["metadata"]["geotech_spec"] = {"kind": "retaining", **spec.model_dump(mode="json")}
+        wall["metadata"]["solved_physics"] = {k: v for k, v in phys.items() if k != "geotech_report"}
         components.append(wall)
         if spec.wall_type in ("soil_nail", "ground_anchor_shotcrete"):
             for row_i, z_frac in enumerate((0.35, 0.72), start=1):
@@ -785,7 +837,7 @@ def generate_retaining_system(
                         )
                     )
         elif spec.wall_type == "avalanche_shed":
-            rx, ry, rz = _translate_local((gx, gy, round(base_z + total_h + 0.35, 4)), (0.0, -spec.base_width_m * 0.85, 0.0), spec.rotation_deg)
+            rx, ry, rz = _translate_local((gx, gy, round(base_z + total_h + 0.35, 4)), (0.0, -eff_base_w * 0.85, 0.0), spec.rotation_deg)
             components.append(
                 build_geotech_component(
                     "geo.shallow.combined_strap_strip",
@@ -793,7 +845,7 @@ def generate_retaining_system(
                     variant_id="STRIP-8.0x1.2",
                     position_m=(rx, ry, rz),
                     rotation_deg=(spec.rotation_deg[0] - 14.0, spec.rotation_deg[1], spec.rotation_deg[2]),
-                    custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": max(3.5, spec.base_width_m * 1.6) * 1000.0, "thickness_mm": 550.0},
+                    custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": max(3.5, eff_base_w * 1.6) * 1000.0, "thickness_mm": 550.0},
                     host_component_id=wall["id"],
                     parent_id=wall["id"],
                     assembly_id=asm_id,
@@ -804,7 +856,7 @@ def generate_retaining_system(
             )
 
         # Base slab (toe + heel)
-        heel_offset = spec.base_width_m * 0.25
+        heel_offset = eff_base_w * 0.25
         bx, by, bz = _translate_local((gx, gy, round(base_z + base_thk * 0.5, 4)), (0.0, heel_offset, 0.0), spec.rotation_deg)
         components.append(
             build_geotech_component(
@@ -813,7 +865,7 @@ def generate_retaining_system(
                 variant_id="STRIP-8.0x1.2",
                 position_m=(bx, by, bz),
                 rotation_deg=spec.rotation_deg,
-                custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": spec.base_width_m * 1000.0, "thickness_mm": base_thk * 1000.0},
+                custom_dimensions={"width_mm": spec.wall_length_m * 1000.0, "height_mm": eff_base_w * 1000.0, "thickness_mm": base_thk * 1000.0},
                 host_component_id=wall["id"],
                 parent_id=wall["id"],
                 assembly_id=asm_id,
@@ -863,10 +915,10 @@ def generate_retaining_system(
 
     if spec.include_backfill_wedge:
         bf_w = spec.wall_length_m
-        bf_d = max(1.0, spec.base_width_m * 0.75)
+        bf_d = max(1.0, eff_base_w * 0.75)
         bf_h = spec.retained_height_m
         fill_vol = round(bf_w * bf_d * bf_h, 3)
-        fx, fy, fz = _translate_local((gx, gy, round(z_ground + bf_h * 0.5, 4)), (0.0, bf_d * 0.5 + spec.stem_thickness_m * 0.5, 0.0), spec.rotation_deg)
+        fx, fy, fz = _translate_local((gx, gy, round(z_ground + bf_h * 0.5, 4)), (0.0, bf_d * 0.5 + eff_stem_t * 0.5, 0.0), spec.rotation_deg)
         components.append(
             build_geotech_component(
                 "geo.earthwork.excavation_fill",
@@ -886,7 +938,7 @@ def generate_retaining_system(
             )
         )
 
-    return {"assembly_id": asm_id, "ground_elev_m": z_ground, "components": components}
+    return {"assembly_id": asm_id, "ground_elev_m": z_ground, "solved_physics": phys, "components": components}
 
 
 def recalculate_terrain_and_foundations(

@@ -9,6 +9,11 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
+from app.core.engineering_constants import (
+    CONCRETE_GRADES_IS456,
+    REBAR_GRADES_MPA,
+    is456_development_length_mm,
+)
 from app.domain.rebar_standards import CodeProfile, resolve_code_profile
 
 
@@ -49,13 +54,27 @@ def compute_development_and_lap(
     if cp.jurisdiction == "IN":
         # IS 456:2000 Cl. 26.2.1: Ld = (phi * sigma_s) / (4 * tau_bd)
         tau_key = f"M{int(min(40, max(20, (int(fck) // 5) * 5)))}"
-        tau_plain = cp.plain_bond_tau_bd_mpa.get(tau_key, 1.7)
-        tau_eff = tau_plain * (cp.deformed_bond_multiplier if deformed_bar else 1.0)
-        if stress_state == "compression":
-            tau_eff *= cp.compression_bond_multiplier
-        sigma_s = 0.87 * fy
-        ld_base = (d * sigma_s) / (4.0 * tau_eff)
-        ld_mm = round(ld_base * bundle_fac * top_fac, 1)
+        base_grade = {"Fe415D": "Fe415", "Fe600": "Fe550D"}.get(rebar_grade, rebar_grade)
+        if tau_key in CONCRETE_GRADES_IS456 and base_grade in REBAR_GRADES_MPA:
+            ld_calc = is456_development_length_mm(
+                d,
+                tau_key,
+                base_grade,
+                deformed=deformed_bar,
+                in_compression=(stress_state == "compression"),
+                bundle_count=n_bun,
+            )
+            tau_eff = ld_calc["tau_bd_eff_mpa"]
+            grade_scale = fy / REBAR_GRADES_MPA[base_grade]["fy"]
+            ld_mm = round(ld_calc["ld_mm"] * grade_scale * top_fac, 1)
+        else:
+            tau_plain = cp.plain_bond_tau_bd_mpa.get(tau_key, 1.7)
+            tau_eff = tau_plain * (cp.deformed_bond_multiplier if deformed_bar else 1.0)
+            if stress_state == "compression":
+                tau_eff *= cp.compression_bond_multiplier
+            sigma_s = 0.87 * fy
+            ld_base = (d * sigma_s) / (4.0 * tau_eff)
+            ld_mm = round(ld_base * bundle_fac * top_fac, 1)
         # 90-deg standard hook anchorage value = 8d equivalent toward straight portion (IS 456 Cl. 26.2.2.1)
         ldh_straight_min_mm = round(max(12.0 * d, ld_mm - 8.0 * d), 1)
         if stress_state == "compression":

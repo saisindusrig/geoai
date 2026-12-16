@@ -24,6 +24,7 @@ from app.domain.routing_errors import (
 )
 from app.services import jobs, storage
 from app.services.assistant.storage import lock_project
+from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
 from app.services.design.editable_model import calculate_revision_impact
 from app.services.exports.gltf_export import generate_glb
 from app.services.private_publication import finish_generated, generated_enabled, reserve_generated
@@ -228,6 +229,13 @@ def finalize_generated_structure(db, project, generation: StructureGeneration, *
         if job_id:
             jobs.update_job(job_id, stage="generating_layout", message="Generating validated structure geometry")
         document, output = UnifiedStructureRouter.build_model(project, scenario, prepared)
+        enforce_pre_save_bim_qa(
+            document,
+            strict_catalog_identity=True,
+            check_connectivity=True,
+            check_clashes=True,
+            check_rebar=True,
+        )
         geometry = output["geometry_spec"]
         impact = calculate_revision_impact(document, jurisdiction=prepared.intent.design_basis.jurisdiction)
         from app.services.design.master_build_pipeline import build_0_to_100_stages

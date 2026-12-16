@@ -14,6 +14,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.core.engineering_constants import (
+    ALPHA_THERMAL_CONCRETE_PER_C,
+    ALPHA_THERMAL_STEEL_PER_C,
+)
 from app.services.design.code_checks import _moving_load_span_envelope
 from app.services.design.transport_alignment import (
     HighwayGeometryRequest,
@@ -54,8 +58,10 @@ def calculate_bridge_deck_and_scour(req: BridgeDeckScourRequest) -> dict[str, An
     moment_util = float(mv["ulsEnvelopeMomentKnm"]) / max(1.0, m_cap_knm)
 
     # Thermal joint stroke across half expansion length (2 end expansion joints share movement)
-    alpha_concrete = 1.2e-5
-    thermal_stroke_mm = alpha_concrete * req.temp_range_c * (total_len_m * 0.5) * 1000.0
+    bf_low = (req.bridge_form or "").lower()
+    is_steel_super = any(k in bf_low for k in ("steel", "plate_girder", "truss", "i_girder", "cable_stayed", "suspension")) and "psc" not in bf_low
+    alpha_deck = ALPHA_THERMAL_STEEL_PER_C if is_steel_super else ALPHA_THERMAL_CONCRETE_PER_C
+    thermal_stroke_mm = alpha_deck * req.temp_range_c * (total_len_m * 0.5) * 1000.0
     joint_util = thermal_stroke_mm / max(1.0, req.expansion_capacity_mm)
 
     # Lacey normal regime scour (IRC:78 Cl. 703.2.2.1): R = 1.35 * (q^2 / f)^(1/3); local pier max ~ 2.0*R

@@ -14,6 +14,12 @@ from typing import Any
 
 import numpy as np
 
+from app.core.engineering_constants import (
+    CONCRETE_NU,
+    STEEL_E_MPA,
+    STEEL_G_MPA,
+)
+
 
 @dataclass
 class FrameNode:
@@ -286,10 +292,10 @@ def solve_compiled_structure(
     design_code: str = "IS",
 ) -> dict[str, Any]:
     """Build and solve a real 3D direct stiffness model for the compiled structure across ULS & SLS combinations."""
-    E_steel = 2.0e8  # kPa (200 GPa)
-    G_steel = 7.7e7  # kPa
+    E_steel = STEEL_E_MPA * 1000.0  # kPa (200 GPa)
+    G_steel = STEEL_G_MPA * 1000.0  # kPa
     E_conc = 5000.0 * math.sqrt(max(15.0, concrete_fck_mpa)) * 1000.0  # kPa (IS 456 Cl. 6.2.3.1)
-    G_conc = E_conc / (2.0 * 1.2)
+    G_conc = E_conc / (2.0 * (1.0 + CONCRETE_NU))
 
     is_bridge = archetype.startswith("bridge_") or archetype in ("flyover_viaduct",)
     is_shed = archetype == "industrial_truss_shed"

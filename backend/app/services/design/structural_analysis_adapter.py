@@ -17,6 +17,12 @@ from typing import Any
 
 import numpy as np
 
+from app.core.engineering_constants import (
+    CONCRETE_NU,
+    STEEL_E_MPA,
+    STEEL_G_MPA,
+    TIMBER_GRADES_MPA,
+)
 from app.domain.universal_component import UniversalGeometryMeta, compute_structural_section_properties
 from app.services.design.structural_frames import audit_structural_connectivity
 from app.services.design.structural_solver import local_stiffness_3d
@@ -111,13 +117,13 @@ def _material_moduli(family: str, yield_mpa: float) -> tuple[float, float]:
     fam = family.lower()
     if fam == "concrete":
         E_kpa = 5000.0 * math.sqrt(max(15.0, yield_mpa)) * 1000.0
-        return E_kpa, E_kpa / 2.4
+        return E_kpa, E_kpa / (2.0 * (1.0 + CONCRETE_NU))
     if fam == "timber":
-        return 1.26e7, 6.5e5
+        return TIMBER_GRADES_MPA["GL28h"]["e0_mean"] * 1000.0, 6.5e5
     if fam == "composite":
         return 1.65e8, 6.0e7
     # Structural steel (200 GPa)
-    return 2.0e8, 7.7e7
+    return STEEL_E_MPA * 1000.0, STEEL_G_MPA * 1000.0
 
 
 def build_analytical_model_from_universal_components(

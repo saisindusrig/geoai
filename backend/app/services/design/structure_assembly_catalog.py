@@ -1,4 +1,4 @@
-"""Complete 479 Master List Structure Assembly Catalog & Generator Router (Plan 10 §10.1).
+"""Complete 476 Master List Structure Assembly Catalog & Generator Router (Plan 10 §10.1).
 
 Maps every non-alias structure across all 17 categories (STRUC-01-*..STRUC-17-*) to
 characteristic parametric 3D assembly generators built atop Plans 01-09.
@@ -13,8 +13,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.coverage_registry import load_coverage_registry
+from app.core.engineering_constants import PCC_DENSITY_KG_M3, STEEL_DENSITY_KG_M3
 from app.domain.routing_errors import DimensionOutOfEnvelopeError
-from app.domain.universal_component import UniversalComponentProperties, compute_hardware_volume_and_mass
+from app.domain.universal_component import (
+    UniversalComponentProperties,
+    compute_hardware_volume_and_mass,
+    resolve_effective_profile,
+)
+from app.services.design.catalog_identity import ensure_component_identity, resolve_catalog_identity
 from app.services.design.arch_generator import (
     CommercialOfficeSpec,
     ParkingGarageSpec,
@@ -34,6 +40,14 @@ from app.services.design.special_infra_generator import (
     generate_industrial_project,
     generate_marine_project,
     generate_water_treatment_project,
+)
+from app.services.design.standard_physics_sizer import (
+    size_industrial_physics,
+    size_longspan_physics,
+    size_peb_portal_physics,
+    size_rcc_frame_physics,
+    size_retaining_wall_physics,
+    size_tower_mast_physics,
 )
 from app.services.design.structural_frames import (
     LongSpanSpec,
@@ -76,12 +90,13 @@ def _custom_universal_part(
     *,
     ifc_entity: str = "IfcBuildingElementProxy",
     stage: str = "superstructure",
-    catalog_id: str = "master.assembly.part",
+    catalog_id: str | None = None,
     variant: str = "STD",
     profile: str = "cladding_panel",
     thickness_m: float | None = None,
     base_diameter_m: float | None = None,
     top_diameter_m: float | None = None,
+    grounded_support: bool = False,
 ) -> dict[str, Any]:
     eff_t_m = thickness_m if thickness_m is not None else min(size[1], size[2])
     geom_payload: dict[str, Any] = {
@@ -97,8 +112,30 @@ def _custom_universal_part(
         geom_payload["top_diameter_m"] = top_diameter_m
     if thickness_m is not None:
         geom_payload["shell_thickness_m"] = thickness_m
+    seed_comp: dict[str, Any] = {
+        "id": comp_id,
+        "name": name,
+        "category": category,
+        "layer_group": category,
+        "material_family": mat_family,
+        "catalog_id": catalog_id,
+        "metadata": {"catalog_id": catalog_id, "profile": profile},
+    }
+    resolved_cid, resolved_fam, resolved_vid, _ = resolve_catalog_identity(seed_comp)
+    eff_variant = resolved_vid if variant == "STD" else variant
+    eff_profile = resolve_effective_profile(profile, resolved_cid, eff_variant)
+    if eff_profile in ("shs_tube", "rhs_tube", "chs_tube"):
+        wall_mm = min(16.0, max(4.0, min(size[0], size[1]) * 1000.0 * 0.06))
+        geom_payload["profile"] = eff_profile
+        geom_payload["width_mm"] = size[0] * 1000.0
+        geom_payload["height_mm"] = size[1] * 1000.0
+        geom_payload["length_mm"] = size[2] * 1000.0
+        geom_payload["wall_thickness_mm"] = wall_mm
+        geom_payload["thickness_mm"] = wall_mm
+        if eff_profile == "chs_tube":
+            geom_payload["outer_diameter_mm"] = min(size[0], size[1]) * 1000.0
     univ = UniversalComponentProperties(
-        identity={"component_id": comp_id, "catalog_id": catalog_id, "family": "master_assembly", "variant": variant, "revision": 1},
+        identity={"component_id": comp_id, "catalog_id": resolved_cid, "family": resolved_fam, "variant": eff_variant, "revision": 1},
         geometry=geom_payload,
         material={"material_id": f"{mat_family}-std", "family": mat_family, "grade": "Standard Spec", "density_kg_m3": density, "finish": category},  # type: ignore[arg-type]
         placement={"position_m": pos, "rotation_deg": (0.0, 0.0, 0.0), "scale": (1.0, 1.0, 1.0)},
@@ -112,7 +149,7 @@ def _custom_universal_part(
     lm, am2, vm3, mkg = compute_hardware_volume_and_mass(univ.geometry, density, count=1)
     ud = univ.model_dump()
     ud["quantities"].update({"length_m": lm, "area_m2": am2, "volume_m3": vm3, "mass_kg": mkg})
-    return {
+    out_comp: dict[str, Any] = {
         "id": comp_id,
         "name": name,
         "category": category,
@@ -125,9 +162,15 @@ def _custom_universal_part(
         "visible": True,
         "locked": False,
         "parent_id": None,
-        "metadata": {"catalog_id": catalog_id, "variant_id": variant},
+        "metadata": {
+            "catalog_id": resolved_cid,
+            "variant_id": eff_variant,
+            "profile": profile,
+            **({"grounded_support": True} if grounded_support else {}),
+        },
         "universal": ud,
     }
+    return ensure_component_identity(out_comp, in_place=True)
 
 
 def _generate_institutional_civic_structure(label: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -136,23 +179,46 @@ def _generate_institutional_civic_structure(label: str, params: dict[str, Any]) 
     if any(k in l_l for k in ("opera", "theater", "theatre", "amphitheater", "auditorium")):
         span = float(params.get("span_m") or 34.0)
         roof = generate_timber_long_span_roof(
-            LongSpanSpec(roof_type="ribbed_space_dome", span_m=span, rise_m=span * 0.24, origin_m=(0.0, 0.0, ground_z))
+            LongSpanSpec(roof_type="ribbed_space_dome", span_m=span, rise_m=span * 0.24, origin_m=(-span * 0.5, -12.0, ground_z))
         )
-        tiers = [
-            _custom_universal_part(
-                f"civic-seating-tier-{i + 1}",
-                f"{label} — Raked Auditorium Seating Tier {i + 1}",
-                "slab",
-                "concrete",
-                2400.0,
-                "#E2E8F0",
-                (0.0, -4.0 + i * 3.8, ground_z + 1.2 + i * 1.4),
-                (span * 0.68, 3.6, 0.65),
-                ifc_entity="IfcSlab",
-                profile="stepped_seating_tier",
+        tiers = []
+        tier_bents = []
+        for i in range(4):
+            ty = -2.5 + i * 3.6
+            tz = ground_z + 1.2 + i * 1.4
+            tiers.append(
+                _custom_universal_part(
+                    f"civic-seating-tier-{i + 1}",
+                    f"{label} — Raked Auditorium Seating Tier {i + 1}",
+                    "slab",
+                    "concrete",
+                    2400.0,
+                    "#E2E8F0",
+                    (0.0, ty, tz),
+                    (span * 0.56, 3.4, 0.65),
+                    ifc_entity="IfcSlab",
+                    profile="stepped_seating_tier",
+                )
             )
-            for i in range(4)
-        ]
+            for bx in (-span * 0.22, span * 0.22):
+                bent_bot = ground_z - 0.25
+                bent_top = tz - 0.28
+                col_h = max(0.6, bent_top - bent_bot)
+                tier_bents.append(
+                    _custom_universal_part(
+                        f"civic-seating-bent-{i + 1}-{'l' if bx < 0 else 'r'}",
+                        f"{label} — Auditorium Raker Support Pier {i + 1}",
+                        "column",
+                        "concrete",
+                        2400.0,
+                        "#94A3B8",
+                        (bx, ty, bent_bot + col_h * 0.5),
+                        (0.55, 0.55, col_h),
+                        ifc_entity="IfcColumn",
+                        profile="rcc_column",
+                        grounded_support=True,
+                    )
+                )
         stage = _custom_universal_part(
             "civic-stage-apron",
             f"{label} — Acoustic Performance Stage & Orchestra Apron",
@@ -160,17 +226,19 @@ def _generate_institutional_civic_structure(label: str, params: dict[str, Any]) 
             "concrete",
             2400.0,
             "#94A3B8",
-            (0.0, -10.5, ground_z + 0.9),
-            (span * 0.55, 8.0, 1.2),
+            (0.0, -9.5, ground_z + 0.625),
+            (span * 0.48, 7.2, 1.75),
             ifc_entity="IfcSlab",
             profile="sports_pitch_slab",
+            grounded_support=True,
         )
         base_comps = [] if "amphitheater" in l_l else list(roof["components"])
         return {
             "project_type": "institutional_civic",
             "system": "institutional_civic",
             "structure_label": label,
-            "components": [*base_comps, *tiers, stage],
+            "solved_physics": roof.get("solved_physics") or size_longspan_physics(span_m=span, rise_m=span * 0.24),
+            "components": [*base_comps, *tier_bents, *tiers, stage],
         }
 
     if any(k in l_l for k in ("monument", "memorial", "triumphal arch", "obelisk", "pyramid", "mausoleum")):
@@ -230,6 +298,7 @@ def _generate_institutional_civic_structure(label: str, params: dict[str, Any]) 
             "project_type": "institutional_civic",
             "system": "institutional_civic",
             "structure_label": label,
+            "solved_physics": size_rcc_frame_physics(width_m=18.0, depth_m=18.0, stories=2, floor_height_m=4.5),
             "components": [plinth, *extra],
         }
 
@@ -278,19 +347,36 @@ def _generate_institutional_civic_structure(label: str, params: dict[str, Any]) 
         f"{label} — Civic Entrance Portico & Glazed Atrium",
         "roof_assembly",
         "steel",
-        7850.0,
+        STEEL_DENSITY_KG_M3,
         "#38BDF8",
-        (0.0, -7.5, ground_z + floors * 3.8 + 0.6),
-        (14.0, 6.0, 0.8),
+        (0.0, -4.5, ground_z + floors * 3.8 + 0.5),
+        (14.0, 8.0, 0.8),
         ifc_entity="IfcRoof",
+        catalog_id="arch_roofing_waterproof",
         profile="roof_assembly",
     )
+    portico_cols = [
+        _custom_universal_part(
+            f"civic-atrium-col-{ci + 1}",
+            f"{label} — Civic Atrium Portico Column {ci + 1}",
+            "column",
+            "steel",
+            STEEL_DENSITY_KG_M3,
+            "#64748B",
+            (cx, -8.0, ground_z + (floors * 3.8 + 0.1) * 0.5),
+            (0.45, 0.45, floors * 3.8 + 0.1),
+            ifc_entity="IfcColumn",
+            catalog_id="str_steel_hollow_section",
+            profile="shs_tube",
+        )
+        for ci, cx in enumerate((-5.5, 5.5))
+    ]
     return {
         **base,
         "project_type": "institutional_civic",
         "system": "institutional_civic",
         "structure_label": label,
-        "components": [*base["components"], dome_canopy],
+        "components": [*base["components"], *portico_cols, dome_canopy],
     }
 
 
@@ -313,13 +399,14 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         )
         pod = _custom_universal_part(
             "rec-skydeck-pod", f"{label} — Cantilevered Skydeck Observation Ring",
-            "roof_assembly", "steel", 7850.0, "#38BDF8", (0.0, 0.0, ground_z + shaft_h - 4.0), (20.0, 20.0, 4.5),
-            ifc_entity="IfcSlab", profile="aviation_apron_slab",
+            "roof_assembly", "steel", STEEL_DENSITY_KG_M3, "#38BDF8", (0.0, 0.0, ground_z + shaft_h - 4.0), (20.0, 20.0, 4.5),
+            ifc_entity="IfcSlab", catalog_id="arch_roofing_waterproof", profile="aviation_apron_slab",
         )
         return {
             "project_type": "sports_recreation",
             "system": "sports_recreation",
             "structure_label": label,
+            "solved_physics": size_tower_mast_physics(tower_height_m=shaft_h),
             "components": [footing, shaft, pod],
         }
     if "ski jump" in l_l:
@@ -330,18 +417,19 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         )
         inrun = _custom_universal_part(
             "ski-jump-inrun-ramp", f"{label} — Inclined Steel Inrun Truss Ramp",
-            "roof_assembly", "steel", 7850.0, "#0284C7", (4.0, 0.0, ground_z + 22.0), (46.0, 4.5, 1.8),
-            ifc_entity="IfcBeam", profile="steel_plate",
+            "roof_assembly", "steel", STEEL_DENSITY_KG_M3, "#0284C7", (4.0, 0.0, ground_z + 22.0), (46.0, 4.5, 1.8),
+            ifc_entity="IfcBeam", catalog_id="hw.plate.structural", profile="steel_plate",
         )
         outrun = _custom_universal_part(
             "ski-landing-hill", f"{label} — Graded Landing Slope & Outrun Tier",
-            "slab", "concrete", 2400.0, "#E2E8F0", (38.0, 0.0, ground_z + 2.5), (42.0, 18.0, 3.0),
+            "slab", "concrete", 2400.0, "#E2E8F0", (38.0, 0.0, ground_z + 1.5), (42.0, 18.0, 3.0),
             ifc_entity="IfcSlab", profile="stepped_seating_tier",
         )
         return {
             "project_type": "sports_recreation",
             "system": "sports_recreation",
             "structure_label": label,
+            "solved_physics": size_longspan_physics(span_m=46.0, rise_m=12.0),
             "components": [pylon, inrun, outrun],
         }
     if any(k in l_l for k in ("urban plaza", "public square", "skatepark", "roller coaster")):
@@ -362,6 +450,7 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
             "project_type": "sports_recreation",
             "system": "sports_recreation",
             "structure_label": label,
+            "solved_physics": size_rcc_frame_physics(width_m=36.0, depth_m=28.0, stories=1, floor_height_m=4.0),
             "components": [plaza, *bowls],
         }
     if any(k in l_l for k in ("aquarium", "zoo", "clubhouse", "racecourse", "stables")):
@@ -369,9 +458,10 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         tank_or_stand = _custom_universal_part(
             "rec-feature-basin", f"{label} — Habitat Basin / Grandstand Tier",
             "slab", "concrete", 2400.0, "#38BDF8" if "aquarium" in l_l else "#CBD5E1",
-            (0.0, 14.0, ground_z + 2.2), (26.0, 10.0, 4.4),
+            (12.0, 25.0, ground_z + 2.0), (24.0, 10.0, 4.4),
             ifc_entity="IfcSlab",
             profile="hyd_stilling_basin" if "aquarium" in l_l or "zoo" in l_l else "stepped_seating_tier",
+            grounded_support=True,
         )
         return {
             "project_type": "sports_recreation",
@@ -381,23 +471,46 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         }
 
     roof = generate_timber_long_span_roof(
-        LongSpanSpec(roof_type="ribbed_space_dome", span_m=span, rise_m=span * 0.22, origin_m=(0.0, 0.0, ground_z))
+        LongSpanSpec(roof_type="ribbed_space_dome", span_m=span, rise_m=span * 0.22, origin_m=(-span * 0.5, -12.0, ground_z))
     )
-    tiers = [
-        _custom_universal_part(
-            f"arena-bowl-tier-{i + 1}",
-            f"{label} — Spectator Seating Bowl Tier {i + 1}",
-            "slab",
-            "concrete",
-            2400.0,
-            "#CBD5E1",
-            (0.0, (i - 1.5) * 8.0, ground_z + 2.5 + i * 2.2),
-            (span * 0.8, 5.0, 0.6),
-            ifc_entity="IfcSlab",
-            profile="stepped_seating_tier",
+    tiers = []
+    tier_bents = []
+    bowl_offsets = (-span * 0.30, -span * 0.22, span * 0.22, span * 0.30)
+    for i, ty in enumerate(bowl_offsets):
+        tier_rank = 1 if abs(ty) > span * 0.25 else 0
+        tz = ground_z + 2.4 + tier_rank * 2.2
+        tiers.append(
+            _custom_universal_part(
+                f"arena-bowl-tier-{i + 1}",
+                f"{label} — Spectator Seating Bowl Tier {i + 1}",
+                "slab",
+                "concrete",
+                2400.0,
+                "#CBD5E1",
+                (0.0, ty, tz),
+                (span * 0.54, 3.0, 0.6),
+                ifc_entity="IfcSlab",
+                profile="stepped_seating_tier",
+            )
         )
-        for i in range(4)
-    ]
+        for bx in (-span * 0.22, span * 0.22):
+            bent_bot = ground_z - 0.20
+            col_h = max(0.6, tz - 0.25 - bent_bot)
+            tier_bents.append(
+                _custom_universal_part(
+                    f"arena-bowl-bent-{i + 1}-{'l' if bx < 0 else 'r'}",
+                    f"{label} — Seating Tier Support Raker Bent {i + 1}",
+                    "column",
+                    "concrete",
+                    2400.0,
+                    "#94A3B8",
+                    (bx, ty, bent_bot + col_h * 0.5),
+                    (0.55, 0.55, col_h),
+                    ifc_entity="IfcColumn",
+                    profile="rcc_column",
+                    grounded_support=True,
+                )
+            )
     pitch = _custom_universal_part(
         "arena-field-pad",
         f"{label} — Athletic / Court Playing Slab",
@@ -406,7 +519,7 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         1300.0,
         "#16A34A",
         (0.0, 0.0, ground_z + 0.15),
-        (span * 0.65, span * 0.45, 0.25),
+        (span * 0.48, span * 0.32, 0.25),
         ifc_entity="IfcSlab",
         profile="sports_pitch_slab",
     )
@@ -414,7 +527,8 @@ def _generate_sports_arena_structure(label: str, params: dict[str, Any]) -> dict
         "project_type": "sports_recreation",
         "system": "sports_recreation",
         "structure_label": label,
-        "components": [*roof["components"], *tiers, pitch],
+        "solved_physics": roof.get("solved_physics") or size_longspan_physics(span_m=span, rise_m=span * 0.22),
+        "components": [*roof["components"], *tier_bents, *tiers, pitch],
     }
 
 
@@ -428,12 +542,23 @@ def generate_indoor_sports_arena(spec: IndoorSportsArenaSpec) -> dict[str, Any]:
 
 def generate_civic_hall(spec: CommercialOfficeSpec) -> dict[str, Any]:
     office = generate_commercial_office(spec)
+    port_z = max(2.8, spec.floor_height_m - 0.55)
+    col_h = max(2.2, port_z - 0.14)
     entrance = _custom_universal_part(
-        "civic-portico", "Municipal hall entrance portico", "roof_assembly", "steel", 7850.0, "#38BDF8",
-        (0.0, -spec.depth_m / 2, spec.floor_height_m), (spec.width_m / 2, 3.0, 0.3),
-        ifc_entity="IfcRoof", profile="roof_assembly",
+        "civic-portico", "Municipal hall entrance portico", "roof_assembly", "steel", STEEL_DENSITY_KG_M3, "#38BDF8",
+        (spec.width_m * 0.5, -1.75, port_z), (spec.width_m * 0.5, 3.0, 0.25),
+        ifc_entity="IfcRoof", catalog_id="arch_roofing_waterproof", profile="roof_assembly",
     )
-    return {**office, "components": [*office["components"], entrance]}
+    portico_cols = [
+        _custom_universal_part(
+            f"civic-portico-col-{ci + 1}", f"Municipal hall portico column {ci + 1}",
+            "column", "steel", STEEL_DENSITY_KG_M3, "#64748B",
+            (cx, -2.7, col_h * 0.5), (0.35, 0.35, col_h),
+            ifc_entity="IfcColumn", catalog_id="str_steel_hollow_section", profile="shs_tube",
+        )
+        for ci, cx in enumerate((spec.width_m * 0.30, spec.width_m * 0.70))
+    ]
+    return {**office, "components": [*office["components"], *portico_cols, entrance]}
 
 
 def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -472,7 +597,7 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
         )
         tiered_core = _custom_universal_part(
             "land-fountain-tier", f"{label} — Stepped Fountain Cascade Core",
-            "slab", "concrete", 2400.0, "#E2E8F0", (0.0, 0.0, ground_z + 1.4), (5.0, 5.0, 1.4),
+            "slab", "concrete", 2400.0, "#E2E8F0", (0.0, 0.0, ground_z + 1.6), (5.0, 5.0, 1.4),
             ifc_entity="IfcSlab", profile="stepped_seating_tier",
         )
         plaza = _custom_universal_part(
@@ -484,6 +609,7 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
             "project_type": "agricultural_landscape",
             "system": "agricultural_landscape",
             "structure_label": label,
+            "solved_physics": size_industrial_physics(form="water_basin", span_m=16.0),
             "components": [plaza, basin, tiered_core],
         }
     if "pump house" in l_l:
@@ -492,21 +618,30 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
             "footing", "concrete", 2400.0, "#94A3B8", (0.0, 0.0, ground_z - 0.4), (7.0, 5.0, 0.8),
             ifc_entity="IfcFooting", stage="substructure", profile="structural_footing",
         )
+        cols = [
+            _custom_universal_part(
+                f"ag-pump-col-{i + 1}", f"{label} — Corner RC Frame Column {i + 1}",
+                "column", "concrete", 2500.0, "#CBD5E1", (px, py, ground_z + 1.6), (0.30, 0.30, 3.2),
+                ifc_entity="IfcColumn", profile="rcc_column",
+            )
+            for i, (px, py) in enumerate([(-3.0, -2.1), (3.0, -2.1), (-3.0, 2.1), (3.0, 2.1)])
+        ]
         walls = _custom_universal_part(
             "ag-pump-enclosure", f"{label} — Masonry Pump House Shelter",
-            "masonry_wall", "masonry", 1950.0, "#E7E5E4", (0.0, 0.0, ground_z + 1.6), (6.0, 4.2, 3.2),
+            "masonry_wall", "masonry", 1950.0, "#E7E5E4", (0.0, 0.0, ground_z + 1.575), (5.65, 3.85, 3.15),
             ifc_entity="IfcWall", profile="masonry_wall",
         )
         roof = _custom_universal_part(
             "ag-pump-roof", f"{label} — Overhanging Pump House Roof",
-            "roof_assembly", "concrete", 2400.0, "#64748B", (0.0, 0.0, ground_z + 3.4), (6.8, 5.0, 0.25),
+            "roof_assembly", "concrete", 2400.0, "#64748B", (0.0, 0.0, ground_z + 3.325), (6.8, 5.0, 0.25),
             ifc_entity="IfcRoof", profile="roof_assembly",
         )
         return {
             "project_type": "agricultural_landscape",
             "system": "agricultural_landscape",
             "structure_label": label,
-            "components": [pad, walls, roof],
+            "solved_physics": size_rcc_frame_physics(width_m=6.0, depth_m=4.2, stories=1, floor_height_m=3.2),
+            "components": [pad, *cols, walls, roof],
         }
     if any(k in l_l for k in ("pergola", "gazebo", "shade pavilion")):
         posts = [
@@ -531,6 +666,7 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
             "project_type": "agricultural_landscape",
             "system": "agricultural_landscape",
             "structure_label": label,
+            "solved_physics": size_peb_portal_physics(span_m=8.0, bay_spacing_m=5.0, eave_height_m=3.6),
             "components": [deck, *posts, trellis],
         }
     if any(k in l_l for k in ("boundary", "compound wall", "perimeter security", "gatehouse")):
@@ -542,32 +678,59 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
         wall = _custom_universal_part(
             "site-compound-wall-n", f"{label} — Reinforced Boundary / Compound Wall",
             "masonry_wall", "masonry", 1950.0, "#D6D3D1", (0.0, 0.0, ground_z + 1.3), (30.0, 0.30, 2.6),
-            ifc_entity="IfcWall", catalog_id="site.perimeter.compound_wall", profile="masonry_wall",
+            ifc_entity="IfcWall", catalog_id="arch_masonry_cavity_wall", profile="masonry_wall",
         )
         gatehouse = _custom_universal_part(
             "site-gatehouse-booth", f"{label} — Guard Gatehouse & Entry Barrier",
-            "door_assembly", "steel", 7850.0, "#475569", (-12.0, -2.5, ground_z + 1.5), (3.8, 3.2, 3.0),
-            ifc_entity="IfcBuildingElementProxy", catalog_id="site.landscape.entrance_gate", profile="roof_assembly",
+            "door_assembly", "steel", STEEL_DENSITY_KG_M3, "#475569", (-12.0, -2.5, ground_z + 1.5), (3.8, 3.2, 3.0),
+            ifc_entity="IfcBuildingElementProxy", catalog_id="arch_door_assembly", profile="roof_assembly",
         )
         return {
             "project_type": "agricultural_landscape",
             "system": "agricultural_landscape",
             "structure_label": label,
+            "solved_physics": size_retaining_wall_physics(retained_height_m=2.6, base_width_m=1.4, stem_thickness_m=0.30),
             "components": [footing, wall, gatehouse],
         }
     # Default: agricultural PEB greenhouse / barn + site perimeter wall & entrance gate (COMP-C11)
     peb = generate_steel_peb_shed(PebShedSpec(span_m=18.0, bays=4, origin_m=(0.0, 0.0, ground_z)))
-    wall_n = _custom_universal_part(
-        "site-compound-wall-n",
-        f"{label} — Perimeter Compound Wall (COMP-C11-001)",
+    wall_footing = _custom_universal_part(
+        "site-compound-footing",
+        f"{label} — Perimeter Compound Wall Strip Footing",
+        "footing",
+        "concrete",
+        2400.0,
+        "#94A3B8",
+        (9.0, -14.0, ground_z - 0.35),
+        (27.0, 0.85, 0.70),
+        ifc_entity="IfcFooting",
+        stage="substructure",
+        profile="structural_footing",
+    )
+    wall_w = _custom_universal_part(
+        "site-compound-wall-w",
+        f"{label} — Perimeter Compound Wall West Wing (COMP-C11-001)",
         "masonry_wall",
         "masonry",
         1950.0,
         "#D6D3D1",
-        (0.0, -14.0, ground_z + 1.2),
-        (26.0, 0.25, 2.4),
+        (1.0, -14.0, ground_z + 1.2),
+        (10.0, 0.25, 2.4),
         ifc_entity="IfcWall",
-        catalog_id="site.perimeter.compound_wall",
+        catalog_id="arch_masonry_cavity_wall",
+        profile="masonry_wall",
+    )
+    wall_e = _custom_universal_part(
+        "site-compound-wall-e",
+        f"{label} — Perimeter Compound Wall East Wing (COMP-C11-001)",
+        "masonry_wall",
+        "masonry",
+        1950.0,
+        "#D6D3D1",
+        (17.0, -14.0, ground_z + 1.2),
+        (10.0, 0.25, 2.4),
+        ifc_entity="IfcWall",
+        catalog_id="arch_masonry_cavity_wall",
         profile="masonry_wall",
     )
     gate = _custom_universal_part(
@@ -575,19 +738,20 @@ def _generate_agricultural_landscape_structure(label: str, params: dict[str, Any
         f"{label} — Automated Sliding Entrance Gate & Pergola",
         "door_assembly",
         "steel",
-        7850.0,
+        STEEL_DENSITY_KG_M3,
         "#475569",
-        (0.0, -14.0, ground_z + 1.1),
+        (9.0, -14.0, ground_z + 1.1),
         (5.5, 0.15, 2.2),
         ifc_entity="IfcDoor",
-        catalog_id="site.landscape.entrance_gate",
+        catalog_id="arch_door_assembly",
         profile="steel_plate",
     )
     return {
         "project_type": "agricultural_landscape",
         "system": "agricultural_landscape",
         "structure_label": label,
-        "components": [*peb["components"], wall_n, gate],
+        "solved_physics": peb.get("solved_physics"),
+        "components": [*peb["components"], wall_footing, wall_w, wall_e, gate],
     }
 
 
@@ -625,6 +789,7 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
             "project_type": "emergency_specialized",
             "system": "emergency_specialized",
             "structure_label": label,
+            "solved_physics": size_rcc_frame_physics(width_m=16.0, depth_m=14.0, stories=1, floor_height_m=9.4),
             "components": [*stilts, deck, stairs],
         }
     if "seismic base-isolation" in l_l or "base-isolation" in l_l:
@@ -636,8 +801,8 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
         isolators = [
             _custom_universal_part(
                 f"emg-lrb-isolator-{idx + 1}", f"{label} — Lead-Rubber / Friction Pendulum Isolator {idx + 1}",
-                "bearing", "steel", 7850.0, "#F59E0B", (ix, iy, ground_z + 0.35), (1.1, 1.1, 0.7),
-                ifc_entity="IfcMechanicalFastener", stage="substructure", profile="bridge_bearing",
+                "bearing", "steel", STEEL_DENSITY_KG_M3, "#F59E0B", (ix, iy, ground_z + 0.35), (1.1, 1.1, 0.7),
+                ifc_entity="IfcMechanicalFastener", stage="substructure", catalog_id="tr.bridge.pier_hammerhead", profile="bridge_bearing",
             )
             for idx, (ix, iy) in enumerate([(-7.0, -5.5), (0.0, -5.5), (7.0, -5.5), (-7.0, 5.5), (0.0, 5.5), (7.0, 5.5)])
         ]
@@ -650,6 +815,7 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
             "project_type": "emergency_specialized",
             "system": "emergency_specialized",
             "structure_label": label,
+            "solved_physics": size_rcc_frame_physics(width_m=20.0, depth_m=16.0, stories=2, floor_height_m=4.0, seismic_zone="IV"),
             "components": [sub_mat, *isolators, diaphragm],
         }
     if any(k in l_l for k in ("wind tunnel", "anechoic", "reverberation")):
@@ -672,19 +838,20 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
         shield = _custom_universal_part(
             "emg-acoustic-shield", f"{label} — Double-Leaf Acoustic / Pressure Barrier Wall",
             "masonry_wall", "concrete", 2500.0, "#64748B", (0.0, 8.5, ground_z + 4.5), (32.0, 0.85, 9.0),
-            ifc_entity="IfcWall", catalog_id="emg.shelter.blast_wall", profile="blast_shield_wall",
+            ifc_entity="IfcWall", catalog_id="str_rcc_core_stair", profile="blast_shield_wall",
         )
         return {
             "project_type": "emergency_specialized",
             "system": "emergency_specialized",
             "structure_label": label,
+            "solved_physics": tun.get("solved_physics"),
             "components": [*tun["components"], shield],
         }
     if any(k in l_l for k in ("watchtower", "tower", "observation", "fortification", "citadel", "bastion")):
         wall = _custom_universal_part(
             "emg-bastion-curtain", f"{label} — Battered Curtain Wall / Citadel Parapet",
             "masonry_wall", "concrete", 2450.0, "#78716C", (0.0, -5.0, ground_z + 4.0), (24.0, 1.4, 8.0),
-            ifc_entity="IfcWall", catalog_id="emg.shelter.blast_wall", profile="blast_shield_wall",
+            ifc_entity="IfcWall", catalog_id="str_rcc_core_stair", profile="blast_shield_wall",
         )
         turret = _custom_universal_part(
             "emg-watch-turret", f"{label} — Elevated Guard Watchtower Turret",
@@ -695,12 +862,26 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
             "project_type": "emergency_specialized",
             "system": "emergency_specialized",
             "structure_label": label,
+            "solved_physics": size_tower_mast_physics(tower_height_m=20.0),
             "components": [wall, turret],
         }
     # Default: blast/seismic-hardened thick RC bunker / fire station assembly
     bldg = generate_residential_building(ResidentialBuildingSpec(floors=2, origin_m=(0.0, 0.0, ground_z)))
     blast_w = float(params.get("width_m") or 14.0)
     blast_h = float(params.get("height_m") or 6.0)
+    blast_footing = _custom_universal_part(
+        "emg-blast-wall-footing",
+        f"{label} — Hardened Blast Wall Continuous Strip Footing",
+        "footing",
+        "concrete",
+        2400.0,
+        "#94A3B8",
+        (blast_w * 0.5, -7.2, ground_z - 0.4),
+        (blast_w + 1.2, 1.4, 0.8),
+        ifc_entity="IfcFooting",
+        stage="substructure",
+        profile="structural_footing",
+    )
     blast_wall = _custom_universal_part(
         "emg-blast-wall-core",
         f"{label} — Hardened Blast/Shield Concrete Enclosure Wall",
@@ -708,17 +889,18 @@ def _generate_emergency_specialized_structure(label: str, params: dict[str, Any]
         "concrete",
         2500.0,
         "#64748B",
-        (0.0, 0.0, ground_z + blast_h * 0.5),
+        (blast_w * 0.5, -7.2, ground_z + blast_h * 0.5),
         (blast_w, 0.65, blast_h),
         ifc_entity="IfcWall",
-        catalog_id="emg.shelter.blast_wall",
+        catalog_id="str_rcc_core_stair",
         profile="blast_shield_wall",
     )
     return {
         "project_type": "emergency_specialized",
         "system": "emergency_specialized",
         "structure_label": label,
-        "components": [*bldg["components"][:12], blast_wall],
+        "solved_physics": bldg.get("solved_physics"),
+        "components": [*bldg["components"], blast_footing, blast_wall],
     }
 
 
@@ -807,7 +989,7 @@ def generate_master_structure(
     *,
     site_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate the characteristic 3D BIM assembly for ANY of the 479 Master List entries."""
+    """Generate the characteristic 3D BIM assembly for ANY of the 476 Master List entries."""
     cfg = dict(params or {})
     ctx = dict(site_context or {})
     ground_z = _extract_ground_elev_m(cfg, ctx)
@@ -931,6 +1113,8 @@ def generate_master_structure(
                 deck_depth_m=deck_d,
                 span_length_m=span_len,
                 vertical_clearance_m=clear_m,
+                **({"soil_bearing_kpa": float(cfg["soil_bearing_kpa"])} if cfg.get("soil_bearing_kpa") is not None else {}),
+                **({"wind_speed_ms": float(cfg["wind_speed_ms"])} if cfg.get("wind_speed_ms") is not None else {}),
                 alignment=ParametricAlignmentSpec(
                     waypoints_xy=_resolve_waypoints(cfg, ctx, total_len, 0.10),
                     curve_radius_m=float(cfg.get("curve_radius_m") or 420.0),
@@ -1024,6 +1208,7 @@ def generate_master_structure(
                 lining_thickness_m=float(cfg.get("lining_thickness_m") or 0.32),
                 ring_width_m=float(cfg.get("ring_width_m") or 2.0),
                 overburden_depth_m=overburden,
+                **({"concrete_fck_mpa": float(cfg["concrete_fck_mpa"])} if cfg.get("concrete_fck_mpa") is not None else {}),
                 alignment=ParametricAlignmentSpec(
                     waypoints_xy=_resolve_waypoints(cfg, ctx, total_len, 0.10),
                     curve_radius_m=float(cfg.get("curve_radius_m") or 300.0),
@@ -1155,6 +1340,7 @@ def generate_master_structure(
                 EnergyTelecomSpec(
                     form=form,  # type: ignore[arg-type]
                     turbine_height_m=float(cfg.get("turbine_height_m") or cfg.get("height_m") or 105.0),
+                    **({"wind_speed_ms": float(cfg["wind_speed_ms"])} if cfg.get("wind_speed_ms") is not None else {}),
                     origin_m=(0.0, 0.0, ground_z),
                 )
             )
@@ -1180,6 +1366,8 @@ def generate_master_structure(
                         retained_height_m=float(cfg.get("height_m") if cfg.get("height_m") is not None else (cfg.get("retained_height_m") or 4.5)),
                         wall_length_m=float(cfg.get("length_m") if cfg.get("length_m") is not None else (cfg.get("wall_length_m") or 8.0)),
                         embedment_m=float(cfg["embedment_m"]) if cfg.get("embedment_m") is not None else 1.2,
+                        **({"surcharge_kpa": float(cfg["surcharge_kpa"])} if cfg.get("surcharge_kpa") is not None else {}),
+                        **({"allowable_bearing_kpa": float(cfg["allowable_bearing_kpa"] if cfg.get("allowable_bearing_kpa") is not None else cfg["soil_bearing_kpa"])} if (cfg.get("allowable_bearing_kpa") is not None or cfg.get("soil_bearing_kpa") is not None) else {}),
                         ground_elev_m=ground_z,
                     )
                 )
@@ -1188,6 +1376,7 @@ def generate_master_structure(
                     DeepFoundationSpec(
                         pile_diameter_m=float(cfg.get("pile_diameter_m") if cfg.get("pile_diameter_m") is not None else (cfg.get("diameter_m") or 0.60)),
                         pile_length_m=float(cfg.get("pile_length_m") if cfg.get("pile_length_m") is not None else (cfg.get("length_m") or 14.0)),
+                        **({"applied_load_kn": float(cfg["applied_load_kn"])} if cfg.get("applied_load_kn") is not None else {}),
                         ground_elev_m=ground_z,
                     )
                 )
@@ -1200,6 +1389,8 @@ def generate_master_structure(
                         length_m=float(cfg.get("length_m") if cfg.get("length_m") is not None else (cfg.get("width_m") or 2.4)),
                         thickness_m=float(cfg.get("thickness_m") if cfg.get("thickness_m") is not None else (cfg.get("height_m") or 0.60)),
                         embedment_m=float(cfg["embedment_m"]) if cfg.get("embedment_m") is not None else 1.5,
+                        **({"column_load_kn": float(cfg["column_load_kn"])} if cfg.get("column_load_kn") is not None else {}),
+                        **({"soil_bearing_kpa": float(cfg["soil_bearing_kpa"])} if cfg.get("soil_bearing_kpa") is not None else {}),
                         ground_elev_m=ground_z,
                     )
                 )
@@ -1216,6 +1407,14 @@ def generate_master_structure(
     out["structure_label"] = lbl
     out["category_number"] = cnum
     out["category_title"] = entry["category_title"]
+    if not out.get("solved_physics"):
+        out["solved_physics"] = (
+            (out.get("calculations") or {}).get("dam_stability")
+            or (out.get("calculations") or {}).get("tank_hoop")
+            or (out.get("calculations") or {}).get("breakwater_armor")
+            or (out.get("calculations") or {}).get("tower_overturning")
+            or size_rcc_frame_physics()
+        )
     return out
 
 

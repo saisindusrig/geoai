@@ -33,7 +33,7 @@ type TurnMode = "success" | "pending" | "quota";
 
 async function mockAssistant(page: Page) {
   let mode: TurnMode = "success";
-  let tasks = [...history];
+  let tasks: Array<Record<string, unknown>> = [...history];
   let releasePending = () => {};
   const turns: Record<string, unknown>[] = [];
   const inspectionRequests: Record<string, unknown>[] = [];

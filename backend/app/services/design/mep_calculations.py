@@ -14,6 +14,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.engineering_constants import (
+    GAMMA_WATER_KN_M3,
+    NU_AIR_M2_S,
+    RHO_AIR_KG_M3,
+)
+
 
 class HvacDuctSizingRequest(BaseModel):
     airflow_l_s: float = Field(gt=0)
@@ -60,8 +66,8 @@ def huebscher_equivalent_diameter_mm(width_mm: float, height_mm: float) -> float
 def size_hvac_duct_equal_friction(req: HvacDuctSizingRequest) -> dict[str, Any]:
     """Size round & rectangular air ducts at equal friction delta_P/L via Darcy-Weisbach."""
     Q = req.airflow_l_s / 1000.0  # m3/s
-    rho = 1.204  # kg/m3 standard air 20C
-    nu = 1.51e-5  # m2/s kinematic viscosity
+    rho = RHO_AIR_KG_M3
+    nu = NU_AIR_M2_S
     eps = req.roughness_mm / 1000.0
 
     # Bisection on circular diameter D in [0.05m, 3.0m]
@@ -130,7 +136,7 @@ def size_plumbing_hazen_williams_and_manning(req: PlumbingSizingRequest) -> dict
         V = Q / A
         # Exact SI Hazen-Williams: hf = 10.67 * L * Q^1.852 / (C^1.852 * D^4.87)
         hf_m = (10.67 * req.length_m * (Q**1.852)) / ((req.hazen_williams_c**1.852) * (D**4.87))
-        dp_kpa = hf_m * 9.81
+        dp_kpa = hf_m * GAMMA_WATER_KN_M3
         return {
             "method": "Hazen-Williams Pressurized Pipe Hydraulics",
             "diameter_mm": d_mm,
@@ -200,8 +206,8 @@ def size_fire_sprinkler_nfpa13(req: FireSprinklerRequest) -> dict[str, Any]:
     Q = q_demand_l_s / 1000.0
     D = req.main_diameter_mm / 1000.0
     hf_m = (10.67 * req.length_m * (Q**1.852)) / ((req.hazen_williams_c**1.852) * (D**4.87))
-    friction_kpa = hf_m * 9.81
-    static_kpa = req.elevation_head_m * 9.81
+    friction_kpa = hf_m * GAMMA_WATER_KN_M3
+    static_kpa = req.elevation_head_m * GAMMA_WATER_KN_M3
     remote_head_req_kpa = 70.0  # Minimum ~0.7 bar residual at remote K80 head
     pump_duty_kpa = friction_kpa + static_kpa + remote_head_req_kpa
     return {

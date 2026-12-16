@@ -24,6 +24,7 @@ from app.services.design.editable_model import (
 )
 from app.services.exports.gltf_export import generate_glb
 from app.services.storage import save_file
+from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
 from app.services.design.structural_layout import validate_layout
 
 router = APIRouter(
@@ -170,6 +171,39 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     validate_save(project_id, latest, payload.document, db, user.id)
     if not layout_validation["passed"]:
         raise HTTPException(422, detail={"message": "Structural layout rule validation failed", "violations": layout_validation["violations"]})
+    has_conceptual_platform = (
+        payload.source == "manual_edit"
+        and bool((payload.document.get("generator_parameters") or {}).get("platform_attachments"))
+    )
+    doc_meta = payload.document.get("metadata") if isinstance(payload.document.get("metadata"), dict) else {}
+    is_stage1_conceptual = any(
+        doc_meta.get(k)
+        for k in ("ai3dProposalVersionId", "buildingProposalVersionId", "buildingPatchProposalVersionId")
+    )
+    bim_qa = evaluate_pre_save_bim_qa(
+        payload.document,
+        strict_catalog_identity=True,
+        check_connectivity=(
+            payload.source != "manual_edit"
+            and not has_cad
+            and not has_conceptual_platform
+            and not is_stage1_conceptual
+        ),
+        check_clashes=(not has_conceptual_platform and not is_stage1_conceptual),
+        check_rebar=True,
+        exempt_cad_mesh=has_cad,
+        exempt_conceptual_platform=has_conceptual_platform,
+    )
+    if not bim_qa["passed"]:
+        raise HTTPException(
+            422,
+            detail={
+                "message": "Pre-Save BIM QA Gate validation failed",
+                "summary": bim_qa["summary"],
+                "counts": bim_qa["counts"],
+                "violations": bim_qa["violations"],
+            },
+        )
     payload.document = deepcopy(payload.document)
     if isinstance(payload.document.get("structural_layout"), dict):
         payload.document["structural_layout"].pop("approval", None)

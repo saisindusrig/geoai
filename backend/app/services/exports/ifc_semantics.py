@@ -6,6 +6,10 @@ import math
 import re
 from typing import Any
 
+from app.core.engineering_constants import (
+    PCC_DENSITY_KG_M3,
+    STEEL_DENSITY_KG_M3,
+)
 from app.domain.universal_component import (
     UniversalGeometryMeta,
     compute_fastener_stress_metrics,
@@ -22,9 +26,9 @@ TIER_LABELS: dict[str, str] = {
 }
 
 MATERIAL_DENSITY_KG_M3: dict[str, float] = {
-    "concrete": 2400.0,
-    "steel": 7850.0,
-    "rebar": 7850.0,
+    "concrete": PCC_DENSITY_KG_M3,
+    "steel": STEEL_DENSITY_KG_M3,
+    "rebar": STEEL_DENSITY_KG_M3,
     "asphalt": 2300.0,
     "earth": 1800.0,
     "glass": 2500.0,

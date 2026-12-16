@@ -19,6 +19,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -89,7 +90,7 @@ def _dentry(
     material_id: str = "rebar-fe500d",
     material_family: str = "rebar",
     material_standard: str = "IS 1786",
-    density: float = 7850.0,
+    density: float = STEEL_DENSITY_KG_M3,
     finish: str = "Ribbed deformed bar",
     color: str = "#C2593F",
     roughness: float = 0.42,
@@ -974,32 +975,37 @@ def build_detailing_component(
             for i in range(len(wpts) - 1)
         ]
 
-    return {
-        "id": component_id,
-        "parent_id": parent_id,
-        "name": comp_name,
-        "category": layer,
-        "structural_tier": entry["structural_tier"],
-        "layer_group": "Internal Structural Detail",
-        "material_family": mat_dict["family"],
-        "visible": True,
-        "locked": False,
-        "geometry": {"kind": "box", "size": bbox},
-        "transform": {
-            "position": [round(float(v), 5) for v in position_m],
-            "rotation_deg": [round(float(v), 3) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "parent_id": parent_id,
+            "name": comp_name,
+            "category": layer,
+            "structural_tier": entry["structural_tier"],
+            "layer_group": "Internal Structural Detail",
+            "material_family": mat_dict["family"],
+            "visible": True,
+            "locked": False,
+            "geometry": {"kind": "box", "size": bbox},
+            "transform": {
+                "position": [round(float(v), 5) for v in position_m],
+                "rotation_deg": [round(float(v), 3) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {
+                "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
+                "color": entry["appearance"]["color"],
+                "roughness": entry["appearance"]["roughness"],
+                "metalness": entry["appearance"]["metalness"],
+            },
+            "quantity": {"included": included},
+            "metadata": meta,
+            "universal": univ.model_dump(mode="json"),
         },
-        "material": {
-            "name": f"{mat_dict['grade']} ({mat_dict['finish']})",
-            "color": entry["appearance"]["color"],
-            "roughness": entry["appearance"]["roughness"],
-            "metalness": entry["appearance"]["metalness"],
-        },
-        "quantity": {"included": included},
-        "metadata": meta,
-        "universal": univ.model_dump(mode="json"),
-    }
+        in_place=True,
+    )
 
 
 def export_detailing_catalog_payload() -> dict[str, Any]:

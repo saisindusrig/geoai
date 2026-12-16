@@ -19,6 +19,14 @@ from app.domain.universal_component import (
 )
 from app.services.design.geotech_catalog import build_geotech_component
 from app.services.design.rebar_catalog import build_detailing_component
+from app.services.design.rebar_member_integration import build_code_profiled_member_cage
+from app.services.design.standard_physics_sizer import (
+    size_aviation_physics,
+    size_bridge_physics,
+    size_rail_physics,
+    size_road_physics,
+    size_tunnel_physics,
+)
 from app.services.design.structural_frames import _rotation_deg_from_endpoints
 from app.services.design.transport_alignment import (
     EarthworkRequest,
@@ -148,34 +156,39 @@ def _make_transport_component(
     if extra_metadata:
         metadata.update(extra_metadata)
 
-    return {
-        "id": comp_id,
-        "name": name,
-        "category": category_override or entry["category"],
-        "structural_tier": entry["structural_tier"],
-        "layer_group": category_override or entry["layer_group"],
-        "material_family": var["material_family"],
-        "material": {
-            "name": entry["material"].get("finish") or var["label"],
-            "color": mat_color,
-            "roughness": mat_rough,
-            "metalness": mat_metal,
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": comp_id,
+            "name": name,
+            "category": category_override or entry["category"],
+            "structural_tier": entry["structural_tier"],
+            "layer_group": category_override or entry["layer_group"],
+            "material_family": var["material_family"],
+            "material": {
+                "name": entry["material"].get("finish") or var["label"],
+                "color": mat_color,
+                "roughness": mat_rough,
+                "metalness": mat_metal,
+            },
+            "transform": {
+                "position": [round(v, 4) for v in position_m],
+                "rotation_deg": [round(v, 3) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "geometry": {
+                "kind": "box",
+                "size": [round(max(0.05, v), 4) for v in size_m],
+            },
+            "visible": True,
+            "locked": False,
+            "parent_id": parent_id,
+            "metadata": metadata,
+            "universal": univ_dict,
         },
-        "transform": {
-            "position": [round(v, 4) for v in position_m],
-            "rotation_deg": [round(v, 3) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
-        },
-        "geometry": {
-            "kind": "box",
-            "size": [round(max(0.05, v), 4) for v in size_m],
-        },
-        "visible": True,
-        "locked": False,
-        "parent_id": parent_id,
-        "metadata": metadata,
-        "universal": univ_dict,
-    }
+        in_place=True,
+    )
 
 
 def _aggregate_quantities(components: list[dict[str, Any]]) -> dict[str, Any]:
@@ -230,6 +243,9 @@ class BridgeSpec(BaseModel):
     deck_depth_m: float = Field(default=1.85, gt=0.3)
     span_length_m: float = Field(default=30.0, gt=5.0)
     vertical_clearance_m: float = Field(default=6.0, gt=1.5)
+    soil_bearing_kpa: float = Field(default=240.0, gt=20.0)
+    wind_speed_ms: float = Field(default=44.0, gt=5.0)
+    girder_count: int = Field(default=4, ge=1)
     alignment: ParametricAlignmentSpec = Field(
         default_factory=lambda: ParametricAlignmentSpec(
             waypoints_xy=[(0.0, 0.0), (60.0, 0.0), (120.0, 15.0)],
@@ -241,9 +257,23 @@ class BridgeSpec(BaseModel):
 
 
 def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
+    bridge_phys = size_bridge_physics(
+        bridge_form=spec.bridge_form,
+        span_length_m=spec.span_length_m,
+        deck_width_m=spec.deck_width_m,
+        deck_depth_m=spec.deck_depth_m,
+        girder_count=spec.girder_count,
+        vertical_clearance_m=spec.vertical_clearance_m,
+        soil_bearing_kpa=spec.soil_bearing_kpa,
+        wind_speed_ms=spec.wind_speed_ms,
+    )
+    eff_deck_depth = spec.deck_depth_m if spec.bridge_form == "floating" else float(bridge_phys["recommended_deck_depth_m"])
+    eff_pier_d = max(2.2, float(bridge_phys["recommended_pier_diameter_m"]))
+    eff_pile_len = float(bridge_phys["recommended_pile_length_m"])
+
     align_spec = spec.alignment.model_copy()
     if align_spec.start_elevation_m < spec.vertical_clearance_m:
-        align_spec.start_elevation_m = spec.vertical_clearance_m + spec.deck_depth_m
+        align_spec.start_elevation_m = spec.vertical_clearance_m + eff_deck_depth
     align = ResolvedAlignment(align_spec)
     total_len = align.total_length_m
     n_spans = max(1, round(total_len / spec.span_length_m))
@@ -271,10 +301,10 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
         dz = f1["z_m"] - f0["z_m"]
         chord = max(1.0, math.hypot(dx, dy))
         yaw = math.degrees(math.atan2(dy, dx))
-        clear_here = (fm["z_m"] - spec.deck_depth_m) - fm["ground_z_m"]
+        clear_here = (fm["z_m"] - eff_deck_depth) - fm["ground_z_m"]
         min_clearance = min(min_clearance, clear_here)
 
-        deck_z = fm["z_m"] - spec.deck_depth_m * 0.5
+        deck_z = fm["z_m"] - eff_deck_depth * 0.5
         components.append(
             _make_transport_component(
                 f"br-span-{i + 1}",
@@ -282,7 +312,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                 deck_cat,
                 deck_var,
                 position_m=(fm["x_m"], fm["y_m"], deck_z),
-                size_m=(chord, spec.deck_width_m, spec.deck_depth_m),
+                size_m=(chord, spec.deck_width_m, eff_deck_depth),
                 rotation_deg=(spec.alignment.superelevation_pct * 0.57, -math.degrees(math.atan2(dz, chord)), yaw),
                 station_m=sm,
                 chainage_start_m=s0,
@@ -292,7 +322,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                 curve_radius_m=spec.alignment.curve_radius_m,
                 centerline_m=[(f0["x_m"], f0["y_m"], deck_z), (f1["x_m"], f1["y_m"], deck_z)],
                 vertical_clearance_m=clear_here,
-                extra_metadata={"bridge_form": spec.bridge_form, "span_index": i + 1},
+                extra_metadata={"bridge_form": spec.bridge_form, "span_index": i + 1, "uls_deck_moment_knm": bridge_phys["uls_deck_moment_knm"]},
             )
         )
 
@@ -319,7 +349,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
     # Substructure: end abutments, approach ramps, piles, pile caps, POT bearings, intermediate piers & pylons
     for idx, st in enumerate(pier_stations):
         fr = align.sample_frame(st)
-        top_z = fr["z_m"] - spec.deck_depth_m
+        top_z = fr["z_m"] - eff_deck_depth
         bot_z = fr["ground_z_m"]
         pier_h = max(2.0, top_z - bot_z)
         mid_z = bot_z + pier_h * 0.5
@@ -335,7 +365,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                     f"br-bearing-{idx + 1}-{b_lbl}",
                     f"POT Bearing {idx + 1}-{b_lbl} (Ch {round(st, 1)}m)",
                     "tr.bridge.pier_hammerhead",
-                    "POT-BRG-4500KN",
+                    bridge_phys["bearing_unit"],
                     position_m=(fr["x_m"] + sign * b_off * nx, fr["y_m"] + sign * b_off * ny, top_z - 0.12),
                     size_m=(0.85, 0.85, 0.24),
                     rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
@@ -344,11 +374,11 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                 )
             )
 
-        # Pile cap & deep bored foundation piles extending 12m below ground elevation
+        # Pile cap & deep bored foundation piles sized by static equilibrium + IS 2911 capacity
         cap_h = 1.2
         cap_w = round(max(3.6, spec.deck_width_m * 0.72), 2)
         cap_z = bot_z - cap_h * 0.5
-        pile_len = 12.0
+        pile_len = eff_pile_len
         components.append(
             _make_transport_component(
                 f"br-pcap-{idx + 1}",
@@ -436,6 +466,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
             is_pontoon = spec.bridge_form == "floating"
             pier_id = f"br-pier-{idx}"
             pier_name = f"Floating Pontoon Pier {idx}" if is_pontoon else f"Hammerhead Pier {idx} (Ch {round(st, 1)}m)"
+            pier_w_m = max(eff_pier_d, spec.deck_width_m * 0.65)
             components.append(
                 _make_transport_component(
                     pier_id,
@@ -443,64 +474,63 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                     "tr.bridge.pier_hammerhead",
                     "PIER-CIRC-1800",
                     position_m=(fr["x_m"], fr["y_m"], mid_z),
-                    size_m=(2.2, max(2.2, spec.deck_width_m * 0.65), pier_h),
+                    size_m=(eff_pier_d, pier_w_m, pier_h),
                     rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
                     station_m=st,
                 )
             )
-            if idx == 1:
-                rebar_h = max(1.5, pier_h - 0.10)
-                n_ties = max(6, round(rebar_h / 0.25))
-                bar_corners = ((-0.65, -0.65), (0.65, -0.65), (0.65, 0.65), (-0.65, 0.65))
-                for b_i, (bx, by) in enumerate(bar_corners, start=1):
-                    components.append(
-                        build_detailing_component(
-                            "det.rebar.longitudinal",
-                            component_id=f"{pier_id}-rebar-v{b_i}",
-                            variant_id="T25",
-                            position_m=(fr["x_m"] + bx * tx + by * nx, fr["y_m"] + bx * ty + by * ny, mid_z),
-                            rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
-                            centerline_m=[(0.0, 0.0, -rebar_h * 0.5), (0.0, 0.0, rebar_h * 0.5)],
-                            custom_dimensions={"diameter_mm": 25.0, "length_mm": round(rebar_h * 1000.0, 1), "cover_m": 0.05},
-                            host_component_id=pier_id,
-                            assembly_id=f"{pier_id}-rebar",
-                            assembly_role="column_longitudinal",
-                            parent_id=pier_id,
-                            bar_mark="B-COL-01",
-                            shape_code="00",
-                            cover_m=0.05,
-                            count=2,
-                            name_override=f"Pier {idx} Main Vertical Bars Group {b_i} (T25)",
-                        )
-                    )
-                tie_loop = [(-0.70, -0.70, 0.0), (0.70, -0.70, 0.0), (0.70, 0.70, 0.0), (-0.70, 0.70, 0.0), (-0.70, -0.70, 0.0)]
-                for tz_i, tz_off in enumerate((-rebar_h * 0.35, 0.0, rebar_h * 0.35), start=1):
-                    components.append(
-                        build_detailing_component(
-                            "det.rebar.stirrup_closed",
-                            component_id=f"{pier_id}-rebar-tie{tz_i}",
-                            variant_id="T10-280x500",
-                            position_m=(fr["x_m"], fr["y_m"], mid_z + tz_off),
-                            rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
-                            centerline_m=tie_loop,
-                            custom_dimensions={"diameter_mm": 12.0, "width_mm": 1400.0, "height_mm": 1400.0, "cover_m": 0.05},
-                            host_component_id=pier_id,
-                            assembly_id=f"{pier_id}-rebar",
-                            assembly_role="column_tie",
-                            parent_id=pier_id,
-                            bar_mark="B-COL-02",
-                            shape_code="51",
-                            cover_m=0.05,
-                            count=max(2, n_ties // 3),
-                            name_override=f"Pier {idx} Confining Ties Layer {tz_i} (T12)",
-                        )
-                    )
+            if idx >= 1:
+                pier_cage = build_code_profiled_member_cage(
+                    f"{pier_id}-rebar",
+                    (fr["x_m"], fr["y_m"], mid_z),
+                    (eff_pier_d, pier_w_m, pier_h),
+                    rotation_z_deg=fr["bearing_deg"],
+                    parent_id=pier_id,
+                    bar_dia_mm=25,
+                    stirrup_dia_mm=12,
+                    cover_m=0.055,
+                    include_seismic_hooks=True,
+                    include_l_hooks=True,
+                    member_type="column",
+                    concrete_grade="M35",
+                    exposure_class="moderate",
+                    has_structural_analysis_forces=True,
+                    design_forces=bridge_phys["design_forces"]["pier"],
+                )
+                pier_cage["id"] = f"{pier_id}-rebar"
+                pier_cage.setdefault("category", "rebar_cages")
+                pier_cage.setdefault("geometry", {"kind": "box", "size": pier_cage["size"]})
+                pier_cage.setdefault(
+                    "transform",
+                    {
+                        "position": pier_cage["center"],
+                        "rotation_deg": [0.0, 0.0, float(pier_cage.get("rotation_z_deg") or 0.0)],
+                        "scale": [1.0, 1.0, 1.0],
+                    },
+                )
+                pier_bar_univ = build_detailing_component(
+                    "det.rebar.longitudinal",
+                    component_id=f"{pier_id}-rebar",
+                    variant_id="T25",
+                    position_m=(fr["x_m"], fr["y_m"], mid_z),
+                    rotation_deg=(0.0, 0.0, float(pier_cage.get("rotation_z_deg") or 0.0)),
+                    custom_dimensions={"length_mm": max(500.0, round((pier_h - 0.11) * 1000.0, 1))},
+                    parent_id=pier_id,
+                    host_component_id=pier_id,
+                    assembly_id="bridge_substructure",
+                    layer_override="rebar_cages",
+                    cover_m=0.055,
+                )["universal"]
+                pier_bar_univ["quantities"]["included"] = False
+                pier_cage["universal"] = pier_bar_univ
+                components.append(pier_cage)
 
-            # Cable-stayed / suspension fan stays anchored to intermediate pylons
+            # Cable-stayed / suspension fan stays anchored to intermediate pylons rising cleanly atop deck level
             if spec.bridge_form in ("cable_stayed", "suspension"):
+                pylon_bot_z = fr["z_m"] + 0.12
                 pylon_top_z = fr["z_m"] + max(18.0, spec.span_length_m * 0.55)
-                pylon_h = max(18.0, pylon_top_z - fr["ground_z_m"])
-                pylon_mid_z = fr["ground_z_m"] + pylon_h * 0.5
+                pylon_h = max(14.0, pylon_top_z - pylon_bot_z)
+                pylon_mid_z = pylon_bot_z + pylon_h * 0.5
                 components.append(
                     _make_transport_component(
                         f"br-pylon-{idx}",
@@ -555,10 +585,15 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                             )
 
     if spec.bridge_form == "transporter" and pier_stations:
-        mid_f = align.sample_frame(total_len * 0.5)
+        gondola_st = (
+            0.5 * (pier_stations[1] + pier_stations[2])
+            if len(pier_stations) >= 3
+            else (0.5 * (pier_stations[0] + pier_stations[-1]) if len(pier_stations) >= 2 else total_len * 0.375)
+        )
+        mid_f = align.sample_frame(gondola_st)
         mx, my, mz = mid_f["x_m"], mid_f["y_m"], mid_f["z_m"]
         nx, ny = mid_f["normal"]
-        gondola_z = max(mid_f["ground_z_m"] + 2.5, mz - max(4.5, spec.deck_depth_m * 2.5))
+        gondola_z = max(mid_f["ground_z_m"] + 2.5, mz - max(4.5, eff_deck_depth * 2.5))
         components.append(
             _make_transport_component(
                 "br-transporter-gondola",
@@ -574,7 +609,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
             )
         )
         for s_lbl, sx_off in (("FL", 1.0), ("FR", -1.0)):
-            h_len = max(2.0, (mz - spec.deck_depth_m) - gondola_z)
+            h_len = max(2.0, (mz - eff_deck_depth) - gondola_z)
             components.append(
                 _make_transport_component(
                     f"br-transporter-hanger-{s_lbl}",
@@ -600,6 +635,7 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
             "min_vertical_clearance_m": round(min_clearance if min_clearance < 1e9 else spec.vertical_clearance_m, 3),
             "longitudinal_profile": align.longitudinal_profile(span_step * 0.5),
         },
+        "solved_physics": bridge_phys,
         "quantities_summary": _aggregate_quantities(components),
         "components": components,
     }
@@ -645,6 +681,15 @@ class RoadCorridorSpec(BaseModel):
 
 
 def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
+    road_phys = size_road_physics(
+        design_speed_kmh=spec.alignment.design_speed_kmh,
+        curve_radius_m=spec.alignment.curve_radius_m,
+        superelevation_pct=spec.alignment.superelevation_pct,
+        grade_pct=spec.alignment.grade_pct,
+        lanes=spec.lanes,
+        carriageway_width_m=spec.carriageway_width_m,
+        road_form=spec.road_form,
+    )
     align = ResolvedAlignment(spec.alignment)
     profile = align.longitudinal_profile(spec.alignment.station_interval_m)
     cat_id = (
@@ -664,9 +709,55 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
     for f in profile:
         earthwork_samples.append(EarthworkStationSample(station_m=f["station_m"], design_z_m=f["z_m"], ground_z_m=f["ground_z_m"]))
 
+    has_mid_apron = spec.road_form in ("roundabout", "intersection", "toll_weigh_plaza") and bool(profile)
+    mid_cf = profile[len(profile) // 2] if profile else None
+    apron_gap_half = 21.5
+
     for i in range(len(profile) - 1):
         f0, f1 = profile[i], profile[i + 1]
         s0, s1 = f0["station_m"], f1["station_m"]
+        pave_spans: list[tuple[float, float]] = [(s0, s1)]
+        if has_mid_apron and mid_cf is not None:
+            gap_lo = mid_cf["station_m"] - apron_gap_half
+            gap_hi = mid_cf["station_m"] + apron_gap_half
+            trimmed: list[tuple[float, float]] = []
+            if s0 < gap_lo - 0.5:
+                trimmed.append((s0, min(s1, gap_lo)))
+            if s1 > gap_hi + 0.5:
+                trimmed.append((max(s0, gap_hi), s1))
+            pave_spans = trimmed
+        for sub_idx, (ps0, ps1) in enumerate(pave_spans):
+            pf0 = align.sample_frame(ps0)
+            pf1 = align.sample_frame(ps1)
+            psm = 0.5 * (ps0 + ps1)
+            pfm = align.sample_frame(psm)
+            pdx = pf1["x_m"] - pf0["x_m"]
+            pdy = pf1["y_m"] - pf0["y_m"]
+            pdz = pf1["z_m"] - pf0["z_m"]
+            pseg_len = max(0.5, math.hypot(pdx, pdy))
+            pyaw = math.degrees(math.atan2(pdy, pdx))
+            pslope_deg = -math.degrees(math.atan2(pdz, pseg_len))
+            proll_deg = math.degrees(math.atan(spec.alignment.superelevation_pct / 100.0))
+            p_suffix = f"{i + 1}" if len(pave_spans) == 1 and sub_idx == 0 else f"{i + 1}-{sub_idx + 1}"
+            components.append(
+                _make_transport_component(
+                    f"rd-pave-{p_suffix}",
+                    f"Pavement Seg {p_suffix} (Ch {round(ps0, 1)}–{round(ps1, 1)}m)",
+                    cat_id,
+                    var_id,
+                    position_m=(pfm["x_m"], pfm["y_m"], pfm["z_m"] - total_thk * 0.5),
+                    size_m=(pseg_len, spec.carriageway_width_m, total_thk),
+                    rotation_deg=(proll_deg, pslope_deg, pyaw),
+                    station_m=psm,
+                    chainage_start_m=ps0,
+                    chainage_end_m=ps1,
+                    superelevation_pct=spec.alignment.superelevation_pct,
+                    grade_pct=pfm["grade_pct"],
+                    curve_radius_m=spec.alignment.curve_radius_m,
+                    layers_m=spec.pavement_layers_m,
+                )
+            )
+
         sm = 0.5 * (s0 + s1)
         fm = align.sample_frame(sm)
         dx = f1["x_m"] - f0["x_m"]
@@ -675,26 +766,6 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
         seg_len = max(0.5, math.hypot(dx, dy))
         yaw = math.degrees(math.atan2(dy, dx))
         slope_deg = -math.degrees(math.atan2(dz, seg_len))
-        roll_deg = math.degrees(math.atan(spec.alignment.superelevation_pct / 100.0))
-
-        components.append(
-            _make_transport_component(
-                f"rd-pave-{i + 1}",
-                f"Pavement Seg {i + 1} (Ch {round(s0, 1)}–{round(s1, 1)}m)",
-                cat_id,
-                var_id,
-                position_m=(fm["x_m"], fm["y_m"], fm["z_m"] - total_thk * 0.5),
-                size_m=(seg_len, spec.carriageway_width_m, total_thk),
-                rotation_deg=(roll_deg, slope_deg, yaw),
-                station_m=sm,
-                chainage_start_m=s0,
-                chainage_end_m=s1,
-                superelevation_pct=spec.alignment.superelevation_pct,
-                grade_pct=fm["grade_pct"],
-                curve_radius_m=spec.alignment.curve_radius_m,
-                layers_m=spec.pavement_layers_m,
-            )
-        )
 
         if spec.include_gantries_and_barriers:
             nx, ny = fm["normal"]
@@ -717,6 +788,8 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
 
     if spec.include_gantries_and_barriers and profile:
         mid_f = profile[len(profile) // 2]
+        gnx, gny = mid_f["normal"]
+        g_span = spec.carriageway_width_m + 1.5
         components.append(
             _make_transport_component(
                 "rd-gantry-1",
@@ -724,12 +797,32 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
                 "tr.road.barrier_gantry_drain",
                 "GANTRY-16M-PORTAL",
                 position_m=(mid_f["x_m"], mid_f["y_m"], mid_f["z_m"] + 3.1),
-                size_m=(0.6, spec.carriageway_width_m + 1.5, 6.2),
+                size_m=(0.6, g_span, 6.2),
                 rotation_deg=(0.0, 0.0, mid_f["bearing_deg"]),
                 station_m=mid_f["station_m"],
                 vertical_clearance_m=5.5,
             )
         )
+        for s_lbl, sign in (("L", 1.0), ("R", -1.0)):
+            ped_top = mid_f["z_m"] + 0.05
+            ped_bot = min(mid_f["ground_z_m"] - 0.35, ped_top - 0.5)
+            ped_h = max(0.5, ped_top - ped_bot)
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    component_id=f"rd-gantry-fdn-{s_lbl}",
+                    position_m=(
+                        mid_f["x_m"] + sign * (g_span * 0.5 - 0.2) * gnx,
+                        mid_f["y_m"] + sign * (g_span * 0.5 - 0.2) * gny,
+                        ped_bot + ped_h * 0.5,
+                    ),
+                    custom_dimensions={"width_mm": 1200.0, "height_mm": 1200.0, "thickness_mm": round(ped_h * 1000.0, 1)},
+                    assembly_id="road-gantry-substructure",
+                    assembly_role="footing",
+                    parent_id="rd-gantry-1",
+                    name_override=f"Gantry Pedestal Footing {s_lbl}",
+                )
+            )
 
     if spec.road_form in ("roundabout", "intersection") and profile:
         cf = profile[len(profile) // 2]
@@ -741,6 +834,7 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
                 "RDBT-40M-2L",
                 position_m=(cf["x_m"], cf["y_m"], cf["z_m"] - total_thk * 0.5),
                 size_m=(36.0, 36.0, total_thk),
+                rotation_deg=(0.0, 0.0, cf["bearing_deg"]),
                 station_m=cf["station_m"],
                 layers_m=spec.pavement_layers_m,
             )
@@ -789,31 +883,52 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
                 )
             )
     elif spec.road_form == "signage_mast_gantry" and profile:
+        gantry_st = profile[len(profile) // 2]["station_m"] if spec.include_gantries_and_barriers else None
         for i in range(0, len(profile), max(1, len(profile) // 2)):
             fr = profile[i]
+            if gantry_st is not None and abs(fr["station_m"] - gantry_st) < 4.5:
+                continue
             nx, ny = fr["normal"]
+            mx = fr["x_m"] + (spec.carriageway_width_m * 0.5 + 1.0) * nx
+            my = fr["y_m"] + (spec.carriageway_width_m * 0.5 + 1.0) * ny
+            ped_top = fr["z_m"] + 0.05
+            ped_bot = min(fr["ground_z_m"] - 0.35, ped_top - 0.5)
+            ped_h = max(0.5, ped_top - ped_bot)
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    component_id=f"rd-mast-fdn-{i + 1}",
+                    position_m=(mx, my, ped_bot + ped_h * 0.5),
+                    custom_dimensions={"width_mm": 1200.0, "height_mm": 1200.0, "thickness_mm": round(ped_h * 1000.0, 1)},
+                    assembly_id="road-signage-substructure",
+                    assembly_role="footing",
+                    name_override=f"Signal Mast Foundation Pedestal {i + 1}",
+                )
+            )
             components.append(
                 _make_transport_component(
                     f"rd-mast-gantry-{i + 1}",
                     f"Signal Mast & Cantilever Gantry Station {i + 1}",
                     "tr.rail.ohe_mast",
                     "OHE-BFD-8.8M",
-                    position_m=(fr["x_m"] + (spec.carriageway_width_m * 0.5 + 1.0) * nx, fr["y_m"] + (spec.carriageway_width_m * 0.5 + 1.0) * ny, fr["z_m"] + 4.4),
+                    position_m=(mx, my, fr["z_m"] + 4.4),
                     size_m=(0.45, 0.45, 8.8),
                     rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
                     station_m=fr["station_m"],
+                    parent_id=f"rd-mast-fdn-{i + 1}",
                 )
             )
     elif spec.road_form == "bus_truck_terminal" and profile:
         cf = profile[len(profile) // 2]
         nx, ny = cf["normal"]
+        term_off = spec.carriageway_width_m * 0.5 + 18.0
         components.append(
             _make_transport_component(
                 "rd-terminal-apron",
                 "Bus & Freight Terminal Rigid Concrete Apron",
                 "tr.aviation.apron_helipad",
                 "APRON-60x60-420",
-                position_m=(cf["x_m"] + 16.0 * nx, cf["y_m"] + 16.0 * ny, cf["z_m"] - 0.18),
+                position_m=(cf["x_m"] + term_off * nx, cf["y_m"] + term_off * ny, cf["z_m"] - 0.18),
                 size_m=(52.0, 32.0, 0.36),
                 rotation_deg=(0.0, 0.0, cf["bearing_deg"]),
                 station_m=cf["station_m"],
@@ -825,10 +940,11 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
                 "Boarding Bays & Terminal Loading Platform",
                 "tr.rail.station_turnout",
                 "PLAT-METRO-140M",
-                position_m=(cf["x_m"] + 16.0 * nx, cf["y_m"] + 16.0 * ny, cf["z_m"] + 0.65),
+                position_m=(cf["x_m"] + (term_off + 6.0) * nx, cf["y_m"] + (term_off + 6.0) * ny, cf["z_m"] + 0.68),
                 size_m=(44.0, 8.5, 1.3),
                 rotation_deg=(0.0, 0.0, cf["bearing_deg"]),
                 station_m=cf["station_m"],
+                parent_id="rd-terminal-apron",
             )
         )
 
@@ -860,6 +976,7 @@ def generate_road_corridor(spec: RoadCorridorSpec) -> dict[str, Any]:
             "highway_geometry": geom_check,
             "earthwork": earthwork,
         },
+        "solved_physics": road_phys,
         "quantities_summary": _aggregate_quantities(components),
         "components": components,
     }
@@ -887,6 +1004,7 @@ class RailwayCorridorSpec(BaseModel):
     sleeper_spacing_m: float = Field(default=0.65, gt=0.3)
     ohe_mast_spacing_m: float = Field(default=45.0, gt=10.0)
     provided_cant_mm: float = Field(default=90.0, ge=0.0, le=180.0)
+    axle_load_kn: float = Field(default=225.0, gt=20.0)
     alignment: ParametricAlignmentSpec = Field(
         default_factory=lambda: ParametricAlignmentSpec(
             waypoints_xy=[(0.0, 0.0), (90.0, 0.0), (180.0, 20.0)],
@@ -901,6 +1019,15 @@ class RailwayCorridorSpec(BaseModel):
 
 
 def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
+    rail_phys = size_rail_physics(
+        track_gauge_mm=spec.track_gauge_mm,
+        design_speed_kmh=spec.alignment.design_speed_kmh,
+        curve_radius_m=spec.alignment.curve_radius_m,
+        provided_cant_mm=spec.provided_cant_mm,
+        axle_load_kn=spec.axle_load_kn,
+        sleeper_spacing_m=spec.sleeper_spacing_m,
+    )
+    eff_sleeper_spacing = float(rail_phys["recommended_sleeper_spacing_m"])
     align = ResolvedAlignment(spec.alignment)
     profile = align.longitudinal_profile(spec.alignment.station_interval_m)
     gauge_m = spec.track_gauge_mm / 1000.0
@@ -916,7 +1043,7 @@ def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
         fm = align.sample_frame(sm)
         seg_len = max(1.0, math.hypot(f1["x_m"] - f0["x_m"], f1["y_m"] - f0["y_m"]))
         yaw = math.degrees(math.atan2(f1["y_m"] - f0["y_m"], f1["x_m"] - f0["x_m"]))
-        approx_sleepers = max(1, round(seg_len / spec.sleeper_spacing_m))
+        approx_sleepers = max(1, round(seg_len / eff_sleeper_spacing))
 
         components.append(
             _make_transport_component(
@@ -967,45 +1094,91 @@ def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
         fr = align.sample_frame(min(align.total_length_m, mast_s))
         nx, ny = fr["normal"]
         lat_off = 0.0 if spec.rail_form == "cableway" else (gauge_m * 0.5 + 2.35)
+        mx = fr["x_m"] + lat_off * nx
+        my = fr["y_m"] + lat_off * ny
+        mast_parent: str | None = None
+        if spec.rail_form != "elevated_metro":
+            ped_top = fr["z_m"] + 0.05
+            ped_bot = min(fr["ground_z_m"] - 0.35, ped_top - 0.5)
+            ped_h = max(0.5, ped_top - ped_bot)
+            fdn_w = max(1200.0, mast_w * 1400.0)
+            mast_parent = f"rl-mast-fdn-{m_idx}"
+            components.append(
+                build_geotech_component(
+                    "geo.shallow.pad_footing",
+                    component_id=mast_parent,
+                    position_m=(mx, my, ped_bot + ped_h * 0.5),
+                    custom_dimensions={"width_mm": fdn_w, "height_mm": fdn_w, "thickness_mm": round(ped_h * 1000.0, 1)},
+                    assembly_id="railway-ohe-substructure",
+                    assembly_role="footing",
+                    name_override=f"{'Cableway Pylon' if spec.rail_form == 'cableway' else 'OHE Mast'} Foundation {m_idx}",
+                )
+            )
         components.append(
             _make_transport_component(
                 f"rl-mast-{m_idx}",
                 f"{'Cableway Pylon' if spec.rail_form == 'cableway' else '25kV OHE Mast'} {m_idx} (Ch {round(fr['station_m'], 1)}m)",
                 "tr.rail.ohe_mast",
                 mast_var,
-                position_m=(fr["x_m"] + lat_off * nx, fr["y_m"] + lat_off * ny, fr["z_m"] + mast_h * 0.5),
+                position_m=(mx, my, fr["z_m"] + mast_h * 0.5),
                 size_m=(mast_w, mast_w, mast_h),
                 rotation_deg=(0.0, 0.0, fr["bearing_deg"]),
                 station_m=fr["station_m"],
                 vertical_clearance_m=5.5,
+                parent_id=mast_parent,
             )
         )
         mast_s += mast_step
 
     if spec.rail_form == "station_depot" and profile:
         sf = profile[len(profile) // 2]
+        snx, sny = sf["normal"]
+        plat_off = gauge_m * 0.5 + 7.4
+        px_p = sf["x_m"] + plat_off * snx
+        py_p = sf["y_m"] + plat_off * sny
+        p_bot = min(sf["ground_z_m"] - 0.35, sf["z_m"] - 0.45)
+        p_top = sf["z_m"] - 0.02
+        p_fh = max(0.5, p_top - p_bot)
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="rl-station-platform-fdn",
+                position_m=(px_p, py_p, p_bot + p_fh * 0.5),
+                rotation_deg=(0.0, 0.0, sf["bearing_deg"]),
+                custom_dimensions={"width_mm": 27600.0, "height_mm": 9600.0, "thickness_mm": round(p_fh * 1000.0, 1)},
+                assembly_id="railway-station-substructure",
+                assembly_role="footing",
+                name_override="Station Island Platform Substructure Plinth",
+            )
+        )
         components.append(
             _make_transport_component(
                 "rl-station-platform",
                 "Station Island Platform & Canopy",
                 "tr.rail.station_turnout",
                 "PLAT-METRO-140M",
-                position_m=(sf["x_m"], sf["y_m"], sf["z_m"] + 0.55),
+                position_m=(px_p, py_p, sf["z_m"] + 0.55),
                 size_m=(28.0, 10.0, 1.1),
                 rotation_deg=(0.0, 0.0, sf["bearing_deg"]),
                 station_m=sf["station_m"],
+                parent_id="rl-station-platform-fdn",
             )
         )
     elif spec.rail_form == "yard_turntable" and profile:
         sf = profile[len(profile) // 2]
+        snx, sny = sf["normal"]
+        pit_bot = min(sf["ground_z_m"] - 0.35, sf["z_m"] - 0.85)
+        pit_top = sf["z_m"] - 0.02
+        pit_h = max(0.75, pit_top - pit_bot)
+        pit_x, pit_y = sf["x_m"] + 22.0 * snx, sf["y_m"] + 22.0 * sny
         components.append(
             _make_transport_component(
                 "rl-turntable-pit",
                 "Circular Locomotive Turntable Pit (24m D)",
                 "tr.aviation.apron_helipad",
                 "HELIPAD-24M-TLOF",
-                position_m=(sf["x_m"], sf["y_m"] + 16.0, sf["z_m"] - 0.35),
-                size_m=(24.0, 24.0, 0.7),
+                position_m=(pit_x, pit_y, pit_bot + pit_h * 0.5),
+                size_m=(24.0, 24.0, pit_h),
                 station_m=sf["station_m"],
             )
         )
@@ -1015,10 +1188,27 @@ def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
                 "Rotating Steel Turntable Deck Girder",
                 "tr.bridge.psc_i_girder",
                 "PSC-30M-12W",
-                position_m=(sf["x_m"], sf["y_m"] + 16.0, sf["z_m"] + 0.15),
+                position_m=(pit_x, pit_y, sf["z_m"] + 0.45),
                 size_m=(23.0, 3.2, 0.9),
                 rotation_deg=(0.0, 0.0, sf["bearing_deg"] + 30.0),
                 station_m=sf["station_m"],
+                parent_id="rl-turntable-pit",
+            )
+        )
+        dock_x, dock_y = sf["x_m"] - 12.0 * snx, sf["y_m"] - 12.0 * sny
+        dock_bot = min(sf["ground_z_m"] - 0.35, sf["z_m"] - 0.45)
+        dock_top = sf["z_m"] - 0.02
+        dock_fh = max(0.5, dock_top - dock_bot)
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="rl-yard-loading-dock-fdn",
+                position_m=(dock_x, dock_y, dock_bot + dock_fh * 0.5),
+                rotation_deg=(0.0, 0.0, sf["bearing_deg"]),
+                custom_dimensions={"width_mm": 35600.0, "height_mm": 7600.0, "thickness_mm": round(dock_fh * 1000.0, 1)},
+                assembly_id="railway-yard-substructure",
+                assembly_role="footing",
+                name_override="Freight Loading Dock Substructure Slab",
             )
         )
         components.append(
@@ -1027,25 +1217,46 @@ def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
                 "Intermodal Freight Loading Dock & Switch Ladder",
                 "tr.rail.station_turnout",
                 "PLAT-METRO-140M",
-                position_m=(sf["x_m"], sf["y_m"] - 10.0, sf["z_m"] + 0.55),
+                position_m=(dock_x, dock_y, sf["z_m"] + 0.55),
                 size_m=(36.0, 8.0, 1.1),
                 rotation_deg=(0.0, 0.0, sf["bearing_deg"]),
                 station_m=sf["station_m"],
+                parent_id="rl-yard-loading-dock-fdn",
             )
         )
-    elif profile:
+    elif profile and spec.rail_form not in ("cableway", "elevated_metro", "monorail_maglev"):
         tf = profile[0]
+        tnx, tny = tf["normal"]
+        turn_off = -(gauge_m * 0.5 + 3.4)
+        tx_t = tf["x_m"] + turn_off * tnx
+        ty_t = tf["y_m"] + turn_off * tny
+        t_bot = min(tf["ground_z_m"] - 0.35, tf["z_m"] - 0.65)
+        t_top = tf["z_m"] - 0.21
+        t_fh = max(0.45, t_top - t_bot)
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="rl-turnout-fdn",
+                position_m=(tx_t, ty_t, t_bot + t_fh * 0.5),
+                rotation_deg=(0.0, 0.0, tf["bearing_deg"]),
+                custom_dimensions={"width_mm": 17600.0, "height_mm": 4000.0, "thickness_mm": round(t_fh * 1000.0, 1)},
+                assembly_id="railway-turnout-substructure",
+                assembly_role="footing",
+                name_override="1-in-12 Turnout Ballast & Formation Plinth",
+            )
+        )
         components.append(
             _make_transport_component(
                 "rl-turnout-1",
                 "1-in-12 Turnout & Buffer Assembly",
                 "tr.rail.station_turnout",
                 "TURNOUT-1IN12",
-                position_m=(tf["x_m"], tf["y_m"], tf["z_m"]),
+                position_m=(tx_t, ty_t, tf["z_m"]),
                 size_m=(18.0, 4.2, 0.38),
                 rotation_deg=(0.0, 0.0, tf["bearing_deg"]),
                 station_m=tf["station_m"],
                 track_gauge_m=gauge_m,
+                parent_id="rl-turnout-fdn",
             )
         )
 
@@ -1068,6 +1279,7 @@ def generate_railway_corridor(spec: RailwayCorridorSpec) -> dict[str, Any]:
             "longitudinal_profile": profile,
         },
         "calculations": {"railway_cant": cant_check},
+        "solved_physics": rail_phys,
         "quantities_summary": _aggregate_quantities(components),
         "components": components,
     }
@@ -1095,6 +1307,7 @@ class TunnelSpec(BaseModel):
     lining_thickness_m: float = Field(default=0.32, gt=0.1)
     ring_width_m: float = Field(default=2.0, gt=0.5)
     overburden_depth_m: float = Field(default=18.0, gt=1.0)
+    concrete_fck_mpa: float = Field(default=50.0, gt=20.0)
     include_shaft_and_portals: bool = True
     alignment: ParametricAlignmentSpec = Field(
         default_factory=lambda: ParametricAlignmentSpec(
@@ -1111,6 +1324,15 @@ class TunnelSpec(BaseModel):
 def generate_tunnel_assembly(spec: TunnelSpec) -> dict[str, Any]:
     align = ResolvedAlignment(spec.alignment)
     total_len = align.total_length_m
+    tun_phys = size_tunnel_physics(
+        outer_diameter_m=spec.outer_diameter_m,
+        lining_thickness_m=spec.lining_thickness_m,
+        overburden_depth_m=spec.overburden_depth_m,
+        tunnel_length_m=total_len,
+        concrete_fck_mpa=spec.concrete_fck_mpa,
+    )
+    eff_lining_thk = float(tun_phys["recommended_lining_thickness_m"])
+
     is_cnc = spec.tunnel_form in ("cut_and_cover", "immersed_tube", "portal_shelter")
     step_len = max(spec.ring_width_m, 10.0 if is_cnc else spec.ring_width_m)
     n_rings = max(1, round(total_len / step_len))
@@ -1127,6 +1349,7 @@ def generate_tunnel_assembly(spec: TunnelSpec) -> dict[str, Any]:
         else ("NATM-9.6M-RIB" if spec.tunnel_form in ("natm_rock", "rock_cavern") else ("WATER-TBM-4.2M" if spec.tunnel_form == "utility_water" else "TBM-6.4M-320"))
     )
 
+    ring_box_len = max(0.5, ring_step * 0.94)
     components: list[dict[str, Any]] = []
     for i in range(n_rings):
         s0, s1 = i * ring_step, (i + 1) * ring_step
@@ -1139,13 +1362,13 @@ def generate_tunnel_assembly(spec: TunnelSpec) -> dict[str, Any]:
                 ring_cat,
                 ring_var,
                 position_m=(fm["x_m"], fm["y_m"], fm["z_m"]),
-                size_m=(ring_step, spec.outer_diameter_m, spec.outer_diameter_m),
+                size_m=(ring_box_len, spec.outer_diameter_m, spec.outer_diameter_m),
                 rotation_deg=(0.0, -math.degrees(math.atan(fm["grade_pct"] / 100.0)), fm["bearing_deg"]),
                 station_m=sm,
                 chainage_start_m=s0,
                 chainage_end_m=s1,
                 tunnel_outer_diameter_m=spec.outer_diameter_m,
-                lining_thickness_m=spec.lining_thickness_m,
+                lining_thickness_m=eff_lining_thk,
                 extra_metadata={"waterproof_pvc_membrane": True, "gasket_epdm": not is_cnc},
             )
         )
@@ -1184,8 +1407,9 @@ def generate_tunnel_assembly(spec: TunnelSpec) -> dict[str, Any]:
     lining_calc = calculate_tunnel_lining(
         TunnelLiningRequest(
             outer_diameter_m=spec.outer_diameter_m,
-            lining_thickness_m=spec.lining_thickness_m,
+            lining_thickness_m=eff_lining_thk,
             overburden_depth_m=spec.overburden_depth_m,
+            concrete_fck_mpa=spec.concrete_fck_mpa,
             tunnel_length_m=total_len,
         )
     )
@@ -1200,6 +1424,7 @@ def generate_tunnel_assembly(spec: TunnelSpec) -> dict[str, Any]:
             "longitudinal_profile": align.longitudinal_profile(ring_step * 2.0),
         },
         "calculations": {"tunnel_lining": lining_calc},
+        "solved_physics": tun_phys,
         "quantities_summary": _aggregate_quantities(components),
         "components": components,
     }
@@ -1224,6 +1449,8 @@ class AviationSpec(BaseModel):
     ] = "runway_taxiway"
     runway_width_m: float = Field(default=45.0, gt=10.0)
     runway_segment_m: float = Field(default=50.0, gt=10.0)
+    aircraft_gear_load_kn: float = Field(default=1100.0, gt=100.0)
+    subgrade_k_mpa_m: float = Field(default=45.0, gt=5.0)
     alignment: ParametricAlignmentSpec = Field(
         default_factory=lambda: ParametricAlignmentSpec(
             waypoints_xy=[(0.0, 0.0), (150.0, 0.0)],
@@ -1237,6 +1464,15 @@ class AviationSpec(BaseModel):
 
 
 def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
+    av_phys = size_aviation_physics(
+        facility_form=spec.facility_form,
+        runway_width_m=spec.runway_width_m,
+        aircraft_gear_load_kn=spec.aircraft_gear_load_kn,
+        subgrade_k_mpa_m=spec.subgrade_k_mpa_m,
+    )
+    eff_pqc_thk = float(av_phys["recommended_slab_thickness_m"])
+    eff_rwy_thk = round(max(0.85, eff_pqc_thk + 0.45), 3)
+
     align = ResolvedAlignment(spec.alignment)
     profile = align.longitudinal_profile(spec.runway_segment_m)
     components: list[dict[str, Any]] = []
@@ -1255,42 +1491,75 @@ def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
                     f"ICAO Runway Pavement Seg {i + 1}",
                     "tr.aviation.runway_pavement",
                     "TWY-23M-TAXI" if is_twy else "RWY-45M-CODE4E",
-                    position_m=(fm["x_m"], fm["y_m"], fm["z_m"] - 0.425),
-                    size_m=(seg_len, spec.runway_width_m, 0.85),
+                    position_m=(fm["x_m"], fm["y_m"], fm["z_m"] - eff_rwy_thk * 0.5),
+                    size_m=(seg_len, spec.runway_width_m, eff_rwy_thk),
                     rotation_deg=(0.0, 0.0, yaw),
                     station_m=sm,
                     chainage_start_m=f0["station_m"],
                     chainage_end_m=f1["station_m"],
-                    layers_m=[0.30, 0.30, 0.15, 0.10],
+                    layers_m=[eff_pqc_thk, 0.25, 0.15, round(max(0.10, eff_rwy_thk - eff_pqc_thk - 0.40), 3)],
                 )
             )
 
         # PAPI 4-box precision approach lighting array near threshold + apron stand
         tf = align.sample_frame(min(align.total_length_m, 25.0))
         nx, ny = tf["normal"]
+        px = tf["x_m"] + (spec.runway_width_m * 0.5 + 10.0) * nx
+        py = tf["y_m"] + (spec.runway_width_m * 0.5 + 10.0) * ny
+        papi_top = tf["z_m"] + 0.02
+        papi_bot = min(tf["ground_z_m"] - 0.30, papi_top - 0.5)
+        papi_h = max(0.5, papi_top - papi_bot)
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="av-papi-fdn-1",
+                position_m=(px, py, papi_bot + papi_h * 0.5),
+                custom_dimensions={"width_mm": 1200.0, "height_mm": 6400.0, "thickness_mm": round(papi_h * 1000.0, 1)},
+                assembly_id="aviation-navaid-substructure",
+                assembly_role="footing",
+                name_override="PAPI Mounting Plinth Foundation",
+            )
+        )
         components.append(
             _make_transport_component(
                 "av-papi-1",
                 "PAPI Precision Approach 4-Box Light Array",
                 "tr.aviation.papi_radome_aerobridge",
                 "PAPI-4BOX-ARRAY",
-                position_m=(tf["x_m"] + (spec.runway_width_m * 0.5 + 10.0) * nx, tf["y_m"] + (spec.runway_width_m * 0.5 + 10.0) * ny, tf["z_m"] + 0.45),
+                position_m=(px, py, tf["z_m"] + 0.45),
                 size_m=(0.7, 6.0, 0.9),
                 rotation_deg=(0.0, 0.0, tf["bearing_deg"]),
                 station_m=tf["station_m"],
+                parent_id="av-papi-fdn-1",
             )
         )
         if spec.facility_form == "apron_terminal":
             mf = align.sample_frame(align.total_length_m * 0.5)
+            ap_x = mf["x_m"] - 65.0 * nx
+            ap_y = mf["y_m"] - 65.0 * ny
             components.append(
                 _make_transport_component(
                     "av-apron-1",
                     "Widebody Aircraft Apron & Fuel Pit",
                     "tr.aviation.apron_helipad",
                     "APRON-60x60-420",
-                    position_m=(mf["x_m"] - 65.0 * nx, mf["y_m"] - 65.0 * ny, mf["z_m"] - 0.21),
-                    size_m=(60.0, 60.0, 0.42),
+                    position_m=(ap_x, ap_y, mf["z_m"] - eff_pqc_thk * 0.5),
+                    size_m=(60.0, 60.0, max(0.42, eff_pqc_thk)),
                     station_m=mf["station_m"],
+                )
+            )
+            ab_x = mf["x_m"] - 82.0 * nx
+            ab_y = mf["y_m"] - 82.0 * ny
+            components.append(
+                _make_transport_component(
+                    "av-aerobridge-col-1",
+                    "Aerobridge Rotunda Drive Support Column",
+                    "tr.bridge.pier_hammerhead",
+                    "PIER-CIRC-1800",
+                    position_m=(ab_x, ab_y, mf["z_m"] + 1.65),
+                    size_m=(1.4, 1.4, 3.4),
+                    station_m=mf["station_m"],
+                    parent_id="av-apron-1",
                 )
             )
             components.append(
@@ -1299,14 +1568,29 @@ def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
                     "Passenger Boarding Bridge (Aerobridge)",
                     "tr.aviation.papi_radome_aerobridge",
                     "AEROBRIDGE-28M",
-                    position_m=(mf["x_m"] - 82.0 * nx, mf["y_m"] - 82.0 * ny, mf["z_m"] + 4.5),
+                    position_m=(ab_x, ab_y, mf["z_m"] + 4.5),
                     size_m=(28.0, 2.6, 2.8),
                     rotation_deg=(0.0, 0.0, mf["bearing_deg"] + 90.0),
                     station_m=mf["station_m"],
+                    parent_id="av-aerobridge-col-1",
                 )
             )
     elif spec.facility_form == "hangar_atc":
         mf = align.sample_frame(align.total_length_m * 0.5)
+        rad_top = mf["z_m"] + 0.05
+        rad_bot = min(mf["ground_z_m"] - 0.60, rad_top - 0.8)
+        rad_h = max(0.8, rad_top - rad_bot)
+        components.append(
+            build_geotech_component(
+                "geo.shallow.pad_footing",
+                component_id="av-radome-fdn-1",
+                position_m=(mf["x_m"], mf["y_m"], rad_bot + rad_h * 0.5),
+                custom_dimensions={"width_mm": 12000.0, "height_mm": 12000.0, "thickness_mm": round(rad_h * 1000.0, 1)},
+                assembly_id="aviation-atc-substructure",
+                assembly_role="footing",
+                name_override="ATC Radome Pedestal Pad Foundation",
+            )
+        )
         components.append(
             _make_transport_component(
                 "av-radome-1",
@@ -1316,6 +1600,7 @@ def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
                 position_m=(mf["x_m"], mf["y_m"], mf["z_m"] + 9.0),
                 size_m=(11.0, 11.0, 18.0),
                 station_m=mf["station_m"],
+                parent_id="av-radome-fdn-1",
             )
         )
         components.append(
@@ -1377,10 +1662,11 @@ def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
                 "Seaplane Boarding Gangway & Slipway Apron",
                 "tr.aviation.papi_radome_aerobridge",
                 "AEROBRIDGE-28M",
-                position_m=(mf["x_m"] - 22.0, mf["y_m"], mf["z_m"] + 2.0),
+                position_m=(mf["x_m"] - 30.2, mf["y_m"], mf["z_m"] + 2.0),
                 size_m=(24.0, 3.2, 2.4),
                 rotation_deg=(0.0, -5.0, mf["bearing_deg"]),
                 station_m=mf["station_m"],
+                parent_id="av-seaplane-pontoon",
             )
         )
     elif spec.facility_form == "dish_foundation":
@@ -1432,6 +1718,7 @@ def generate_aviation_facility(spec: AviationSpec) -> dict[str, Any]:
             "total_length_m": round(align.total_length_m, 3),
             "longitudinal_profile": profile,
         },
+        "solved_physics": av_phys,
         "quantities_summary": _aggregate_quantities(components),
         "components": components,
     }
@@ -1487,7 +1774,8 @@ def update_transport_alignment(
                     rev_num = int(old_rev) + 1
                 except (TypeError, ValueError):
                     rev_num = 2
-            comp["universal"]["identity"]["revision"] = rev_num
+            if isinstance(comp.get("universal"), dict):
+                comp["universal"].setdefault("identity", {})["revision"] = rev_num
 
     updated["quantities_summary"] = _aggregate_quantities(updated["components"])
     return updated

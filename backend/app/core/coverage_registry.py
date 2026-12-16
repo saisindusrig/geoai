@@ -1,8 +1,8 @@
 """Searchable coverage registry & inventory audit for StruvoCivil (Plan 01 §1.1).
 
 Accounts for every entry across:
-1. Master List of Civil Engineering Structures & Infrastructure (17 categories, 479 entries)
-2. 3D Modeling Component List — Civil, BIM, MEPF & LOD Hierarchy (12 collections, 84 bullet groups)
+1. Master List of Civil Engineering Structures & Infrastructure (17 categories, 476 entries)
+2. 3D Modeling Component List — Civil, BIM, MEPF & LOD Hierarchy (12 collections, 87 bullet groups)
 3. StruvoCivil asset-types.json (197 entries) & universal_spec.py (15 archetypes)
 
 Assigns immutable permanent IDs, implementation status, existing code references,
@@ -148,8 +148,89 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
+def _is_cat17_formwork_tail(cat_num: int, label_l: str) -> bool:
+    """Identify the 3 temporary concrete formwork entries at the tail of Category 17."""
+    return cat_num == 17 and any(
+        tok in label_l for tok in ("chamfer strip", "drip-groove", "form liner")
+    )
+
+
+def extract_reclassified_formwork_entries(master_text: str) -> list[dict[str, Any]]:
+    """Extract the 3 Category-17 formwork strip/liner entries and promote them to Collection 8."""
+    reclassified: list[dict[str, Any]] = []
+    cat_num = 0
+    next_idx = 4
+    specs = (
+        (
+            "chamfer strip",
+            "Concrete Chamfer Strips",
+            "Timber chamfer strip (45° concrete edge bevel)",
+        ),
+        (
+            "drip-groove",
+            "Drip-Groove & Rustication Strips",
+            "Trapezoidal drip-groove form strip & Architectural rustication strip",
+        ),
+        (
+            "form liner",
+            "Architectural Concrete Form Liners",
+            "Textured elastomeric / polyurethane architectural concrete form liner",
+        ),
+    )
+
+    for line_no, raw_line in enumerate(master_text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        m_cat = re.match(r"^(\d+)\.\s+(.+)$", line)
+        if m_cat:
+            cat_num = int(m_cat.group(1))
+            continue
+        if cat_num != 17 or not line.startswith("*"):
+            continue
+        label = line.lstrip("*").strip()
+        label_l = label.lower()
+        if not _is_cat17_formwork_tail(cat_num, label_l):
+            continue
+
+        group_label = "Formwork Strips & Liners"
+        cleaned_label = label
+        for tok, grp, clean in specs:
+            if tok in label_l:
+                group_label = grp
+                cleaned_label = clean
+                break
+
+        reg_id = f"COMP-C08-{next_idx:03d}"
+        next_idx += 1
+        reclassified.append(
+            {
+                "registry_id": reg_id,
+                "source_document": "component_list",
+                "source_line": line_no,
+                "collection_number": 8,
+                "collection_title": "Temporary Construction Works & Site Logistics (4D Construction Simulation Layer)",
+                "collection_slug": "temporary_construction_works_4d",
+                "sub_heading": "Formwork Accessories & Surface Liners",
+                "group_label": group_label,
+                "raw_label": cleaned_label,
+                "canonical_name": _slug(group_label)[:64],
+                "sub_items": [cleaned_label],
+                "sub_item_count": 1,
+                "discipline": "BIM",
+                "family": "temporary_construction_works_4d",
+                "implementation_status": "implemented_generator",
+                "duplicate_of": None,
+                "code_refs": ["temp_works_catalog.py", "lod_sequencing_reality.py"],
+                "target_plan": "PLAN_09",
+                "lod_range": [300, 400],
+            }
+        )
+    return reclassified
+
+
 def parse_master_list(text: str) -> list[dict[str, Any]]:
-    """Parse all 17 categories and 479 entries from Master List of Civil Engineering Structures."""
+    """Parse all 17 categories and 476 structure entries from Master List of Civil Engineering Structures."""
     entries: list[dict[str, Any]] = []
     cat_num = 0
     cat_title = ""
@@ -170,28 +251,24 @@ def parse_master_list(text: str) -> list[dict[str, Any]]:
         if cat_num == 0:
             continue
         if line.startswith("*"):
-            item_idx += 1
             label = line.lstrip("*").strip()
+            label_l = label.lower()
+            # Reclassify Category-17 temporary formwork tails out of Master Structures into Collection 8
+            if _is_cat17_formwork_tail(cat_num, label_l):
+                continue
+
+            item_idx += 1
             discipline, target_plan, cat_slug = MASTER_CATEGORY_META.get(
                 cat_num, ("STR", "PLAN_10", "general")
             )
             reg_id = f"STRUC-{cat_num:02d}-{item_idx:03d}"
-            label_l = label.lower()
 
             status = "missing_component"
             code_refs: list[str] = []
             plan = target_plan
             duplicate_of: str | None = None
 
-            # Check formwork strip tail lines in category 17
-            if cat_num == 17 and any(
-                tok in label_l for tok in ("chamfer strip", "drip-groove", "form liner")
-            ):
-                status = "implemented_generator"
-                code_refs = ["rebar_catalog.py", "structure_assembly_catalog.py"]
-                plan = "PLAN_02"
-                discipline = "DET"
-            elif label_l in _MASTER_ALIASES:
+            if label_l in _MASTER_ALIASES:
                 status = "duplicated_alias"
                 duplicate_of = _MASTER_ALIASES[label_l]
             else:
@@ -469,6 +546,15 @@ def build_coverage_registry(
 
     master_entries = parse_master_list(master_text)
     component_entries = parse_component_list(comp_text)
+    reclassified_c08 = extract_reclassified_formwork_entries(master_text)
+    if reclassified_c08:
+        insert_at = max(
+            (idx + 1 for idx, e in enumerate(component_entries) if e.get("collection_number") == 8),
+            default=len(component_entries),
+        )
+        component_entries = (
+            component_entries[:insert_at] + reclassified_c08 + component_entries[insert_at:]
+        )
     catalog_entries = build_asset_and_archetype_entries()
 
     all_entries = master_entries + component_entries + catalog_entries

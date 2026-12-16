@@ -14,6 +14,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -210,7 +211,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["baseplate_top", "moment_endplate", "shear_fin_tab"],
-        "material": _mat("steel-e350", "steel", "IS 2062 E350 / ASTM A992", 7850.0, "Shot-blasted epoxy primer"),
+        "material": _mat("steel-e350", "steel", "IS 2062 E350 / ASTM A992", STEEL_DENSITY_KG_M3, "Shot-blasted epoxy primer"),
         "appearance": _app("#4f6d8a", roughness=0.38, metalness=0.82, finish="painted_steel"),
         "variants": [
             _sv("ISMB-300", "ISMB 300 (300x140x7.7x13.1)", w=140, h=300, bf=140, tw=7.7, tf=13.1, length=6000, grade="E250", yield_mpa=250.0),
@@ -236,7 +237,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["gusset_plate", "double_angle_cleat"],
-        "material": _mat("steel-e250", "steel", "IS 2062 E250", 7850.0, "Hot-dip galvanized / primed"),
+        "material": _mat("steel-e250", "steel", "IS 2062 E250", STEEL_DENSITY_KG_M3, "Hot-dip galvanized / primed"),
         "appearance": _app("#5d7b98", roughness=0.40, metalness=0.80, finish="galvanized_steel"),
         "variants": [
             _sv("ISMC-200", "ISMC 200 C-Channel (200x75x6.1)", w=75, h=200, bf=75, tw=6.1, tf=11.4, length=6000, grade="E250", yield_mpa=250.0),
@@ -261,7 +262,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["gusset_plate", "mero_node", "truss_panel_node"],
-        "material": _mat("steel-yst310", "steel", "IS 4923 YSt 310", 7850.0, "Epoxy finish"),
+        "material": _mat("steel-yst310", "steel", "IS 4923 YSt 310", STEEL_DENSITY_KG_M3, "Epoxy finish"),
         "appearance": _app("#44709d", roughness=0.35, metalness=0.85, finish="tubular_steel"),
         "variants": [
             _sv("SHS-150X150X6", "SHS 150x150x6 Square Hollow", w=150, h=150, wall=6.0, length=6000, grade="YSt 310", yield_mpa=310.0),
@@ -286,7 +287,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["baseplate_top", "moment_endplate", "eave_haunch"],
-        "material": _mat("steel-345mpa", "steel", "ASTM A572 Gr.50 / E350", 7850.0, "Red-oxide PEB enamel"),
+        "material": _mat("steel-345mpa", "steel", "ASTM A572 Gr.50 / E350", STEEL_DENSITY_KG_M3, "Red-oxide PEB enamel"),
         "appearance": _app("#b24339", roughness=0.45, metalness=0.72, finish="peb_enamel"),
         "variants": [
             _sv("PEB-COL-300-650", "PEB Tapered Column (300->650 mm, 200x10 flg)", w=200, h=475, bf=200, start_d=300, end_d=650, tw=8.0, tf=12.0, length=7500, grade="A572 Gr.50", yield_mpa=345.0),
@@ -312,7 +313,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["rafter_top_flange", "spaceframe_tube"],
-        "material": _mat("steel-z275", "steel", "IS 277 Z275 / S350GD", 7850.0, "Cold-formed galvanized"),
+        "material": _mat("steel-z275", "steel", "IS 277 Z275 / S350GD", STEEL_DENSITY_KG_M3, "Cold-formed galvanized"),
         "appearance": _app("#9cb0c4", roughness=0.32, metalness=0.88, finish="galvanized_zinc"),
         "variants": [
             _sv("Z-PURLIN-200X2.5", "200Z65x2.5 Cold-Formed Roof Purlin", w=65, h=200, bf=65, tw=2.5, tf=2.5, length=6000, grade="S350GD", yield_mpa=350.0),
@@ -338,7 +339,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["column_base", "footing_pedestal_top", "anchor_bolt_array"],
-        "material": _mat("steel-e350", "steel", "IS 2062 E350", 7850.0, "Hot-dip galvanized + 40mm grout"),
+        "material": _mat("steel-e350", "steel", "IS 2062 E350", STEEL_DENSITY_KG_M3, "Hot-dip galvanized + 40mm grout"),
         "appearance": _app("#3d5a73", roughness=0.35, metalness=0.88, finish="galvanized_steel"),
         "variants": [
             _sv("BP-450X450X25-4M24", "450x450x25 Base Plate + 4xM24 Anchors", w=450, h=450, thk=25, bolt_count=4, weld_leg=8.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
@@ -362,7 +363,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["beam_end", "column_flange", "ridge_apex"],
-        "material": _mat("steel-e350", "steel", "IS 2062 E350 / HSFG 10.9", 7850.0, "Epoxy shop coat"),
+        "material": _mat("steel-e350", "steel", "IS 2062 E350 / HSFG 10.9", STEEL_DENSITY_KG_M3, "Epoxy shop coat"),
         "appearance": _app("#2f4f6f", roughness=0.34, metalness=0.90, finish="machined_steel"),
         "variants": [
             _sv("MEP-240X520X22-8M20", "240x520x22 Extended End Plate (8xM20 10.9)", w=240, h=520, thk=22, bolt_count=8, weld_leg=8.0, grade="E350 + HSFG 10.9", yield_mpa=350.0),
@@ -386,7 +387,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "unit": "kg",
         "included_in_qty": True,
         "compatible_interfaces": ["truss_node", "beam_web", "bracing_end"],
-        "material": _mat("steel-e250", "steel", "IS 2062 E250", 7850.0, "Shot-blasted primer"),
+        "material": _mat("steel-e250", "steel", "IS 2062 E250", STEEL_DENSITY_KG_M3, "Shot-blasted primer"),
         "appearance": _app("#4b647d", roughness=0.38, metalness=0.86, finish="painted_steel"),
         "variants": [
             _sv("GUSSET-380X320X12", "380x320x12 mm Truss / Bracing Gusset", w=380, h=320, thk=12, bolt_count=4, weld_leg=6.0, grade="E250", yield_mpa=250.0),
@@ -716,40 +717,45 @@ def build_structural_component(
 
     app_vis = dict(entry["appearance"])
     mat_entry = dict(entry["material"])
-    return {
-        "id": component_id,
-        "name": name or f"{variant['label']}",
-        "category": category or entry["default_category"],
-        "layer": layer or entry["default_layer"],
-        "material_family": mat_entry.get("family", "steel"),
-        "material": {
-            "name": f"{variant.get('grade') or mat_entry.get('family', 'Structural').title()} {entry.get('family', '').replace('_', ' ').title()}".strip(),
-            "family": mat_entry.get("family", "steel"),
-            "grade": variant.get("grade") or mat_entry.get("grade") or "Structural Grade",
-            "color": str(app_vis.get("color") or "#64748b"),
-            "opacity": float(app_vis.get("opacity", 1.0)),
-            "roughness": float(app_vis.get("roughness", 0.55)),
-            "metalness": float(app_vis.get("metalness", 0.2)),
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "name": name or f"{variant['label']}",
+            "category": category or entry["default_category"],
+            "layer": layer or entry["default_layer"],
+            "material_family": mat_entry.get("family", "steel"),
+            "material": {
+                "name": f"{variant.get('grade') or mat_entry.get('family', 'Structural').title()} {entry.get('family', '').replace('_', ' ').title()}".strip(),
+                "family": mat_entry.get("family", "steel"),
+                "grade": variant.get("grade") or mat_entry.get("grade") or "Structural Grade",
+                "color": str(app_vis.get("color") or "#64748b"),
+                "opacity": float(app_vis.get("opacity", 1.0)),
+                "roughness": float(app_vis.get("roughness", 0.55)),
+                "metalness": float(app_vis.get("metalness", 0.2)),
+            },
+            "geometry": {"kind": "box", "size": bbox},
+            "transform": {
+                "position": [round(float(v), 4) for v in position_m],
+                "rotation_deg": [round(float(v), 2) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "dimensions": {
+                "length_m": length_m,
+                "width_m": round(w_m, 4),
+                "height_m": round(h_m, 4),
+                "thickness_m": round(t_m, 4),
+            },
+            "metadata": {
+                "catalog_id": catalog_id,
+                "variant_id": variant["variant_id"],
+                "section_shape": section_shape,
+                "analytical_node_i": analytical_node_i,
+                "analytical_node_j": analytical_node_j,
+                **(extras or {}),
+            },
+            "universal": universal,
         },
-        "geometry": {"kind": "box", "size": bbox},
-        "transform": {
-            "position": [round(float(v), 4) for v in position_m],
-            "rotation_deg": [round(float(v), 2) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
-        },
-        "dimensions": {
-            "length_m": length_m,
-            "width_m": round(w_m, 4),
-            "height_m": round(h_m, 4),
-            "thickness_m": round(t_m, 4),
-        },
-        "metadata": {
-            "catalog_id": catalog_id,
-            "variant_id": variant["variant_id"],
-            "section_shape": section_shape,
-            "analytical_node_i": analytical_node_i,
-            "analytical_node_j": analytical_node_j,
-            **(extras or {}),
-        },
-        "universal": universal,
-    }
+        in_place=True,
+    )

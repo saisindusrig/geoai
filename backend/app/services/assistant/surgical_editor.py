@@ -8,6 +8,8 @@ from typing import Any
 from uuid import uuid4
 
 from app.db.models import ModelRevision
+from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+from app.services.design.catalog_identity import ensure_component_identity
 
 
 def _matches_zone(comp: dict[str, Any], *, ids: set[str], category: str | None, name_contains: str | None, zone_bounds: dict[str, float] | None) -> bool:
@@ -167,23 +169,26 @@ def _box_component(
     metalness: float = 0.1,
     feature_tag: str = "",
 ) -> dict[str, Any]:
-    return {
-        "id": comp_id,
-        "parent_id": None,
-        "name": name,
-        "category": category,
-        "visible": True,
-        "locked": False,
-        "geometry": {"kind": "box", "size": [round(float(v), 3) for v in size]},
-        "transform": {
-            "position": [round(float(v), 3) for v in position],
-            "rotation_deg": [round(float(v), 2) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    return ensure_component_identity(
+        {
+            "id": comp_id,
+            "parent_id": None,
+            "name": name,
+            "category": category,
+            "visible": True,
+            "locked": False,
+            "geometry": {"kind": "box", "size": [round(float(v), 3) for v in size]},
+            "transform": {
+                "position": [round(float(v), 3) for v in position],
+                "rotation_deg": [round(float(v), 2) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {"name": material_name, "color": color, "roughness": roughness, "metalness": metalness},
+            "quantity": {"included": True},
+            "metadata": {"source": "assistant_surgical_feature", "feature": feature_tag},
         },
-        "material": {"name": material_name, "color": color, "roughness": roughness, "metalness": metalness},
-        "quantity": {"included": True},
-        "metadata": {"source": "assistant_surgical_feature", "feature": feature_tag},
-    }
+        in_place=True,
+    )
 
 
 def _cyl_component(
@@ -197,23 +202,26 @@ def _cyl_component(
     material_name: str,
     feature_tag: str = "",
 ) -> dict[str, Any]:
-    return {
-        "id": comp_id,
-        "parent_id": None,
-        "name": name,
-        "category": category,
-        "visible": True,
-        "locked": False,
-        "geometry": {"kind": "cylinder", "radius": round(float(radius), 3), "height": round(float(height), 3)},
-        "transform": {
-            "position": [round(float(v), 3) for v in position],
-            "rotation_deg": [0.0, 0.0, 0.0],
-            "scale": [1.0, 1.0, 1.0],
+    return ensure_component_identity(
+        {
+            "id": comp_id,
+            "parent_id": None,
+            "name": name,
+            "category": category,
+            "visible": True,
+            "locked": False,
+            "geometry": {"kind": "cylinder", "radius": round(float(radius), 3), "height": round(float(height), 3)},
+            "transform": {
+                "position": [round(float(v), 3) for v in position],
+                "rotation_deg": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {"name": material_name, "color": color, "roughness": 0.74, "metalness": 0.08},
+            "quantity": {"included": True},
+            "metadata": {"source": "assistant_surgical_feature", "feature": feature_tag},
         },
-        "material": {"name": material_name, "color": color, "roughness": 0.74, "metalness": 0.08},
-        "quantity": {"included": True},
-        "metadata": {"source": "assistant_surgical_feature", "feature": feature_tag},
-    }
+        in_place=True,
+    )
 
 
 def _local_offset(cx: float, cy: float, cz: float, lx: float, ly: float, lz: float, yaw_deg: float) -> list[float]:
@@ -297,6 +305,20 @@ def add_civil_feature(
 
     comps.extend(added)
     doc["components"] = comps
+    enforce_pre_save_bim_qa(
+        {"components": added, "project_type": getattr(project, "project_type", None)},
+        strict_catalog_identity=True,
+        check_connectivity=True,
+        check_clashes=True,
+        check_rebar=True,
+    )
+    enforce_pre_save_bim_qa(
+        doc,
+        strict_catalog_identity=False,
+        check_connectivity=False,
+        check_clashes=True,
+        check_rebar=True,
+    )
     meta = doc.setdefault("metadata", {})
     history = list(meta.get("surgical_patches") or [])
     history.append({

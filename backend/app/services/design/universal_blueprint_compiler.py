@@ -15,6 +15,11 @@ from typing import Any
 
 import numpy as np
 
+from app.core.engineering_constants import (
+    GAMMA_WATER_KN_M3,
+    RCC_DENSITY_KG_M3,
+    TIMBER_GRADES_MPA,
+)
 from app.domain.universal_blueprint import (
     BlueprintMember,
     BlueprintNode,
@@ -25,6 +30,7 @@ from app.services.design.arch_catalog import (
     _arch_by_id,
     build_arch_component,
 )
+from app.services.design.catalog_identity import ensure_component_identity
 from app.services.design.geotech_catalog import build_geotech_component
 from app.services.design.parametric_blueprint_expander import expand_parametric_blueprint
 from app.services.design.rebar_member_integration import build_code_profiled_member_cage
@@ -272,14 +278,14 @@ def _surface_grid_metrics(
 
 def _surface_density_kg_m3(surface: BlueprintSurface) -> float:
     if surface.kind == "glazing_curtain":
-        return 2500.0
+        return RCC_DENSITY_KG_M3
     if surface.kind == "tensile_membrane":
         return 1450.0
     if surface.kind == "clt_deck":
-        return 500.0
+        return TIMBER_GRADES_MPA["GL32h"]["density_kg_m3"]
     if surface.kind == "cladding":
         return 1650.0
-    return 2500.0  # concrete thin_shell / folded_plate / slab
+    return RCC_DENSITY_KG_M3  # concrete thin_shell / folded_plate / slab
 
 
 def _build_surface_component(
@@ -714,7 +720,7 @@ def compile_universal_blueprint(
 
         area_m2 = float(metrics["area_m2"])
         rho = _surface_density_kg_m3(surf)
-        sw_kn_m2 = (float(surf.thickness_mm) / 1000.0) * rho * 9.81 / 1000.0 if surf.include_self_weight else 0.0
+        sw_kn_m2 = (float(surf.thickness_mm) / 1000.0) * rho * GAMMA_WATER_KN_M3 / 1000.0 if surf.include_self_weight else 0.0
         dl_total_kn = area_m2 * (sw_kn_m2 + float(surf.dead_load_kn_m2))
         ll_total_kn = area_m2 * float(surf.live_load_kn_m2)
         wl_x_kn = float(metrics["proj_x_m2"]) * float(surf.wind_pressure_kn_m2)
@@ -870,6 +876,42 @@ def compile_universal_blueprint(
             existing_pairs = {
                 tuple(sorted((m.node_i, m.node_j))) for m in blueprint.members
             }
+            existing_tie_segs = [
+                (node_xyz_world[m.node_i], node_xyz_world[m.node_j], m.node_i, m.node_j)
+                for m in blueprint.members
+                if m.role == "tie_beam" and m.node_i in node_xyz_world and m.node_j in node_xyz_world
+            ]
+
+            def _seg2d_dist(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+                vx, vy = b[0] - a[0], b[1] - a[1]
+                l2 = vx * vx + vy * vy
+                if l2 < 1e-8:
+                    return math.hypot(p[0] - a[0], p[1] - a[1])
+                t = max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2))
+                return math.hypot(p[0] - (a[0] + t * vx), p[1] - (a[1] + t * vy))
+
+            def _segs_cross_or_overlap_xy(
+                pa: tuple[float, float, float],
+                pb: tuple[float, float, float],
+                qa: tuple[float, float, float],
+                qb: tuple[float, float, float],
+            ) -> bool:
+                mid = ((pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5)
+                if _seg2d_dist(mid, (qa[0], qa[1]), (qb[0], qb[1])) <= 0.45:
+                    return True
+                # 2D proper segment crossing check
+                ax, ay, bx, by = pa[0], pa[1], pb[0], pb[1]
+                cx, cy, dx, dy = qa[0], qa[1], qb[0], qb[1]
+                def ccw(p1x: float, p1y: float, p2x: float, p2y: float, p3x: float, p3y: float) -> float:
+                    return (p3y - p1y) * (p2x - p1x) - (p2y - p1y) * (p3x - p1x)
+                d1 = ccw(ax, ay, bx, by, cx, cy)
+                d2 = ccw(ax, ay, bx, by, dx, dy)
+                d3 = ccw(cx, cy, dx, dy, ax, ay)
+                d4 = ccw(cx, cy, dx, dy, bx, by)
+                if ((d1 > 1e-4 and d2 < -1e-4) or (d1 < -1e-4 and d2 > 1e-4)) and ((d3 > 1e-4 and d4 < -1e-4) or (d3 < -1e-4 and d4 > 1e-4)):
+                    return True
+                return False
+
             # Connect each grounded node to its 2 nearest grounded neighbors at similar Z (within 1.0 m)
             tie_pairs: set[tuple[str, str]] = set()
             for a in grounded_nodes:
@@ -883,8 +925,15 @@ def compile_universal_blueprint(
                 for b, dist in neighbors[:2]:
                     if 1.0 <= dist <= 28.0:
                         pair = tuple(sorted((a.id, b.id)))
-                        if pair not in existing_pairs:
-                            tie_pairs.add(pair)
+                        if pair in existing_pairs:
+                            continue
+                        pb = node_xyz_world[b.id]
+                        if any(
+                            _segs_cross_or_overlap_xy(pa, pb, ea, eb)
+                            for ea, eb, ni, nj in existing_tie_segs
+                        ):
+                            continue
+                        tie_pairs.add(pair)
             for idx_tb, (na_id, nb_id) in enumerate(sorted(tie_pairs), start=1):
                 pa = node_xyz_world[na_id]
                 pb = node_xyz_world[nb_id]
@@ -1016,9 +1065,10 @@ def compile_universal_blueprint(
             components.extend(rc_cages)
             subsystem_counts["rebar_cages"] = len(rc_cages)
 
-    # Guarantee every compiled component has a valid hex material.color before leaving the compiler
+    # Guarantee every compiled component has a valid hex material.color & catalog identity before leaving the compiler
     for comp in components:
         _ensure_component_material(comp)
+        ensure_component_identity(comp, in_place=True)
 
     # Bounding box summary
     all_pts = list(int_node_xyz.values()) or [(0.0, 0.0, 0.0)]
@@ -1061,7 +1111,7 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
     """Convert a `prim_box` rebar cage geometry object into an EditableModelComponent dict."""
     meta = dict(prim.get("metadata") or {})
     meta["quantity_included"] = False
-    return {
+    comp_out = {
         "id": str(prim["name"]),
         "name": str(prim["name"]),
         "category": "rebar_cages",
@@ -1085,6 +1135,7 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
         },
         "metadata": meta,
     }
+    return ensure_component_identity(comp_out, in_place=True)
 
 
 def compiled_blueprint_to_document(
@@ -1115,6 +1166,10 @@ def compiled_blueprint_to_document(
             "quantity_included": bool(c.get("quantity_included", True)),
             "metadata": dict(c.get("metadata") or {}),
         }
+        if isinstance(c.get("catalog_id"), str):
+            obj["catalog_id"] = c["catalog_id"]
+        if isinstance(c.get("identity"), dict):
+            obj["identity"] = dict(c["identity"])
         if c.get("universal") is not None:
             obj["universal"] = c["universal"]
         objects.append(obj)

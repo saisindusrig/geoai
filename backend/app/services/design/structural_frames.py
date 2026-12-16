@@ -18,6 +18,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.services.design.hardware_catalog import build_hardware_component
+from app.services.design.standard_physics_sizer import (
+    size_longspan_physics,
+    size_peb_portal_physics,
+    size_rcc_frame_physics,
+)
 from app.services.design.structural_catalog import build_structural_component
 
 
@@ -34,6 +39,9 @@ class RccFrameSpec(BaseModel):
     include_core_and_stair: bool = True
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     live_load_kn_m2: float = Field(default=4.0, ge=0.0, le=20.0)
+    wind_speed_ms: float = Field(default=44.0, ge=15.0, le=85.0)
+    seismic_zone: str = "III"
+    soil_bearing_kpa: float = Field(default=220.0, ge=50.0, le=2000.0)
 
 
 class PebShedSpec(BaseModel):
@@ -48,6 +56,9 @@ class PebShedSpec(BaseModel):
     include_bracing_and_purlins: bool = True
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     roof_load_kn_m: float = Field(default=12.0, ge=0.0, le=80.0)
+    wind_speed_ms: float = Field(default=44.0, ge=15.0, le=85.0)
+    live_load_kn_m2: float = Field(default=0.75, ge=0.25, le=10.0)
+    soil_bearing_kpa: float = Field(default=200.0, ge=50.0, le=2000.0)
 
 
 class LongSpanSpec(BaseModel):
@@ -60,6 +71,8 @@ class LongSpanSpec(BaseModel):
     eave_height_m: float = Field(default=4.0, ge=0.0, le=14.0)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     roof_load_kn_m: float = Field(default=9.0, ge=0.0, le=60.0)
+    wind_speed_ms: float = Field(default=42.0, ge=15.0, le=85.0)
+    live_load_kn_m2: float = Field(default=1.5, ge=0.25, le=15.0)
 
 
 def _rotation_deg_from_endpoints(
@@ -168,6 +181,25 @@ def _line_member(
 
 def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
     """Generate a connected multi-bay, multi-story RCC frame assembly (Plan 04 §4.1)."""
+    phys = size_rcc_frame_physics(
+        width_m=spec.bays_x * spec.bay_x_m,
+        depth_m=spec.bays_y * spec.bay_y_m,
+        bays_x=spec.bays_x,
+        bays_y=spec.bays_y,
+        stories=spec.stories,
+        floor_height_m=spec.story_height_m,
+        live_load_kpa=spec.live_load_kn_m2 if spec.live_load_kn_m2 > 0 else 4.0,
+        wind_speed_ms=spec.wind_speed_ms,
+        seismic_zone=spec.seismic_zone,
+        soil_bearing_kpa=spec.soil_bearing_kpa,
+        baseline_col_w_m=0.40,
+        baseline_col_d_m=0.40,
+        baseline_beam_w_m=0.30,
+        baseline_beam_d_m=0.50,
+    )
+    col_w_m, col_d_m = phys["column_size_m"]
+    beam_w_m, beam_d_m = phys["beam_size_m"]
+    slab_thk_m = phys["slab_thickness_m"]
     ox, oy, oz = spec.origin_m
     xs = [ox + i * spec.bay_x_m for i in range(spec.bays_x + 1)]
     ys = [oy + j * spec.bay_y_m for j in range(spec.bays_y + 1)]
@@ -184,6 +216,12 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
     components: list[dict[str, Any]] = []
     col_var = "RCC-COL-CIR-600" if spec.column_shape == "circular" else "RCC-COL-400X400"
     col_prof = "chs_tube" if spec.column_shape == "circular" else "rcc_column"
+    col_dim_ov = (
+        {"diameter_mm": round(max(600.0, col_d_m * 1000.0), 1), "width_mm": round(max(600.0, col_w_m * 1000.0), 1), "height_mm": round(max(600.0, col_d_m * 1000.0), 1)}
+        if spec.column_shape == "circular"
+        else {"width_mm": round(col_w_m * 1000.0, 1), "height_mm": round(col_d_m * 1000.0, 1)}
+    )
+    beam_dim_ov = {"width_mm": round(beam_w_m * 1000.0, 1), "height_mm": round(beam_d_m * 1000.0, 1)}
     udl_x = round((spec.live_load_kn_m2 + 4.5) * spec.bay_y_m * 0.55, 2)
     udl_y = round((spec.live_load_kn_m2 + 4.5) * spec.bay_x_m * 0.45, 2)
 
@@ -205,7 +243,7 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
                     assembly_id=spec.assembly_id,
                     assembly_role="pedestal",
                     support_restraint="fixed",
-                    extras={"skip_solver_line": True},
+                    extras={"skip_solver_line": True, "design_forces": phys["design_forces"]["column"]},
                 )
             )
             for k in range(spec.stories):
@@ -226,6 +264,8 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
                         support_restraint="fixed" if k == 0 else "none",
                         host_component_id=ped_id if k == 0 else col_id_grid[(i, j, k - 1)],
                         profile_override=col_prof,
+                        dim_overrides=col_dim_ov,
+                        extras={"design_forces": phys["design_forces"]["column"]},
                     )
                 )
 
@@ -257,6 +297,8 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
                         assembly_role="primary_beam",
                         load_udl_kn_m=udl_x,
                         host_component_id=col_id_grid[(i, j, k - 1)],
+                        dim_overrides=beam_dim_ov,
+                        extras={"design_forces": phys["design_forces"]["beam"]},
                     )
                 )
         # Secondary beams along Y
@@ -285,6 +327,9 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
                 cx = (xs[i] + xs[i + 1]) * 0.5
                 cy = (ys[j] + ys[j + 1]) * 0.5
                 slab_id = f"{spec.assembly_id}-slab-{i}-{j}-{k}"
+                slab_ov: dict[str, float] = {"width_mm": spec.bay_x_m * 1000.0, "height_mm": spec.bay_y_m * 1000.0}
+                if spec.slab_system != "waffle_ribbed":
+                    slab_ov["thickness_mm"] = round(slab_thk_m * 1000.0, 1)
                 components.append(
                     build_structural_component(
                         catalog_id="str_rcc_slab",
@@ -292,7 +337,7 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
                         variant_id=slab_var,
                         name=f"RCC Slab Panel L{k} ({i+1},{j+1})",
                         position_m=(cx, cy, z + 0.08),
-                        dimension_overrides_mm={"width_mm": spec.bay_x_m * 1000.0, "height_mm": spec.bay_y_m * 1000.0},
+                        dimension_overrides_mm=slab_ov,
                         profile_override=slab_prof,
                         host_component_id=col_id_grid[(i, j, k - 1)],
                         assembly_id=spec.assembly_id,
@@ -351,11 +396,25 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
         "node_count": len(node_id_map),
         "component_count": len(components),
         "components": components,
+        "solved_physics": phys,
     }
 
 
 def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
     """Generate a tapered Steel PEB portal industrial shed w/ connections, bracing & purlins (Plan 04 §4.2)."""
+    phys = size_peb_portal_physics(
+        span_m=spec.span_m,
+        bays=spec.bays,
+        bay_spacing_m=spec.bay_spacing_m,
+        eave_height_m=spec.eave_height_m,
+        ridge_height_m=spec.ridge_height_m,
+        wind_speed_ms=spec.wind_speed_ms,
+        live_load_kpa=spec.live_load_kn_m2,
+        soil_bearing_kpa=spec.soil_bearing_kpa,
+    )
+    peb_col_d_mm = round(phys["col_depth_m"] * 1000.0, 1)
+    peb_raf_d_mm = round(phys["rafter_depth_m"] * 1000.0, 1)
+    peb_fw_mm = round(phys["flange_w_m"] * 1000.0, 1)
     ox, oy, oz = spec.origin_m
     half_span = spec.span_m * 0.5
     ys = [oy + j * spec.bay_spacing_m for j in range(spec.bays + 1)]
@@ -393,6 +452,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                 assembly_id=spec.assembly_id,
                 assembly_role="peb_column",
                 support_restraint=spec.support_type,
+                dim_overrides={"start_depth_mm": round(peb_col_d_mm * 0.55, 1), "end_depth_mm": peb_col_d_mm, "flange_width_mm": peb_fw_mm},
             )
         )
         components.append(
@@ -408,6 +468,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                 assembly_id=spec.assembly_id,
                 assembly_role="peb_column",
                 support_restraint=spec.support_type,
+                dim_overrides={"start_depth_mm": round(peb_col_d_mm * 0.55, 1), "end_depth_mm": peb_col_d_mm, "flange_width_mm": peb_fw_mm},
             )
         )
         # Tapered PEB Rafters meeting at ridge
@@ -425,6 +486,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                 assembly_role="peb_rafter",
                 load_udl_kn_m=spec.roof_load_kn_m,
                 host_component_id=cl_id,
+                dim_overrides={"start_depth_mm": peb_raf_d_mm, "end_depth_mm": round(peb_raf_d_mm * 0.55, 1), "flange_width_mm": peb_fw_mm},
             )
         )
         components.append(
@@ -441,6 +503,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                 assembly_role="peb_rafter",
                 load_udl_kn_m=spec.roof_load_kn_m,
                 host_component_id=cr_id,
+                dim_overrides={"start_depth_mm": peb_raf_d_mm, "end_depth_mm": round(peb_raf_d_mm * 0.55, 1), "flange_width_mm": peb_fw_mm},
             )
         )
 
@@ -455,6 +518,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                         variant_id="BP-450X450X25-4M24",
                         name=f"PEB Column Baseplate {side}{j+1}",
                         position_m=bp_pt,
+                        dimension_overrides_mm={"thickness_mm": round(phys["baseplate_thk_m"] * 1000.0, 1)},
                         host_component_id=c_id,
                         assembly_id=spec.assembly_id,
                         assembly_role="baseplate",
@@ -469,9 +533,10 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                     host_component_id=bp_id,
                     assembly_id=spec.assembly_id,
                     assembly_role="anchor_bolt",
-                    count=4,
+                    count=phys["n_bolts"],
                 )
                 anch.setdefault("metadata", {})["skip_connectivity_check"] = True
+                anch["metadata"]["bolt_dia_mm"] = phys["bolt_dia_mm"]
                 anch.setdefault("layer", anch.get("layer_group", "anchors"))
                 components.append(anch)
                 # Eave Haunch Moment Connection
@@ -589,11 +654,24 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
         "node_count": nid - 1,
         "component_count": len(components),
         "components": components,
+        "solved_physics": phys,
     }
 
 
 def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
     """Generate Glulam/CLT Hall, Ribbed Space-Frame Dome, or Hypar/Tensile Canopy (Plan 04 §4.3)."""
+    phys = size_longspan_physics(
+        roof_type=spec.roof_type,
+        span_m=spec.span_m,
+        rise_m=spec.rise_m,
+        length_m=spec.length_m,
+        live_load_kpa=spec.live_load_kn_m2,
+        wind_speed_ms=spec.wind_speed_ms,
+    )
+    arch_ov = {
+        "width_mm": round(phys["arch_width_m"] * 1000.0, 1),
+        "height_mm": round(phys["arch_depth_m"] * 1000.0, 1),
+    }
     ox, oy, oz = spec.origin_m
     components: list[dict[str, Any]] = []
     nid = 1
@@ -635,6 +713,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                         assembly_role="glulam_arch",
                         support_restraint="pinned" if (is_left_base or is_right_base) else "none",
                         load_udl_kn_m=spec.roof_load_kn_m,
+                        dim_overrides=arch_ov,
                     )
                 )
             # Base post shoes at springing points
@@ -686,15 +765,27 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                     host_component_id=f"{spec.assembly_id}-arch-{j}-{mid_s}",
                 )
             )
-            # CLT Roof Panel
+            # CLT Roof Panel resting cleanly atop arch extrados / ridge purlin (0 clash with ribs)
+            clt_off = round(max(0.56, phys["arch_depth_m"] * 0.5 + 0.22), 3)
+            clt_grid: list[list[tuple[float, float, float]]] = []
+            for gy_u in (0.04, 0.5, 0.96):
+                gy = y0 + gy_u * bay_y
+                row_g: list[tuple[float, float, float]] = []
+                for gs in range(segs + 1):
+                    gu = gs / segs
+                    gx = ox + gu * spec.span_m
+                    gz = oz + spec.eave_height_m + 4.0 * spec.rise_m * gu * (1.0 - gu) + clt_off
+                    row_g.append((round(gx, 4), round(gy, 4), round(gz, 4)))
+                clt_grid.append(row_g)
             components.append(
                 build_structural_component(
                     catalog_id="str_timber_clt_panel",
                     component_id=f"{spec.assembly_id}-clt-{j}",
                     variant_id="CLT-5PLY-175",
                     name=f"CLT Roof Deck Panel Bay {j+1}",
-                    position_m=(ox + half_w, (y0 + y1) * 0.5, oz + spec.eave_height_m + spec.rise_m * 0.85),
-                    dimension_overrides_mm={"width_mm": spec.span_m * 0.9 * 1000.0, "height_mm": bay_y * 1000.0},
+                    position_m=(ox + half_w, (y0 + y1) * 0.5, oz + spec.eave_height_m + spec.rise_m * 0.5 + clt_off),
+                    dimension_overrides_mm={"width_mm": spec.span_m * 0.96 * 1000.0, "height_mm": bay_y * 0.92 * 1000.0},
+                    shell_grid=clt_grid,
                     host_component_id=ridge_id,
                     assembly_id=spec.assembly_id,
                     assembly_role="clt_deck",
@@ -756,6 +847,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                 is_base = rk == rings - 1
 
                 # Hoop ring beam
+                has_perim_cols = is_base and spec.eave_height_m > 0.35
                 components.append(
                     _line_member(
                         catalog_id="str_steel_hollow_section",
@@ -768,7 +860,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                         node_j=n_nxt,
                         assembly_id=spec.assembly_id,
                         assembly_role="dome_hoop",
-                        support_restraint="pinned" if is_base else "none",
+                        support_restraint="pinned" if (is_base and not has_perim_cols) else "none",
                         end_release_i="moment_released",
                         end_release_j="moment_released",
                         dim_overrides=dome_dim_ov,
@@ -789,11 +881,44 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                         node_j=n_in,
                         assembly_id=spec.assembly_id,
                         assembly_role="dome_rib",
-                        support_restraint="pinned" if is_base else "none",
+                        support_restraint="pinned" if (is_base and not has_perim_cols) else "none",
                         load_udl_kn_m=spec.roof_load_kn_m * 0.5,
                         dim_overrides=dome_dim_ov,
                     )
                 )
+                if has_perim_cols:
+                    col_base_pt = (p_cur[0], p_cur[1], oz)
+                    col_base_id = nid
+                    nid += 1
+                    col_cid = f"{spec.assembly_id}-col-{m}"
+                    components.append(
+                        _line_member(
+                            catalog_id="str_steel_hollow_section",
+                            component_id=col_cid,
+                            variant_id="CHS-168X6",
+                            name=f"Dome Perimeter Column M{m+1}",
+                            start_pt_m=col_base_pt,
+                            end_pt_m=p_cur,
+                            node_i=col_base_id,
+                            node_j=n_cur,
+                            assembly_id=spec.assembly_id,
+                            assembly_role="perimeter_column",
+                            support_restraint="fixed",
+                            dim_overrides=dome_dim_ov,
+                        )
+                    )
+                    components.append(
+                        build_structural_component(
+                            catalog_id="str_conn_baseplate",
+                            component_id=f"{spec.assembly_id}-bp-{m}",
+                            variant_id="BP-450X450X25-4M24",
+                            name=f"Dome Column Baseplate M{m+1}",
+                            position_m=(p_cur[0], p_cur[1], oz + 0.015),
+                            host_component_id=col_cid,
+                            assembly_id=spec.assembly_id,
+                            assembly_role="baseplate",
+                        )
+                    )
     else:
         # Hypar & PTFE Cable-Supported Tensile Canopy
         w_m, l_m = spec.span_m, spec.length_m
@@ -833,7 +958,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                     variant_id="CHS-168X6",
                     name=f"Canopy Steel Mast {idx+1}",
                     start_pt_m=(pt[0], pt[1], oz),
-                    end_pt_m=pt,
+                    end_pt_m=(pt[0], pt[1], pt[2] + 0.22),
                     node_i=base_nids[idx],
                     node_j=corner_nids[idx],
                     assembly_id=spec.assembly_id,
@@ -841,17 +966,19 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
                     support_restraint="fixed",
                 )
             )
-        # Perimeter + Diagonal Ridge Stay Cables
-        cable_pairs = [(0, 1), (1, 3), (3, 2), (2, 0), (0, 3), (1, 2)]
-        for c_idx, (i0, i1) in enumerate(cable_pairs):
+        # Perimeter + Diagonal Ridge Stay Cables offset outside 120mm membrane clamps
+        cable_pairs = [(0, 1, 0.16), (1, 3, 0.16), (3, 2, 0.16), (2, 0, 0.16), (0, 3, 0.18), (1, 2, -0.18)]
+        for c_idx, (i0, i1, z_clamp) in enumerate(cable_pairs):
+            p0 = corners[i0][0]
+            p1 = corners[i1][0]
             components.append(
                 _line_member(
                     catalog_id="str_longspan_tensile_roof",
                     component_id=f"{spec.assembly_id}-cable-{c_idx+1}",
                     variant_id="STAY-CABLE-36MM",
                     name=f"High-Tensile Ridge / Edge Stay Cable {c_idx+1}",
-                    start_pt_m=corners[i0][0],
-                    end_pt_m=corners[i1][0],
+                    start_pt_m=(p0[0], p0[1], p0[2] + z_clamp),
+                    end_pt_m=(p1[0], p1[1], p1[2] + z_clamp),
                     node_i=corner_nids[i0],
                     node_j=corner_nids[i1],
                     assembly_id=spec.assembly_id,
@@ -886,6 +1013,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
         "node_count": nid - 1,
         "component_count": len(components),
         "components": components,
+        "solved_physics": phys,
     }
 
 

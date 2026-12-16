@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-STEEL_DENSITY_KG_M3 = 7850.0
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 
 
 def _item_meta(item: dict[str, Any]) -> dict[str, Any]:

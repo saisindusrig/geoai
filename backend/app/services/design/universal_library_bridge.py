@@ -11,6 +11,7 @@ from app.core.coverage_registry import search_coverage_registry
 from app.db.models import ModelRevision
 from app.domain.universal_component import compute_hardware_volume_and_mass
 from app.services.design.arch_catalog import build_arch_component, list_arch_catalog
+from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
 from app.services.design.geotech_catalog import build_geotech_component, build_geotech_catalog
 from app.services.design.hardware_catalog import build_hardware_component, build_hardware_catalog
 from app.services.design.mep_catalog import build_mep_component, list_mep_catalog
@@ -261,7 +262,8 @@ def _component_from_template(
     if assembly_id:
         tpl.setdefault("construction", {})["assembly_id"] = assembly_id
 
-    density = float((tpl.get("material") or {}).get("density_kg_m3") or 2400.0)
+    from app.core.engineering_constants import PCC_DENSITY_KG_M3
+    density = float((tpl.get("material") or {}).get("density_kg_m3") or PCC_DENSITY_KG_M3)
     from app.domain.universal_component import UniversalGeometryMeta
 
     length_m, area_m2, vol_m3, mass_kg = compute_hardware_volume_and_mass(
@@ -277,36 +279,41 @@ def _component_from_template(
     sz = max(0.05, float(u_geom.get("height_mm") or u_geom.get("thickness_mm") or 1000.0) / 1000.0)
     mat_meta = entry.get("material") or {}
     app_meta = entry.get("appearance") or {}
-    return {
-        "id": component_id,
-        "parent_id": None,
-        "name": f"{entry['name']} ({var['variant_id']})",
-        "category": entry.get("default_layer") or entry.get("layer") or entry.get("category") or domain,
-        "layer_group": entry.get("family") or domain,
-        "material_family": mat_meta.get("family") or "concrete",
-        "visible": True,
-        "locked": False,
-        "geometry": {"kind": "box", "size": [round(sx, 4), round(sy, 4), round(sz, 4)]},
-        "transform": {
-            "position": [round(v, 5) for v in position_m],
-            "rotation_deg": [round(v, 3) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "parent_id": None,
+            "name": f"{entry['name']} ({var['variant_id']})",
+            "category": entry.get("default_layer") or entry.get("layer") or entry.get("category") or domain,
+            "layer_group": entry.get("family") or domain,
+            "material_family": mat_meta.get("family") or "concrete",
+            "visible": True,
+            "locked": False,
+            "geometry": {"kind": "box", "size": [round(sx, 4), round(sy, 4), round(sz, 4)]},
+            "transform": {
+                "position": [round(v, 5) for v in position_m],
+                "rotation_deg": [round(v, 3) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {
+                "name": f"{var.get('grade', mat_meta.get('grade', 'Std'))}",
+                "color": app_meta.get("color", "#64748B"),
+                "roughness": float(app_meta.get("roughness", 0.55)),
+                "metalness": float(app_meta.get("metalness", 0.25)),
+            },
+            "quantity": {"included": bool(entry.get("included_in_qty", True))},
+            "metadata": {
+                "source": "assistant_universal_library",
+                "domain": domain,
+                "catalog_id": entry["catalog_id"],
+                "variant_id": var["variant_id"],
+            },
+            "universal": tpl,
         },
-        "material": {
-            "name": f"{var.get('grade', mat_meta.get('grade', 'Std'))}",
-            "color": app_meta.get("color", "#64748B"),
-            "roughness": float(app_meta.get("roughness", 0.55)),
-            "metalness": float(app_meta.get("metalness", 0.25)),
-        },
-        "quantity": {"included": bool(entry.get("included_in_qty", True))},
-        "metadata": {
-            "source": "assistant_universal_library",
-            "domain": domain,
-            "catalog_id": entry["catalog_id"],
-            "variant_id": var["variant_id"],
-        },
-        "universal": tpl,
-    }
+        in_place=True,
+    )
 
 
 def instantiate_universal_components(
@@ -489,6 +496,21 @@ def insert_universal_components_into_revision(
     comps: list[dict[str, Any]] = list(doc.get("components") or [])
     comps.extend(added)
     doc["components"] = comps
+
+    enforce_pre_save_bim_qa(
+        {"components": added, "project_type": getattr(project, "project_type", None)},
+        strict_catalog_identity=True,
+        check_connectivity=False,
+        check_clashes=True,
+        check_rebar=True,
+    )
+    enforce_pre_save_bim_qa(
+        doc,
+        strict_catalog_identity=False,
+        check_connectivity=False,
+        check_clashes=True,
+        check_rebar=True,
+    )
 
     meta = doc.setdefault("metadata", {})
     history = list(meta.get("surgical_patches") or [])

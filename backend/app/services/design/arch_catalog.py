@@ -477,8 +477,16 @@ def build_arch_component(
         variant = entry["variants"][0]
 
     ov = dimension_overrides_mm or {}
-    op_w = opening_width_m if opening_width_m is not None else variant.get("opening_width_m")
-    op_h = opening_height_m if opening_height_m is not None else variant.get("opening_height_m")
+    op_w = (
+        opening_width_m
+        if opening_width_m is not None
+        else (float(ov["width_mm"]) / 1000.0 if ov.get("width_mm") is not None else variant.get("opening_width_m"))
+    )
+    op_h = (
+        opening_height_m
+        if opening_height_m is not None
+        else (float(ov["height_mm"]) / 1000.0 if ov.get("height_mm") is not None else variant.get("opening_height_m"))
+    )
     w_mm = ov.get("width_mm", op_w * 1000.0 if op_w else variant.get("width_mm"))
     h_mm = ov.get("height_mm", op_h * 1000.0 if op_h else variant.get("height_mm"))
     l_mm = ov.get("length_mm", op_w * 1000.0 if op_w else variant.get("length_mm"))
@@ -618,42 +626,47 @@ def build_arch_component(
 
     app_vis = dict(entry["appearance"])
     mat_entry = dict(entry["material"])
-    return {
-        "id": component_id,
-        "name": name or variant["label"],
-        "category": category or entry["default_category"],
-        "layer": layer or entry["default_layer"],
-        "layer_group": "Architecture & Envelope",
-        "structural_tier": "outer_envelope_finishes",
-        "material_family": mat_entry["family"],
-        "material": {
-            "name": variant.get("label") or entry.get("name") or mat_entry["family"].title(),
-            "family": mat_entry["family"],
-            "grade": variant.get("grade") or "Architectural Spec",
-            "color": str(app_vis.get("color") or ("#8cc8e8" if mat_entry["family"] == "glass" else "#8f99a3")),
-            "opacity": float(app_vis.get("opacity", 0.42 if mat_entry["family"] == "glass" else 1.0)),
-            "roughness": float(app_vis.get("roughness", 0.15 if mat_entry["family"] == "glass" else 0.5)),
-            "metalness": float(app_vis.get("metalness", 0.05 if mat_entry["family"] == "glass" else 0.25)),
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    return ensure_component_identity(
+        {
+            "id": component_id,
+            "name": name or variant["label"],
+            "category": category or entry["default_category"],
+            "layer": layer or entry["default_layer"],
+            "layer_group": "Architecture & Envelope",
+            "structural_tier": "outer_envelope_finishes",
+            "material_family": mat_entry["family"],
+            "material": {
+                "name": variant.get("label") or entry.get("name") or mat_entry["family"].title(),
+                "family": mat_entry["family"],
+                "grade": variant.get("grade") or "Architectural Spec",
+                "color": str(app_vis.get("color") or ("#8cc8e8" if mat_entry["family"] == "glass" else "#8f99a3")),
+                "opacity": float(app_vis.get("opacity", 0.42 if mat_entry["family"] == "glass" else 1.0)),
+                "roughness": float(app_vis.get("roughness", 0.15 if mat_entry["family"] == "glass" else 0.5)),
+                "metalness": float(app_vis.get("metalness", 0.05 if mat_entry["family"] == "glass" else 0.25)),
+            },
+            "transform": {
+                "position": [round(float(v), 4) for v in position_m],
+                "rotation_deg": [round(float(v), 2) for v in rotation_deg],
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "dimensions": {
+                "length_m": bbox[0],
+                "width_m": bbox[1],
+                "height_m": bbox[2],
+                "thickness_m": round(sy, 4),
+            },
+            "geometry": {"kind": "box", "size": bbox},
+            "metadata": {
+                "catalog_id": catalog_id,
+                "variant_id": variant["variant_id"],
+                "floor_index": floor_index,
+                "room_name": room_name,
+                "room_zone": room_zone,
+                **(extras or {}),
+            },
+            "universal": universal,
         },
-        "transform": {
-            "position": [round(float(v), 4) for v in position_m],
-            "rotation_deg": [round(float(v), 2) for v in rotation_deg],
-            "scale": [1.0, 1.0, 1.0],
-        },
-        "dimensions": {
-            "length_m": bbox[0],
-            "width_m": bbox[1],
-            "height_m": bbox[2],
-            "thickness_m": round(sy, 4),
-        },
-        "geometry": {"kind": "box", "size": bbox},
-        "metadata": {
-            "catalog_id": catalog_id,
-            "variant_id": variant["variant_id"],
-            "floor_index": floor_index,
-            "room_name": room_name,
-            "room_zone": room_zone,
-            **(extras or {}),
-        },
-        "universal": universal,
-    }
+        in_place=True,
+    )

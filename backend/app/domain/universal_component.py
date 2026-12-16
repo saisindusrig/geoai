@@ -12,6 +12,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.engineering_constants import (
+    ISO_METRIC_BOLTS,
+    RAIL_60E1_SPEC,
+    STEEL_DENSITY_KG_M3,
+    iso_bolt_geometry,
+)
+
 
 DimensionSourceLiteral = Literal["standard_catalog", "manufacturer", "custom"]
 MaterialFamilyLiteral = Literal[
@@ -231,7 +238,7 @@ class UniversalMaterial(BaseModel):
     family: MaterialFamilyLiteral = "steel"
     grade: str = "Class 10.9"
     standard: str = "ISO 898-1"
-    density_kg_m3: float = Field(default=7850.0, gt=0)
+    density_kg_m3: float = Field(default=STEEL_DENSITY_KG_M3, gt=0)
     finish: str = "Hot-dip galvanized"
 
 
@@ -457,18 +464,10 @@ ISO_COARSE_PITCH_MM: dict[float, float] = {
     4.0: 0.7,
     5.0: 0.8,
     6.0: 1.0,
-    8.0: 1.25,
-    10.0: 1.5,
-    12.0: 1.75,
     14.0: 2.0,
-    16.0: 2.0,
     18.0: 2.5,
-    20.0: 2.5,
     22.0: 2.5,
-    24.0: 3.0,
-    27.0: 3.0,
-    30.0: 3.5,
-    36.0: 4.0,
+    **{spec.nominal_dia_mm: spec.pitch_mm for spec in ISO_METRIC_BOLTS.values()},
 }
 
 
@@ -486,8 +485,9 @@ def compute_fastener_stress_metrics(geom: UniversalGeometryMeta) -> dict[str, fl
     """Compute ISO 898-1 tensile stress area As, core diameter d3, and under-head bearing area."""
     d_mm = float(geom.diameter_mm or 16.0)
     p_mm = resolve_thread_pitch_mm(d_mm, geom.thread_pitch_mm)
-    d3_mm = max(1.0, d_mm - 1.22687 * p_mm)
-    as_mm2 = math.pi * 0.25 * (max(1.0, d_mm - 0.9382 * p_mm) ** 2)
+    iso = iso_bolt_geometry(d_mm, p_mm)
+    d3_mm = max(1.0, iso["d3_mm"])
+    as_mm2 = iso["tensile_stress_area_mm2"]
     s_mm = float(geom.head_width_mm or d_mm * 1.55)
     ab_mm2 = max(1.0, math.pi * 0.25 * (s_mm**2 - (d_mm * 1.08) ** 2))
     return {
@@ -1155,7 +1155,7 @@ def compute_hardware_volume_and_mass(
             else (_polyline_length_m(geom.centerline_m) if geom.centerline_m and len(geom.centerline_m) >= 2 else l_m)
         )
         sec_a = (
-            0.00768 * 2.0  # twin 60E1 steel rails (~76.8 cm^2 each)
+            (RAIL_60E1_SPEC["area_mm2"] * 1e-6) * 2.0  # twin 60E1 steel rails (7670 mm^2 each)
             if profile == "transport_rail_segment"
             else max(0.02, w_m * h_m * 0.68)
         )

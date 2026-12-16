@@ -14,6 +14,10 @@ import math
 from copy import deepcopy
 from typing import Any
 
+from app.core.engineering_constants import (
+    STEEL_DENSITY_KG_M3,
+    is1786_rebar_unit_mass_kg_m,
+)
 from app.domain.rebar_standards import (
     CodeProfile,
     resolve_code_profile,
@@ -255,7 +259,7 @@ def generate_bar_bending_schedule(
                 role_lbl = str(rb.get("bar_role") or "Reinforcement").replace("_", " ").title()
                 cut_len_m = float(rb.get("cutting_length_mm") or 1000.0) / 1000.0
                 cnt = int(rb.get("count") or 1)
-                unit_wt = resolve_nominal_mass_kg_per_m(bar_dia_mm, cp) if code_profile_id or jurisdiction else ((bar_dia_mm * bar_dia_mm) / 162.2)
+                unit_wt = resolve_nominal_mass_kg_per_m(bar_dia_mm, cp) if code_profile_id or jurisdiction else is1786_rebar_unit_mass_kg_m(float(bar_dia_mm))
                 bar_kg = cut_len_m * cnt * unit_wt
                 sched_dims = rb.get("schedule_dimensions_mm") or {"A": round(cut_len_m * 1000.0, 1)}
                 dm_mm = cp.mandrel.inner_mandrel_diameter_mm(bar_dia_mm, is_stirrup_or_tie=("stirrup" in str(rb.get("bar_role")) or "tie" in str(rb.get("bar_role"))))
@@ -318,11 +322,11 @@ def generate_bar_bending_schedule(
             cut_len_m = compute_bar_cut_length_m(geom_obj) if profile != "wwf_mesh" else float(u_qty.get("length_m") or 0.0)
             total_bar_len_m = cut_len_m * cnt
             if profile == "dowel":
-                unit_wt = math.pi * ((bar_dia_mm / 1000.0) * 0.5) ** 2 * 7850.0
+                unit_wt = math.pi * ((bar_dia_mm / 1000.0) * 0.5) ** 2 * STEEL_DENSITY_KG_M3
             elif code_profile_id or jurisdiction:
                 unit_wt = resolve_nominal_mass_kg_per_m(bar_dia_mm, cp)
             else:
-                unit_wt = (bar_dia_mm * bar_dia_mm) / 162.2
+                unit_wt = is1786_rebar_unit_mass_kg_m(float(bar_dia_mm))
             bar_kg = total_bar_len_m * unit_wt
 
             sched_dims = u_geom.get("schedule_dimensions_mm")
@@ -392,7 +396,7 @@ def generate_bar_bending_schedule(
 
         mark_prefix, group_label, default_dia, shape_code = _classify_rebar_family(name, meta)
         bar_dia_mm = int(meta.get("bar_dia_mm") or default_dia)
-        unit_wt_kg_per_m = (bar_dia_mm * bar_dia_mm) / 162.2
+        unit_wt_kg_per_m = is1786_rebar_unit_mass_kg_m(float(bar_dia_mm))
         assembly_len_m = sum(_seg_len(seg) for seg in segs)
         assembly_kg = assembly_len_m * unit_wt_kg_per_m
         dm_mm = cp.mandrel.inner_mandrel_diameter_mm(bar_dia_mm, is_stirrup_or_tie=("stirrup" in shape_code.lower() or "tie" in shape_code.lower()))

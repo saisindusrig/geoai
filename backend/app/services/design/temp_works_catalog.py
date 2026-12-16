@@ -1,7 +1,7 @@
-"""Temporary Construction Works & Site Logistics Catalog (Plan 09 §9.3, COMP-C08-001..003).
+"""Temporary Construction Works & Site Logistics Catalog (Plan 09 §9.3, COMP-C08-001..006).
 
 Covers 3 temporary construction families with explicit install & removal day staging:
-  1. Formwork & Shuttering (`temp_formwork`, COMP-C08-001)
+  1. Formwork & Shuttering (`temp_formwork`, COMP-C08-001, COMP-C08-004..006)
   2. Scaffolding & Access (`temp_scaffolding`, COMP-C08-002)
   3. Site Plant & Earth Support (`temp_site_plant`, COMP-C08-003)
 """
@@ -13,6 +13,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
@@ -89,6 +90,30 @@ TEMP_WORKS_ITEMS: list[dict[str, Any]] = [
             _twv("H20-ACROW-SLAB", "Timber H20 + Acrow Prop Slab Shuttering Bay (4x4m)", w=4000, h=3200, thk=150, length=4000, install_day=14, removal_day=32, grade="BS 5975"),
         ],
     },
+    # 9.3.1b Formwork Accessories & Architectural Surface Liners (COMP-C08-004..006)
+    {
+        "catalog_id": "tw.formwork.strips_liners",
+        "family": "temp_formwork",
+        "discipline": "BIM",
+        "name": "Concrete Formwork Chamfer Strips, Drip-Grooves & Architectural Liners",
+        "profile": "formwork_panel",
+        "category": "temporary_formwork",
+        "structural_tier": "outer_envelope_finishes",
+        "layer_group": "temporary_works",
+        "ifc_entity": "IfcBuildingElementProxy",
+        "ifc_predefined_type": "FORMWORK",
+        "uniformat_code": "Z10",
+        "uniclass_code": "Pr_85_60",
+        "coverage_registry_ids": ["COMP-C08-004", "COMP-C08-005", "COMP-C08-006"],
+        "standards": ["ACI 347R", "ACI 303R Architectural Concrete"],
+        "material": _mat("pu-elastomer-form", "polymer", "ASTM D2240 Shore 70A Elastomer / PVC", 1250.0, "formwork_liner"),
+        "appearance": _app("#FB923C", 0.52, 0.08, "formwork_strip"),
+        "variants": [
+            _twv("CHAMFER-25x25-3M", "Timber / PVC 45° Concrete Edge Chamfer Strip (25x25x3000mm)", w=25, h=3000, thk=25, length=3000, install_day=12, removal_day=26, grade="45-deg Bevel"),
+            _twv("DRIP-TRAP-30x15-3M", "Trapezoidal Drip-Groove & Architectural Rustication Strip (30x15x3000mm)", w=30, h=3000, thk=15, length=3000, install_day=12, removal_day=26, grade="Trapezoidal Reveal"),
+            _twv("LINER-PU-1200x2400", "Textured Elastomeric Polyurethane Architectural Form Liner (1200x2400x20mm)", w=1200, h=2400, thk=20, length=1200, install_day=12, removal_day=26, grade="Shore 70A PU"),
+        ],
+    },
     # 9.3.2 Scaffolding & Access (COMP-C08-002)
     {
         "catalog_id": "tw.scaffold.cuplock_bay",
@@ -105,7 +130,7 @@ TEMP_WORKS_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Pr_85_50",
         "coverage_registry_ids": ["COMP-C08-002"],
         "standards": ["EN 12811-1", "OSHA 1926 Subpart L"],
-        "material": _mat("steel-galv-scaff", "steel", "EN 10219 S355J2H", 7850.0, "galvanized_scaffold"),
+        "material": _mat("steel-galv-scaff", "steel", "EN 10219 S355J2H", STEEL_DENSITY_KG_M3, "galvanized_scaffold"),
         "appearance": _app("#FACC15", 0.50, 0.45, "safety_yellow_scaffold"),
         "variants": [
             _twv("SCAFF-CUP-3x1.8", "Cuplock Double Ledger Bay (3.0x1.8x6.0m H)", w=1800, h=6000, thk=180, length=3000, install_day=18, removal_day=75, grade="EN 12811"),
@@ -128,7 +153,7 @@ TEMP_WORKS_ITEMS: list[dict[str, Any]] = [
         "uniclass_code": "Pr_85_10",
         "coverage_registry_ids": ["COMP-C08-003"],
         "standards": ["FEM 1.001 Crane", "BS 8004 Earth Support"],
-        "material": _mat("steel-s355-crane", "steel", "EN 10025 S355", 7850.0, "crane_yellow"),
+        "material": _mat("steel-s355-crane", "steel", "EN 10025 S355", STEEL_DENSITY_KG_M3, "crane_yellow"),
         "appearance": _app("#EF4444", 0.42, 0.65, "tower_crane_red"),
         "variants": [
             _twv("CRANE-TOWER-42H", "Flat-Top Tower Crane 42m Mast / 50m Jib", w=2200, h=42000, thk=2200, length=50000, install_day=1, removal_day=85, grade="12t/50m"),

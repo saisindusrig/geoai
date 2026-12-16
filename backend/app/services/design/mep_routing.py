@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import UniversalGeometryMeta, compute_hardware_volume_and_mass
 from app.services.design.bim_coordination import run_bim_clash_detection
 from app.services.design.mep_catalog import build_mep_component
@@ -305,7 +306,7 @@ def reroute_mep_segment(
         geom["route_slope_pct"] = round((dz / total_horiz) * 100.0, 3)
 
     ug = UniversalGeometryMeta.model_validate(geom)
-    density = float((u.get("material") or {}).get("density_kg_m3") or 7850.0)
+    density = float((u.get("material") or {}).get("density_kg_m3") or STEEL_DENSITY_KG_M3)
     length_m, area_m2, vol_m3, mass_kg = compute_hardware_volume_and_mass(ug, density, 1)
     u.setdefault("quantities", {}).update({
         "length_m": length_m,

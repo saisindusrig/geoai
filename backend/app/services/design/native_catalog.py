@@ -767,6 +767,17 @@ class CatalogSolid:
                 raise ValueError("Shell thickness exceeds radius")
             return cut(cone(rb, rt, h), cone(rb - wall, rt - wall, h))
         if p in ("formwork_panel", "trench_shoring"):
+            if p == "formwork_panel" and "CHAMFER" in v:
+                return prism([(-w / 2, -t / 2), (w / 2, -t / 2), (-w / 2, t / 2)], h)
+            if p == "formwork_panel" and "DRIP" in v:
+                return prism([(-w / 2, -t / 2), (w / 2, -t / 2), (0.32 * w, t / 2), (-0.32 * w, t / 2)], h)
+            if p == "formwork_panel" and "LINER" in v:
+                return compound(
+                    [
+                        box(w, 0.45 * t, h, (0, -0.275 * t, 0)),
+                        *[box(w / 18, 0.55 * t, h, (x, 0.225 * t, 0)) for x in pattern(8, w / 9)],
+                    ]
+                )
             self.notes.append("Generic four-rib backing with skin limited to 12 mm or 12% of depth")
             skin = min(t * 0.12, 12)
             return compound(

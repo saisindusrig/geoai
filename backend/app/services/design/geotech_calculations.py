@@ -14,10 +14,15 @@ leaving automated foundation proposals flagged as `preliminary_unvalidated` unti
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.engineering_constants import (
+    GAMMA_WATER_KN_M3,
+    RCC_UNIT_WEIGHT_KN_M3,
+    meyerhof_bearing_factors,
+)
 from app.services.design.terrain_geotech import SoilStratum
 
 
@@ -40,6 +45,7 @@ class ShallowBearingRequest(BaseModel):
     moment_x_knm: float = 0.0
     moment_y_knm: float = 0.0
     factor_of_safety: float = Field(default=2.5, ge=1.2, le=6.0)
+    bearing_method: Literal["meyerhof_1963", "is6403_vesic"] = "meyerhof_1963"
 
 
 class PileCapacityRequest(BaseModel):
@@ -77,13 +83,21 @@ def audit_geotech_evidence(profile: GeotechProfileInput) -> list[str]:
     return missing
 
 
-def _bearing_factors_meyerhof(phi_deg: float) -> tuple[float, float, float]:
-    phi_rad = math.radians(max(0.0, min(48.0, phi_deg)))
-    if phi_deg <= 1e-6:
-        return (math.pi + 2.0, 1.0, 0.0)
-    nq = math.exp(math.pi * math.tan(phi_rad)) * (math.tan(math.radians(45.0) + phi_rad * 0.5) ** 2)
-    nc = (nq - 1.0) / math.tan(phi_rad)
-    ngamma = (nq - 1.0) * math.tan(1.4 * phi_rad)
+def _bearing_factors_meyerhof(
+    phi_deg: float,
+    method: Literal["meyerhof_1963", "is6403_vesic"] = "meyerhof_1963",
+) -> tuple[float, float, float]:
+    phi_clamped = max(0.0, min(48.0, float(phi_deg)))
+    factors = meyerhof_bearing_factors(phi_clamped)
+    nc = factors["Nc"]
+    nq = factors["Nq"]
+    if phi_clamped <= 1e-6:
+        return (nc, nq, 0.0)
+    if method == "is6403_vesic":
+        ngamma = factors["Ngamma"]
+    else:
+        phi_rad = math.radians(phi_clamped)
+        ngamma = (nq - 1.0) * math.tan(1.4 * phi_rad)
     return (nc, nq, ngamma)
 
 
@@ -98,7 +112,7 @@ def compute_shallow_bearing_settlement(req: ShallowBearingRequest) -> dict[str, 
     L = max(req.width_m, req.length_m)
     Df = req.embedment_m
 
-    nc, nq, ng = _bearing_factors_meyerhof(top.phi_deg)
+    nc, nq, ng = _bearing_factors_meyerhof(top.phi_deg, method=req.bearing_method)
     kp_factor = math.tan(math.radians(45.0 + top.phi_deg * 0.5)) ** 2
     # Meyerhof (1963) shape & depth factors
     sc = 1.0 + 0.2 * kp_factor * (B / L)
@@ -195,7 +209,7 @@ def compute_pile_capacity(req: PileCapacityRequest) -> dict[str, Any]:
     perim = math.pi * d
     area_tip = math.pi * (d * 0.5) ** 2
     dw = req.profile.groundwater_depth_m if req.profile.groundwater_depth_m is not None else 100.0
-    gamma_w = 9.81
+    gamma_w = GAMMA_WATER_KN_M3
 
     shaft_kn = 0.0
     sigma_v_eff = 0.0
@@ -228,7 +242,7 @@ def compute_pile_capacity(req: PileCapacityRequest) -> dict[str, Any]:
     if tip_layer.phi_deg <= 5.0:
         qb_kpa = 9.0 * tip_layer.cohesion_kpa
     else:
-        _, nq, _ = _bearing_factors_meyerhof(tip_layer.phi_deg)
+        nq = meyerhof_bearing_factors(max(0.0, min(48.0, tip_layer.phi_deg)))["Nq"]
         qb_kpa = min(11000.0, sigma_v_eff * nq)
     tip_kn = area_tip * qb_kpa
     q_ult_kn = shaft_kn + tip_kn
@@ -259,7 +273,7 @@ def compute_retaining_stability(req: RetainingStabilityRequest) -> dict[str, Any
     B = req.base_width_m
     phi_rad = math.radians(backfill.phi_deg)
     ka = math.tan(math.radians(45.0) - phi_rad * 0.5) ** 2
-    gamma_w = 9.81
+    gamma_w = GAMMA_WATER_KN_M3
 
     dw = req.profile.groundwater_depth_m if req.profile.groundwater_depth_m is not None else H + 10.0
     hw = max(0.0, H - dw)
@@ -286,8 +300,8 @@ def compute_retaining_stability(req: RetainingStabilityRequest) -> dict[str, Any
     # Stabilizing weights (1m strip): concrete stem + base slab + soil over heel
     toe_w = min(B * 0.3, 0.7)
     heel_w = max(0.2, B - toe_w - req.stem_thickness_m)
-    w_base = B * req.base_thickness_m * 24.5
-    w_stem = req.stem_thickness_m * max(0.1, H - req.base_thickness_m) * 24.5
+    w_base = B * req.base_thickness_m * RCC_UNIT_WEIGHT_KN_M3
+    w_stem = req.stem_thickness_m * max(0.1, H - req.base_thickness_m) * RCC_UNIT_WEIGHT_KN_M3
     w_soil_heel = heel_w * max(0.1, H - req.base_thickness_m) * backfill.gamma_kn_m3
 
     total_vertical_kn_m = w_base + w_stem + w_soil_heel

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -110,27 +111,32 @@ def classify_bim_discipline(comp: dict[str, Any]) -> str:
     if meta.get("stay_guide_pipe") or "stay_deck_anc" in name:
         return "STR"
 
-    # 2. MEP & Civil Utilities
-    if any(
-        k in cat
-        for k in (
-            "mep",
-            "pipe",
-            "duct",
-            "drain",
-            "scupper",
-            "utility",
-            "utilities",
-            "conduit",
-            "cable_tray",
-            "lighting",
-            "hvac",
-            "plumbing",
-            "electrical",
-            "pump",
-            "valve",
+    # 2. MEP & Civil Utilities (word-boundary safe so 'viaduct' / 'aqueduct' are not misclassified as 'duct')
+    if (
+        any(
+            k in cat
+            for k in (
+                "mep",
+                "pipe",
+                "drain",
+                "scupper",
+                "utility",
+                "utilities",
+                "conduit",
+                "cable_tray",
+                "lighting",
+                "hvac",
+                "plumbing",
+                "electrical",
+                "solar_panel",
+                "photovoltaic",
+                "pump",
+                "valve",
+            )
         )
-    ) or any(k in name for k in ("pipe", "duct", "conduit", "cable_tray", "hvac", "plumbing", "scupper", "luminaire", "light_pole")):
+        or bool(re.search(r"(?<![a-z])duct", cat))
+        or bool(re.search(r"(?<![a-z])(pipe|duct|conduit|cable_tray|hvac|plumbing|scupper|luminaire|light_pole)", name))
+    ):
         return "MEP"
 
     # 3. Geotechnical & Earthworks
@@ -162,6 +168,7 @@ def classify_bim_discipline(comp: dict[str, Any]) -> str:
         for k in (
             "arch",
             "cladding",
+            "masonry",
             "glazing",
             "curtain_wall",
             "facade",
@@ -183,8 +190,21 @@ def classify_bim_discipline(comp: dict[str, Any]) -> str:
             "room",
             "partition",
             "louvre",
+            "louver",
             "skylight",
             "canopy",
+            "finish",
+            "finishes",
+            "floor_finish",
+            "raised_floor",
+            "ceiling_finish",
+            "acoustic_ceiling",
+            "flooring",
+            "screed",
+            "elevator",
+            "escalator",
+            "vertical_transport",
+            "fitout",
         )
     ) or cat == "wall":
         return "ARCH"
@@ -193,15 +213,20 @@ def classify_bim_discipline(comp: dict[str, Any]) -> str:
 
 
 def _structural_role(comp: dict[str, Any]) -> str:
+    meta = _extract_meta(comp)
     cat = str(comp.get("category") or comp.get("layer") or "").strip().lower()
     name = str(comp.get("name") or comp.get("id") or "").strip().lower()
     s = f"{cat} {name}"
     if any(k in s for k in ("pier_cap", "pier-cap", "pile_cap", "pile-cap", "abutment", "wingwall")):
         return "cap"
+    if (
+        meta.get("assembly_role") == "foundation"
+        or cat in ("footings", "footing", "foundations", "piles")
+        or any(k in s for k in ("footing", "pad_footing", "spread_footing", "pile", "caisson", "base_plinth", "cutwater_plinth"))
+    ):
+        return "foundation"
     if any(k in s for k in ("bearing", "pedestal", "base_plate", "base-plate", "expansion_joint", "expansion-joint")):
         return "bearing"
-    if any(k in s for k in ("footing", "pile", "caisson", "base_plinth", "cutwater_plinth")):
-        return "foundation"
     if any(k in s for k in ("column", "pier", "pylon", "post")):
         return "column"
     if any(
@@ -225,7 +250,7 @@ def _structural_role(comp: dict[str, Any]) -> str:
         return "secondary"
     if any(k in s for k in ("beam", "girder", "rafter", "stringer", "header", "lintel", "plinth")):
         return "beam"
-    if any(k in s for k in ("slab", "deck", "raft", "cantilever")):
+    if any(k in s for k in ("slab", "deck", "soffit", "raft", "cantilever", "shell", "shells", "surface", "membrane")):
         return "slab"
     if any(k in s for k in ("shear_core", "retaining", "wall")):
         return "wall"
@@ -295,6 +320,7 @@ class _SpatialProxy:
     seg_end: tuple[float, float, float]
     radius_m: float
     volume_m3: float
+    analytical_nodes: tuple[int | str | None, int | str | None] = (None, None)
 
 
 def _build_spatial_proxy(comp: dict[str, Any], index: int) -> _SpatialProxy | None:
@@ -308,6 +334,11 @@ def _build_spatial_proxy(comp: dict[str, Any], index: int) -> _SpatialProxy | No
     federated = bool(meta.get("federated") or comp.get("federated"))
     discipline = classify_bim_discipline(comp)
     role = _structural_role(comp)
+    univ_geom = ((comp.get("universal") or {}).get("geometry") or {}) if isinstance(comp.get("universal"), dict) else {}
+    an_nodes = (
+        meta.get("analytical_node_i") if meta.get("analytical_node_i") is not None else univ_geom.get("analytical_node_i"),
+        meta.get("analytical_node_j") if meta.get("analytical_node_j") is not None else univ_geom.get("analytical_node_j"),
+    )
 
     transform = comp.get("transform") if isinstance(comp.get("transform"), dict) else {}
     pos_raw = transform.get("position") if isinstance(transform.get("position"), (list, tuple)) else comp.get("center")
@@ -392,6 +423,32 @@ def _build_spatial_proxy(comp: dict[str, Any], index: int) -> _SpatialProxy | No
         bmax = (max(p0[0], p1[0]) + r_val, max(p0[1], p1[1]) + r_val, max(p0[2], p1[2]) + r_val)
         c = (0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]), 0.5 * (p0[2] + p1[2]))
         seg_len = max(0.01, _norm(_sub(p1, p0)))
+        horiz = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        if r_val > 0.65 * seg_len and horiz <= 0.05 * max(seg_len, 1.0):
+            # Vertical flat disc (e.g., helipad pad or stepped dome ring): tight cylindrical-envelope OBB
+            # avoids oversized spherical capsule caps projecting downward through multiple floors below.
+            z_lo = min(p0[2], p1[2])
+            z_hi = max(p0[2], p1[2])
+            hz_disc = max(0.005, 0.5 * (z_hi - z_lo))
+            return _SpatialProxy(
+                comp_id=comp_id,
+                name=name,
+                category=category,
+                discipline=discipline,
+                role=role,
+                federated=federated,
+                shape="obb",
+                aabb_min=(c[0] - r_val, c[1] - r_val, z_lo),
+                aabb_max=(c[0] + r_val, c[1] + r_val, z_hi),
+                center=c,
+                half_extents=(r_val, r_val, hz_disc),
+                axes=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+                seg_start=p0,
+                seg_end=p1,
+                radius_m=r_val,
+                volume_m3=math.pi * r_val * r_val * seg_len,
+                analytical_nodes=an_nodes,
+            )
         h = (0.5 * (bmax[0] - bmin[0]), 0.5 * (bmax[1] - bmin[1]), 0.5 * (bmax[2] - bmin[2]))
         return _SpatialProxy(
             comp_id=comp_id,
@@ -410,6 +467,7 @@ def _build_spatial_proxy(comp: dict[str, Any], index: int) -> _SpatialProxy | No
             seg_end=p1,
             radius_m=r_val,
             volume_m3=math.pi * r_val * r_val * seg_len,
+            analytical_nodes=an_nodes,
         )
 
     # Box or Extrusion -> Oriented Bounding Box (OBB)
@@ -467,6 +525,7 @@ def _build_spatial_proxy(comp: dict[str, Any], index: int) -> _SpatialProxy | No
         seg_end=_add(pos, end_offset),
         radius_m=min(hx, hy, hz),
         volume_m3=sx * sy * sz,
+        analytical_nodes=an_nodes,
     )
 
 
@@ -802,6 +861,16 @@ def _is_intentional_civil_connection(
             )
         ):
             return True
+        # Native unfederated linear MEP pipe/duct segments meeting cleanly at a joint bend/fitting
+        if a.discipline == "MEP" and b.discipline == "MEP" and a.shape == "segment" and b.shape == "segment":
+            end_dists = (
+                _norm(_sub(a.seg_start, b.seg_start)),
+                _norm(_sub(a.seg_start, b.seg_end)),
+                _norm(_sub(a.seg_end, b.seg_start)),
+                _norm(_sub(a.seg_end, b.seg_end)),
+            )
+            if min(end_dists) <= 0.08:
+                return True
         # Native unfederated vertical service shaft risers passing through floor slabs (firestop sleeve penetration)
         other = b if a.discipline == "MEP" else a
         if (
@@ -859,6 +928,15 @@ def _is_intentional_civil_connection(
         }
         if roles in connected_role_pairs:
             return True
+        # Two structural members sharing an explicit FEA analytical node at an angled joint (excluding collinear overlays)
+        na_ids = {n for n in a.analytical_nodes if n is not None}
+        nb_ids = {n for n in b.analytical_nodes if n is not None}
+        if na_ids & nb_ids:
+            dir_a = _sub(a.seg_end, a.seg_start)
+            dir_b = _sub(b.seg_end, b.seg_start)
+            na_v, nb_v = _norm(dir_a), _norm(dir_b)
+            if na_v > 1e-6 and nb_v > 1e-6 and abs(_dot(dir_a, dir_b) / (na_v * nb_v)) < 0.94:
+                return True
         # Two members of the same role meeting at a structural node/endpoint (e.g., X-beam & Y-beam at column joint)
         if _is_near_member_endpoint(centroid, a) or _is_near_member_endpoint(centroid, b):
             return True
@@ -872,6 +950,12 @@ def _is_intentional_civil_connection(
         # Consecutive pitched deck/ramp slab segments meeting at a vertical-profile inflection joint
         if a.role == "slab" and b.role == "slab" and penetration_mm <= 180.0:
             return True
+        # Consecutive chorded alignment segments on curved bridge decks/soffits sharing a numeric index prefix
+        if a.role == "slab" and b.role == "slab":
+            ma = re.match(r"^(.*?)(\d+)$", a.name or "")
+            mb = re.match(r"^(.*?)(\d+)$", b.name or "")
+            if ma and mb and ma.group(1) == mb.group(1) and abs(int(ma.group(2)) - int(mb.group(2))) == 1:
+                return True
         # Minor surface contact tolerance on native structural solids
         if penetration_mm <= 35.0:
             return True
