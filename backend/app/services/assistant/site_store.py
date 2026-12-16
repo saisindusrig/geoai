@@ -90,6 +90,21 @@ class _PgConnection:
         return _PgResult([])
 
 
+def _touch_activity(payload: dict) -> None:
+    if isinstance(payload, dict):
+        payload["last_activity_at"] = time.time()
+
+
+def _is_stale_running(row_started: float, value: dict, now: float) -> bool:
+    started_val = float(row_started or 0)
+    if started_val <= 0:
+        return True
+    last_active = value.get("last_activity_at") if isinstance(value, dict) else None
+    if isinstance(last_active, (int, float)) and float(last_active) > 0:
+        return (now - float(last_active) > 600) or (now - started_val > 1800)
+    return started_val < (now - 300)
+
+
 @contextmanager
 def connection():
     enforce_qualified_dependencies(settings)
@@ -104,11 +119,14 @@ def connection():
                     "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, scope INTEGER NOT NULL, started REAL NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, reserved REAL NOT NULL, tokens INTEGER NOT NULL, payload TEXT NOT NULL)"
                 )
                 db.execute("BEGIN IMMEDIATE")
+                now = time.time()
                 for row in db.execute(
-                    "SELECT id,payload FROM tasks WHERE status='RUNNING' AND started<?",
-                    (time.time() - 300,),
+                    "SELECT id,started,payload FROM tasks WHERE status='RUNNING' AND started<?",
+                    (now - 300,),
                 ).fetchall():
                     value = json.loads(row["payload"])
+                    if not _is_stale_running(row["started"], value, now):
+                        continue
                     value["status"] = "INTERRUPTED"
                     value["error"] = "Previous request interrupted. Reservation retained; retry requires a new explicit request."
                     db.execute("UPDATE tasks SET status=?,payload=? WHERE id=?", ("INTERRUPTED", json.dumps(value), row["id"]))
@@ -128,8 +146,11 @@ def connection():
     try:
         db.execute('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, scope INTEGER NOT NULL, started REAL NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, reserved REAL NOT NULL, tokens INTEGER NOT NULL, payload TEXT NOT NULL)')
         db.execute('BEGIN IMMEDIATE')
-        for row in db.execute("SELECT id,payload FROM tasks WHERE status='RUNNING' AND started<?", (time.time()-300,)).fetchall():
+        now = time.time()
+        for row in db.execute("SELECT id,started,payload FROM tasks WHERE status='RUNNING' AND started<?", (now - 300,)).fetchall():
             value=json.loads(row['payload'])
+            if not _is_stale_running(row['started'], value, now):
+                continue
             value['status']='INTERRUPTED'
             value['error']='Previous request interrupted. Reservation retained; retry requires a new explicit request.'
             db.execute('UPDATE tasks SET status=?,payload=? WHERE id=?', ('INTERRUPTED',json.dumps(value),row['id']))
@@ -267,6 +288,7 @@ def reserve(owner, scope, task_id, model, amount, tokens, payload):
 
 def finish(owner, task_id, payload):
     # Accounting columns are changed only by atomic reservation/settlement below.
+    _touch_activity(payload)
     with connection() as db:
         db.execute('UPDATE tasks SET status=?, payload=? WHERE id=? AND owner=?', (payload['status'],json.dumps(payload),task_id,owner))
 
@@ -309,9 +331,10 @@ MAX_ROUNDS = 12
 
 def reserve_next(owner,task_id,quote,task):
     """Reserve a continuation only after its exact tool results exist."""
+    _touch_activity(task)
     with connection() as db:
         row=db.execute('SELECT * FROM tasks WHERE id=? AND owner=?',(task_id,owner)).fetchone()
-        if not row or row['status']!='RUNNING':raise HTTPException(409,'Task is not active')
+        if not row or row['status']!='RUNNING':raise HTTPException(409,{'code':'TASK_NOT_ACTIVE','message':'Task expired due to inactivity or is no longer active.'})
         stored=json.loads(row['payload'])
         max_rounds = 100 if settings.is_nebius_local_unlimited else MAX_ROUNDS
         if len(stored.get('requests',[]))>=max_rounds:raise HTTPException(409,'Continuation limit reached')
@@ -319,6 +342,7 @@ def reserve_next(owner,task_id,quote,task):
         task['requests'].append(quote)
         task['reserved_usd']=_money(row['reserved'],quote['reserved_usd'])
         task['budget_accounted_usd']=task['reserved_usd']
+        _touch_activity(task)
         db.execute('UPDATE tasks SET reserved=?,tokens=?,payload=? WHERE id=? AND owner=?',
                    (task['reserved_usd'],row['tokens']+quote['tokens'],json.dumps(task),task_id,owner))
 
@@ -352,6 +376,7 @@ def settle(owner,task_id,index,usage,task,*,not_sent=False):
         task['reserved_usd']=total_cost
         task['budget_accounted_usd']=total_cost
         task['accounted_tokens']=total_tokens
+        _touch_activity(task)
         db.execute('UPDATE tasks SET reserved=?,tokens=?,payload=? WHERE id=? AND owner=?',
                    (total_cost,total_tokens,json.dumps(task),task_id,owner))
 

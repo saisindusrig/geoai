@@ -38,20 +38,48 @@ def survey_dem_path(project_id: int) -> Path:
 
 
 def save_project_dem(project_id: int, dem: dict[str, Any]) -> dict[str, Any]:
+    raw_text = json.dumps(dem)
     path = survey_dem_path(project_id)
-    path.write_text(json.dumps(dem), encoding="utf-8")
+    path.write_text(raw_text, encoding="utf-8")
+    try:
+        from app.services.storage import save_file, storage_mode
+
+        if storage_mode() in ("s3", "gcs"):
+            save_file(f"survey_dems/project_{project_id}.json", raw_text.encode("utf-8"), "application/json")
+    except Exception:
+        logger.warning("Durable storage mirror unavailable for survey DEM project %s", project_id)
     return dem
 
 
 def load_project_dem(project_id: int) -> dict[str, Any] | None:
     path = survey_dem_path(project_id)
-    if not path.exists():
-        return None
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            logger.warning("Failed to read survey DEM for project %s", project_id)
+            return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        from app.services.storage import _get_s3, read_staging_gcs_file, storage_mode
+
+        mode = storage_mode()
+        if mode == "gcs":
+            res = read_staging_gcs_file(f"survey_dems/project_{project_id}.json")
+            if res is not None:
+                data_bytes, _ = res
+                dem_obj = json.loads(data_bytes.decode("utf-8"))
+                path.write_text(json.dumps(dem_obj), encoding="utf-8")
+                return dem_obj
+        elif mode == "s3":
+            s3 = _get_s3()
+            if s3 is not None:
+                obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=f"survey_dems/project_{project_id}.json")
+                dem_obj = json.loads(obj["Body"].read().decode("utf-8"))
+                path.write_text(json.dumps(dem_obj), encoding="utf-8")
+                return dem_obj
     except Exception:
-        logger.warning("Failed to read survey DEM for project %s", project_id)
-        return None
+        logger.debug("No remote survey DEM fallback found for project %s", project_id)
+    return None
 
 
 def delete_project_dem(project_id: int) -> bool:

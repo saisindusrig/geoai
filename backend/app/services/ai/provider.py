@@ -52,7 +52,7 @@ class ModelRouter:
         model = primary_model if primary else settings.NEBIUS_FAST_MODEL.strip()
         timeout = settings.NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS if primary else settings.NEBIUS_TIMEOUT_SECONDS
         if not 0 < timeout <= 600: raise ValueError("INVALID_COMPLETION_TIMEOUT")
-        return ModelRoute("nebius", model, tier, metadata.tool_requirement, 8192 if primary else 4096, timeout)
+        return ModelRoute("nebius", model, tier, metadata.tool_requirement, 3500, timeout)
 
 
 def request_routing_hints(text):
@@ -69,7 +69,8 @@ class AIProvider(Protocol):
 
 
 class NebiusProvider:
-    def __init__(self, usage_sink=None, metadata_sink=None):
+    def __init__(self, usage_sink=None, metadata_sink=None, *, owner=None):
+        self.owner = owner
         self.usage_sink = usage_sink
         self.metadata_sink = metadata_sink if metadata_sink is not None else []
 
@@ -79,7 +80,9 @@ class NebiusProvider:
         options["metadata_sink"] = self.metadata_sink
         before = len(self.metadata_sink)
         try:
-            return await assistant_json(system, payload, model=route.model, max_output_tokens=route.max_output_tokens, timeout=route.timeout, **options)
+            from .billing import planner_actor
+            with planner_actor(self.owner):
+                return await assistant_json(system, payload, model=route.model, max_output_tokens=route.max_output_tokens, timeout=route.timeout, **options)
         except AssistantProviderError as exc:
             if len(self.metadata_sink) == before:
                 self.metadata_sink.append({"http_status":exc.diagnostics.get("httpStatus"),

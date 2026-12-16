@@ -51,6 +51,9 @@ def test_reject_unsupported(db_session,bad):
  with pytest.raises((ValueError,KeyError)):solver.graph(doc,q)
 
 def test_authorization_offline_exact_revision_and_staleness(db_session,monkeypatch):
+ from app.core.config import settings
+ monkeypatch.setattr(settings,'ENVIRONMENT','development')
+ monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  seed(db_session);rev=db_session.get(ModelRevision,1);rev.document_json=document(rev.document_json);db_session.commit();q=inputs(rev.document_json)
  async def forbidden(*a,**k):raise AssertionError('Paid inference prohibited')
  monkeypatch.setattr(nebius,'_request',forbidden)
@@ -86,7 +89,10 @@ def test_independent_symmetric_hand_calculation(db_session):
  assert 2*moment-ry*L==pytest.approx(P*H)
 
 
-def test_selected_subset_not_whole_project(db_session):
+def test_selected_subset_not_whole_project(db_session,monkeypatch):
+ from app.core.config import settings
+ monkeypatch.setattr(settings,'ENVIRONMENT','development')
+ monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  seed(db_session);rev=db_session.get(ModelRevision,1);doc=document(rev.document_json);q=inputs(doc)
  extra=deepcopy(doc['components'])
  for c in extra:c['id']+='-second';c['transform']['position'][0]+=10

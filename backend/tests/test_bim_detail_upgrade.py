@@ -75,7 +75,7 @@ def test_cable_stayed_bridge_generates_h_frame_struts_anchor_boxes_and_fan_cable
     assert any(n.startswith("pylon_crossbeam_top_") for n in names)
     assert any(n.startswith("pylon_crossbeam_mid_") for n in names)
     assert any(n.startswith("pylon_anchor_box_") for n in names)
-    assert any(n.startswith("cable_deck_pt_") for n in names)
+    assert any(n.startswith("stay_deck_anc_") for n in names)
     cables = [o for o in objs if o.get("layer") == "cables"]
     # 2 pylons * 2 legs * 6 cables * 2 directions = 48 fan cables
     assert len(cables) == 48
@@ -236,12 +236,17 @@ def test_real_life_outer_civil_details_bridges_and_buildings():
     sole_plates = [o for o in br_objs if (o.get("metadata") or {}).get("bearing_sole_plate")]
     soffits = [o for o in br_objs if o.get("name", "").startswith("box_soffit")]
     assert sole_plates and soffits
+    import math
+
     for sp in sole_plates:
         spx, spy, spz = sp["center"]
-        sp_top = spz + sp["size"][2] * 0.5
+        is_wedge = bool((sp.get("metadata") or {}).get("tapered_wedge_sole_plate"))
+        sp_top = spz + (sp["size"][1] if is_wedge else sp["size"][2]) * 0.5
         nearest_soffit = min(soffits, key=lambda s: abs(s["center"][0] - spx))
-        soffit_bot = nearest_soffit["center"][2] - nearest_soffit["size"][2] * 0.5
-        assert abs(soffit_bot - sp_top) <= 0.12, f"Air gap between bearing sole plate ({sp_top:.3f}) and box soffit ({soffit_bot:.3f}) at x={spx}"
+        dx = spx - nearest_soffit["center"][0]
+        pitch_rad = math.radians((nearest_soffit.get("rotation_deg") or [0.0, 0.0, 0.0])[1])
+        soffit_bot = nearest_soffit["center"][2] - dx * math.sin(pitch_rad) - nearest_soffit["size"][2] * 0.5 * math.cos(pitch_rad)
+        assert abs(soffit_bot - sp_top) <= 0.05, f"Air gap between bearing sole plate ({sp_top:.3f}) and box soffit ({soffit_bot:.3f}) at x={spx}"
 
     # Verify ZERO rebar protrusion below hammerhead pier cap wing tips
     pier_cap_rebars = [o for o in br_objs if o.get("name", "").startswith("pier_cap_rebar_")]

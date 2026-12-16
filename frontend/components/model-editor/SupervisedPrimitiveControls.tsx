@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {EditableModelEditor} from '@/hooks/useEditableModelEditor';
-import type {WorkspaceCommand} from '@/lib/workspace-assistant';
+import {projectAgentPreviewPath,type WorkspaceCommand} from '@/lib/workspace-assistant';
 import {primitiveStatus,type PrimitivePhase,type PrimitiveStatus} from '@/lib/primitive-status';
 import {boxFrame} from '@/lib/editor-transform';
 import {api} from '@/lib/api';
@@ -28,7 +28,9 @@ export default function SupervisedPrimitiveControls({editor}:{editor:EditableMod
  const apply=async()=>{
   if(!p||busy||readyAction!==p.actionId||terminal)return;setBusy(true);setError('');
   try{
-   const verified=await api.post<WorkspaceCommand>('/api/assistant/workspace/validate',{page:`/projects/${p.projectId}/workspace`,project_id:p.projectId,revision_id:p.revisionId,selected_ids:[],dirty:false,name:p.validation.name,arguments:p.validation.arguments,action_id:p.actionId});
+   const verified=p.agentRunId
+    ? await api.get<WorkspaceCommand>(projectAgentPreviewPath(p.projectId,p.agentRunId))
+    : await api.post<WorkspaceCommand>('/api/assistant/workspace/validate',{page:`/projects/${p.projectId}/workspace`,project_id:p.projectId,revision_id:p.revisionId,selected_ids:[],dirty:false,name:p.validation.name,arguments:p.validation.arguments,action_id:p.actionId});
    if(verified.actionId!==p.actionId||verified.projectId!==p.projectId||verified.revisionId!==p.revisionId||verified.documentHash!==p.documentHash||verified.operation!==p.operation||JSON.stringify(verified.candidate)!==JSON.stringify(p.candidate)||live.current.platformPreview?.proposal?.actionId!==p.actionId)throw Error('Saved source or preview changed. Nothing applied.');
    live.current.applyPrimitivePreview(p.actionId);setReviewed({command:p});
   }catch(e){setError(e instanceof Error?e.message:'Proposal validation failed. Nothing applied.');if(live.current.platformPreview?.proposal?.actionId===p.actionId){live.current.setPlatformPreview(null);setReviewed({command:p,terminal:'rejected_stale'});primitiveStatus(p,'rejected_stale','Rejected or stale · validation failed. No active approval.');}}

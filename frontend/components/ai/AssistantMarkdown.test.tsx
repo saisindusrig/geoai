@@ -11,3 +11,11 @@ it("renders common Markdown safely without interpreting HTML or script links",()
  expect(document.querySelector('script,img')).toBeNull();
  expect(document.querySelectorAll('ol li')).toHaveLength(2);
 });
+it("renders GFM Markdown tables cleanly without enabling raw HTML", () => {
+ render(<Markdown text={'| Element | Status | Decision |\n| --- | :---: | ---: |\n| **Solar** | PASS | Align `0 deg` <script>x</script> |'} />);
+ expect(screen.getByRole("table")).toBeVisible();
+ expect(screen.getByRole("columnheader", { name: "Element" })).toBeVisible();
+ expect(screen.getByRole("cell", { name: "Solar" })).toBeVisible();
+ expect(screen.getByRole("cell", { name: /Align/ })).toBeVisible();
+ expect(document.querySelector("script")).toBeNull();
+});

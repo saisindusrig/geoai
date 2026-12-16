@@ -21,6 +21,24 @@ function inline(text: string): ReactNode[] {
   }
   parts.push(text.slice(start)); return parts;
 }
+function splitPipeRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map(cell => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|") && !trimmed.includes("-")) return false;
+  const cells = splitPipeRow(trimmed);
+  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c));
+}
+
+function tableAlignments(sepLine: string): Array<"left" | "center" | "right" | undefined> {
+  return splitPipeRow(sepLine).map(c =>
+    c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : undefined
+  );
+}
+
 export default function AssistantMarkdown({ text }: { text: string }) {
   const lines = text.replaceAll("\r\n", "\n").split("\n"), nodes: ReactNode[] = [];
   for (let i = 0; i < lines.length;) {
@@ -33,6 +51,38 @@ export default function AssistantMarkdown({ text }: { text: string }) {
       nodes.push(<pre key={key}><code>{code.join("\n")}</code></pre>); continue;
     }
     if (/^#{1,6}\s/.test(line)) { nodes.push(<h3 key={key}>{inline(line.replace(/^#{1,6}\s+/, ""))}</h3>); i++; continue; }
+    if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = splitPipeRow(line);
+      const aligns = tableAlignments(lines[i + 1]);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        rows.push(splitPipeRow(lines[i++]));
+      }
+      nodes.push(
+        <div key={key} className="assistant-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                {headers.map((h, idx) => (
+                  <th key={idx} style={aligns[idx] ? { textAlign: aligns[idx] } : undefined}>{inline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, rIdx) => (
+                <tr key={rIdx}>
+                  {headers.map((_, cIdx) => (
+                    <td key={cIdx} style={aligns[cIdx] ? { textAlign: aligns[cIdx] } : undefined}>{inline(r[cIdx] ?? "")}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
     if (/^\s*([-*+] |\d+\. )/.test(line)) {
       const ordered = /^\s*\d+\./.test(line), items: ReactNode[] = [];
       while (i < lines.length && (ordered ? /^\s*\d+\. / : /^\s*[-*+] /).test(lines[i])) {
@@ -42,7 +92,12 @@ export default function AssistantMarkdown({ text }: { text: string }) {
     }
     if (line.startsWith("> ")) { nodes.push(<blockquote key={key}>{inline(line.slice(2))}</blockquote>); i++; continue; }
     const paragraph = [line]; i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|> |\s*[-*+] |\s*\d+\. )/.test(lines[i])) paragraph.push(lines[i++]);
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,6}\s|```|> |\s*[-*+] |\s*\d+\. )/.test(lines[i]) &&
+      !(lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+    ) paragraph.push(lines[i++]);
     nodes.push(<p key={key}>{inline(paragraph.join("\n"))}</p>);
   }
   return <div className="assistant-markdown">{nodes}</div>;

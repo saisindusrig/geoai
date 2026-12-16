@@ -275,6 +275,17 @@ export function isApiFileUrl(path: string): boolean {
   return target.origin === base.origin && (target.pathname.startsWith(`${prefix}/api/`) || target.pathname.startsWith(`${prefix}/files/`));
 }
 
+export async function postBinary(path: string, body: unknown): Promise<Blob> {
+  const response = await fetchRead(apiUrl(path), {
+    method: "POST",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await parseErrorResponse(response);
+  return response.blob();
+}
+
 export async function fetchBinary(path: string, signal?: AbortSignal): Promise<Response> {
   const target = new URL(path.startsWith("/api/") || path.startsWith("/files/") ? apiUrl(path) : path, window.location.origin);
   if (!isApiFileUrl(path)) {

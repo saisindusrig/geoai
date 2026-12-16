@@ -108,7 +108,14 @@ def test_auto_verify_incomplete_overloaded_bridge_queues_repair(db_session, monk
     user, project, rev = _seed_project(db_session, project_type="bridge", components=comps, params=params)
     req = Context(page=f"/projects/{project.id}/workspace", project_id=project.id, revision_id=rev.id)
 
-    res = site_tools.execute("verify_and_repair_3d_model", {"live_load_kpa": 24.0, "soil_bearing_kpa": 120.0}, db_session, user.id, req)
+    review_res = site_tools.execute("verify_and_repair_3d_model", {"live_load_kpa": 24.0, "soil_bearing_kpa": 120.0}, db_session, user.id, req)
+    assert review_res["kind"] == "auto_verify_report"
+    assert review_res["overallVerdict"] == "NEEDS_REVIEW"
+    assert review_res["repairsTriggered"] is False
+    assert len(review_res["repairActions"]) >= 1
+    assert len(queued_calls) == 0
+
+    res = site_tools.execute("verify_and_repair_3d_model", {"live_load_kpa": 24.0, "soil_bearing_kpa": 120.0, "auto_repair": True}, db_session, user.id, req)
     assert res["kind"] == "auto_verify_report"
     assert res["overallVerdict"] == "AUTO_REPAIR_QUEUED"
     assert res["repairsTriggered"] is True

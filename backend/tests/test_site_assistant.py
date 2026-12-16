@@ -228,3 +228,42 @@ def test_streamed_native_arguments_and_provider_failures(monkeypatch,mode):
     else:
         with pytest.raises((ValueError,httpx.TimeoutException)):asyncio.run(run())
     assert seen==[1]
+
+
+@pytest.mark.parametrize('kimi_case', ['stop_with_tool_calls', 'http_400_reasoning_fallback'])
+def test_kimi_sse_tool_calls_with_stop_finish_and_http_400_reasoning_fallback(monkeypatch, kimi_case):
+    monkeypatch.setattr(settings, 'NEBIUS_API_KEY', 'test-only')
+    monkeypatch.setattr(settings, 'NEBIUS_BASE_URL', 'https://api.tokenfactory.nebius.com/v1')
+    original = httpx.AsyncClient
+    bodies = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if kimi_case == 'http_400_reasoning_fallback' and len(bodies) == 1:
+            assert 'reasoning_effort' in body
+            return httpx.Response(400, json={'error': 'reasoning_effort unsupported'})
+        if kimi_case == 'http_400_reasoning_fallback':
+            assert 'reasoning_effort' not in body
+            assert 'frequency_penalty' not in body
+        chunks = [
+            {'model': body['model'], 'choices': [{'index': 0, 'delta': {'reasoning_content': 'Evaluating parcel and brief...'}}]},
+            {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 0, 'id': 'call-kimi-1', 'type': 'function', 'function': {'name': 'generate_3d_model', 'arguments': '{"prompt_notes":"Courtyard office"}'}}]}}]},
+            {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 8}},
+        ]
+        return httpx.Response(200, text=''.join('data: ' + json.dumps(v) + '\n\n' for v in chunks) + 'data: [DONE]\n\n')
+
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
+
+    async def run():
+        return [e async for e in site_provider.stream(
+            [{'role': 'user', 'content': 'Design a 4-story courtyard office'}],
+            'moonshotai/Kimi-K3.1-Pro',
+            site_tools.definitions(),
+        )]
+
+    events = asyncio.run(run())
+    assert events[-1]['type'] == 'completion'
+    tool_calls = events[-1]['message']['tool_calls']
+    assert len(tool_calls) == 1 and tool_calls[0]['function']['name'] == 'generate_3d_model'
+    assert len(bodies) == (2 if kimi_case == 'http_400_reasoning_fallback' else 1)

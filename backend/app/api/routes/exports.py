@@ -18,7 +18,8 @@ from app.services.exports.dxf_export import generate_dxf
 from app.services.exports.geojson_export import build_geojson
 from app.services.exports.pdf_report import build_pdf, build_revision_pdf, revision_report_snapshot
 from app.services.exports.profile_svg import generate_profile_svg
-from app.services.design.editable_model import document_to_geometry_spec
+from app.services.design.editable_model import document_to_geometry_spec, native_geometry_spec
+from app.services.design.catalog_cad import export_step, WorkerFailure
 from app.services.exports.gltf_export import generate_glb
 from app.services.exports.ifc_export import generate_ifc
 from app.services.storage import normalize_file_url
@@ -56,6 +57,43 @@ def _latest_analysis(db: Session, project_id: int) -> SiteAnalysis | None:
     )
 
 
+def _cad_export(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    except WorkerFailure as exc:
+        raise HTTPException(503,str(exc)) from exc
+
+
+@router.get("/model.step")
+def export_model_step(
+    project_id: int, request: Request, revision_id: int | None = None,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    from app.services.private_publication import document_digest, generated_enabled
+
+    get_owned_project(project_id, db, user.id)
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    if revision_id is not None:
+        query = query.filter(ModelRevision.id == revision_id)
+    revision = query.order_by(ModelRevision.created_at.desc(),ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404,"No editable model revision is available")
+    if generated_enabled() and revision.document_json.get("structural_layout"):
+        from app.api.routes.structural_layout import require_layout_approval
+        require_layout_approval(db,revision)
+    _enforce_export(db,user,project_id,"export.glb",request=request)
+    data = _cad_export(export_step,revision.document_json)
+    return Response(data,media_type="application/step",headers={
+        "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
+        "X-Struvo-Document-SHA256":document_digest(revision),"X-Struvo-Revision-Id":str(revision.id),
+        "X-Struvo-File-SHA256":hashlib.sha256(data).hexdigest(),
+        "X-Struvo-Project-Id":str(project_id),"X-Struvo-Scenario-Id":str(revision.design_scenario_id),
+        "Content-Disposition":f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.step",
+    })
+
+
 @router.get("/model.glb")
 def export_model_glb(
     project_id: int,
@@ -88,9 +126,9 @@ def export_model_glb(
     receipt=None
     if store is not None:
         receipt,data=generated_export(db,user.id,project_id,revision.design_scenario_id,revision.id,'glb',digest,
-            lambda:generate_glb(document_to_geometry_spec(captured),quality='final'),store)
+            lambda:generate_glb(_cad_export(native_geometry_spec,captured),quality='final'),store)
     else:
-        data = generate_glb(document_to_geometry_spec(captured), quality="final")
+        data = generate_glb(_cad_export(native_geometry_spec,captured), quality="final")
     return Response(
         data,
         media_type="model/gltf-binary",
@@ -129,7 +167,7 @@ def export_model_ifc(
     digest = document_digest(revision)
     captured = deepcopy(revision.document_json)
     _enforce_export(db, user, project_id, "export.glb", request=request)
-    data = generate_ifc(
+    data = _cad_export(generate_ifc,
         captured,
         project_name=project.name or f"Project {project_id}",
         revision_id=revision.id,
@@ -171,7 +209,7 @@ def export_model_dxf(
         raise HTTPException(404, "No editable model revision is available")
     _enforce_export(db, user, project_id, "export.glb", request=request)
     data = generate_dxf(
-        document_to_geometry_spec(deepcopy(revision.document_json)),
+        _cad_export(native_geometry_spec,revision.document_json),
         project_name=project.name or f"Project {project_id}",
     )
     return Response(

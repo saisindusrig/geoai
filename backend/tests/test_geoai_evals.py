@@ -273,6 +273,9 @@ def test_transport_token_totals_and_explicit_model(monkeypatch):
     monkeypatch.setattr(settings,'NEBIUS_API_KEY','fixture-key')
     monkeypatch.setattr(settings,'NEBIUS_CHAT_MODEL','')
     monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://provider.fixture/v1')
+    from app.services.ai import nebius
+    from contextvars import ContextVar
+    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     requests=[]
     def handler(request):
         body=json.loads(request.content);requests.append(body)

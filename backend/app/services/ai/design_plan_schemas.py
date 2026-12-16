@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ProjectType = Literal["flyover", "road", "building", "pipeline", "bridge", "layout"]
 
@@ -22,8 +22,18 @@ class MissingInput(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
 
+FAMILY_FIELDS = {
+    "road": frozenset("length_m lanes lane_width_m total_width_m road_width_m shoulder_width_m asphalt_thickness_mm base_thickness_mm drainage_required service_roads_required".split()),
+    "flyover": frozenset("length_m lanes lane_width_m total_width_m deck_width_m clearance_m pier_spacing_m deck_depth_m foundation_depth_m_assumed concrete_grade asphalt_thickness_mm drainage_required service_roads_required".split()),
+    "building": frozenset("builtup_area_sqm floors floor_height_m concrete_grade foundation_depth_m_assumed".split()),
+    "pipeline": frozenset("length_m pipe_diameter_mm trench_depth_m trench_width_m utility_type".split()),
+}
+
+
 class DesignParameters(BaseModel):
     """Numeric / boolean planning parameters only — never 3D mesh data."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
     lanes: int | None = Field(None, ge=1, le=12)
     lane_width_m: float | None = Field(None, ge=2.5, le=5.0)
@@ -60,7 +70,8 @@ class DesignParameters(BaseModel):
 class DesignPlan(BaseModel):
     """LLM output: planning parameters and notes only."""
 
-    project_type: str
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    project_type: str = Field(min_length=1, max_length=80)
     parameters: DesignParameters = Field(default_factory=DesignParameters)
     assumptions: list[str] = Field(default_factory=list, max_length=20)
     warnings: list[str] = Field(default_factory=list, max_length=20)

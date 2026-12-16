@@ -802,6 +802,14 @@ def _is_intentional_civil_connection(
             )
         ):
             return True
+        # Native unfederated vertical service shaft risers passing through floor slabs (firestop sleeve penetration)
+        other = b if a.discipline == "MEP" else a
+        if (
+            ("service riser" in names or "riser" in f"{a.role} {b.role}")
+            and other.discipline == "STR"
+            and "slab" in f"{other.category.lower()} {other.name.lower()}"
+        ):
+            return True
 
     # 5. Native STR x ARCH host attachments (cladding/curtain-wall on perimeter frame, stairs in shear-core, roof panels on structure)
     if pair_disc == frozenset(("STR", "ARCH")):

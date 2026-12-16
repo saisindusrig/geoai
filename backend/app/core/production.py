@@ -6,7 +6,7 @@ import logging
 from urllib.parse import urlsplit
 
 from app.core.config import settings
-from app.core.startup_security import enforce_startup, is_secure_environment, staging_cloud_run_admitted
+from app.core.startup_security import StartupSecurityError, enforce_startup, is_secure_environment, staging_cloud_run_admitted
 from app.core.sentry import sentry_enabled
 from app.db.session import IS_POSTGRES
 from app.services import jobs, storage
@@ -50,7 +50,11 @@ def enforce_production_security() -> None:
 def file_access_mode() -> str:
     if staging_cloud_run_admitted(settings):
         return "gcs_private"
-    if storage._get_s3() is not None:
+    try:
+        object_store = storage._get_s3()
+    except StartupSecurityError:
+        return "unavailable"
+    if object_store is not None:
         return "s3_presigned"
     if settings.AUTH_REQUIRE_JWT:
         return "local_authenticated"
@@ -98,7 +102,11 @@ def collect_production_warnings() -> list[dict]:
             )
         )
 
-    if storage._get_s3() is None:
+    try:
+        object_store = storage._get_s3()
+    except StartupSecurityError:
+        object_store = None
+    if object_store is None:
         warnings.append(
             _warning(
                 "local_storage",

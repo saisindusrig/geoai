@@ -25,10 +25,10 @@ describe("model and city elevation consistency", () => {
     expect(modelDisplayElevation(120, { elevation: null, offset: 9 }, 900)).toBe(120);
     expect(modelDisplayElevation(120, { elevation: null, offset: 9, legacy_display_elevation: 0 }, 900)).toBe(9);
   });
-  it("hides absolute-height buildings on a flat or unavailable terrain", () => {
-    expect(globalBuildingsVisible(true, false, true, false)).toBe(false);
-    expect(globalBuildingsVisible(true, true, false, false)).toBe(false);
-    expect(globalBuildingsVisible(true, true, true, false)).toBe(true);
-    expect(globalBuildingsVisible(true, true, true, true)).toBe(false);
+  it("draws vendor building tiles only after terrain is ready and the layer is allowed", () => {
+    expect(globalBuildingsVisible(false, true, false)).toBe(false);
+    expect(globalBuildingsVisible(true, false, false)).toBe(false);
+    expect(globalBuildingsVisible(true, true, false)).toBe(true);
+    expect(globalBuildingsVisible(true, true, true)).toBe(false);
   });
 });

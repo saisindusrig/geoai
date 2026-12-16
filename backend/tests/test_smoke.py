@@ -1,11 +1,57 @@
 """Backend smoke tests for GeoAI API."""
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.core.security import create_access_token
+from app.db.models import Base, User
+from app.db.session import get_db
 
-client = TestClient(app)
+_SMOKE_ENGINE = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+Base.metadata.create_all(bind=_SMOKE_ENGINE)
+_SmokeSession = sessionmaker(bind=_SMOKE_ENGINE, autoflush=False, autocommit=False)
+with _SmokeSession() as _seed_db:
+    if _seed_db.get(User, 1) is None:
+        _seed_db.add(User(id=1, name="Dev User", email="dev@example.com", role="admin", plan="admin"))
+        _seed_db.commit()
+
+
+class _SmokeClientProxy:
+    """Runs FastAPI requests against an isolated initialized SQLite StaticPool DB."""
+
+    def __getattr__(self, item):
+        return getattr(TestClient(app), item)
+
+    def _call(self, method, *args, **kwargs):
+        db = _SmokeSession()
+        def _override():
+            try:
+                yield db
+            finally:
+                pass
+        app.dependency_overrides[get_db] = _override
+        try:
+            c = TestClient(app)
+            return getattr(c, method)(*args, **kwargs)
+        finally:
+            db.close()
+            app.dependency_overrides.clear()
+
+    def get(self, *args, **kwargs):
+        return self._call("get", *args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        return self._call("post", *args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        return self._call("delete", *args, **kwargs)
+
+
+client = _SmokeClientProxy()
 
 
 def test_health():
@@ -24,7 +70,7 @@ def test_system_status():
     assert "survey_mode_available" in body
     assert "production" in body
     assert "production_ready" in body["production"]
-    assert body["ai"]["active_provider"] in ("mock", "openai", "anthropic", "gemini", "ollama")
+    assert body["ai"]["active_provider"] in ("nebius", "mock", "openai", "anthropic", "gemini", "ollama")
     assert "ollama" in body["ai"]
 
 
@@ -107,9 +153,7 @@ def test_ai_chat_stream():
     )
     pid = r.json()["id"]
     sr = client.post(f"/api/projects/{pid}/ai/chat/stream", json={"message": "4 lanes"})
-    assert sr.status_code == 200
-    assert "data:" in sr.text
-    assert '"actions"' in sr.text
+    assert sr.status_code == 410
     client.delete(f"/api/projects/{pid}")
 
 

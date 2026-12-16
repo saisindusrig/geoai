@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.cors import build_cors_origin_regex, build_cors_origins
 from app.core.request_context import REQUEST_ID_HEADER, get_request_id
+from app.domain.routing_errors import UnifiedRoutingError
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     else:
         content = {"detail": {"message": str(detail)}}
     return _response(exc.status_code, content, request=request)
+
+
+async def unified_routing_exception_handler(request: Request, exc: UnifiedRoutingError) -> JSONResponse:
+    return _response(exc.http_status, {"detail": exc.as_dict()}, request=request)
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

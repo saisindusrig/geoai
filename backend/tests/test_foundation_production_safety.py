@@ -25,8 +25,12 @@ def test_netlify_default_is_opt_in(monkeypatch):
 
 def test_production_postgres_failure_does_not_fallback(monkeypatch):
     from app.db import session
+    from app.core.startup_security import StartupSecurityError
     monkeypatch.setattr(settings,"ENVIRONMENT","production")
     monkeypatch.setattr(settings,"DATABASE_URL","postgresql://hidden:secret@unavailable/db")
+    with pytest.raises(StartupSecurityError,match="STARTUP_CONFIGURATION_REJECTED"):
+        session._resolve_engine()
+    monkeypatch.setattr(session,"enforce_startup",lambda _s:None)
     factory=Mock(side_effect=RuntimeError("secret"));monkeypatch.setattr(session,"create_engine",factory)
     with pytest.raises(RuntimeError,match="startup stopped") as exc:session._resolve_engine()
     assert "secret" not in str(exc.value)
@@ -39,19 +43,24 @@ def test_development_fallback_remains_explicitly_limited(monkeypatch):
     from app.db import session
     monkeypatch.setattr(settings,"ENVIRONMENT","development")
     monkeypatch.setattr(settings,"DATABASE_URL","postgresql://unavailable/db")
-    result=object();factory=Mock(side_effect=[RuntimeError(),result]);monkeypatch.setattr(session,"create_engine",factory)
+    factory=Mock(side_effect=RuntimeError("unavailable"));monkeypatch.setattr(session,"create_engine",factory)
+    with pytest.raises(RuntimeError,match="No SQLite fallback"):
+        session._resolve_engine()
+    assert factory.call_count==1
+    result=object();dev_factory=Mock(return_value=result);monkeypatch.setattr(session,"create_engine",dev_factory)
+    monkeypatch.setattr(settings,"DATABASE_URL","sqlite:///./dev-explicit.db")
     assert session._resolve_engine()==(result,False)
-    assert factory.call_args.args[0]==session.SQLITE_URL
 
 
 def test_production_init_never_repairs_schema(monkeypatch):
     from app.db import init_db
     monkeypatch.setattr(settings,"ENVIRONMENT","production")
+    monkeypatch.setattr(init_db,"IS_POSTGRES",True)
     ddl=Mock(side_effect=AssertionError("DDL forbidden"));monkeypatch.setattr(init_db.Base.metadata,"create_all",ddl)
-    monkeypatch.setattr("app.core.infrastructure.database_status",lambda:{"status":"AVAILABLE","schema":"CURRENT","postgis":True})
+    monkeypatch.setattr("app.core.infrastructure.database_status",lambda:{"status":"AVAILABLE","schema":"CURRENT","postgis":True,"identity_links_schema":"PRESENT"})
     init_db.init_db();ddl.assert_not_called()
-    monkeypatch.setattr("app.core.infrastructure.database_status",lambda:{"status":"AVAILABLE","schema":"OUTDATED","postgis":True})
-    with pytest.raises(RuntimeError,match="Alembic"):init_db.init_db()
+    monkeypatch.setattr("app.core.infrastructure.database_status",lambda:{"status":"AVAILABLE","schema":"OUTDATED","postgis":True,"identity_links_schema":"PRESENT"})
+    with pytest.raises(RuntimeError,match="not ready|Alembic"):init_db.init_db()
 
 
 def healthy():

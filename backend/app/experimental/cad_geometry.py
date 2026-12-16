@@ -159,7 +159,11 @@ def transform(shape, origin, heading_deg=0, horizontal=False):
 
 def tessellate(shape):
     validate_solid(shape)
-    mesher = BRepMesh_IncrementalMesh(shape, MESH_DEFLECTION_M, False, MESH_ANGLE_RAD, False)
+    return mesh_faces(shape, MESH_DEFLECTION_M, MESH_ANGLE_RAD)
+
+
+def mesh_faces(shape, deflection, angle, *, unit_scale=1., max_vertices=100000):
+    mesher = BRepMesh_IncrementalMesh(shape, deflection, False, angle, False)
     if not mesher.IsDone():
         raise ValueError("TESSELLATION_FAILED")
     positions, triangles = [], []
@@ -173,15 +177,15 @@ def tessellate(shape):
         offset = len(positions)
         for index in range(1, triangulation.NbNodes()+1):
             point = triangulation.Node(index).Transformed(location.Transformation())
-            positions.append([point.X(), point.Y(), point.Z()])
+            positions.append([point.X()*unit_scale, point.Y()*unit_scale, point.Z()*unit_scale])
         for index in range(1, triangulation.NbTriangles()+1):
             a, b, c = triangulation.Triangle(index).Get()
             if face.Orientation() == TopAbs_REVERSED:
                 b, c = c, b
             triangles.append([offset+a-1, offset+b-1, offset+c-1])
         explorer.Next()
-        if len(positions) > 100000 or len(triangles) > 200000:
+        if len(positions) > max_vertices or len(triangles) > 2*max_vertices:
             raise ValueError("MESH_LIMIT_EXCEEDED")
     if not triangles or any(not math.isfinite(v) for p in positions for v in p):
         raise ValueError("INVALID_RENDER_MESH")
-    return {"positions": positions, "triangles": triangles, "units": "m", "deflectionM": MESH_DEFLECTION_M, "angleRad": MESH_ANGLE_RAD}
+    return {"positions": positions, "triangles": triangles, "units": "m", "deflectionM": deflection*unit_scale, "angleRad": angle}

@@ -31,7 +31,10 @@ if (!process.argv.includes('--assemble-only')) {
   fs.writeFileSync(path.join(portable, 'python312._pth'), '.\nDLLs\nLib\nvendor\n', 'ascii');
 }
 if (process.argv.includes('--runtime-only')) process.exit(0);
-for (const asset of ['core/asset-types.json', 'services/exports/assets/struvocivil-main-light.png', 'experimental/cad_review.html']) {
+const catalogs = fs.readdirSync(path.join(staged, 'core'))
+  .filter(name => /^(?:[a-z_]+_catalog|coverage_registry)\.json$/.test(name))
+  .map(name => 'core/' + name);
+for (const asset of [...catalogs, 'core/asset-types.json', 'services/exports/assets/struvocivil-main-light.png', 'experimental/cad_review.html']) {
   const target = path.join(portable, 'app', asset);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.copyFileSync(path.join(staged, asset), target);

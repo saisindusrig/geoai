@@ -26,6 +26,7 @@ class LoopbackGuard:
             return await send({"type": "websocket.close", "code": 1008})
         headers = scope["headers"]
         tokens = [v for k, v in headers if k == b"x-struvo-launch-token"]
+        agent_tokens = [v for k, v in headers if k == b"x-struvo-agent-token"]
         origins = [v for k, v in headers if k == b"origin"]
         hosts = [v for k, v in headers if k == b"host"]
         if (
@@ -34,6 +35,8 @@ class LoopbackGuard:
             or origins != [ORIGIN]
             or len(tokens) != 1
             or not hmac.compare_digest(tokens[0], self.token)
+            or (scope["path"].startswith("/api/desktop/project-agent/internal/")
+                and (len(agent_tokens) != 1 or not hmac.compare_digest(agent_tokens[0], self.token)))
         ):
             await send({
                 "type": "http.response.start", "status": 403,
@@ -41,7 +44,8 @@ class LoopbackGuard:
             })
             return await send({"type": "http.response.body", "body": b'{"detail":"Forbidden"}'})
         # Keep the launch secret out of route dependencies and request logging.
-        scope = {**scope, "headers": [(k, v) for k, v in headers if k != b"x-struvo-launch-token"]}
+        scope = {**scope, "headers": [(k, v) for k, v in headers
+                 if k not in {b"x-struvo-launch-token", b"x-struvo-agent-token"}]}
         return await self.app(scope, receive, send)
 
 
@@ -71,8 +75,10 @@ def main():
         "RATE_LIMITING_ENABLED": "false",
     })
     from app.main import app
+    from app.api.routes.desktop_project_agent import create_router
     import uvicorn
 
+    app.include_router(create_router(root / "geoai_local.db"))
     app.docs_url = app.redoc_url = app.openapi_url = None
     app.router.routes[:] = [route for route in app.router.routes
                             if getattr(route, "name", "") not in
@@ -111,4 +117,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--catalog-worker"]:
+        from app.services.design.catalog_worker import main as worker_main
+        worker_main()
+    else:
+        main()

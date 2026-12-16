@@ -1,0 +1,250 @@
+from types import SimpleNamespace
+from time import monotonic, sleep
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.generator_capabilities import GENERATOR_CAPABILITY_MATRIX
+from app.domain.routing_errors import AmbiguousStructureIntentError, DimensionOutOfEnvelopeError, UnsupportedStructureTypeError
+from app.domain.structure_intent import DimensionSpecification, StructureGenerationIntent
+from app.services.design.finalization_pipeline import validate_generated_glb
+from app.services.design.unified_router import UnifiedStructureRouter
+from app.services.exports.gltf_export import generate_glb
+
+
+def test_explicit_id_wins_and_alias_resolves():
+    intent = StructureGenerationIntent(master_registry_id="STRUC-12-008", brief="railway and office building")
+    resolved, capability = UnifiedStructureRouter().resolve_intent(intent, "road")
+    assert resolved.master_registry_id == "STRUC-12-009"
+    assert capability.capability_id == "elevated_reservoir"
+
+
+def test_low_confidence_or_multiple_families_do_not_generate():
+    with pytest.raises(AmbiguousStructureIntentError) as missing:
+        UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(brief="something big"), "building")
+    assert missing.value.as_dict()["details"]["candidates"] == []
+    with pytest.raises(AmbiguousStructureIntentError) as several:
+        UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(brief="office building and bored tunnel"))
+    assert {item["registry_id"] for item in several.value.details["candidates"]} == {"STRUC-02-001", "ASSET-tunnel"}
+
+
+def test_reference_and_dimension_failures_are_explicit():
+    with pytest.raises(UnsupportedStructureTypeError):
+        UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(master_registry_id="STRUC-14-004"))
+    with pytest.raises(ValidationError):
+        DimensionSpecification(values={"width_m": "12.0"})
+    with pytest.raises(DimensionOutOfEnvelopeError) as error:
+        GENERATOR_CAPABILITY_MATRIX["commercial_office"].validate_dimensions({"width_m": 100})
+    assert error.value.details["violations"][0]["bounds"]["max_val"] == 45
+
+
+def test_api_runs_queued_generation_and_reads_durable_job_result(generation_store, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.core.security import get_current_user, get_current_user_id
+    from app.db import session
+    from app.db.models import Project, User
+    from app.main import app
+    from app.services import jobs
+
+    sessions, project_id = generation_store
+    with sessions() as db:
+        owner_id = db.get(Project, project_id).user_id
+        user = db.get(User, owner_id)
+        db.expunge(user)
+
+    def get_test_db():
+        with sessions() as db:
+            yield db
+
+    monkeypatch.setattr(session, "SessionLocal", sessions)
+    monkeypatch.setattr(settings, "USE_ARQ_WORKER", False)
+    monkeypatch.setattr(jobs, "_get_redis", lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, session.get_db, get_test_db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user_id, lambda: owner_id)
+    client = TestClient(app)
+    endpoint = f"/api/projects/{project_id}/design/generate"
+    rejected = client.post(endpoint, json={"intent": {"brief": "something big"}})
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["error_code"] == "AMBIGUOUS_STRUCTURE_INTENT"
+
+    request = {"intent": {"capability_id": "isolated_footing", "execution_mode": "async_job", "idempotency_key": "api-test"}}
+    accepted = client.post(endpoint, json=request)
+    assert accepted.status_code == 200, accepted.text
+    job_id = accepted.json()["job_id"]
+    expiry = monotonic() + 15
+    while monotonic() < expiry:
+        status = client.get(f"/api/jobs/{job_id}").json()
+        if status["status"] in {"completed", "failed"}:
+            break
+        sleep(0.05)
+    assert status["status"] == "completed", status
+    jobs._memory_store.pop(job_id, None)
+    saved = client.get(f"/api/jobs/{job_id}").json()
+    assert saved["status"] == "completed"
+    assert saved["result"]["scenario_id"] == accepted.json()["scenario_id"]
+    assert saved["result"]["model_revision_id"] == status["result"]["model_revision_id"]
+
+
+@pytest.mark.parametrize("capability_id", list(GENERATOR_CAPABILITY_MATRIX))
+def test_bound_generator_builds_editable_geometry_and_decodable_glb(capability_id, monkeypatch):
+    monkeypatch.setattr("app.services.design.unified_context.load_project_dem", lambda _: None)
+    project = SimpleNamespace(
+        id=1, project_type="unclassified", center_lng=77.0, center_lat=12.0,
+        origin_lng=None, origin_lat=None, offset_h_m=None,
+        alignment_geojson={"type": "LineString", "coordinates": [[77.0, 12.0], [77.001, 12.001]]},
+    )
+    spec = {"custom_modules": [{"module_id": "deck", "name": "Deck", "role": "footbridge_deck"}]} if capability_id == "compiler.custom_parametric" else None
+    router = UnifiedStructureRouter()
+    prepared = router.prepare(project, StructureGenerationIntent(capability_id=capability_id, design_spec=spec))
+    document, output = router.build_model(project, SimpleNamespace(id=2, input_parameters_json={}), prepared)
+    assert document["project_type"] == "unclassified"
+    assert len(document["components"]) > 0
+    assert output["engineering_evaluation"]["requires_professional_signoff"]
+    validate_generated_glb(generate_glb(output["geometry_spec"], strict=True))
+
+
+def test_all_master_structures_and_aliases_resolve_cleanly():
+    from app.core.coverage_registry import load_coverage_registry
+    from app.core.generator_capabilities import REGISTRY_GENERATION_CONTRACTS
+
+    router = UnifiedStructureRouter()
+    registry = load_coverage_registry()
+    master_entries = [e for e in registry["entries"] if e["source_document"] == "master_structures"]
+    assert len(master_entries) == 479
+
+    alias_count = 0
+    gen_count = 0
+    comp_only_count = 0
+    gated_ids: list[str] = []
+    for entry in master_entries:
+        rid = entry["registry_id"]
+        contract = REGISTRY_GENERATION_CONTRACTS[rid]
+        if entry.get("duplicate_of"):
+            alias_count += 1
+        if contract.disposition == "generation":
+            resolved, cap = router.resolve_intent(StructureGenerationIntent(master_registry_id=rid))
+            assert resolved.master_registry_id == contract.canonical_registry_id
+            assert cap.capability_id in contract.capability_ids
+            gen_count += 1
+        elif contract.disposition == "composition_only":
+            comp_only_count += 1
+            with pytest.raises(UnsupportedStructureTypeError):
+                router.resolve_intent(StructureGenerationIntent(master_registry_id=rid))
+        else:
+            gated_ids.append(rid)
+            with pytest.raises(UnsupportedStructureTypeError):
+                router.resolve_intent(StructureGenerationIntent(master_registry_id=rid))
+    assert alias_count == 20
+    assert gen_count == 453
+    assert comp_only_count == 3
+    assert len(gated_ids) == 23
+    assert {"STRUC-14-004", "STRUC-17-003", "STRUC-17-015", "STRUC-10-016", "STRUC-05-014"}.issubset(set(gated_ids))
+    assert gen_count + comp_only_count + len(gated_ids) == 479
+
+
+def test_legacy_api_and_site_tools_route_through_unified_router(generation_store, sample_alignment, monkeypatch):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+    from app.core.config import settings
+    from app.core.security import get_current_user, get_current_user_id
+    from app.db import session
+    from app.db.models import ModelPlacement, ModelRevision, Project, StructureGeneration, User
+    from app.main import app
+    from app.services import jobs
+    from app.services.assistant import site_tools
+
+    sessions, project_id = generation_store
+    with sessions() as db:
+        owner_id = db.get(Project, project_id).user_id
+        user = db.get(User, owner_id)
+        db.expunge(user)
+        unclassified = Project(name="Unclassified site", user_id=owner_id, project_type="unclassified")
+        db.add(unclassified)
+        db.flush()
+        unclassified_id = unclassified.id
+        bridge_proj = Project(
+            name="Unified bridge",
+            user_id=owner_id,
+            project_type="bridge",
+            center_lng=77.5947,
+            center_lat=12.9717,
+            alignment_geojson=sample_alignment,
+        )
+        db.add(bridge_proj)
+        db.commit()
+        bridge_id = bridge_proj.id
+
+    def get_test_db():
+        with sessions() as db:
+            yield db
+
+    monkeypatch.setattr(session, "SessionLocal", sessions)
+    monkeypatch.setattr(settings, "USE_ARQ_WORKER", False)
+    monkeypatch.setattr(jobs, "_get_redis", lambda: None)
+    monkeypatch.setattr("app.services.design.unified_context.load_project_dem", lambda _: None)
+    monkeypatch.setitem(app.dependency_overrides, session.get_db, get_test_db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user_id, lambda: owner_id)
+    client = TestClient(app)
+
+    # Site-reference asset must still return exact bare 422 message when no intent is supplied
+    bad = client.post(f"/api/projects/{unclassified_id}/design/generate", json={"scenario_name": "Bad", "parameters": {}})
+    assert bad.status_code == 422
+    assert bad.json()["detail"]["message"] == "This asset is a site reference; engineering generation is not supported."
+
+    # brief_only mode via unified intent validates without creating DB rows
+    brief = client.post(
+        f"/api/projects/{project_id}/design/generate",
+        json={"intent": {"capability_id": "isolated_footing", "execution_mode": "brief_only"}},
+    )
+    assert brief.status_code == 200
+    assert brief.json()["status"] == "brief_ready"
+
+    # Legacy non-intent POST /design/generate routes via UnifiedStructureRouter and queues StructureGeneration
+    legacy_resp = client.post(
+        f"/api/projects/{project_id}/design/generate",
+        json={"scenario_name": "Legacy unified", "parameters": {"floors": 3}, "generation_mode": "balanced"},
+    )
+    assert legacy_resp.status_code == 200, legacy_resp.text
+    job_id = legacy_resp.json()["job_id"]
+    expiry = monotonic() + 15
+    status = {}
+    while monotonic() < expiry:
+        status = client.get(f"/api/jobs/{job_id}").json()
+        if status["status"] in {"completed", "failed"}:
+            break
+        sleep(0.05)
+    assert status["status"] == "completed", status
+
+    with sessions() as db:
+        sg = db.get(StructureGeneration, legacy_resp.json()["scenario_id"])
+        assert sg is not None and sg.state == "COMPLETE"
+        rev = db.get(ModelRevision, status["result"]["model_revision_id"])
+        assert rev is not None
+        placement = db.scalar(select(ModelPlacement).where(ModelPlacement.model_revision_id == rev.id))
+        assert placement is not None
+        assert placement.placement_state == "REVIEW_REQUIRED"
+        assert db.get(Project, project_id).status == "designed"
+
+    # site_tools legacy generate_3d_model & edit_3d_model route via UnifiedStructureRouter and preserve project_type
+    with sessions() as db:
+        req_ctx = SimpleNamespace(
+            project_id=bridge_id,
+            page=f"/projects/{bridge_id}/workspace",
+            selected_ids=[],
+            revision_id=None,
+            dirty=False,
+        )
+        gen_out = site_tools.execute(
+            "generate_3d_model",
+            {"project_id": bridge_id, "structure_type": "building", "floors": 3},
+            db,
+            owner_id,
+            req_ctx,
+        )
+        assert gen_out["kind"] == "design_generation"
+        assert gen_out.get("generationRequestHash")
+        assert db.get(Project, bridge_id).project_type == "bridge"
+        assert db.get(StructureGeneration, gen_out["scenarioId"]) is not None

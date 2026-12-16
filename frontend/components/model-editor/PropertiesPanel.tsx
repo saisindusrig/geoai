@@ -1,11 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "./NumberField";
 import ComponentIdentity from "./ComponentIdentity";
+import { BarShapeDiagramSvg } from "./rebar-shape-diagrams";
 import { componentDisplayName } from "@/lib/component-presentation";
 import { componentEditPatch } from "@/lib/component-edit";
+import { evaluatedComponent, loadNativeGeometry, nativeKey } from "@/lib/native-catalog";
+import { DIM_KEYS, getHardwareCatalogItem, syncUniversalComponentEdits } from "@/lib/hardware-catalog";
 import { attachmentOf } from "@/lib/platform-attachments";
 import type { EditableModelComponent } from "@/lib/types";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
@@ -262,6 +265,13 @@ export function PropertiesPanel({ editor }: { editor: EditableModelEditor }) {
   return <ComponentEditForm key={JSON.stringify(component)} component={component} editor={editor} />;
 }
 
+const FEATURE_DIMENSIONS = [
+  ...DIM_KEYS, "thread_length_mm", "bend_radius_mm", "spacing_mm", "top_width_mm", "top_height_mm",
+  "stem_thickness_mm", "start_depth_mm", "end_depth_mm", "flange_width_mm", "web_thickness_mm",
+  "flange_thickness_mm", "root_radius_mm", "lip_mm", "wall_thickness_mm", "stiffener_spacing_mm",
+  "opening_pitch_mm", "web_hole_dia_mm", "elbow_radius_mm", "duct_width_mm", "duct_height_mm", "nominal_dia_mm",
+] as const;
+
 function ComponentEditForm({component, editor}: {component: EditableModelComponent; editor: EditableModelEditor}) {
   const [draft, setDraft] = useState(() => structuredClone(component));
   const [previewing, setPreviewing] = useState(false);
@@ -274,7 +284,7 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
   const hasPendingNumbers=numericPending.size>0;
   const assistantProposal=useRef<ToolResult|null>(null);
   const applied=useRef(false);
-  const effectiveDraft=(()=>{
+  const effectiveDraft=useMemo(()=>{
     const entries=Object.entries(liveValues);
     if(!entries.length)return draft;
     const next=structuredClone(draft);
@@ -291,7 +301,7 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
       }
     }
     return next;
-  })();
+  }, [draft, liveValues]);
   const fieldsValid=(button:HTMLButtonElement)=>{
     const invalid=button.closest('[aria-label="Component edit form"]')?.querySelector('[aria-invalid="true"]');
     const unresolved=[...numericPendingRef.current].some(f=>!Number.isFinite(liveValuesRef.current[f]));
@@ -362,6 +372,39 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
     setPreviewing(false);
     window.dispatchEvent(new CustomEvent("geoai:component-preview", {detail:null}));
   };
+  const updateUniversalField = (mutator: (u: NonNullable<EditableModelComponent["universal"]>) => void) => {
+    setInspectorPending?.(true);
+    applied.current = false;
+    assistantProposal.current = null;
+    setDraft((current) => {
+      if (!current.universal) return current;
+      const cloned = structuredClone(current);
+      if (cloned.universal) {
+        mutator(cloned.universal);
+      }
+      return syncUniversalComponentEdits(cloned);
+    });
+    setPreviewing(false);
+    window.dispatchEvent(new CustomEvent("geoai:component-preview", { detail: null }));
+  };
+  const [check, setCheck] = useState<{ key: string; error?: string } | null>(null);
+  const checkKey = nativeKey(effectiveDraft, "detailed");
+  useEffect(() => {
+    if (!checkKey) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void loadNativeGeometry([effectiveDraft]).then(() => {
+        if (active) setCheck({ key: checkKey });
+      }).catch(error => {
+        if (active) setCheck({ key: checkKey, error: error instanceof Error ? error.message : "CAD validation failed" });
+      });
+    }, 180);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [checkKey, effectiveDraft]);
+  const checking = !!checkKey && check?.key !== checkKey;
+  const cadError = !checking && check?.error;
+  const univ = evaluatedComponent(effectiveDraft, "detailed").universal;
+  const hwCatalogItem = univ ? getHardwareCatalogItem(univ.identity.catalog_id) : undefined;
   const updateTransform = (key: "position" | "rotation_deg" | "scale", value: [number,number,number]) => update({transform:{...draft.transform,[key]:value}});
   const box = draft.geometry.kind === "box" || draft.geometry.kind === "extrusion" ? draft.geometry : null;
   const clearPreview = () => {assistantProposal.current=null;setPreviewing(false);window.dispatchEvent(new CustomEvent("geoai:component-preview", {detail:null}));};
@@ -371,7 +414,7 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
     {disabled && <p role="status" className="text-xs text-amber-200">Editing unavailable while locked or reviewing a preview.</p>}
     {cad && <p className="text-xs text-muted-foreground">CAD source geometry is read-only. Position and rotation retain the existing authorization gates.</p>}
     <label className="block text-xs">Component name<Input aria-label="Component name" value={draft.name} disabled={disabled} onChange={e=>update({name:e.target.value})} /></label>
-    {box && <VectorEditor disabled={disabled || cad} positive label="Dimensions · metres" values={box.size} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={size=>update({geometry:{...box,size}})} />}
+    {box && (!univ || univ.geometry.profile === "generic_box") && <VectorEditor disabled={disabled || cad} positive label="Dimensions · metres" values={box.size} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={size=>update({geometry:{...box,size}})} />}
     <VectorEditor disabled={disabled} names={["East","North","Up"]} label="Position · metres" values={draft.transform.position} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={v=>updateTransform("position",v)} />
     <VectorEditor disabled={disabled} label="Rotation · degrees" values={draft.transform.rotation_deg} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={v=>updateTransform("rotation_deg",v)} />
     <details><summary className="text-xs">Scale and appearance</summary><div className="mt-3 space-y-3">
@@ -380,11 +423,311 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
       <label className="flex items-center gap-2 text-xs">Appearance color<input aria-label="Appearance color" disabled={disabled || cad} type="color" value={draft.material.color} onChange={e=>update({material:{...draft.material,color:e.target.value}})} /></label>
       <p className="text-xs text-muted-foreground">Illustrative finish only. These fields do not declare strength or solver properties.</p>
     </div></details>
+    {univ && (
+      <section className="space-y-2.5 rounded-lg border border-primary/25 bg-primary/[0.04] p-2.5 text-xs" aria-label="Universal hardware parameters">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold">Component geometry &amp; BIM</span>
+          <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            {univ.geometry.dimension_source === "custom" ? "Custom Modified" : "Standard Catalog"} · r{univ.identity.revision}
+          </span>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
+          <div><dt className="text-[10px] text-muted-foreground">Catalog SKU</dt><dd className="font-mono text-[10px]">{univ.identity.catalog_id}</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">IFC / LOD</dt><dd>{univ.bim.ifc_entity} · LOD {univ.bim.requested_lod}</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">Mass (Count {univ.quantities.count})</dt><dd className="tabular-nums font-medium">{univ.quantities.mass_kg.toFixed(4)} kg</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">Volume</dt><dd className="tabular-nums">{(univ.quantities.volume_m3 * 1e6).toFixed(2)} cm³</dd></div>
+        </dl>
+        {checking ? <p role="status">Checking solid geometry. Quantities are estimates.</p>
+          : cadError ? <p role="alert" className="text-destructive">{cadError}</p>
+          : univ.cad && <div className="space-y-1 text-[11px] text-muted-foreground">
+            <p>Native CAD · {univ.cad.method} · {univ.cad.source.replaceAll("_", " ")}</p>
+            <p>Surface area {univ.quantities.surface_area_m2?.toPrecision(5)} m²</p>
+            {univ.cad.assumptions.map((note, i) => <p key={i}>{note}</p>)}
+          </div>}
+        {hwCatalogItem && (
+          <label className="block space-y-1 text-[11px]">
+            <span className="text-muted-foreground">Catalog Variant</span>
+            <select
+              aria-label="Universal variant selector"
+              className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+              disabled={disabled}
+              value={univ.identity.variant}
+              onChange={(e) => {
+                const chosen = hwCatalogItem.variants.find((v) => v.variant_id === e.target.value);
+                if (!chosen) return;
+                updateUniversalField((u) => {
+                  u.identity.variant = chosen.variant_id;
+                  u.identity.revision += 1;
+                  u.geometry.dimension_source = "standard_catalog";
+                  u.geometry.modified_from_variant = null;
+                  for (const key of DIM_KEYS) u.geometry[key] = chosen[key] ?? null;
+                  u.geometry.custom_note = null;
+                  u.engineering.source_type = "standard_catalog";
+                  u.engineering.evidence = hwCatalogItem.standards.join(", ");
+                  u.engineering.engineering_status = "catalog_standard_unverified_project";
+                  for (const key of ["yield_strength_mpa", "tensile_strength_mpa", "proof_load_kn", "shear_capacity_kn"] as const) {
+                    u.engineering[key] = chosen[key] ?? null;
+                  }
+                  if (chosen.grade) u.material.grade = chosen.grade;
+                });
+              }}
+            >
+              {hwCatalogItem.variants.map((v) => (
+                <option key={v.variant_id} value={v.variant_id}>{v.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          {univ.geometry.profile !== "generic_box" && FEATURE_DIMENSIONS.map(key => {
+            const value = univ.geometry[key];
+            if (value == null || (key === "length_mm" && (univ.geometry.centerline_m?.length || univ.geometry.opening_width_m))) return null;
+            const name = key.replace(/_mm$/, "").replaceAll("_", " ");
+            const caption = name.charAt(0).toUpperCase() + name.slice(1) + (key.endsWith("_mm") ? " (mm)" : "");
+            return <NumberField key={key} label={"Hardware " + key.replaceAll("_", " ")} caption={caption}
+              disabled={disabled} positive min={0} preservePrecision value={value}
+              onPendingChange={pending => numericPendingChanged(key, pending)}
+              onChange={v => updateUniversalField(u => {
+                u.geometry[key] = v;
+                if (!hwCatalogItem) u.geometry.dimension_source = "custom";
+                if (key === "width_mm" && u.geometry.opening_width_m != null) {
+                  u.geometry.opening_width_m = v / 1000;
+                  u.geometry.length_mm = v;
+                }
+                if (key === "height_mm" && u.geometry.opening_height_m != null) u.geometry.opening_height_m = v / 1000;
+              })} />;
+          })}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px]">
+            Material Grade
+            <Input aria-label="Hardware material grade" disabled={disabled} value={univ.material.grade} onChange={(e) => updateUniversalField((u) => { u.material.grade = e.target.value; })} />
+          </label>
+          <label className="text-[11px]">
+            Requested LOD
+            <select
+              aria-label="Requested LOD"
+              className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+              disabled={disabled}
+              value={univ.bim.requested_lod}
+              onChange={(e) => updateUniversalField((u) => { u.bim.requested_lod = Number(e.target.value); })}
+            >
+              {[100, 200, 300, 350, 400, 500].map((lod) => (
+                <option key={lod} value={lod}>LOD {lod}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {(univ.geometry.bar_mark || univ.geometry.shape_code || univ.material.family === "rebar" || univ.connections.host_component_id) && (
+          <div className="space-y-2 rounded border border-border/70 bg-black/20 p-2 text-[11px]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="grid flex-1 grid-cols-2 gap-1.5">
+                {univ.geometry.bar_mark && (
+                  <div><span className="text-[10px] text-muted-foreground">Bar Mark / Shape:</span> <span className="font-mono font-medium">{univ.geometry.bar_mark} ({univ.geometry.shape_code ?? "00"})</span></div>
+                )}
+                <div><span className="text-[10px] text-muted-foreground">Cut Length:</span> <span className="tabular-nums font-medium">{univ.quantities.length_m.toFixed(3)} m</span></div>
+                {univ.geometry.cover_m != null && (
+                  <div><span className="text-[10px] text-muted-foreground">Clear Cover:</span> <span className="tabular-nums font-medium">{Math.round(univ.geometry.cover_m * 1000)} mm ({univ.geometry.cover_reference_surface === "outer_bar_surface" ? "bar" : "outer link"})</span></div>
+                )}
+                {univ.geometry.code_profile_id && (
+                  <div><span className="text-[10px] text-muted-foreground">Code Profile:</span> <span className="font-mono text-[10px]">{univ.geometry.code_profile_id}</span></div>
+                )}
+                {univ.geometry.mandrel_factor != null && (
+                  <div><span className="text-[10px] text-muted-foreground">Mandrel / R:</span> <span className="tabular-nums">{univ.geometry.mandrel_factor}d / {univ.geometry.bend_radius_mm ?? "-"} mm</span></div>
+                )}
+                {univ.geometry.zone_tag && (
+                  <div><span className="text-[10px] text-muted-foreground">Zone:</span> <span className="font-mono text-[10px]">{univ.geometry.zone_tag}</span></div>
+                )}
+                {(univ.geometry.development_length_mm != null || univ.geometry.lap_length_mm != null) && (
+                  <div className="col-span-2"><span className="text-[10px] text-muted-foreground">Ld / Lap:</span> <span className="tabular-nums">{univ.geometry.development_length_mm ?? "-"} / {univ.geometry.lap_length_mm ?? "-"} mm</span></div>
+                )}
+                {(univ.geometry.fabrication_tolerance_mm != null || univ.geometry.placement_tolerance_mm != null) && (
+                  <div className="col-span-2"><span className="text-[10px] text-muted-foreground">Tolerances (Fab / Place):</span> <span className="tabular-nums">±{univ.geometry.fabrication_tolerance_mm ?? 25} / ±{univ.geometry.placement_tolerance_mm ?? 10} mm</span></div>
+                )}
+              </div>
+              <BarShapeDiagramSvg
+                shapeCode={univ.geometry.shape_code ?? "00"}
+                scheduleDimsMm={(univ.geometry.schedule_dimensions_mm as Record<string, number>) ?? { A: Math.round(univ.quantities.length_m * 1000) }}
+                diameterMm={univ.geometry.diameter_mm ?? 16}
+                mandrelDiaMm={univ.geometry.mandrel_factor ? univ.geometry.mandrel_factor * (univ.geometry.diameter_mm ?? 16) : undefined}
+                hookAngleDeg={univ.geometry.hook_angle_deg}
+                className="h-11 w-24 shrink-0"
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-[11px]">
+              <input
+                type="checkbox"
+                aria-label="Approve manual override"
+                disabled={disabled}
+                checked={Boolean(univ.geometry.override_approved || univ.engineering.override_approved)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  updateUniversalField((u) => {
+                    u.geometry.override_approved = checked;
+                    u.engineering.override_approved = checked;
+                    u.engineering.engineering_status = checked ? "override_approved" : "custom_dimension_unverified";
+                  });
+                }}
+              />
+              Approve manual override (preserve on host resize)
+            </label>
+            {univ.engineering.engineering_status === "host_edit_conflict" && (
+              <p role="alert" className="rounded bg-destructive/15 px-2 py-1 text-[10px] text-destructive">
+                Host Edit Conflict: {univ.engineering.conflict_reason ?? "Reinforcement violates updated host concrete geometry."}
+              </p>
+            )}
+          </div>
+        )}
+        {(univ.geometry.crs || univ.geometry.embedment_m != null || univ.geometry.cut_volume_m3 != null || (univ.engineering.missing_evidence?.length ?? 0) > 0) && (
+          <div className="space-y-2 rounded border border-border/70 bg-black/20 p-2 text-[11px]">
+            <div className="grid grid-cols-2 gap-2">
+              {univ.geometry.crs && (
+                <div><span className="text-[10px] text-muted-foreground">CRS / Datum:</span> <span className="font-mono font-medium">{univ.geometry.crs} ({univ.geometry.vertical_datum ?? "MSL"})</span></div>
+              )}
+              {univ.geometry.embedment_m != null && (
+                <div><span className="text-[10px] text-muted-foreground">Embedment:</span> <span className="tabular-nums font-medium">{univ.geometry.embedment_m.toFixed(2)} m</span></div>
+              )}
+              {univ.geometry.cut_volume_m3 != null && (
+                <div><span className="text-[10px] text-muted-foreground">Cut Volume:</span> <span className="tabular-nums font-medium">{univ.geometry.cut_volume_m3.toFixed(2)} m³</span></div>
+              )}
+              {univ.geometry.fill_volume_m3 != null && (
+                <div><span className="text-[10px] text-muted-foreground">Fill Volume:</span> <span className="tabular-nums font-medium">{univ.geometry.fill_volume_m3.toFixed(2)} m³</span></div>
+              )}
+            </div>
+            {(univ.engineering.missing_evidence?.length ?? 0) > 0 && (
+              <div role="status" className="rounded bg-amber-500/15 px-2 py-1 text-[10px] text-amber-300">
+                <strong>Preliminary (Unvalidated):</strong> {univ.engineering.missing_evidence!.join(" · ")}
+              </div>
+            )}
+          </div>
+        )}
+        {(univ.geometry.section_shape || univ.geometry.analytical_node_i != null || univ.bim.properties.CodeUtilizationRatio != null) && (
+          <div className="space-y-1.5 rounded border border-border/70 bg-black/20 p-2 text-[11px]">
+            <div className="grid grid-cols-2 gap-1.5">
+              {univ.geometry.section_shape && (
+                <div><span className="text-[10px] text-muted-foreground">Section:</span> <span className="font-mono font-medium">{univ.geometry.section_shape}</span></div>
+              )}
+              {univ.geometry.analytical_node_i != null && (
+                <div><span className="text-[10px] text-muted-foreground">Nodes:</span> <span className="font-mono font-medium">{univ.geometry.analytical_node_i} → {univ.geometry.analytical_node_j ?? "?"}</span></div>
+              )}
+              {univ.geometry.support_restraint && univ.geometry.support_restraint !== "none" && (
+                <div><span className="text-[10px] text-muted-foreground">Support:</span> <span className="font-medium capitalize">{univ.geometry.support_restraint}</span></div>
+              )}
+              {(univ.geometry.end_release_i || univ.geometry.end_release_j) && (
+                <div><span className="text-[10px] text-muted-foreground">Releases:</span> <span className="font-medium">{univ.geometry.end_release_i ?? "fixed"} / {univ.geometry.end_release_j ?? "fixed"}</span></div>
+              )}
+              {univ.bim.properties.AnalyticalMaxMomentKNm != null && (
+                <div><span className="text-[10px] text-muted-foreground">Max Moment:</span> <span className="tabular-nums font-medium">{String(univ.bim.properties.AnalyticalMaxMomentKNm)} kN·m</span></div>
+              )}
+              {univ.bim.properties.CodeUtilizationRatio != null && (
+                <div><span className="text-[10px] text-muted-foreground">Code Util:</span> <span className="tabular-nums font-semibold">{(Number(univ.bim.properties.CodeUtilizationRatio) * 100).toFixed(1)}%</span></div>
+              )}
+            </div>
+          </div>
+        )}
+        {(univ.geometry.room_name || univ.geometry.net_area_m2 != null || univ.geometry.pit_depth_m != null) && (
+          <div className="space-y-1.5 rounded border border-border/70 bg-black/20 p-2 text-[11px]">
+            <div className="grid grid-cols-2 gap-1.5">
+              {univ.geometry.floor_index != null && (
+                <div><span className="text-[10px] text-muted-foreground">Floor Level:</span> <span className="font-medium">L{univ.geometry.floor_index + 1}</span></div>
+              )}
+              {univ.geometry.room_name && (
+                <div><span className="text-[10px] text-muted-foreground">Room / Zone:</span> <span className="font-medium">{univ.geometry.room_name}</span></div>
+              )}
+              {univ.geometry.net_area_m2 != null && (
+                <div><span className="text-[10px] text-muted-foreground">Net Area:</span> <span className="tabular-nums font-medium">{univ.geometry.net_area_m2.toFixed(2)} m²</span></div>
+              )}
+              {univ.geometry.headroom_m != null && (
+                <div><span className="text-[10px] text-muted-foreground">Lift Clearances:</span> <span className="tabular-nums font-medium">Pit {univ.geometry.pit_depth_m ?? 0}m / Head {univ.geometry.headroom_m}m</span></div>
+              )}
+            </div>
+          </div>
+        )}
+        {(univ.geometry.system_id || univ.geometry.service_discipline || univ.geometry.maintenance_clearance_m) && (
+          <div className="space-y-1.5 rounded border border-border/70 bg-black/20 p-2 text-[11px]">
+            <div className="grid grid-cols-2 gap-1.5">
+              {univ.geometry.system_id && (
+                <div><span className="text-[10px] text-muted-foreground">System ID:</span> <span className="font-mono font-medium">{univ.geometry.system_id}</span></div>
+              )}
+              {univ.geometry.service_discipline && (
+                <div><span className="text-[10px] text-muted-foreground">Service:</span> <span className="font-medium">{univ.geometry.service_discipline}</span></div>
+              )}
+              {univ.geometry.flow_rate != null && (
+                <div><span className="text-[10px] text-muted-foreground">Flow Capacity:</span> <span className="tabular-nums font-medium">{univ.geometry.flow_rate} {univ.geometry.flow_rate_unit ?? "L/s"}</span></div>
+              )}
+              {univ.geometry.voltage_v != null && (
+                <div><span className="text-[10px] text-muted-foreground">Rating:</span> <span className="tabular-nums font-medium">{univ.geometry.voltage_v}V / {univ.geometry.current_a ?? 0}A</span></div>
+              )}
+              {univ.geometry.route_slope_pct != null && (
+                <div><span className="text-[10px] text-muted-foreground">Slope:</span> <span className="tabular-nums font-medium">{univ.geometry.route_slope_pct}%</span></div>
+              )}
+              {univ.geometry.maintenance_clearance_m && (
+                <div><span className="text-[10px] text-muted-foreground">Clearance Envelope:</span> <span className="tabular-nums font-medium">{univ.geometry.maintenance_clearance_m.join("×")} m</span></div>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 text-xs"
+            onClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: component.id }))}
+          >
+            Zoom to Connection
+          </Button>
+          {univ.construction.assembly_id && !component.metadata?.detailing_spec && !component.metadata?.geotech_spec && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 text-xs"
+              disabled={disabled}
+              onClick={() => editor.regenerateHardwareAssembly(univ.construction.assembly_id ?? undefined)}
+            >
+              Regenerate Assembly
+            </Button>
+          )}
+          {(component.metadata?.detailing_spec || univ.connections.host_component_id) && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 text-xs"
+              disabled={disabled}
+              onClick={() => { void editor.syncDetailingHost(component.metadata?.detailing_spec ? component.id : (univ.connections.host_component_id ?? undefined)); }}
+            >
+              Sync Reinforcement to Host
+            </Button>
+          )}
+          {univ.geometry.terrain_anchored && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 text-xs"
+              disabled={disabled}
+              onClick={() => { void editor.recalculateTerrainFoundations(); }}
+            >
+              Recalculate to Terrain
+            </Button>
+          )}
+          {(univ.geometry.centerline_m?.length ?? 0) >= 2 && univ.geometry.profile.startsWith("mep_") && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 text-xs"
+              disabled={disabled}
+              onClick={() => { void editor.rerouteMepSegment(component.id, { dzOffsetM: -0.25 }); }}
+            >
+              Reroute -0.25m Z
+            </Button>
+          )}
+        </div>
+      </section>
+    )}
     {formError && <p role="alert" className="text-xs text-destructive">{formError}</p>}
     <p role="status" className="text-xs">{previewing ? "Edit preview · not applied" : hasPendingNumbers ? "Unconfirmed numeric fields · not applied" : changed ? "Pending changes · not applied" : "No pending changes"}</p>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="secondary" disabled={disabled || !changed} onClick={event=>{if(!fieldsValid(event.currentTarget))return;setDraft(effectiveDraft);liveValuesRef.current={};setLiveValues({});numericPendingRef.current=new Set();setNumericPending(numericPendingRef.current);window.dispatchEvent(new CustomEvent("geoai:component-preview",{detail:effectiveDraft}));setPreviewing(true);}}>Preview</Button>
-      <Button size="sm" disabled={disabled || !changed} onClick={event=>{
+      <Button size="sm" disabled={disabled || !changed || checking || !!cadError} onClick={event=>{
         if(applied.current||!fieldsValid(event.currentTarget))return;
         applied.current=true;
         const ai=!!assistantProposal.current;

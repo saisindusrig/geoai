@@ -157,3 +157,31 @@ def test_ensure_not_cancelled_raises():
     except JobCancelledError:
         raised = True
     assert raised
+
+
+def test_sync_worker_thread_submit_completes():
+    import threading
+    import time
+
+    async def quick_work(job_id: str):
+        jobs.update_job(job_id, stage="generating_3d_preview", status="running", progress=50)
+        return {"ok": True}
+
+    holder = {}
+
+    def worker():
+        holder["job_id"] = jobs.submit(quick_work)
+
+    t = threading.Thread(target=worker)
+    t.start()
+    t.join(timeout=5.0)
+    jid = holder["job_id"]
+
+    deadline = time.monotonic() + 3.0
+    st = jobs.public_status(jid)
+    while time.monotonic() < deadline and st and st["status"] != "completed":
+        time.sleep(0.05)
+        st = jobs.public_status(jid)
+    assert st is not None
+    assert st["status"] == "completed"
+    assert st["progress"] == 100

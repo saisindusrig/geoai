@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import math
 from typing import Any
 
+from app.services.design.cad_geometry_engine import build_cad_universal_mesh
 from app.services.exports.gltf_export import _earclip_triangulate_2d
 
 _LAYER_COLORS: dict[str, int] = {
@@ -46,6 +47,7 @@ _LAYER_COLORS: dict[str, int] = {
     "GA_CROSS_SECTION": 2,
     "GA_GRID_DATUM": 8,
     "GA_DIMENSIONS": 1,
+    "BBS_SCHEDULE": 7,
 }
 
 _SKIP_GA_DETAIL_LAYERS = {
@@ -204,6 +206,7 @@ def generate_dxf(
         "GA_CROSS_SECTION",
         "GA_GRID_DATUM",
         "GA_DIMENSIONS",
+        "BBS_SCHEDULE",
     ] if include_ga_sheet else []
     model_layers = {_dxf_layer(str(o.get("layer") or "MISC")) for o in objects}
     layers = sorted(model_layers.union(ga_layers)) or ["0"]
@@ -234,7 +237,7 @@ def generate_dxf(
         meta = obj.get("metadata") or {}
         batched_segments = obj.get("segments") or meta.get("batched_segments")
 
-        if isinstance(batched_segments, list) and len(batched_segments) > 0:
+        if "_native_mesh" not in obj and isinstance(batched_segments, list) and len(batched_segments) > 0:
             for seg in batched_segments:
                 if not isinstance(seg, dict):
                     continue
@@ -299,26 +302,41 @@ def generate_dxf(
             sx, sy, sz = [float(v) for v in (obj.get("size") or [1.0, 1.0, 1.0])]
             rot3 = obj.get("rotation_deg") or [0.0, 0.0, float(obj.get("rotation_z_deg") or 0.0)]
             rx, ry, rz = float(rot3[0]), float(rot3[1]), float(rot3[2])
-            hx, hy, hz = sx / 2.0, sy / 2.0, sz / 2.0
-            local = [
-                (-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
-                (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz),
-            ]
-            w = [
-                tuple(a + b for a, b in zip((cx, cy, cz), _rot_zyx(lx, ly, lz, rx, ry, rz)))
-                for lx, ly, lz in local
-            ]
-            faces = [
-                [w[0], w[1], w[2], w[3]],
-                [w[4], w[5], w[6], w[7]],
-                [w[0], w[1], w[5], w[4]],
-                [w[1], w[2], w[6], w[5]],
-                [w[2], w[3], w[7], w[6]],
-                [w[3], w[0], w[4], w[7]],
-            ]
-            for f in faces:
-                _write_3dface(out, lyr, f)
-            if lyr not in _SKIP_GA_DETAIL_LAYERS:
+            cad_mesh = (
+                build_cad_universal_mesh(obj, sections=10, detailed=False)
+                if isinstance(obj.get("universal"), dict)
+                else None
+            )
+            if cad_mesh is not None and len(cad_mesh.vertices) >= 3 and len(cad_mesh.faces) >= 1 and ("_native_mesh" in obj or len(cad_mesh.faces)<=1500):
+                verts_l = cad_mesh.vertices.tolist()
+                w = [
+                    tuple(a + b for a, b in zip((cx, cy, cz), _rot_zyx(float(vx), float(vy), float(vz), rx, ry, rz)))
+                    for vx, vy, vz in verts_l
+                ]
+                for face in cad_mesh.faces.tolist():
+                    if len(face) >= 3:
+                        _write_3dface(out, lyr, [w[int(face[0])], w[int(face[1])], w[int(face[2])]])
+            else:
+                hx, hy, hz = sx / 2.0, sy / 2.0, sz / 2.0
+                local = [
+                    (-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
+                    (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz),
+                ]
+                w = [
+                    tuple(a + b for a, b in zip((cx, cy, cz), _rot_zyx(lx, ly, lz, rx, ry, rz)))
+                    for lx, ly, lz in local
+                ]
+                faces = [
+                    [w[0], w[1], w[2], w[3]],
+                    [w[4], w[5], w[6], w[7]],
+                    [w[0], w[1], w[5], w[4]],
+                    [w[1], w[2], w[6], w[5]],
+                    [w[2], w[3], w[7], w[6]],
+                    [w[3], w[0], w[4], w[7]],
+                ]
+                for f in faces:
+                    _write_3dface(out, lyr, f)
+            if lyr not in _SKIP_GA_DETAIL_LAYERS and w:
                 ga_boxes.append((
                     lyr,
                     min(p[0] for p in w), max(p[0] for p in w),
@@ -563,6 +581,44 @@ def generate_dxf(
             txt_h * 0.70,
             f"ENGINEERED BY: STRUVOCIVIL BIM | DATE: {date_str} | ENTITIES: {len(objects)}",
         )
+
+        # 5. Embedded Bar Bending Schedule (BBS) Summary Block when reinforcement is present
+        from app.services.design.bbs_and_clash import generate_bar_bending_schedule
+
+        bbs_data = generate_bar_bending_schedule(objects)
+        bbs_rows = list(bbs_data.get("rows") or [])
+        if bbs_rows:
+            sched_x0 = sheet_x1 + pad * 0.6
+            sched_y1 = sheet_y1
+            row_h = max(1.4, txt_h * 2.1)
+            sched_w = max(26.0, txt_h * 34.0)
+            max_show = min(len(bbs_rows), 14)
+            sched_h = row_h * (max_show + 3)
+            _write_rect_2d(out, "BBS_SCHEDULE", sched_x0, sched_y1 - sched_h, sched_x0 + sched_w, sched_y1)
+            _write_text(
+                out,
+                "BBS_SCHEDULE",
+                sched_x0 + txt_h * 0.6,
+                sched_y1 - row_h * 0.75,
+                txt_h * 0.85,
+                f"BAR BENDING SCHEDULE ({bbs_data.get('code_profile_id', 'IS 456/2502')} | {bbs_data.get('total_weight_kg', 0)} KG)",
+            )
+            _write_text(
+                out,
+                "BBS_SCHEDULE",
+                sched_x0 + txt_h * 0.6,
+                sched_y1 - row_h * 1.75,
+                txt_h * 0.65,
+                "MARK | DIA | SHAPE | QTY | CUT(m) | WT(kg)",
+            )
+            for idx_b, row in enumerate(bbs_rows[:max_show], start=2):
+                ry = sched_y1 - row_h * (idx_b + 0.75)
+                line_txt = (
+                    f"{row.get('bar_mark', '')} | T{row.get('bar_dia_mm', '')} | "
+                    f"SC-{row.get('shape_code', '00')} | x{row.get('segment_count', 0)} | "
+                    f"{row.get('cut_length_per_bar_m', 0):.2f} | {row.get('total_weight_kg', 0):.1f}"
+                )
+                _write_text(out, "BBS_SCHEDULE", sched_x0 + txt_h * 0.6, ry, txt_h * 0.62, line_txt)
 
     out.extend(["0", "ENDSEC", "0", "EOF"])
     return ("\n".join(out) + "\n").encode("ascii", errors="replace")

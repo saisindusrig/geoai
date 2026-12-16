@@ -8,6 +8,7 @@ import { readUserPreferences, USER_PREFS_UPDATED_EVENT, type UserPreferences } f
 import { createTerrainReliefImageryProvider } from "@/lib/terrain-relief-provider";
 import { sunAnglesFromEnu } from "@/lib/sun-study";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
+import { fillCanvasWhite, isCanvasBlankOrUniformlyDark } from "@/lib/site-assistant";
 import {structuralFitRange,layoutEngineeringLabels,engineeringLabelText} from "@/lib/structural-display";
 import {deformationPhase} from "@/lib/deformation-animation";
 import type {FoundationOverlay} from "@/lib/foundation-visual";
@@ -1151,6 +1152,7 @@ export default function CesiumView({
   useEffect(() => {
     const dataSources = dataSourcesRef.current;
     let cancelled = false;
+    let onCaptureViewportRef: ((event: Event) => void) | null = null;
     (async () => {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1207,16 +1209,31 @@ export default function CesiumView({
           try {
             viewer.render();
             const src = viewer.canvas;
+            if (!src || src.width <= 0 || src.height <= 0) return;
+            const probe = document.createElement("canvas");
+            probe.width = 96;
+            probe.height = Math.max(48, Math.round((src.height / Math.max(1, src.width)) * 96));
+            const probeCtx = probe.getContext("2d");
+            if (probeCtx) {
+              probeCtx.drawImage(src, 0, 0, probe.width, probe.height);
+              if (isCanvasBlankOrUniformlyDark(probeCtx, probe.width, probe.height)) {
+                return;
+              }
+            }
             const out = document.createElement("canvas");
             out.width = 640;
             out.height = Math.max(240, Math.round((src.height / Math.max(1, src.width)) * 640));
             const ctx = out.getContext("2d");
             if (ctx) {
+              fillCanvasWhite(ctx, out.width, out.height);
               ctx.drawImage(src, 0, 0, out.width, out.height);
-              cb(out.toDataURL("image/jpeg", 0.72));
+              if (!isCanvasBlankOrUniformlyDark(ctx, out.width, out.height)) {
+                cb(out.toDataURL("image/jpeg", 0.72));
+              }
             }
           } catch { /* Ignore WebGL capture failures */ }
         };
+        onCaptureViewportRef = onCaptureViewport;
         window.addEventListener("geoai:capture-viewport", onCaptureViewport);
         if (graphicsEditor) graphicsRef.current = bindWorkspaceGraphics(viewer, () => qualityRef.current, setGraphicsContext, () => { setLoaded(false); setRuntimeRetry(value => value + 1); }, () => hardwareRef.current);
         setLoaded(true);
@@ -1226,6 +1243,10 @@ export default function CesiumView({
     })();
     return () => {
       cancelled = true;
+      if (onCaptureViewportRef) {
+        window.removeEventListener("geoai:capture-viewport", onCaptureViewportRef);
+        onCaptureViewportRef = null;
+      }
       destroyInputHandler(handlerRef.current);
       handlerRef.current = null;
       const viewer = viewerRef.current;
@@ -4379,6 +4400,7 @@ export default function CesiumView({
       out.height = Math.max(1, Math.round(sh * ratio));
       const ctx = out.getContext("2d");
       if (ctx) {
+        fillCanvasWhite(ctx, out.width, out.height);
         ctx.drawImage(src, sx, sy, sw, sh, 0, 0, out.width, out.height);
         cb(out.toDataURL("image/jpeg", 0.82));
       }

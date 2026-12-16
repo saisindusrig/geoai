@@ -1,177 +1,137 @@
-"""LLM provider abstraction: Nebius / Ollama / OpenAI / Anthropic / Mock.
-
-Design generation uses structured JSON via generate_design_json().
-Workspace copilot uses chat_completion() for free-form + JSON copilot replies.
-"""
-
+"""Bounded structured planning with explicit cloud selection and no implicit data transfer."""
 import asyncio
-import json
 import logging
-from typing import Literal
-
 import httpx
-
 from app.core.config import settings
-from app.services.ai.ollama_client import OllamaError, chat_completion as ollama_chat, parse_json_from_text
-from app.services.ai import nebius
+from . import billing, nebius
+from .provider import AssistantProviderError
+from .ollama_client import OllamaError, chat_completion as ollama_chat, parse_json_from_text
+from .strict_json import object_json
 
 logger = logging.getLogger(__name__)
-
-ProviderName = Literal["nebius", "ollama", "openai", "anthropic", "mock", "mock-fallback", "fallback"]
 PLANNER_TIMEOUT_SECONDS = 120
-OPENAI_PLANNER_MODEL = "gpt-4o-mini"
-ANTHROPIC_PLANNER_MODEL = "claude-sonnet-4-20250514"
 
 
-def normalize_ai_provider() -> str:
-    """Resolved primary provider from AI_PROVIDER env (defaults to mock when unset)."""
+def normalize_ai_provider():
     raw = (settings.AI_PROVIDER or "mock").strip().lower()
-    if raw in ("nebius", "ollama", "openai", "anthropic", "mock", "auto"):
-        return raw
-    return "mock"
+    return raw if raw in ("nebius", "ollama", "openai", "anthropic", "mock", "auto") else "mock"
+
+
+def model_for(provider):
+    return {"openai":settings.OPENAI_PLANNER_MODEL, "anthropic":settings.ANTHROPIC_PLANNER_MODEL,
+            "nebius":settings.NEBIUS_CHAT_MODEL, "ollama":settings.OLLAMA_MODEL}.get(provider)
 
 
 def _provider_chain() -> list[str]:
-    """Primary AI_PROVIDER first, then other reachable providers (never mock in chain)."""
     primary = normalize_ai_provider()
     if primary == "mock":
         return []
-
+    configured = [p for p in ("nebius", "openai", "anthropic") if getattr(settings, p.upper()+"_API_KEY").strip()]
     if primary == "auto":
-        if settings.NEBIUS_API_KEY:
-            primary = "nebius"
-        elif settings.OPENAI_API_KEY:
-            primary = "openai"
-        elif settings.ANTHROPIC_API_KEY:
-            primary = "anthropic"
-        else:
-            primary = "ollama"
-
-    chain: list[str] = []
-
-    def add(name: str) -> None:
-        if name not in chain:
-            chain.append(name)
-
-    add(primary)
-    for name in ("ollama", "openai", "anthropic"):
-        if name == primary:
-            continue
-        if name == "openai" and not settings.OPENAI_API_KEY:
-            continue
-        if name == "anthropic" and not settings.ANTHROPIC_API_KEY:
-            continue
-        add(name)
-    return chain
+        primary = configured[0] if configured else "ollama"
+    # Nebius-only plans must not substitute another service.
+    if primary == "nebius" or not settings.AI_ALLOW_CLOUD_FALLBACK:
+        return [primary]
+    return [primary] + [p for p in configured if p != primary]
 
 
-async def _openai_generate(system: str, user: str) -> dict:
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-            json={
-                "model": "gpt-4o-mini",
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-                "response_format": {"type": "json_object"},
-                "temperature": 0.2,
-            },
-        )
-        resp.raise_for_status()
-        return json.loads(resp.json()["choices"][0]["message"]["content"])
+def active_provider(ollama):
+    for provider in _provider_chain():
+        if provider == "ollama":
+            if ollama.get("available") and ollama.get("configured_model_ready"):
+                return provider
+        elif (billing.approved() and billing.prices(provider, model_for(provider))
+              and getattr(settings, provider.upper()+"_API_KEY").strip()):
+            return provider
+    return "mock" if normalize_ai_provider() == "mock" else "unavailable"
 
 
-async def _anthropic_generate(system: str, user: str) -> dict:
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"},
-            json={
-                "model": "claude-sonnet-4-20250514",
-                "max_tokens": 4096,
-                "system": system,
-                "messages": [{"role": "user", "content": user + "\nReturn only JSON, no prose."}],
-            },
-        )
-        resp.raise_for_status()
-        text = resp.json()["content"][0]["text"]
-        start, end = text.find("{"), text.rfind("}") + 1
-        return json.loads(text[start:end])
+async def _cloud_json(provider, system, user):
+    model = model_for(provider)
+    key = getattr(settings,provider.upper()+"_API_KEY").strip()
+    if not key or not model:
+        raise AssistantProviderError("MISSING_CONFIGURATION")
+    body = dict(model=model, temperature=0.2, max_tokens=3500,
+                messages=[{"role":"user", "content":user}])
+    if provider == "anthropic":
+        url = "https://api.anthropic.com/v1/messages"
+        headers = {"x-api-key":key, "anthropic-version":"2023-06-01"}
+        body["system"] = system
+    else:
+        url = "https://api.openai.com/v1/chat/completions"
+        headers = {"Authorization":f"Bearer {key}"}
+        body["response_format"] = {"type":"json_object"}
+        body["messages"].insert(0, {"role":"system", "content":system})
+    with billing.reserve(provider, body) as outcome:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            async with client.stream("POST", url, headers=headers, json=body) as response:
+                response.raise_for_status()
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    data.extend(chunk)
+                    if len(data) > 250000:
+                        raise AssistantProviderError("INVALID_RESPONSE")
+        result = object_json(data)
+        usage = result.get("usage") or {}
+        if provider == "anthropic":
+            if result.get("stop_reason") != "end_turn":
+                raise AssistantProviderError("INVALID_RESPONSE")
+            outcome["usage"] = dict(prompt_tokens=usage.get("input_tokens"), completion_tokens=usage.get("output_tokens"))
+            return object_json(result["content"][0]["text"], fenced=True)
+        outcome["usage"] = usage
+        choice = result["choices"][0]
+        if choice.get("finish_reason") != "stop":
+            raise AssistantProviderError("INVALID_RESPONSE")
+        return object_json(choice["message"]["content"])
 
 
-async def _ollama_generate_json(system: str, user: str) -> dict:
-    text = await ollama_chat(system, user + "\nReturn only JSON, no prose.", json_mode=True)
-    return parse_json_from_text(text)
+async def _openai_generate(system, user):
+    return await _cloud_json("openai", system, user)
 
 
-async def chat_completion(system: str, user: str, *, json_mode: bool = False) -> tuple[str, str]:
-    """Returns (text, provider_name). Tries providers in chain order."""
-    last_error: Exception | None = None
-    if normalize_ai_provider() == "nebius":
-        return await nebius.completion(system, user, json_mode=json_mode), "nebius"
-    for name in _provider_chain():
-        try:
-            if name == "nebius":
-                return await nebius.completion(system, user, json_mode=json_mode), "nebius"
-            if name == "ollama":
-                text = await ollama_chat(system, user, json_mode=json_mode)
-                return text, "ollama"
-            if name == "openai":
-                async with httpx.AsyncClient(timeout=60) as client:
-                    resp = await client.post(
-                        "https://api.openai.com/v1/chat/completions",
-                        headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                        json={
-                            "model": "gpt-4o-mini",
-                            "messages": [
-                                {"role": "system", "content": system},
-                                {"role": "user", "content": user},
-                            ],
-                            **({"response_format": {"type": "json_object"}} if json_mode else {}),
-                            "temperature": 0.2,
-                        },
-                    )
-                    resp.raise_for_status()
-                    text = resp.json()["choices"][0]["message"]["content"]
-                    return text, "openai"
-            if name == "anthropic":
-                async with httpx.AsyncClient(timeout=60) as client:
-                    resp = await client.post(
-                        "https://api.anthropic.com/v1/messages",
-                        headers={
-                            "x-api-key": settings.ANTHROPIC_API_KEY,
-                            "anthropic-version": "2023-06-01",
-                        },
-                        json={
-                            "model": "claude-sonnet-4-20250514",
-                            "max_tokens": 4096,
-                            "system": system,
-                            "messages": [{"role": "user", "content": user}],
-                        },
-                    )
-                    resp.raise_for_status()
-                    text = resp.json()["content"][0]["text"]
-                    return text, "anthropic"
-        except OllamaError as exc:
-            last_error = exc
-            logger.warning("Ollama chat failed: %s", exc)
-        except Exception as exc:
-            last_error = exc
-            logger.warning("%s chat failed: %s", name, exc)
-    raise RuntimeError(str(last_error or "No AI provider available"))
+async def _anthropic_generate(system, user):
+    return await _cloud_json("anthropic", system, user)
+
+
+async def _ollama_generate_json(system, user):
+    return parse_json_from_text(await ollama_chat(system, user, json_mode=True))
+
+
+async def generate_plan_json(system: str, user: str, *, timeout: float = PLANNER_TIMEOUT_SECONDS):
+    chain = _provider_chain()
+    functions = {"nebius": nebius.generate_json, "openai": _openai_generate,
+                 "anthropic": _anthropic_generate, "ollama": _ollama_generate_json}
+    async with asyncio.timeout(timeout):
+        for name in chain:
+            attempts = 1 if name == "nebius" else min(2, max(1, settings.AI_PLANNER_ATTEMPTS))
+            for attempt in range(attempts):
+                try:
+                    return await functions[name](system, user), name, model_for(name)
+                except (AssistantProviderError, nebius.NebiusError):
+                    raise
+                except (OllamaError, RuntimeError, httpx.ConnectError, httpx.ConnectTimeout):
+                    logger.warning("Planner unavailable provider=%s attempt=%s", name, attempt + 1)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code not in (502, 503, 504):
+                        raise AssistantProviderError("PROVIDER_ERROR") from None
+                    break
+    raise AssistantProviderError("UNAVAILABLE")
+
+
+async def generate_design_json(system: str, user: str, project_type: str, params: dict):
+    """Compatibility API for structured designs. The active orchestrator uses plan_design."""
+    try:
+        data, name, _ = await generate_plan_json(system, user)
+        return data, name
+    except AssistantProviderError as exc:
+        if exc.code != "UNAVAILABLE":
+            raise
+        return _mock_generate(project_type, params), "mock"
 
 
 def _mock_generate(project_type: str, params: dict) -> dict:
     """Deterministic schema-valid design used when template defaults or no AI keys are used."""
-    has_provider_key = bool(settings.NEBIUS_API_KEY or settings.OPENAI_API_KEY or settings.ANTHROPIC_API_KEY)
-    provider_note = (
-        "Preliminary parametric template baseline used (review structural assumptions)"
-        if has_provider_key
-        else "Generated by mock AI provider (no API key configured)"
-    )
+    provider_note = "Preliminary parametric template baseline used (review structural assumptions)"
     base = {
         "project_type": project_type,
         "assumptions": [
@@ -290,66 +250,3 @@ def _mock_generate(project_type: str, params: dict) -> dict:
             "markings and signage", "drainage works and handover",
         ],
     }
-
-
-async def generate_plan_json(
-    system: str,
-    user: str,
-    *,
-    timeout: float = PLANNER_TIMEOUT_SECONDS,
-) -> tuple[dict, str, str | None]:
-    """Structured design-parameter JSON from LLM. Retries once; raises on total failure."""
-    last_error: Exception | None = None
-    if normalize_ai_provider() == "nebius":
-        return await nebius.generate_json(system, user), "nebius", settings.NEBIUS_CHAT_MODEL
-    for attempt in range(2):
-        for name in _provider_chain():
-            try:
-                if name == "nebius":
-                    return await nebius.generate_json(system, user), "nebius", settings.NEBIUS_CHAT_MODEL
-                if name == "ollama":
-                    data = await asyncio.wait_for(
-                        _ollama_generate_json(system, user),
-                        timeout=timeout,
-                    )
-                    return data, "ollama", settings.OLLAMA_MODEL
-                if name == "openai":
-                    data = await asyncio.wait_for(
-                        _openai_generate(system, user),
-                        timeout=timeout,
-                    )
-                    return data, "openai", OPENAI_PLANNER_MODEL
-                if name == "anthropic":
-                    data = await asyncio.wait_for(
-                        _anthropic_generate(system, user),
-                        timeout=timeout,
-                    )
-                    return data, "anthropic", ANTHROPIC_PLANNER_MODEL
-            except asyncio.TimeoutError as exc:
-                last_error = exc
-                logger.warning("%s plan JSON timed out (attempt %d)", name, attempt + 1)
-            except Exception as exc:
-                last_error = exc
-                logger.warning("%s plan JSON failed (attempt %d): %s", name, attempt + 1, exc)
-        if attempt == 0:
-            logger.info("Retrying LLM plan JSON once after failure")
-    raise RuntimeError(str(last_error or "No AI provider available for planning"))
-
-
-async def generate_design_json(system: str, user: str, project_type: str, params: dict) -> tuple[dict, str]:
-    """Returns (design_json, provider_name). Falls back to mock on any failure."""
-    if normalize_ai_provider() == "nebius":
-        return await nebius.generate_json(system, user), "nebius"
-    for name in _provider_chain():
-        try:
-            if name == "nebius":
-                return await nebius.generate_json(system, user), "nebius"
-            if name == "ollama":
-                return await _ollama_generate_json(system, user), "ollama"
-            if name == "openai":
-                return await _openai_generate(system, user), "openai"
-            if name == "anthropic":
-                return await _anthropic_generate(system, user), "anthropic"
-        except Exception as exc:
-            logger.warning("%s design generation failed: %s", name, exc)
-    return _mock_generate(project_type, params), "mock"

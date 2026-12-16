@@ -117,6 +117,18 @@ export default function WorkspaceMenuBar({
           },
         },
         {
+          id: "export-step",
+          label: "Export CAD (.step)",
+          disabled: !editor.baseRevision,
+          onSelect: () => {
+            if (!editor.baseRevision) return;
+            void downloadFile(
+              `/api/projects/${projectId}/exports/model.step?revision_id=${editor.baseRevision.id}`,
+              `project-${projectId}-model.step`,
+            );
+          },
+        },
+        {
           id: "export-ifc",
           label: "Export BIM (.ifc)",
           disabled: !editor.baseRevision,

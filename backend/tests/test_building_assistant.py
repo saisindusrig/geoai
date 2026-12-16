@@ -124,6 +124,9 @@ def test_provider_errors_and_invalid_plan_are_visible(client, db_session, buildi
 
 
 def test_nebius_missing_key_timeout_and_invalid_json(monkeypatch):
+    from app.services.ai import nebius
+    from contextvars import ContextVar
+    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     monkeypatch.setattr(settings, "NEBIUS_API_KEY", "")
     with pytest.raises(nebius.NebiusError, match="Configure"):
         asyncio.run(nebius.completion("system", "request"))

@@ -38,7 +38,7 @@ def test_existing_010_relationship_upgrade_preserves_records_and_guards(tmp_path
         before=c.exec_driver_sql("SELECT * FROM asset_relationships").all()
     migrate(url)
     with engine.begin() as c:
-        assert c.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()=="011"
+        assert c.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()=="014"
         assert c.exec_driver_sql("SELECT * FROM asset_relationships").all()==before
         assert not c.exec_driver_sql("PRAGMA foreign_key_check").all()
         if representative:

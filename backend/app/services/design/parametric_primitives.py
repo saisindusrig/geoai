@@ -154,6 +154,57 @@ def build_batched_rebar_cage(
     include_l_hooks: bool = False,
     bar_dia_mm: int = 20,
     stirrup_dia_mm: int = 10,
+    member_type: str | None = None,
+    code_profile_id: str | None = None,
+    jurisdiction: str | None = None,
+    concrete_grade: str = "M35",
+    rebar_grade: str | None = None,
+    exposure_class: str = "moderate",
+    seismic_zone: str | None = "III",
+    required_ast_mm2: float | None = None,
+    has_structural_analysis_forces: bool = False,
+) -> dict[str, Any]:
+    from app.services.design.rebar_member_integration import build_code_profiled_member_cage
+
+    return build_code_profiled_member_cage(
+        name,
+        center,
+        size,
+        rotation_z_deg=rotation_z_deg,
+        rotation_deg=rotation_deg,
+        parent_id=parent_id,
+        bar_radius_m=bar_radius_m,
+        cover_m=cover_m,
+        include_seismic_hooks=include_seismic_hooks,
+        include_l_hooks=include_l_hooks,
+        bar_dia_mm=bar_dia_mm,
+        stirrup_dia_mm=stirrup_dia_mm,
+        member_type=member_type,
+        code_profile_id=code_profile_id,
+        jurisdiction=jurisdiction,
+        concrete_grade=concrete_grade,
+        rebar_grade=rebar_grade,
+        exposure_class=exposure_class,
+        seismic_zone=seismic_zone,
+        required_ast_mm2=required_ast_mm2,
+        has_structural_analysis_forces=has_structural_analysis_forces,
+    )
+
+
+def _legacy_build_batched_rebar_cage_unused(
+    name: str,
+    center: tuple[float, float, float],
+    size: tuple[float, float, float],
+    *,
+    rotation_z_deg: float = 0.0,
+    rotation_deg: tuple[float, float, float] | None = None,
+    parent_id: str | None = None,
+    bar_radius_m: float = 0.022,
+    cover_m: float = 0.05,
+    include_seismic_hooks: bool = True,
+    include_l_hooks: bool = False,
+    bar_dia_mm: int = 20,
+    stirrup_dia_mm: int = 10,
 ) -> dict[str, Any]:
     """Mathematically accurate 3D rectangular rebar cage (exact cover, 8 main bars, 135-deg seismic stirrup hooks, optional 90-deg L-bent dowels)."""
     sx, sy, sz = (max(0.2, float(v)) for v in size)
@@ -402,24 +453,53 @@ def build_rebar_mat(
         x3, y3 = x2 * cz_r - y1 * sz_r, x2 * sz_r + y1 * cz_r
         return [round(cx + x3, 3), round(cy + y3, 3), round(cz + z2, 3)]
 
+    from app.services.design.rebar_member_integration import _polyline_segments, build_mat_reinforcement_model
+
+    main_r_vis = min(float(bar_radius_m), 0.008)
+    dist_r_vis = min(main_r_vis * 0.85, 0.0055)
+    bar_chairs_included = False
+    u_edge_count = 0
+
     segments: list[dict[str, Any]] = []
+    local_polylines: list[tuple[list[tuple[float, float, float]], str, float]] = []
     # Determine thin axis (Z = horizontal slab/cap/raft; X or Y = vertical wall/abutment)
     if sz <= sx and sz <= sy:
         nx = max(3, min(max_bars_per_dir, int(round(sy / 1.1)) + 1))
         ny = max(3, min(max_bars_per_dir, int(round(sx / 1.1)) + 1))
-        z_layers = (-hz, hz) if (double_layer and sz >= 0.18) else (0.0,)
+        z_layers = (-hz, hz) if (double_layer and sz >= 0.14) else (0.0,)
         for lz in z_layers:
+            base_role = "slab_bottom" if lz <= 0 else "slab_top"
             for i in range(nx):
                 ly = -hy + (2.0 * hy) * (i / max(1, nx - 1))
-                segments.append({"kind": "cylinder", "start": xform(-hx, ly, lz), "end": xform(hx, ly, lz), "radius_m": bar_radius_m})
+                segments.append({"kind": "cylinder", "start": xform(-hx, ly, lz), "end": xform(hx, ly, lz), "radius_m": main_r_vis})
+                local_polylines.append(([(-hx, ly, lz), (hx, ly, lz)], f"{base_role}_x", 12.0))
             for j in range(ny):
                 lx = -hx + (2.0 * hx) * (j / max(1, ny - 1))
-                segments.append({"kind": "cylinder", "start": xform(lx, -hy, lz + (0.015 if lz < 0 else -0.015)), "end": xform(lx, hy, lz + (0.015 if lz < 0 else -0.015)), "radius_m": bar_radius_m * 0.9})
-        # Vertical corner tie pins between top & bottom mat
-        if len(z_layers) == 2:
-            for px in (-hx, hx):
-                for py in (-hy, hy):
-                    segments.append({"kind": "cylinder", "start": xform(px, py, -hz), "end": xform(px, py, hz), "radius_m": bar_radius_m * 0.75})
+                lz2 = lz + (0.014 if lz < 0 else -0.014)
+                segments.append({"kind": "cylinder", "start": xform(lx, -hy, lz2), "end": xform(lx, hy, lz2), "radius_m": dist_r_vis})
+                local_polylines.append(([(lx, -hy, lz2), (lx, hy, lz2)], f"{base_role}_y", 10.0))
+        # Perimeter U-hairpin edge closures + internal bar-chair supports on 2-layer slabs
+        if len(z_layers) == 2 and (hx >= 0.45 and hy >= 0.45):
+            bar_chairs_included = True
+            u_leg = min(0.45, max(0.24, min(hx, hy) * 0.25))
+            u_bend_r = 0.018
+            edge_specs: list[list[tuple[float, float, float]]] = []
+            for frac in (-0.65, 0.0, 0.65):
+                ye = round(hy * frac, 4)
+                xe = round(hx * frac, 4)
+                edge_specs.append([(-hx + u_leg, ye, -hz), (-hx, ye, -hz), (-hx, ye, hz), (-hx + u_leg, ye, hz)])
+                edge_specs.append([(hx - u_leg, ye, -hz), (hx, ye, -hz), (hx, ye, hz), (hx - u_leg, ye, hz)])
+                edge_specs.append([(xe, -hy + u_leg, -hz), (xe, -hy, -hz), (xe, -hy, hz), (xe, -hy + u_leg, hz)])
+                edge_specs.append([(xe, hy - u_leg, -hz), (xe, hy, -hz), (xe, hy, hz), (xe, hy - u_leg, hz)])
+            for u_local in edge_specs:
+                local_polylines.append((u_local, "slab_edge_u", 10.0))
+                u_world = [tuple(xform(*p)) for p in u_local]
+                segments.extend(_polyline_segments(u_world, dist_r_vis, bend_radius_m=u_bend_r))
+                u_edge_count += 1
+            for px in (-hx * 0.55, hx * 0.55):
+                for py in (-hy * 0.55, hy * 0.55):
+                    segments.append({"kind": "cylinder", "start": xform(px - 0.06, py, -hz), "end": xform(px, py, hz), "radius_m": 0.004})
+                    segments.append({"kind": "cylinder", "start": xform(px + 0.06, py, -hz), "end": xform(px, py, hz), "radius_m": 0.004})
     elif sx <= sy:
         # Vertical wall thin in X (e.g., bridge abutment stem / W shear wall)
         n_vert = max(3, min(max_bars_per_dir, int(round(sy / 1.0)) + 1))
@@ -428,10 +508,12 @@ def build_rebar_mat(
         for lx in x_layers:
             for i in range(n_vert):
                 ly = -hy + (2.0 * hy) * (i / max(1, n_vert - 1))
-                segments.append({"kind": "cylinder", "start": xform(lx, ly, -hz), "end": xform(lx, ly, hz), "radius_m": bar_radius_m})
+                segments.append({"kind": "cylinder", "start": xform(lx, ly, -hz), "end": xform(lx, ly, hz), "radius_m": main_r_vis})
+                local_polylines.append(([(lx, ly, -hz), (lx, ly, hz)], "curtain_vertical", 12.0))
             for j in range(n_horiz):
                 lz = -hz + (2.0 * hz) * (j / max(1, n_horiz - 1))
-                segments.append({"kind": "cylinder", "start": xform(lx, -hy, lz), "end": xform(lx, hy, lz), "radius_m": bar_radius_m * 0.85})
+                segments.append({"kind": "cylinder", "start": xform(lx, -hy, lz), "end": xform(lx, hy, lz), "radius_m": dist_r_vis})
+                local_polylines.append(([(lx, -hy, lz), (lx, hy, lz)], "curtain_horizontal", 10.0))
     else:
         # Vertical wall thin in Y (e.g., N/S shear core wall / wingwall)
         n_vert = max(3, min(max_bars_per_dir, int(round(sx / 1.0)) + 1))
@@ -440,20 +522,44 @@ def build_rebar_mat(
         for ly in y_layers:
             for i in range(n_vert):
                 lx = -hx + (2.0 * hx) * (i / max(1, n_vert - 1))
-                segments.append({"kind": "cylinder", "start": xform(lx, ly, -hz), "end": xform(lx, ly, hz), "radius_m": bar_radius_m})
+                segments.append({"kind": "cylinder", "start": xform(lx, ly, -hz), "end": xform(lx, ly, hz), "radius_m": main_r_vis})
+                local_polylines.append(([(lx, ly, -hz), (lx, ly, hz)], "curtain_vertical", 12.0))
             for j in range(n_horiz):
                 lz = -hz + (2.0 * hz) * (j / max(1, n_horiz - 1))
-                segments.append({"kind": "cylinder", "start": xform(-hx, ly, lz), "end": xform(hx, ly, lz), "radius_m": bar_radius_m * 0.85})
+                segments.append({"kind": "cylinder", "start": xform(-hx, ly, lz), "end": xform(hx, ly, lz), "radius_m": dist_r_vis})
+                local_polylines.append(([(-hx, ly, lz), (hx, ly, lz)], "curtain_horizontal", 10.0))
+
+    rot_eff = rotation_deg if rotation_deg is not None else (0.0, 0.0, float(rotation_z_deg))
+    rmodel = build_mat_reinforcement_model(
+        name=name,
+        center=center,
+        size_m=(sx, sy, sz),
+        rotation_deg=rot_eff,
+        cover_m=cover_m,
+        bar_dia_mm=12.0,
+        double_layer=double_layer,
+        local_bar_polylines_m=local_polylines,
+    )
 
     return prim_box(
         name,
         "rebar_cages",
         center,
-        (hx * 2.0, hy * 2.0, hz * 2.0),
+        (sx, sy, sz),
         rotation_z_deg=rotation_z_deg,
         rotation_deg=rotation_deg,
         quantity_included=False,
-        meta={"batched_segments": segments, "internal_detail": True, "rebar_mat": True, "double_layer": double_layer, "cover_m": cover_m},
+        meta={
+            "batched_segments": segments,
+            "internal_detail": True,
+            "rebar_mat": True,
+            "double_layer": double_layer,
+            "u_hairpin_edge_closures": u_edge_count,
+            "bar_chairs_included": bar_chairs_included,
+            "universal_catalog_refs": ["det.rebar.wwf_mesh", "det.rebar.u_hairpin", "det.cover.chair_spacer"] if u_edge_count else ["det.rebar.wwf_mesh"],
+            "cover_m": cover_m,
+            "reinforcement_model": rmodel,
+        },
     )
 
 

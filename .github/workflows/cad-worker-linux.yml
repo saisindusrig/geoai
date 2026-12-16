@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - 'backend/app/experimental/**'
+      - 'backend/app/services/design/**'
+      - 'backend/app/services/exports/**'
+      - 'backend/app/api/routes/catalog.py'
+      - 'backend/app/api/routes/exports.py'
+      - 'backend/app/core/*catalog.json'
+      - 'backend/tests/test_native_catalog.py'
+      - 'backend/Dockerfile'
       - 'backend/tests/test_cad*'
       - 'backend/tests/test_bim_foundation.py'
       - 'backend/tests/test_ai3d_v1.py'
@@ -22,6 +29,19 @@ concurrency:
   group: cad-linux-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  native-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the web service with its native dependencies
+        run: docker build -t catalog-web backend
+      - name: Verify catalog solids and exchanges without external services
+        run: |
+          docker run --rm --network none --cpus=2 --memory=4g --pids-limit=128 \
+            -e ENVIRONMENT=development -e DATABASE_URL=sqlite:///:memory: \
+            -v "$PWD/backend/tests:/app/tests:ro" catalog-web \
+            python -m pytest -q -p no:cacheprovider tests/test_native_catalog.py
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

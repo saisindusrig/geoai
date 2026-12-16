@@ -11,6 +11,9 @@ import { useUnsavedChanges } from "./useUnsavedChanges";
 import {boxComponent,primitiveDocument} from '@/lib/supervised-primitive';
 import type {WorkspaceCommand} from '@/lib/workspace-assistant';
 import { documentFromGeometrySpec, estimateDocument } from "@/lib/editable-model";
+import { evaluatedComponent, resolveNativeQuantities, syncHostedOpenings } from "@/lib/native-catalog";
+import { syncUniversalComponentEdits } from "@/lib/hardware-catalog";
+import { regenerateBoltedPlateAssembliesInDoc } from "@/lib/hardware-assemblies";
 import { defaultTransformSettings, type TransformSettings } from "@/lib/editor-transform";
 import { nextWorkspaceEditOrder, useProjectStore } from "@/stores/projectStore";
 import { COMPONENT_SIZES, emptySandboxDocument, readSandboxLayout, sandboxPayload, writeSandboxLayout, type SandboxView, type LocalSandboxDraft } from "@/lib/local-sandbox";
@@ -89,11 +92,20 @@ export function useEditableModelEditor({
   const aiSequence = useRef(0);
   const aiApproval = useRef<{sequence:number; source:EditableModelDocument; preview:AiPreview} | null>(null);
   const consumedPrimitiveActions = useRef(new Set<string>());
-  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+  const [historyState, setHistoryState] = useState<{
+    canUndo: boolean; canRedo: boolean; undoOrder?: number; redoOrder?: number; redoSiteOrder?: number;
+  }>({ canUndo: false, canRedo: false });
   const undoRef = useRef<HistoryEntry[]>([]);
   const redoRef = useRef<HistoryEntry[]>([]);
   const siteEditOrder = useProjectStore(state => state.siteEditOrder);
   const redoSiteEditOrder = useRef(siteEditOrder);
+  const refreshHistory = useCallback(() => {
+    setHistoryState({
+      canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0,
+      undoOrder: undoRef.current.at(-1)?.order, redoOrder: redoRef.current.at(-1)?.order,
+      redoSiteOrder: redoSiteEditOrder.current,
+    });
+  }, []);
   const localInitialized = useRef(false);
   const saveBlocked = useRef(false);
   const [sandboxView, setSandboxViewState] = useState<SandboxView>("grid");
@@ -309,10 +321,10 @@ export function useEditableModelEditor({
     redoRef.current = [];
     setDirty(true);
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
-    setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
+    refreshHistory();
     setAiPreview(null);
     return true;
-  }, [document, localSandbox, loading, loadError, projectId, scenarioId, editorScope,setPlatformPreview]);
+  }, [refreshHistory, document, localSandbox, loading, loadError, projectId, scenarioId, editorScope,setPlatformPreview]);
 
   const stagedActions=useRef(new Set<string>());
   const stagePrimitivePreview=useCallback((command:WorkspaceCommand)=>{
@@ -346,6 +358,11 @@ export function useEditableModelEditor({
     if (changes.transform && (!changes.transform.position.every(Number.isFinite) || !changes.transform.rotation_deg.every(Number.isFinite) || !changes.transform.scale.every(value => Number.isFinite(value) && value > 0))) { setEditError("Transform values must be finite; scale must be greater than zero."); return false; }
     setEditError(null);
     Object.assign(component, changes);
+    if (component.universal) {
+      const edited = syncUniversalComponentEdits(component);
+      Object.assign(component, evaluatedComponent(edited, "detailed"));
+    }
+    if (component.universal) syncHostedOpenings(next.components);
     const accepted=commit(next);
     if(accepted)draftSource.current=source;
     return accepted;
@@ -362,7 +379,10 @@ export function useEditableModelEditor({
       if (!patch.transform.position.every(Number.isFinite) || !patch.transform.rotation_deg.every(Number.isFinite) || !patch.transform.scale.every((n) => Number.isFinite(n) && n > 0)) continue;
       if (JSON.stringify(component.transform) !== JSON.stringify(patch.transform)) { component.transform = clone(patch.transform); changed = true; }
     }
-    if (changed) commit(next);
+    if (changed) {
+      syncHostedOpenings(next.components);
+      commit(next);
+    }
   }, [commit, document]);
 
   const replaceDocument = useCallback((next: EditableModelDocument, view: SandboxView = "grid", draft?: LocalSandboxDraft) => {
@@ -384,6 +404,7 @@ export function useEditableModelEditor({
       const snapped = snapMeters > 0 ? Math.round(position / snapMeters) * snapMeters : position;
       component.transform.position[axis] = Number(snapped.toFixed(3));
     }
+    syncHostedOpenings(next.components);
     commit(next);
   }, [commit, document, selectedIds, snapMeters]);
 
@@ -419,8 +440,8 @@ export function useEditableModelEditor({
     setSelectedIds((ids) => ids.filter((id) => previous.document.components.some((c) => c.id === id && c.visible)));
     setDirty(!baseRevision?.document || JSON.stringify(previous.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
-    setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
-  }, [document, localSandbox, baseRevision,setPlatformPreview]);
+    refreshHistory();
+  }, [refreshHistory, document, localSandbox, baseRevision,setPlatformPreview]);
 
   const redo = useCallback(() => {
     if (redoSiteEditOrder.current !== useProjectStore.getState().siteEditOrder) return;
@@ -438,8 +459,8 @@ export function useEditableModelEditor({
     setSelectedIds((ids) => ids.filter((id) => next.document.components.some((c) => c.id === id && c.visible)));
     setDirty(!baseRevision?.document || JSON.stringify(next.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
-    setHistoryState({ canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0 });
-  }, [document, localSandbox, baseRevision,setPlatformPreview]);
+    refreshHistory();
+  }, [refreshHistory, document, localSandbox, baseRevision,setPlatformPreview]);
 
   const duplicateSelected = useCallback(() => {
     if (!document || !selectedIds.length) return;
@@ -474,6 +495,7 @@ export function useEditableModelEditor({
     const next = clone(document);
     next.components = next.components.filter((item) => !selectedIds.includes(item.id) || item.locked);
     if (next.components.length === document.components.length) return;
+    syncHostedOpenings(next.components, selectedIds);
     if (commit(next)) setSelectedIds([]);
   }, [commit, document, selectedIds,setPlatformPreview]);
 
@@ -483,6 +505,7 @@ export function useEditableModelEditor({
     if (document) { const errors=validateAttachments(document); if(errors.length) throw new Error(errors.join(" ")); }
     if (localSandbox) { saveLocal(); return null; }
     if (!project || !document || !scenarioId || loading || loadError) throw new Error("Open a current project revision before saving.");
+    if (!document.components.length) throw new Error("Add at least one 3D component or generate a 3D model before saving a model revision.");
     if (savingRequest.current) throw new Error("A save is already in progress.");
     if (saveConflict) throw new Error("Revision conflict. Draft retained. Review or copy your edits, then explicitly reload the latest revision before retrying.");
     if(unconfirmedSave.current)throw new Error("Previous Save is unconfirmed. Draft retained. Review server state and explicitly reload before another Save; no automatic retry.");
@@ -500,6 +523,10 @@ export function useEditableModelEditor({
     setSaveError(null);
     setSaveConflict(false); setRefreshWarning(null); setSavedRevisionId(null);
     try {
+      if (!specialist && snapshot.components.some(c => c.universal)) {
+        await resolveNativeQuantities(snapshot.components);
+        if (!current() || version !== draftVersion.current) throw new Error("Draft changed during geometry calculation. Save the current draft again.");
+      }
       const result = await api.post<SaveResult>(
         `/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions`,
         {
@@ -729,6 +756,184 @@ export function useEditableModelEditor({
     setSelectedIds([id]);
   }, [commit, document]);
 
+  const insertUniversalComponents = useCallback(
+    (componentsToInsert: EditableModelComponent[], opts?: { selectAll?: boolean }) => {
+      if (!document || componentsToInsert.length === 0) return false;
+      const next = clone(document);
+      const existingIds = new Set(next.components.map((c) => c.id));
+      const appendedIds: string[] = [];
+      for (const raw of componentsToInsert) {
+        const comp = clone(raw);
+        if (existingIds.has(comp.id)) {
+          const idx = next.components.findIndex((c) => c.id === comp.id);
+          if (idx >= 0) next.components[idx] = comp;
+        } else {
+          next.components.push(comp);
+          existingIds.add(comp.id);
+        }
+        appendedIds.push(comp.id);
+      }
+      const accepted = commit(next);
+      if (accepted && appendedIds.length > 0) {
+        setSelectedIds(opts?.selectAll ? appendedIds : [appendedIds[0]]);
+      }
+      return accepted;
+    },
+    [commit, document],
+  );
+
+  const replaceHardwareComponent = useCallback(
+    (id: string, replacement: EditableModelComponent) => {
+      if (!document) return false;
+      const next = clone(document);
+      const idx = next.components.findIndex((c) => c.id === id);
+      if (idx < 0) return false;
+      next.components[idx] = clone(replacement);
+      const accepted = commit(next);
+      if (accepted) setSelectedIds([replacement.id]);
+      return accepted;
+    },
+    [commit, document],
+  );
+
+  const regenerateHardwareAssembly = useCallback(
+    (assemblyId?: string) => {
+      if (!document) return false;
+      const rebuilt = regenerateBoltedPlateAssembliesInDoc(document, assemblyId);
+      return commit(rebuilt);
+    },
+    [commit, document],
+  );
+
+  const syncDetailingHost = useCallback(
+    async (hostComponentId?: string) => {
+      if (!document) return { synced_count: 0, preserved_overrides: [] as string[], override_conflicts: [] as { component_id: string; reason: string }[] };
+      const res = await api.post<{
+        document: EditableModelDocument;
+        synced_count: number;
+        preserved_overrides: string[];
+        override_conflicts: { component_id: string; reason: string }[];
+      }>("/api/catalog/detailing/sync-host", {
+        document,
+        host_component_id: hostComponentId ?? null,
+      });
+      if (res?.document) {
+        commit(res.document);
+      }
+      return {
+        synced_count: res?.synced_count ?? 0,
+        preserved_overrides: res?.preserved_overrides ?? [],
+        override_conflicts: res?.override_conflicts ?? [],
+      };
+    },
+    [commit, document],
+  );
+
+  const recalculateTerrainFoundations = useCallback(
+    async (opts?: { groundDeltaM?: number }) => {
+      if (!document) return { recalculated_assemblies: 0 };
+      const res = await api.post<{
+        document: EditableModelDocument;
+        recalculated_assemblies: number;
+      }>("/api/catalog/geotech/recalculate", {
+        document,
+        ground_delta_m: opts?.groundDeltaM ?? null,
+      });
+      if (res?.document) {
+        commit(res.document);
+      }
+      return { recalculated_assemblies: res?.recalculated_assemblies ?? 0 };
+    },
+    [commit, document],
+  );
+
+  const analyzeUniversalStructure = useCallback(
+    async (opts?: { lateralWindKn?: number }) => {
+      if (!document) return null;
+      const res = await api.post<{
+        status: string;
+        connectivity: { passed: boolean; connected_islands: number; warnings: string[] };
+        equilibriumProof?: { verified: boolean; maxResidualKn: number; totalVerticalReactionKn: number };
+        maxLateralDispMm?: number;
+        maxVerticalDispMm?: number;
+        summary?: { maxUtilizationRatio: number; governingComponentId: string; supportReactionTotalFzKn: number };
+        codeChecks?: Record<string, { governing_utilization: number; code_standard: string; passed: boolean }>;
+      }>("/api/catalog/structural/analyze", {
+        components: document.components,
+        lateral_wind_kn: opts?.lateralWindKn ?? 0,
+        annotate_components: true,
+      });
+      if (res?.codeChecks) {
+        const nextComponents = document.components.map((comp) => {
+          const chk = res.codeChecks?.[comp.id];
+          if (!chk || !comp.universal) return comp;
+          return {
+            ...comp,
+            universal: {
+              ...comp.universal,
+              engineering: {
+                ...comp.universal.engineering,
+                engineering_status: "analytically_verified",
+                evidence: `${chk.code_standard} util=${(chk.governing_utilization * 100).toFixed(1)}%`,
+              },
+              bim: {
+                ...comp.universal.bim,
+                properties: {
+                  ...comp.universal.bim.properties,
+                  CodeUtilizationRatio: chk.governing_utilization,
+                },
+              },
+            },
+          };
+        });
+        commit({ ...document, components: nextComponents });
+      }
+      return res;
+    },
+    [commit, document],
+  );
+
+  const updateArchFloorHeight = useCallback(
+    async (newFloorHeightM: number) => {
+      if (!document) return null;
+      const res = await api.post<{
+        document: EditableModelDocument;
+        updated_components: number;
+        updated_walls: number;
+      }>("/api/catalog/arch/update-floor-height", {
+        document,
+        new_floor_height_m: newFloorHeightM,
+      });
+      if (res?.document) {
+        commit(res.document);
+      }
+      return res;
+    },
+    [commit, document],
+  );
+
+  const rerouteMepSegment = useCallback(
+    async (componentId: string, opts?: { dzOffsetM?: number; dyOffsetM?: number }) => {
+      if (!document) return null;
+      const res = await api.post<{
+        document: EditableModelDocument;
+        rerouted_component_id: string;
+        new_length_m: number;
+        coordination_audit?: { passed: boolean; hard_clash_count: number; clearance_breaches: unknown[]; clash_count: number };
+      }>("/api/catalog/mep/reroute", {
+        document,
+        component_id: componentId,
+        dz_offset_m: opts?.dzOffsetM ?? 0,
+        dy_offset_m: opts?.dyOffsetM ?? 0,
+      });
+      if (res?.document) {
+        commit(res.document);
+      }
+      return res;
+    },
+    [commit, document],
+  );
+
   const impact = useMemo(() => {
     if (document?.components.length && document.components.every(component => component.quantity?.included === false)) return null;
     return lastImpact ?? estimateDocument(document);
@@ -774,6 +979,22 @@ export function useEditableModelEditor({
     return () => window.removeEventListener("geoai:guided-restore-model", restoreToSaved);
   }, [restoreToSaved]);
 
+  useEffect(() => {
+    const refreshRevision = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: number; scenarioId?: number }>).detail;
+      if (detail?.projectId && detail.projectId !== projectId) return;
+      if (localSandbox || savingRequest.current || inspectorPendingRef.current || dirty) return;
+      setSaveError(null);
+      setModelReadVersion((version) => version + 1);
+    };
+    window.addEventListener("geoai:model-revision-refresh", refreshRevision);
+    window.addEventListener("geoai:model-updated", refreshRevision);
+    return () => {
+      window.removeEventListener("geoai:model-revision-refresh", refreshRevision);
+      window.removeEventListener("geoai:model-updated", refreshRevision);
+    };
+  }, [projectId, localSandbox, dirty]);
+
   return {
     document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))); }, tool, setTool,
     comparison, setComparison, revisionDocument, platformPreview, setPlatformPreview,
@@ -782,12 +1003,13 @@ export function useEditableModelEditor({
     retryModelLoad:()=>{if(saving)return; if((dirty||inspectorPending||platformPreview||aiPreview)&&!window.confirm("Discard the current draft and previews and load the latest saved revision?"))return; setModelReadVersion(v=>v+1);}, aiPreview, aiStatus, impact,
     updateComponent, nudgeSelected, transformSelected, duplicateSelected, deleteSelected,
     commitTransforms, replaceDocument, commit, sandboxView, setSandboxView, localSaveStatus, localSaveError, restoreError, localDraft,
-    undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo && redoSiteEditOrder.current === siteEditOrder,
-    undoOrder: undoRef.current.at(-1)?.order,
-    redoOrder: redoSiteEditOrder.current === siteEditOrder ? redoRef.current.at(-1)?.order : undefined,
+    undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo && historyState.redoSiteOrder === siteEditOrder,
+    undoOrder: historyState.undoOrder,
+    redoOrder: historyState.redoSiteOrder === siteEditOrder ? historyState.redoOrder : undefined,
     save, previewAiEdit, acceptAiPreview, rejectAiPreview: () => { aiSequence.current++; aiApproval.current=null; setAiPreview(null);setAiStatus("Proposal canceled · existing draft unchanged"); },
     layoutValidation, alternatives, loadLayoutIntelligence, approveLayout,
     addStructuralComponent,
+    insertUniversalComponents, replaceHardwareComponent, regenerateHardwareAssembly, syncDetailingHost, recalculateTerrainFoundations, analyzeUniversalStructure, updateArchFloorHeight, rerouteMepSegment,
     stagePrimitivePreview,applyPrimitivePreview,
     previewSpecialist,applySpecialist,rejectSpecialist,
     previewAuthoredProposal,createAuthoredProposal,clearOwnedPreview,cancelAuthoringRequest:(id:string)=>{const current=authoringCancel.current;if(current?.id===id&&specialistPending.current===current.token)specialistPending.current=null;},

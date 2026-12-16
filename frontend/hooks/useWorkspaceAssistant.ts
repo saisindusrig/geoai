@@ -2,7 +2,7 @@
 import {useEffect,useLayoutEffect,useRef} from 'react';
 import type {EditableModelEditor} from '@/hooks/useEditableModelEditor';
 import {api} from '@/lib/api';
-import {matchesWorkspace,outcome,type WorkspaceCommand} from '@/lib/workspace-assistant';
+import {matchesWorkspace,outcome,projectAgentPreviewPath,type WorkspaceCommand} from '@/lib/workspace-assistant';
 import {isPrimitive,primitiveStatus} from '@/lib/primitive-status';
 export function useWorkspaceAssistant(editor:EditableModelEditor,projectId?:number,previewActive=false){
  const pending=useRef<WorkspaceCommand|null>(null),alive=useRef(true);
@@ -24,7 +24,9 @@ export function useWorkspaceAssistant(editor:EditableModelEditor,projectId?:numb
    const cancelling=command.operation==='cancel_primitive_preview';
    if(!matchesWorkspace(command,projectId,editor.baseRevision?.id,!cancelling&&(editor.dirty||editor.inspectorPending||previewActive||!!editor.aiPreview||!!editor.platformPreview||!!editor.comparison))){outcome(command,false,'Workspace revision or draft changed. No action performed.');return;}
    try{
-    const current=await api.post<WorkspaceCommand>('/api/assistant/workspace/validate',{page:`/projects/${projectId}/workspace`,project_id:projectId,revision_id:editor.baseRevision?.id,selected_ids:editor.selectedIds,dirty:editor.dirty||editor.inspectorPending,name:command.validation.name,arguments:command.validation.arguments,action_id:command.actionId});
+    const current=command.agentRunId
+     ? await api.get<WorkspaceCommand>(projectAgentPreviewPath(projectId,command.agentRunId))
+     : await api.post<WorkspaceCommand>('/api/assistant/workspace/validate',{page:`/projects/${projectId}/workspace`,project_id:projectId,revision_id:editor.baseRevision?.id,selected_ids:editor.selectedIds,dirty:editor.dirty||editor.inspectorPending,name:command.validation.name,arguments:command.validation.arguments,action_id:command.actionId});
     const live=latest.current,e=live.editor;
     if((command.expiresAt&&Date.now()>command.expiresAt)||!alive.current||e.document!==sourceDocument||current.actionId!==command.actionId||current.projectId!==command.projectId||current.revisionId!==command.revisionId||current.operation!==command.operation||JSON.stringify(current.componentIds)!==JSON.stringify(command.componentIds)||current.documentHash!==command.documentHash||e.saving||e.loading||e.loadError||!matchesWorkspace(command,live.projectId??0,e.baseRevision?.id,!cancelling&&(e.dirty||e.inspectorPending||live.previewActive||!!e.aiPreview||!!e.platformPreview||!!e.comparison)))throw Error('Saved source changed.');
     if(cancelling){const p=e.platformPreview?.proposal;if(!p||e.platformPreview!==editor.platformPreview)throw Error('No matching temporary component preview is active. Applied or saved geometry was not removed.');primitiveStatus(p,'canceled','Canceled · temporary proposal removed. Nothing applied or saved.');e.setPlatformPreview(null);outcome(command,true,'Temporary component proposal cancelled. No model change was applied or saved.');return;}

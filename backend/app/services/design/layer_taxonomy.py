@@ -120,6 +120,20 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "pipe_drain": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Drainage pipeline", "#E68228", roughness=0.5, metalness=0.1),
     "manhole": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "concrete", "Inspection manhole chamber", "#5A5A5F", roughness=0.84),
     "shoulder": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "earthwork", "Granular road shoulder", "#786E5F", roughness=0.95),
+    # Architectural & Structural Material Specializations
+    "timber": LayerSpec("primary_structural_core", TIER_LABELS["primary_structural_core"], "timber", "Mass timber / glulam member", "#B9834C", roughness=0.72),
+    "masonry_walls": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Masonry / terracotta facade wall", "#C77D58", roughness=0.86, quantity_included=False),
+    "partitions": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Interior acoustic partition wall", "#E5E7EB", alpha=210, roughness=0.85, quantity_included=False),
+    "solar_louvers": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Brise-soleil shading louvers", "#A85D3B", roughness=0.55, metalness=0.35, quantity_included=False),
+    "balconies": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "concrete", "Cantilevered balcony deck", "#B6BFC9", roughness=0.76),
+    "solar_panels": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Rooftop solar PV array", "#1E3A5F", roughness=0.25, metalness=0.65, quantity_included=False),
+    "helipad": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Rooftop helideck pad", "#475569", roughness=0.68, metalness=0.25, quantity_included=False),
+    # Coordinated MEPF Subsystems
+    "mep_hvac": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "HVAC supply/return ductwork", "#38BDF8", roughness=0.35, metalness=0.65, quantity_included=False),
+    "mep_electrical": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Electrical cable tray & busbar", "#F59E0B", roughness=0.38, metalness=0.7, quantity_included=False),
+    "mep_plumbing": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Domestic water & drainage piping", "#10B981", roughness=0.4, metalness=0.45, quantity_included=False),
+    "mep_fire": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Fire protection sprinkler main", "#EF4444", roughness=0.38, metalness=0.55, quantity_included=False),
+    "mep_equipment": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "MEPF plant equipment (AHU/MDB/Pumps)", "#6366F1", roughness=0.42, metalness=0.55, quantity_included=False),
 }
 
 

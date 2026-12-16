@@ -1,5 +1,6 @@
 """Safe response diagnostics. No response text or reasoning is retained."""
 import json
+from .strict_json import strict_json
 from pydantic import ValidationError
 
 FAILURE_CLASSES = {"INVALID_STRUCTURED_OUTPUT", "LIKELY_TRUNCATED", "SCHEMA_VALIDATION_FAILED", "EMPTY_RESPONSE", "PROVIDER_ERROR"}
@@ -10,7 +11,7 @@ def response_metadata(body, limit):
     choice = choices[0] if isinstance(choices, list) and choices else {}
     choice = choice if isinstance(choice, dict) else {}
     reason = choice.get("finish_reason")
-    reason = reason if reason in {"stop", "length", "max_tokens", "max_output_tokens", "tool_calls", "content_filter", None} else "OTHER"
+    reason = reason if (isinstance(reason,str) or reason is None) and reason in {"stop", "length", "max_tokens", "max_output_tokens", "tool_calls", "content_filter", None} else "OTHER"
     usage = body.get("usage") or {} if isinstance(body, dict) else {}
     tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
     tokens = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0 else None
@@ -24,15 +25,18 @@ def response_metadata(body, limit):
     if length:
         metadata.update(failure_class="LIKELY_TRUNCATED", structured_parse_error_category="OUTPUT_LIMIT")
         return metadata
+    if reason not in ("stop", None):
+        metadata.update(failure_class="INVALID_STRUCTURED_OUTPUT", structured_parse_error_category="INCOMPLETE_RESPONSE")
+        return metadata
     if text is None or isinstance(text, str) and not text.strip():
         metadata.update(failure_class="EMPTY_RESPONSE", structured_parse_error_category="EMPTY_RESPONSE")
         return metadata
     try:
-        parsed = json.loads(text)
+        parsed = strict_json(text)
         if not isinstance(parsed, dict):
             metadata.update(failure_class="INVALID_STRUCTURED_OUTPUT", structured_parse_error_category="NON_OBJECT_JSON")
     except json.JSONDecodeError as exc:
-        apparent = exc.pos >= len(text.rstrip()) - 1 or exc.msg.startswith("Unterminated")
+        apparent = exc.pos >= len(exc.doc.rstrip()) - 1 or exc.msg.startswith("Unterminated")
         metadata.update(failure_class="LIKELY_TRUNCATED" if apparent else "INVALID_STRUCTURED_OUTPUT",
             structured_parse_error_category="JSON_SYNTAX", response_appears_truncated=apparent)
     except (TypeError, ValueError):

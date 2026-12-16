@@ -49,8 +49,11 @@ def resolve(*, model=None, timeout=None):
     resolved_timeout=settings.NEBIUS_TIMEOUT_SECONDS if timeout is None else float(timeout)
     if not 0<resolved_timeout<=600:
         raise ValueError("Nebius timeout must be between zero and 600 seconds")
+    name = str(settings.NEBIUS_CHAT_MODEL if model is None else model).strip()
+    if len(name) > 200 or any(c.isspace() or not c.isprintable() for c in name):
+        raise ValueError("Invalid model identifier")
     return NebiusConfig(normalize_base(settings.NEBIUS_BASE_URL.strip() or settings.NEBIUS_TOKEN_FACTORY_BASE_URL),
-        str(settings.NEBIUS_CHAT_MODEL if model is None else model).strip(),normalize_key(settings.NEBIUS_API_KEY),resolved_timeout)
+        name,normalize_key(settings.NEBIUS_API_KEY),resolved_timeout)
 
 
 def use_env_file(path):

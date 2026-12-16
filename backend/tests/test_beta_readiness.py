@@ -27,13 +27,16 @@ def test_production_startup_fails_closed_without_changing_credentials(monkeypatc
     from app.core.production import settings, enforce_production_security
     monkeypatch.setattr(settings, 'ENVIRONMENT', 'production')
     monkeypatch.setattr(settings, 'AUTH_REQUIRE_JWT', False)
-    with pytest.raises(RuntimeError, match='AUTH_REQUIRE_JWT'):
+    with pytest.raises(RuntimeError, match='AUTH_ENFORCEMENT_REQUIRED|AUTH_REQUIRE_JWT'):
         enforce_production_security()
     monkeypatch.setattr(settings, 'AUTH_REQUIRE_JWT', True)
     for secret in ['dev-secret-change-me', '', 'short']:
         monkeypatch.setattr(settings, 'APP_SECRET', secret)
-        with pytest.raises(RuntimeError, match='APP_SECRET'):
+        with pytest.raises(RuntimeError, match='NONDEFAULT_APP_SECRET_REQUIRED|APP_SECRET'):
             enforce_production_security()
+    monkeypatch.setattr('app.core.production.enforce_startup', lambda _s: None)
+    monkeypatch.setattr(settings, 'NEXT_PUBLIC_APP_URL', 'https://app.example.test')
+    monkeypatch.setattr(settings, 'CORS_ALLOWED_ORIGINS', 'https://app.example.test')
     monkeypatch.setattr(settings, 'APP_SECRET', 'test-only-nondefault-secret-at-least-32-characters')
     enforce_production_security()
     monkeypatch.setattr(settings, 'ENVIRONMENT', 'development')
@@ -66,7 +69,10 @@ def test_normal_saved_model_can_review_drawing_without_enabling_strength(db_sess
 
 
 def test_report_requires_owned_current_verified_evidence(db_session, tmp_path, monkeypatch):
+    from app.core.config import settings
     from app.services.design import opensees_benchmark
+    monkeypatch.setattr(settings, 'ENVIRONMENT', 'development')
+    monkeypatch.setattr(settings, 'ENGINEERING_AI_MODE', 'mock')
     monkeypatch.setattr(opensees_benchmark, 'ARTIFACTS', tmp_path)
     seed(db_session)
     revision = db_session.get(ModelRevision, 1)

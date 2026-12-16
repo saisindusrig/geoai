@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from .strict_json import object_json
 import logging
 from typing import Any
 
@@ -25,10 +25,10 @@ async def check_ollama_available() -> dict[str, Any]:
     """Probe Ollama /api/tags. Returns availability + installed model names."""
     url = f"{ollama_base_url()}/api/tags"
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
             resp = await client.get(url)
             resp.raise_for_status()
-            data = resp.json()
+            data = object_json(resp.content)
         models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
         configured = settings.OLLAMA_MODEL
         model_ready = any(
@@ -42,13 +42,13 @@ async def check_ollama_available() -> dict[str, Any]:
             "configured_model_ready": model_ready,
         }
     except Exception as exc:
-        logger.debug("Ollama unavailable at %s: %s", url, exc)
+        logger.debug("Ollama unavailable (%s)", type(exc).__name__)
         return {
             "available": False,
             "models": [],
             "configured_model": settings.OLLAMA_MODEL,
             "configured_model_ready": False,
-            "error": str(exc),
+            "error": "OLLAMA_UNAVAILABLE",
         }
 
 
@@ -74,20 +74,18 @@ async def chat_completion(
 
     timeout = httpx.Timeout(settings.OLLAMA_TIMEOUT_SECONDS)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
-            body = resp.json()
+            body = object_json(resp.content)
     except httpx.ConnectError as exc:
-        raise OllamaError(
-            f"Cannot connect to Ollama at {ollama_base_url()}. "
-            "Start Ollama and run: ollama pull " + settings.OLLAMA_MODEL
-        ) from exc
+        raise OllamaError("Cannot connect to Ollama") from None
     except httpx.HTTPStatusError as exc:
-        raise OllamaError(f"Ollama HTTP {exc.response.status_code}: {exc.response.text[:200]}") from exc
-    except Exception as exc:
-        raise OllamaError(str(exc)) from exc
-
+        raise OllamaError(f"Ollama HTTP {exc.response.status_code}") from None
+    except (ValueError, httpx.HTTPError):
+        raise OllamaError("Ollama request failed") from None
+    if body.get("done_reason") == "length" or not isinstance(body.get("message"), dict):
+        raise OllamaError("Invalid Ollama completion")
     message = body.get("message") or {}
     content = message.get("content")
     if not content or not isinstance(content, str):
@@ -96,18 +94,4 @@ async def chat_completion(
 
 
 def parse_json_from_text(text: str) -> dict:
-    """Extract JSON object from model output (handles markdown fences)."""
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        lines = stripped.split("\n")
-        start = 1
-        end = len(lines)
-        for i in range(len(lines) - 1, 0, -1):
-            if lines[i].strip().startswith("```"):
-                end = i
-                break
-        stripped = "\n".join(lines[start:end]).strip()
-    start, end = stripped.find("{"), stripped.rfind("}") + 1
-    if start < 0 or end <= start:
-        raise ValueError("No JSON object found in model output")
-    return json.loads(stripped[start:end])
+    return object_json(text, fenced=True)

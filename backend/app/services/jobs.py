@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
 from app.core.config import settings
+from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.services.job_errors import JobCancelledError, JobTimeoutError, classify_exception
 from app.services.storage import normalize_file_url
 
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 _memory_store: dict[str, dict] = {}
 _redis = None
 _redis_checked = False
+_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
 
 JOB_STAGES = (
     "queued",
@@ -79,6 +82,8 @@ def _get_redis():
         _redis = client
         logger.info("Job store: Redis")
     except Exception:
+        if (os.environ.get("STRICT_REDIS") == "1" or (is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings))) and os.environ.get("ALLOW_MEMORY_JOBS") != "1":
+            raise RuntimeError("Redis job store is required in strict/production mode; in-memory fallback disabled") from None
         logger.warning("Redis unavailable; job store is in-memory")
         _redis = None
     return _redis
@@ -297,12 +302,17 @@ def cancel_job(job_id: str) -> dict | None:
 
 
 def fail_job(job_id: str, exc: Exception, *, failed_stage: str | None = None) -> None:
+    from app.domain.routing_errors import UnifiedRoutingError
+
     current = get_status(job_id) or _default_job(job_id)
     stage = failed_stage or current.get("stage") or "failed"
     info = classify_exception(exc, failed_stage=stage)
     diagnostics = dict(current.get("diagnostics") or {})
     diagnostics["failure_reason"] = info["error_type"]
     diagnostics["failed_stage"] = info["failed_stage"]
+    if isinstance(exc, UnifiedRoutingError):
+        diagnostics["routing_error"] = exc.as_dict()
+        info.update(error_type=exc.error_code, safe_error_message=exc.message, retryable=exc.recoverable)
     update_job(
         job_id,
         stage="failed",
@@ -319,22 +329,25 @@ def fail_job(job_id: str, exc: Exception, *, failed_stage: str | None = None) ->
 
 
 def _schedule_task(coro) -> None:
-    """Schedule coroutine on the running loop, or the main/default loop in sync callers."""
+    """Schedule coroutine on the active loop, or execute it on a background thread for sync callers."""
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(coro)
+        task = loop.create_task(coro)
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
         return
     except RuntimeError:
         pass
-    try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    if loop.is_closed():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    loop.create_task(coro)
+
+    import threading
+
+    def _run_in_thread() -> None:
+        try:
+            asyncio.run(coro)
+        except Exception:
+            logger.exception("Background job coroutine failed in worker thread")
+
+    threading.Thread(target=_run_in_thread, name="struvocivil-job", daemon=True).start()
 
 
 def bind_job(job_id: str, *, user_id: int, project_id: int) -> None:
@@ -373,14 +386,24 @@ async def run_design_job(
     mode: str,
 ) -> dict:
     """Shared design generation runner for inline API jobs and Arq workers."""
-    from app.db.models import DesignScenario, Project
+    from app.db.models import DesignScenario, Project, StructureGeneration
     from app.db.session import SessionLocal
     from app.services.ai.orchestrator import run_design_generation
 
     db = SessionLocal()
+    unified = False
     try:
         project = db.get(Project, project_id)
         scenario = db.get(DesignScenario, scenario_id)
+        if scenario and (scenario.input_parameters_json or {}).get("generation_request_hash"):
+            from app.services.design.finalization_pipeline import run_unified_design_job
+
+            generation = db.get(StructureGeneration, scenario_id)
+            if generation and generation.job_id == job_id and generation.project_id == project_id:
+                unified = True
+                db.close()
+                return await asyncio.to_thread(run_unified_design_job, project_id, scenario_id, job_id)
+            raise ValueError("Queued job does not match the generation request")
         return await run_design_generation(
             db,
             project,
@@ -390,6 +413,8 @@ async def run_design_job(
         )
     except JobCancelledError:
         db.rollback()
+        if unified:
+            raise
         scenario = db.get(DesignScenario, scenario_id)
         if scenario is not None and scenario.status not in ("completed", "preview"):
             scenario.status = "cancelled"
@@ -397,6 +422,8 @@ async def run_design_job(
         raise
     except (JobTimeoutError, TimeoutError):
         db.rollback()
+        if unified:
+            raise
         scenario = db.get(DesignScenario, scenario_id)
         if scenario is not None and scenario.status not in ("completed", "preview"):
             scenario.status = "failed"
@@ -404,6 +431,8 @@ async def run_design_job(
         raise
     except Exception:
         db.rollback()
+        if unified:
+            raise
         scenario = db.get(DesignScenario, scenario_id)
         if scenario is not None and scenario.status not in ("completed", "preview"):
             scenario.status = "failed"
@@ -452,9 +481,12 @@ def submit_design_generation(
     mode: str,
     user_id: int | None = None,
     job_id: str | None = None,
+    retry_failed: bool = False,
 ) -> str:
     """Queue a design generation job (Arq worker when enabled, else in-process)."""
     job_id = job_id or uuid.uuid4().hex
+    if retry_failed and (get_status(job_id) or {}).get("status") == "failed":
+        _write(job_id, _default_job(job_id))
     update_job(
         job_id,
         stage="queued",

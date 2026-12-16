@@ -1,0 +1,1089 @@
+{
+  "version": "1.0.0",
+  "families": [
+    {
+      "id": "arch_walls_partitions",
+      "label": "Walls & Multi-Layer Partitions",
+      "discipline": "ARCH"
+    },
+    {
+      "id": "arch_facades_cladding",
+      "label": "Curtain Walls, Cladding & Louvers",
+      "discipline": "ARCH"
+    },
+    {
+      "id": "arch_doors_windows",
+      "label": "Doors, Windows & Hardware",
+      "discipline": "ARCH"
+    },
+    {
+      "id": "arch_finishes_roofing",
+      "label": "Roofing, Floors, Ceilings & Railings",
+      "discipline": "ARCH"
+    },
+    {
+      "id": "arch_vertical_fitout",
+      "label": "Elevators, Fit-Out, ADA & BMU",
+      "discipline": "ARCH"
+    }
+  ],
+  "items": [
+    {
+      "catalog_id": "arch_masonry_cavity_wall",
+      "name": "Multi-Layer Exterior Masonry / Cavity Wall (AAC/Brick + Render)",
+      "family": "arch_walls_partitions",
+      "profile": "masonry_wall",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-001"
+      ],
+      "standards": [
+        "IS 2185",
+        "ASTM C90",
+        "EN 771-4"
+      ],
+      "ifc_entity": "IFCWALLSTANDARDCASE",
+      "ifc_predefined_type": "SOLIDWALL",
+      "uniformat_code": "B2010",
+      "uniclass_code": "Pr_20_93_52",
+      "default_layer": "wall",
+      "default_category": "wall",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "door_frame",
+        "window_frame",
+        "slab_soffit",
+        "skirting"
+      ],
+      "material": {
+        "material_id": "aac-masonry-200",
+        "family": "masonry",
+        "standard": "IS 2185 Part 3",
+        "density_kg_m3": 650.0,
+        "finish": "Exterior sand-cement + interior gypsum plaster"
+      },
+      "appearance": {
+        "color": "#d7cfc4",
+        "roughness": 0.86,
+        "metalness": 0.02,
+        "finish": "plastered_masonry"
+      },
+      "variants": [
+        {
+          "variant_id": "EXT-AAC-230-CAVITY",
+          "label": "230 mm Multi-Layer Exterior AAC Cavity Wall (15mm ext + 200mm AAC + 15mm int)",
+          "width_mm": 6000,
+          "height_mm": 3450,
+          "thickness_mm": 230,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": [
+            {
+              "name": "Exterior Acrylic Render",
+              "thickness_mm": 15,
+              "material": "cement_render"
+            },
+            {
+              "name": "AAC Autoclaved Block + Bed Mortar",
+              "thickness_mm": 200,
+              "material": "aac_block"
+            },
+            {
+              "name": "Interior Gypsum Skim Plaster",
+              "thickness_mm": 15,
+              "material": "gypsum_plaster"
+            }
+          ],
+          "grade": "AAC 4 MPa + Polymer Render"
+        },
+        {
+          "variant_id": "EXT-BRICK-250",
+          "label": "250 mm Clay Brick Wall + 15mm Exterior/Interior Render",
+          "width_mm": 6000,
+          "height_mm": 3450,
+          "thickness_mm": 250,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": [
+            {
+              "name": "Weatherproof Sand-Cement Render",
+              "thickness_mm": 20,
+              "material": "cement_render"
+            },
+            {
+              "name": "Burnt Clay Brickwork (1:6 Mortar)",
+              "thickness_mm": 215,
+              "material": "clay_brick"
+            },
+            {
+              "name": "Interior Cement Plaster",
+              "thickness_mm": 15,
+              "material": "cement_plaster"
+            }
+          ],
+          "grade": "Class 10 Clay Brick"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_drywall_partition",
+      "name": "Acoustic Steel-Stud Drywall & Mineral-Wool Partition",
+      "family": "arch_walls_partitions",
+      "profile": "drywall_partition",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-001"
+      ],
+      "standards": [
+        "ASTM C754",
+        "EN 520"
+      ],
+      "ifc_entity": "IFCWALLSTANDARDCASE",
+      "ifc_predefined_type": "PARTITIONING",
+      "uniformat_code": "C1010",
+      "uniclass_code": "Ss_25_10_32",
+      "default_layer": "wall",
+      "default_category": "partition",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "door_frame",
+        "ceiling_track",
+        "floor_track"
+      ],
+      "material": {
+        "material_id": "gypsum-cstud-125",
+        "family": "composite",
+        "standard": "EN 520 Type F / ASTM C1396",
+        "density_kg_m3": 820.0,
+        "finish": "Latex paint on double gypsum board"
+      },
+      "appearance": {
+        "color": "#eceef0",
+        "roughness": 0.8,
+        "metalness": 0.02,
+        "finish": "painted_gypsum"
+      },
+      "variants": [
+        {
+          "variant_id": "DW-STC50-125",
+          "label": "125 mm Double-Board Acoustic Drywall (75mm C-Stud + Mineral Wool)",
+          "width_mm": 5000,
+          "height_mm": 3450,
+          "thickness_mm": 125,
+          "length_mm": 5000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": [
+            {
+              "name": "Double 12.5mm Fire-Rated Gypsum Board",
+              "thickness_mm": 25,
+              "material": "gypsum_board"
+            },
+            {
+              "name": "75mm GI C-Stud + 50mm Mineral Wool",
+              "thickness_mm": 75,
+              "material": "steel_stud_wool"
+            },
+            {
+              "name": "Double 12.5mm Fire-Rated Gypsum Board",
+              "thickness_mm": 25,
+              "material": "gypsum_board"
+            }
+          ],
+          "grade": "STC 50 Fire-Rated Drywall"
+        },
+        {
+          "variant_id": "INT-AAC-115",
+          "label": "115 mm Internal Single-Brick / AAC Block Partition",
+          "width_mm": 5000,
+          "height_mm": 3450,
+          "thickness_mm": 115,
+          "length_mm": 5000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": [
+            {
+              "name": "Interior Gypsum Plaster",
+              "thickness_mm": 12.5,
+              "material": "gypsum_plaster"
+            },
+            {
+              "name": "100mm AAC Partition Block",
+              "thickness_mm": 90,
+              "material": "aac_block"
+            },
+            {
+              "name": "Interior Gypsum Plaster",
+              "thickness_mm": 12.5,
+              "material": "gypsum_plaster"
+            }
+          ],
+          "grade": "AAC 100mm Partition"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_curtain_wall",
+      "name": "Unitized / Stick Aluminum Curtain Wall (DGU Glazing & Mullions)",
+      "family": "arch_facades_cladding",
+      "profile": "curtain_wall",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-002"
+      ],
+      "standards": [
+        "EN 13830",
+        "ASTM E330",
+        "CWCT"
+      ],
+      "ifc_entity": "IFCCURTAINWALL",
+      "ifc_predefined_type": "USERDEFINED",
+      "uniformat_code": "B2020",
+      "uniclass_code": "Ss_25_10_20",
+      "default_layer": "glazing",
+      "default_category": "glazing",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "slab_edge_anchor",
+        "halfen_channel",
+        "louver_bracket"
+      ],
+      "material": {
+        "material_id": "dgu-low-e-6063",
+        "family": "glazing",
+        "standard": "EN 1279 Low-E DGU + 6063-T6 Mullion",
+        "density_kg_m3": 2500.0,
+        "finish": "Anodized dark-bronze & blue-green DGU"
+      },
+      "appearance": {
+        "color": "#4b83a6",
+        "roughness": 0.14,
+        "metalness": 0.35,
+        "finish": "double_glazed_curtain_wall"
+      },
+      "variants": [
+        {
+          "variant_id": "CW-UNIT-1.5X3.6",
+          "label": "Unitized DGU Curtain Wall Bay (1.5m Mullion Grid)",
+          "width_mm": 6000,
+          "height_mm": 3600,
+          "thickness_mm": 160,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": 1.5,
+          "transom_spacing_m": 1.2,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "6063-T6 + 24mm Low-E DGU"
+        },
+        {
+          "variant_id": "CW-SPIDER-POINT",
+          "label": "Structural Point-Fixed Spider Glass Facade",
+          "width_mm": 4500,
+          "height_mm": 4200,
+          "thickness_mm": 180,
+          "length_mm": 4500,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": 1.5,
+          "transom_spacing_m": 1.4,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "SS316 Spider + 19mm Laminated"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_cladding_louvers",
+      "name": "Ventilated Dry-Stone / ACP Cladding & Aluminum Sunshade Louvers",
+      "family": "arch_facades_cladding",
+      "profile": "cladding_panel",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-002"
+      ],
+      "standards": [
+        "ASTM E84",
+        "EN 13501-1 A2"
+      ],
+      "ifc_entity": "IFCPLATE",
+      "ifc_predefined_type": "CLADDING",
+      "uniformat_code": "B2010",
+      "uniclass_code": "Pr_25_71_14",
+      "default_layer": "cladding",
+      "default_category": "cladding",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "halfen_channel",
+        "ss_z_bracket"
+      ],
+      "material": {
+        "material_id": "acp-fr-a2",
+        "family": "envelope",
+        "standard": "EN 13501-1 Class A2 FR",
+        "density_kg_m3": 1650.0,
+        "finish": "PVDF charcoal metallic / brushed granite"
+      },
+      "appearance": {
+        "color": "#5d6673",
+        "roughness": 0.36,
+        "metalness": 0.65,
+        "finish": "pvdf_cladding"
+      },
+      "variants": [
+        {
+          "variant_id": "CLAD-ACP-A2",
+          "label": "4mm FR-A2 ACP Panel w/ GI Sub-Frame (6x3.6m)",
+          "width_mm": 6000,
+          "height_mm": 3600,
+          "thickness_mm": 50,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "FR-A2 PVDF ACP"
+        },
+        {
+          "variant_id": "CLAD-GRANITE-30",
+          "label": "30mm Ventilated Dry Granite Cladding + SS Z-Brackets",
+          "width_mm": 4000,
+          "height_mm": 3600,
+          "thickness_mm": 65,
+          "length_mm": 4000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Flamed Grey Granite + SS304"
+        },
+        {
+          "variant_id": "LOUVER-BRISE-SOLEIL",
+          "label": "Extruded Aluminum Aerofoil Sunshade Louver Screen",
+          "width_mm": 3000,
+          "height_mm": 1200,
+          "thickness_mm": 150,
+          "length_mm": 3000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "6063-T5 Anodized"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_door_assembly",
+      "name": "Framed Flush / Fire-Rated Door w/ Architectural Hardware",
+      "family": "arch_doors_windows",
+      "profile": "door_assembly",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-003"
+      ],
+      "standards": [
+        "IS 3614",
+        "EN 1634-1",
+        "EN 1154"
+      ],
+      "ifc_entity": "IFCDOOR",
+      "ifc_predefined_type": "DOOR",
+      "uniformat_code": "C1020",
+      "uniclass_code": "Pr_30_59_24",
+      "default_layer": "door",
+      "default_category": "door",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "masonry_opening",
+        "drywall_opening",
+        "door_closer"
+      ],
+      "material": {
+        "material_id": "timber-door-teak",
+        "family": "timber",
+        "standard": "IS 2202 / BS EN 1634",
+        "density_kg_m3": 720.0,
+        "finish": "Veneered hardwood / powder-coated steel"
+      },
+      "appearance": {
+        "color": "#8c5832",
+        "roughness": 0.58,
+        "metalness": 0.08,
+        "finish": "teak_veneer_door"
+      },
+      "variants": [
+        {
+          "variant_id": "DOOR-RES-1000X2100",
+          "label": "1000x2100 mm Entrance Flush Door + Frame & Mortise Lock",
+          "width_mm": 1000,
+          "height_mm": 2100,
+          "thickness_mm": 125,
+          "length_mm": 1000,
+          "opening_width_m": 1.0,
+          "opening_height_m": 2.1,
+          "sill_height_m": 0.0,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Solid Core + SS304 Hardware"
+        },
+        {
+          "variant_id": "DOOR-INT-900X2100",
+          "label": "900x2100 mm Internal Bedroom/Washroom Door",
+          "width_mm": 900,
+          "height_mm": 2100,
+          "thickness_mm": 110,
+          "length_mm": 900,
+          "opening_width_m": 0.9,
+          "opening_height_m": 2.1,
+          "sill_height_m": 0.0,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Timber Frame + Concealed Hinges"
+        },
+        {
+          "variant_id": "DOOR-FD120-PANIC",
+          "label": "1200x2200 mm 2-Hr Fire-Rated Steel Exit Door + Panic Bar",
+          "width_mm": 1200,
+          "height_mm": 2200,
+          "thickness_mm": 140,
+          "length_mm": 1200,
+          "opening_width_m": 1.2,
+          "opening_height_m": 2.2,
+          "sill_height_m": 0.0,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "GI Fire-Rated FD120"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_window_assembly",
+      "name": "Sliding / Casement Aluminum-uPVC Window w/ DGU Glass",
+      "family": "arch_doors_windows",
+      "profile": "window_assembly",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-003"
+      ],
+      "standards": [
+        "EN 14351-1",
+        "ASTM E283"
+      ],
+      "ifc_entity": "IFCWINDOW",
+      "ifc_predefined_type": "WINDOW",
+      "uniformat_code": "B2020",
+      "uniclass_code": "Pr_30_59_98",
+      "default_layer": "window",
+      "default_category": "window",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "masonry_opening",
+        "sill_flashing"
+      ],
+      "material": {
+        "material_id": "al-upvc-window",
+        "family": "glazing",
+        "standard": "EN 14351-1 Thermal Break",
+        "density_kg_m3": 2400.0,
+        "finish": "Powder-coated aluminum frame + clear DGU"
+      },
+      "appearance": {
+        "color": "#72b3d4",
+        "roughness": 0.16,
+        "metalness": 0.25,
+        "finish": "clear_dgu_window"
+      },
+      "variants": [
+        {
+          "variant_id": "WIN-SLIDE-1800X1400",
+          "label": "1800x1400 mm 3-Track Sliding Window (900mm Sill)",
+          "width_mm": 1800,
+          "height_mm": 1400,
+          "thickness_mm": 105,
+          "length_mm": 1800,
+          "opening_width_m": 1.8,
+          "opening_height_m": 1.4,
+          "sill_height_m": 0.9,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Thermal-Break Al + 20mm DGU"
+        },
+        {
+          "variant_id": "WIN-CASE-1200X1500",
+          "label": "1200x1500 mm Tilt-Turn Casement Window (900mm Sill)",
+          "width_mm": 1200,
+          "height_mm": 1500,
+          "thickness_mm": 90,
+          "length_mm": 1200,
+          "opening_width_m": 1.2,
+          "opening_height_m": 1.5,
+          "sill_height_m": 0.9,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "uPVC Steel-Reinforced DGU"
+        },
+        {
+          "variant_id": "WIN-VENT-600X600",
+          "label": "600x600 mm Washroom Top-Hung Louver Ventilator",
+          "width_mm": 600,
+          "height_mm": 600,
+          "thickness_mm": 90,
+          "length_mm": 600,
+          "opening_width_m": 0.6,
+          "opening_height_m": 0.6,
+          "sill_height_m": 1.5,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Frosted Toughened Glass"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_roofing_waterproof",
+      "name": "Insulated Standing-Seam Roof / Terrace Waterproofing & Gutter",
+      "family": "arch_finishes_roofing",
+      "profile": "roof_assembly",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-004"
+      ],
+      "standards": [
+        "ASTM E1592",
+        "IS 3067",
+        "EN 1396"
+      ],
+      "ifc_entity": "IFCROOF",
+      "ifc_predefined_type": "FLAT_ROOF",
+      "uniformat_code": "B3010",
+      "uniclass_code": "Ss_30_10_70",
+      "default_layer": "roofing",
+      "default_category": "roofing",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "parapet_flashing",
+        "eave_gutter",
+        "terrace_slab"
+      ],
+      "material": {
+        "material_id": "terrace-wp-xps",
+        "family": "envelope",
+        "standard": "IS 3067 + ASTM C578 XPS",
+        "density_kg_m3": 1850.0,
+        "finish": "SBS membrane + 75mm XPS + UV screed"
+      },
+      "appearance": {
+        "color": "#9aa6b2",
+        "roughness": 0.62,
+        "metalness": 0.18,
+        "finish": "cool_roof_screed"
+      },
+      "variants": [
+        {
+          "variant_id": "ROOF-TERRACE-WP",
+          "label": "Terrace SBS Waterproofing + 75mm XPS + Protection Screed",
+          "width_mm": 6000,
+          "height_mm": 6000,
+          "thickness_mm": 135,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": 1.5,
+          "wall_layers": null,
+          "grade": "SBS + XPS + M20 Screed"
+        },
+        {
+          "variant_id": "ROOF-SEAM-PPGL",
+          "label": "Standing-Seam PPGL 0.6mm Insulated Roof Panel (10\u00b0)",
+          "width_mm": 6000,
+          "height_mm": 6000,
+          "thickness_mm": 80,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": 10.0,
+          "wall_layers": null,
+          "grade": "AZ150 PPGL + PIR Core"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_floor_ceiling_finish",
+      "name": "Vitrified Tile / Raised Floor & Suspended Acoustic T-Grid Ceiling",
+      "family": "arch_finishes_roofing",
+      "profile": "floor_finish",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-004"
+      ],
+      "standards": [
+        "IS 15622",
+        "EN 13964",
+        "CISCA"
+      ],
+      "ifc_entity": "IFCCOVERING",
+      "ifc_predefined_type": "FLOORING",
+      "uniformat_code": "C3020",
+      "uniclass_code": "Ss_30_20_30",
+      "default_layer": "finishes",
+      "default_category": "floor_finish",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "structural_slab_top",
+        "slab_soffit"
+      ],
+      "material": {
+        "material_id": "porcelain-screed",
+        "family": "masonry",
+        "standard": "IS 15622 Group BIa",
+        "density_kg_m3": 2150.0,
+        "finish": "Honed porcelain tile on polymer bed"
+      },
+      "appearance": {
+        "color": "#e2ddd3",
+        "roughness": 0.45,
+        "metalness": 0.02,
+        "finish": "vitrified_tile"
+      },
+      "variants": [
+        {
+          "variant_id": "FLR-VITRIFIED-600",
+          "label": "600x600 mm Vitrified Porcelain Tile + 40mm Screed",
+          "width_mm": 5000,
+          "height_mm": 5000,
+          "thickness_mm": 52,
+          "length_mm": 5000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "GVT Porcelain + C2TE Adhesive"
+        },
+        {
+          "variant_id": "FLR-RAISED-ACCESS",
+          "label": "600x600 mm Steel Raised Access Floor (450mm Pedestals)",
+          "width_mm": 6000,
+          "height_mm": 6000,
+          "thickness_mm": 40,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "FS 1000 Cal-Silicate Panel"
+        },
+        {
+          "variant_id": "CLG-TGRID-ACOUSTIC",
+          "label": "Exposed 24mm T-Grid Suspended Mineral Acoustic Ceiling",
+          "width_mm": 5000,
+          "height_mm": 5000,
+          "thickness_mm": 18,
+          "length_mm": 5000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "NRC 0.70 Mineral Fiber"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_railing_ada_ramp",
+      "name": "Laminated Glass / SS Balustrade & Accessible 1:12 ADA Ramp",
+      "family": "arch_finishes_roofing",
+      "profile": "railing_guard",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-004",
+        "COMP-C05-006"
+      ],
+      "standards": [
+        "IBC 1015",
+        "ADA 405",
+        "IS 16651"
+      ],
+      "ifc_entity": "IFCRAILING",
+      "ifc_predefined_type": "BALUSTRADE",
+      "uniformat_code": "C2010",
+      "uniclass_code": "Ss_25_60_05",
+      "default_layer": "railings",
+      "default_category": "railing",
+      "unit": "m2",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "balcony_slab_edge",
+        "stair_stringer",
+        "entry_plaza"
+      ],
+      "material": {
+        "material_id": "ss316-glass-rail",
+        "family": "steel",
+        "standard": "SS 316 + 13.52mm PVB Laminated Glass",
+        "density_kg_m3": 2800.0,
+        "finish": "Brushed SS316 & low-iron safety glass"
+      },
+      "appearance": {
+        "color": "#90c2d8",
+        "roughness": 0.18,
+        "metalness": 0.55,
+        "finish": "ss_laminated_glass"
+      },
+      "variants": [
+        {
+          "variant_id": "RAIL-GLASS-1100",
+          "label": "1.1 m Toughened Laminated Glass Balustrade + SS Top Cap",
+          "width_mm": 4000,
+          "height_mm": 1100,
+          "thickness_mm": 50,
+          "length_mm": 4000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "13.52mm PVB + SS316"
+        },
+        {
+          "variant_id": "RAMP-ADA-1TO12",
+          "label": "1.5 m Wide 1:12 Accessible Concrete Ramp + Double Handrail",
+          "width_mm": 1500,
+          "height_mm": 1200,
+          "thickness_mm": 180,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": 4.76,
+          "wall_layers": null,
+          "grade": "Broom Concrete + SS Grab Rails"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_elevator_escalator",
+      "name": "Passenger MRL Elevator Core & Commercial Escalator Assembly",
+      "family": "arch_vertical_fitout",
+      "profile": "elevator_system",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-003",
+        "COMP-C05-005"
+      ],
+      "standards": [
+        "EN 81-20/50",
+        "ASME A17.1",
+        "IS 14665"
+      ],
+      "ifc_entity": "IFCTRANSPORTELEMENT",
+      "ifc_predefined_type": "ELEVATOR",
+      "uniformat_code": "D1010",
+      "uniclass_code": "Ss_80_50_25",
+      "default_layer": "vertical_transport",
+      "default_category": "elevator",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "elevator_shaft_core",
+        "lobby_landing",
+        "maintenance_access"
+      ],
+      "material": {
+        "material_id": "elevator-ss-truss",
+        "family": "steel",
+        "standard": "EN 81-20 Brushed SS304 + Guide Rails",
+        "density_kg_m3": 3200.0,
+        "finish": "Hairline stainless steel cab + T89 guides"
+      },
+      "appearance": {
+        "color": "#8ea2b6",
+        "roughness": 0.3,
+        "metalness": 0.8,
+        "finish": "brushed_ss304"
+      },
+      "variants": [
+        {
+          "variant_id": "ELEV-MRL-13P",
+          "label": "13-Passenger (1000kg) MRL Elevator + Shaft & Guides (Pit 1.5m, Headroom 4.5m)",
+          "width_mm": 2100,
+          "height_mm": 12000,
+          "thickness_mm": 2100,
+          "length_mm": 2100,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": 1.5,
+          "headroom_m": 4.5,
+          "clearance_envelope_m": [
+            2.1,
+            2.1,
+            1.5
+          ],
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 81-20 MRL 1.75 m/s"
+        },
+        {
+          "variant_id": "ESC-30DEG-1000",
+          "label": "30\u00b0 Commercial Escalator Truss Assembly (1000mm Step)",
+          "width_mm": 1600,
+          "height_mm": 4200,
+          "thickness_mm": 8200,
+          "length_mm": 8200,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": [
+            2.4,
+            2.5,
+            2.4
+          ],
+          "roof_pitch_deg": 30.0,
+          "wall_layers": null,
+          "grade": "EN 115-1 Heavy Duty"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch_fitout_ada_maintenance",
+      "name": "Modular Fit-Out Core, ADA Grab Hardware & Rooftop BMU Davit",
+      "family": "arch_vertical_fitout",
+      "profile": "fitout_module",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-005",
+        "COMP-C05-006",
+        "COMP-C05-007"
+      ],
+      "standards": [
+        "EN 795 Class A/C",
+        "ADA 604/609",
+        "BS EN 1808"
+      ],
+      "ifc_entity": "IFCFURNISHINGELEMENT",
+      "ifc_predefined_type": "USERDEFINED",
+      "uniformat_code": "E2010",
+      "uniclass_code": "Pr_40_30_20",
+      "default_layer": "fitout",
+      "default_category": "fitout",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "washroom_partition",
+        "roof_parapet",
+        "parking_slab"
+      ],
+      "material": {
+        "material_id": "phenolic-ss316",
+        "family": "composite",
+        "standard": "12mm Compact HPL + SS316",
+        "density_kg_m3": 1400.0,
+        "finish": "High-pressure phenolic & marine SS316"
+      },
+      "appearance": {
+        "color": "#c49a6c",
+        "roughness": 0.45,
+        "metalness": 0.25,
+        "finish": "hpl_ss316"
+      },
+      "variants": [
+        {
+          "variant_id": "FIT-WASHROOM-ADA",
+          "label": "Modular Accessible Washroom Cubicle + Vanity + SS Grab Bars",
+          "width_mm": 2200,
+          "height_mm": 2100,
+          "thickness_mm": 1800,
+          "length_mm": 2200,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "12mm Compact HPL + SS316 ADA"
+        },
+        {
+          "variant_id": "PARK-STOP-GUARD",
+          "label": "Parking Wheel Stopper + Column Corner Guard Kit",
+          "width_mm": 1830,
+          "height_mm": 100,
+          "thickness_mm": 150,
+          "length_mm": 1830,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Recycled EPDM + High-Vis Chevron"
+        },
+        {
+          "variant_id": "BMU-DAVIT-EN795",
+          "label": "Rooftop Facade BMU Davit Arm & Fall-Arrest Lifeline Anchor",
+          "width_mm": 1400,
+          "height_mm": 2200,
+          "thickness_mm": 400,
+          "length_mm": 1400,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "Hot-Dip Galv Steel + EN 795"
+        }
+      ]
+    }
+  ]
+}

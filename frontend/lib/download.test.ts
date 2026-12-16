@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError, fetchBinary, setAuthToken, clearAuthToken } from "./api";
 import { downloadFile, downloadFilename } from "./download";
-vi.mock("./toast", () => ({ toast: vi.fn() }));
+vi.mock("./toast", () => ({ toast: vi.fn(), useToastStore: { getState: () => ({ dismiss: vi.fn() }) } }));
 afterEach(() => { clearAuthToken(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it("preserves UTF-8 server names and removes dangerous path/control characters", () => {

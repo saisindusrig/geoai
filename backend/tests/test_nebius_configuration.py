@@ -114,6 +114,9 @@ def test_pilot_selector_conflict():
 
 
 def test_transport_shared_by_legacy_and_assistant(monkeypatch):
+    from app.services.ai import nebius
+    from contextvars import ContextVar
+    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     calls=[]
     def handler(request):
         calls.append(str(request.url))

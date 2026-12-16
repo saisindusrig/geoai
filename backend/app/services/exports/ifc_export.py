@@ -1,4 +1,4 @@
-"""5-tier IFC4 (ISO-10303-21 STEP) exporter for StruvoCivil editable models."""
+"""5-tier IFC4 / IFC4X3 (ISO-10303-21 STEP) exporter for StruvoCivil editable models."""
 
 from __future__ import annotations
 
@@ -8,34 +8,24 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.core.disclaimer import DISCLAIMER
+from app.domain.universal_component import (
+    UniversalGeometryMeta,
+    compute_fastener_stress_metrics,
+    compute_structural_section_properties,
+    resolve_effective_profile,
+)
 from app.services.design.layer_taxonomy import classify_layer
 from app.services.design.parametric_primitives import polygon_area_xy
-
-TIER_LABELS = {
-    "subsurface_foundation": "Subsurface & Foundation",
-    "primary_structural_core": "Primary Structural Core",
-    "internal_structural_detail": "Internal Structural Detail",
-    "decks_slabs": "Decks & Slabs",
-    "outer_envelope_finishes": "Outer Envelope & Civil Finishes",
-}
-
-MATERIAL_DENSITY_KG_M3 = {
-    "concrete": 2400.0,
-    "steel": 7850.0,
-    "rebar": 7850.0,
-    "asphalt": 2300.0,
-    "earth": 1800.0,
-    "glass": 2500.0,
-}
-
-MATERIAL_DISPLAY_NAMES = {
-    "concrete": "Structural Concrete (M35 / M40)",
-    "steel": "Structural Steel (E350 / Fe 490)",
-    "rebar": "Thermo-Mechanically Treated Rebar (Fe 500D)",
-    "asphalt": "Bituminous Asphalt Wearing Course",
-    "earth": "Engineered Subgrade / Backfill",
-    "glass": "Tempered Architectural Glazing",
-}
+from app.services.exports.ifc_semantics import (
+    MATERIAL_DENSITY_KG_M3,
+    MATERIAL_DISPLAY_NAMES,
+    TIER_LABELS,
+    classify_ifc_entity as _ifc_entity_for_component,
+    classify_tier as _classify_tier,
+    resolve_crs_metadata,
+    resolve_facility_spec,
+    resolve_ifc_schema,
+)
 
 
 def _ifc_guid() -> str:
@@ -66,68 +56,6 @@ def _deg_to_ifc_dms(deg_val: float) -> str:
         millionths -= 1_000_000
         s += 1
     return f"({sign * d},{sign * m},{sign * s},{sign * millionths})"
-
-
-def _classify_tier(comp: dict[str, Any]) -> str:
-    tier = comp.get("structural_tier")
-    if tier in TIER_LABELS:
-        return str(tier)
-    cat = str(comp.get("category", "")).lower()
-    if any(k in cat for k in ("rebar", "pt_duct", "gusset", "bolt", "fastener", "shear_stud", "stiffener", "base_plate", "grout")):
-        return "internal_structural_detail"
-    if any(k in cat for k in ("pile", "footing", "raft", "plinth", "abutment", "wingwall", "blinding", "excav", "found", "grading")):
-        return "subsurface_foundation"
-    if any(k in cat for k in ("deck", "slab", "stair", "ramp", "cantilever")):
-        return "decks_slabs"
-    if any(k in cat for k in ("railing", "barrier", "asphalt", "road", "cladding", "glazing", "facade", "roof", "marking", "lighting", "drain", "pipe", "wall")):
-        return "outer_envelope_finishes"
-    return "primary_structural_core"
-
-
-def _ifc_entity_for_component(tier: str, category: str) -> str:
-    cat = category.lower()
-    if tier == "subsurface_foundation":
-        if "pile_cap" in cat or "footing" in cat or "raft" in cat or "plinth" in cat or "blinding" in cat:
-            return "IFCFOOTING"
-        if "pile" in cat:
-            return "IFCPILE"
-        if "abutment" in cat or "wingwall" in cat:
-            return "IFCWALL"
-        return "IFCFOOTING"
-    if tier == "primary_structural_core":
-        if "column" in cat or ("pier" in cat and "pier_cap" not in cat):
-            return "IFCCOLUMN"
-        if "beam" in cat or "girder" in cat or "pier_cap" in cat:
-            return "IFCBEAM"
-        if "shear" in cat or "core" in cat:
-            return "IFCWALL"
-        if "bearing" in cat or "expansion_joint" in cat:
-            return "IFCBEARING"
-        return "IFCMEMBER"
-    if tier == "internal_structural_detail":
-        if "pt_duct" in cat or "tendon" in cat:
-            return "IFCTENDON"
-        if "plate" in cat or "gusset" in cat or "stiffener" in cat:
-            return "IFCPLATE"
-        if "bolt" in cat or "fastener" in cat or "shear_stud" in cat:
-            return "IFCMECHANICALFASTENER"
-        if "grout" in cat:
-            return "IFCFOOTING"
-        return "IFCREINFORCINGBAR"
-    if tier == "decks_slabs":
-        if "stair" in cat:
-            return "IFCSTAIR"
-        if "ramp" in cat:
-            return "IFCRAMP"
-        return "IFCSLAB"
-    # outer_envelope_finishes
-    if "railing" in cat or "barrier" in cat:
-        return "IFCRAILING"
-    if "curtain" in cat or "glaz" in cat or "cladding" in cat or "facade" in cat:
-        return "IFCCURTAINWALL"
-    if "roof" in cat:
-        return "IFCROOF"
-    return "IFCCOVERING"
 
 
 def _euler_xyz_axes(rot_deg: list[float] | tuple[float, float, float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
@@ -275,11 +203,12 @@ def generate_ifc(
     project_name: str = "StruvoCivil Project",
     revision_id: int | None = None,
     *,
+    schema: str = "auto",
     fallback_lat: float | None = None,
     fallback_lng: float | None = None,
     fallback_elev_m: float | None = None,
 ) -> bytes:
-    """Export an editable-model document to valid IFC4 (ISO-10303-21 STEP) bytes."""
+    """Export an editable-model document to valid IFC4 or IFC4X3 (ISO-10303-21 STEP) bytes."""
     origin = document.get("origin") or {}
     lat = float(origin.get("lat") or 0.0)
     lng = float(origin.get("lng") or 0.0)
@@ -304,9 +233,86 @@ def generate_ifc(
     if abs(elev) < 1e-6 and fallback_elev_m is not None:
         elev = float(fallback_elev_m)
 
+    generation_frame = (document.get("metadata") or {}).get("coordinate_frame")
+    has_geographic_origin = True
+    absolute_elevation = elev
+    if generation_frame is not None:
+        # Unified geometry is local ENU. Map conversion requires a qualified
+        # datum and a verified local-to-projected transformation for that model.
+        lat, lng = generation_frame.get("origin_latitude"), generation_frame.get("origin_longitude")
+        has_geographic_origin = lat is not None and lng is not None
+        vertical = generation_frame.get("vertical") or {}
+        absolute_elevation = vertical.get("elevation_m") if vertical.get("kind") != "unknown" else None
+
+    eff_schema = resolve_ifc_schema(document, schema)
+    crs_meta = resolve_crs_metadata(
+        {
+            "lat": lat,
+            "lng": lng,
+            "elevation_m": elev,
+            "heading_deg": float(origin.get("heading_deg") or 0.0),
+            "crs": origin.get("crs"),
+        },
+        document,
+    )
+    fac_spec = resolve_facility_spec(document, eff_schema)
+    align_payload = dict(document.get("alignment_summary") or {})
+    if not align_payload and isinstance(document.get("spec"), dict):
+        spec_d = document["spec"]
+        align_payload = dict(spec_d.get("alignment") or {})
+        if not align_payload and spec_d.get("span_length_m"):
+            align_payload = {"span_length_m": spec_d.get("span_length_m")}
+
     components: list[dict[str, Any]] = [
         c for c in (document.get("components") or []) if c.get("visible", True)
     ]
+
+    if any(c.get("universal") for c in components):
+        from app.services.design.catalog_cad import native_results, attach_results, sync_host_geometry, exchange_transform
+        from app.experimental.cad_worker import run_catalog_worker
+        from copy import deepcopy
+
+        components = deepcopy(components)
+        sync_host_geometry(components)
+        results = native_results(components)
+        attach_results(components, results)
+        meshes = {}
+        items = []
+        for c,result in zip(components,results):
+            cad = {k:v for k,v in result.items() if k != "mesh"}
+            meshes[cad["hash"]] = result["mesh"]
+            tf = exchange_transform(c)
+            rmodel = (c.get("metadata") or {}).get("reinforcement_model")
+            item_payload = {
+                "id": c["id"],
+                "name": c.get("name"),
+                "cad": cad,
+                "material": c.get("material"),
+                "universal": c.get("universal"),
+                "entity": _ifc_entity_for_component(_classify_tier(c), c.get("category", ""), c, schema=eff_schema),
+                "transform": {
+                    "position": tf.get("position", c.get("center", [0, 0, 0])),
+                    "rotation_deg": tf.get("rotation_deg", c.get("rotation_deg", [0, 0, 0])),
+                    "scale": tf.get("scale", [1, 1, 1]),
+                },
+            }
+            if isinstance(rmodel, dict) and rmodel.get("bars"):
+                item_payload["metadata"] = {
+                    "reinforcement_model": {
+                        "code_profile_id": str(rmodel.get("code_profile_id") or ""),
+                        "bar_count": sum(int(b.get("count") or 1) for b in rmodel["bars"]),
+                        "total_weight_kg": round(
+                            sum(float(b.get("weight_kg") or 0.0) * int(b.get("count") or 1) for b in rmodel["bars"]),
+                            2,
+                        ),
+                    }
+                }
+            items.append(item_payload)
+        return run_catalog_worker("ifc",{"components":items,"meshes":meshes,"name":project_name,
+            "revision":revision_id,"project_id":document.get("project_id",project_name),
+            "schema":eff_schema,"crs":crs_meta,"facility":fac_spec,"alignment":align_payload,
+            "origin":{"lat":lat,"lng":lng,"elevation_m":absolute_elevation,"heading_deg":float(origin.get("heading_deg") or 0)},
+            "map_conversion": generation_frame is None})
 
     lines: list[str] = []
     next_id = 1
@@ -350,14 +356,42 @@ def generate_ifc(
         f"IFCPROJECT('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)}','{desc}',$,$,$,(#{context}),#{units})"
     )
 
+    if eff_schema == "IFC4X3" and generation_frame is None:
+        proj_crs = add(
+            f"IFCPROJECTEDCRS('{_escape_step(crs_meta['projected_crs'])}',$,"
+            f"'{crs_meta['geodetic_datum']}','{crs_meta['vertical_datum']}',"
+            f"'{crs_meta['map_projection']}','{crs_meta['map_zone']}',$)"
+        )
+        add(
+            f"IFCMAPCONVERSION(#{context},#{proj_crs},{crs_meta['eastings']:.3f},{crs_meta['northings']:.3f},"
+            f"{crs_meta['orthogonal_height']:.3f},{crs_meta['x_axis_abscissa']:.6f},{crs_meta['x_axis_ordinate']:.6f},1.)"
+        )
+
     site_placement = add(f"IFCLOCALPLACEMENT($,#{world_axis})")
+    ref_lat = _deg_to_ifc_dms(lat) if has_geographic_origin else "$"
+    ref_lng = _deg_to_ifc_dms(lng) if has_geographic_origin else "$"
+    ref_elev = f"{absolute_elevation:.3f}" if absolute_elevation is not None else "$"
     ifc_site = add(
-        f"IFCSITE('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Site',$,$,#{site_placement},$,$,.ELEMENT.,{_deg_to_ifc_dms(lat)},{_deg_to_ifc_dms(lng)},{elev:.3f},$,$)"
+        f"IFCSITE('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Site',$,$,#{site_placement},$,$,.ELEMENT.,{ref_lat},{ref_lng},{ref_elev},$,$)"
     )
     bldg_placement = add(f"IFCLOCALPLACEMENT(#{site_placement},#{world_axis})")
-    ifc_building = add(
-        f"IFCBUILDING('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Structure',$,$,#{bldg_placement},$,$,.ELEMENT.,$,$,$)"
-    )
+    fac_entity_upper = fac_spec["entity"].upper()
+    part_entity_upper = fac_spec["part_entity"].upper()
+    if eff_schema == "IFC4X3" and fac_entity_upper != "IFCBUILDING":
+        ptype_tok = f".{fac_spec['predefined_type']}." if fac_spec.get("predefined_type") else "$"
+        otype_tok = f"'{_escape_step(fac_spec['object_type'])}'" if fac_spec.get("object_type") else "$"
+        if fac_entity_upper == "IFCFACILITY":
+            ifc_building = add(
+                f"IFCFACILITY('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Structure',$,{otype_tok},#{bldg_placement},$,$,.COMPLEX.)"
+            )
+        else:
+            ifc_building = add(
+                f"{fac_entity_upper}('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Structure',$,{otype_tok},#{bldg_placement},$,$,.COMPLEX.,{ptype_tok})"
+            )
+    else:
+        ifc_building = add(
+            f"IFCBUILDING('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Structure',$,$,#{bldg_placement},$,$,.ELEMENT.,$,$,$)"
+        )
 
     storey_specs = _plan_storeys(document, components)
     storey_ids: list[int] = []
@@ -370,17 +404,34 @@ def generate_ifc(
             st_pt = add(f"IFCCARTESIANPOINT((0.,0.,{st_elev:.4f}))")
             st_axis = add(f"IFCAXIS2PLACEMENT3D(#{st_pt},#{dir_z},#{dir_x})")
         st_pl = add(f"IFCLOCALPLACEMENT(#{bldg_placement},#{st_axis})")
-        st_id = add(
-            f"IFCBUILDINGSTOREY('{_ifc_guid()}',#{owner_hist},'{_escape_step(st_name)}',$,$,#{st_pl},$,$,.ELEMENT.,{st_elev:.3f})"
-        )
+        if eff_schema == "IFC4X3" and part_entity_upper != "IFCBUILDINGSTOREY":
+            if part_entity_upper == "IFCFACILITYPARTCOMMON":
+                st_id = add(
+                    f"IFCFACILITYPARTCOMMON('{_ifc_guid()}',#{owner_hist},'{_escape_step(st_name)}',$,$,#{st_pl},$,$,.ELEMENT.,.LONGITUDINAL.,.NOTDEFINED.)"
+                )
+            else:
+                st_id = add(
+                    f"{part_entity_upper}('{_ifc_guid()}',#{owner_hist},'{_escape_step(st_name)}',$,$,#{st_pl},$,$,.ELEMENT.,.LONGITUDINAL.,.NOTDEFINED.)"
+                )
+        else:
+            st_id = add(
+                f"IFCBUILDINGSTOREY('{_ifc_guid()}',#{owner_hist},'{_escape_step(st_name)}',$,$,#{st_pl},$,$,.ELEMENT.,{st_elev:.3f})"
+            )
         storey_ids.append(st_id)
         storey_placements.append(st_pl)
         storey_elements.append([])
 
     add(f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{ifc_project},(#{ifc_site}))")
     add(f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{ifc_site},(#{ifc_building}))")
+    fac_agg_children = [f"#{sid}" for sid in storey_ids]
+    if eff_schema == "IFC4X3" and fac_entity_upper != "IFCBUILDING":
+        al_pl = add(f"IFCLOCALPLACEMENT(#{bldg_placement},#{world_axis})")
+        al_id = add(
+            f"IFCALIGNMENT('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Alignment',$,$,#{al_pl},$,.USERDEFINED.)"
+        )
+        fac_agg_children.append(f"#{al_id}")
     add(
-        f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{ifc_building},({','.join(f'#{sid}' for sid in storey_ids)}))"
+        f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{ifc_building},({','.join(fac_agg_children)}))"
     )
 
     # Shared 2D profile origin + caches for compact STEP output
@@ -566,18 +617,26 @@ def generate_ifc(
                     or params_dict.get("footprint_xy")
                 )
                 steel_profile = str(meta.get("steel_profile") or "").upper()
+                u_obj = comp.get("universal") if isinstance(comp.get("universal"), dict) else None
+                u_g = (u_obj.get("geometry") or {}) if u_obj else {}
+                u_id = (u_obj.get("identity") or {}) if u_obj else {}
+                eff_prof = resolve_effective_profile(
+                    str(u_g.get("profile") or ""),
+                    str(u_id.get("catalog_id") or ""),
+                    str(u_id.get("variant") or ""),
+                ) if u_g else ""
 
                 if (
-                    steel_profile == "I_SECTION"
-                    and meta.get("depth_m") is not None
-                    and meta.get("flange_w_m") is not None
+                    (steel_profile == "I_SECTION" or eff_prof in ("i_section", "h_section", "plate_girder", "castellated_beam"))
+                    and (meta.get("depth_m") is not None or u_g.get("height_mm") is not None)
+                    and (meta.get("flange_w_m") is not None or u_g.get("flange_width_mm") is not None or u_g.get("width_mm") is not None)
                 ):
                     shape_kind = "i_shape"
-                    ow = max(0.04, float(meta["flange_w_m"]) * scx)
-                    od = max(0.06, float(meta["depth_m"]) * scy)
-                    tw = max(0.005, min(ow * 0.45, float(meta.get("web_thk_m") or (od * 0.045)) * scx))
-                    tf = max(0.006, min(od * 0.40, float(meta.get("flange_thk_m") or (od * 0.075)) * scy))
-                    fillet_r = round(min(tw, tf) * 0.5, 4)
+                    ow = max(0.04, float(meta.get("flange_w_m") or ((u_g.get("flange_width_mm") or u_g.get("width_mm") or 150.0) / 1000.0)) * scx)
+                    od = max(0.06, float(meta.get("depth_m") or ((u_g.get("height_mm") or 300.0) / 1000.0)) * scy)
+                    tw = max(0.005, min(ow * 0.45, float(meta.get("web_thk_m") or ((u_g.get("web_thickness_mm") or (od * 45.0)) / 1000.0)) * scx))
+                    tf = max(0.006, min(od * 0.40, float(meta.get("flange_thk_m") or ((u_g.get("flange_thickness_mm") or (od * 75.0)) / 1000.0)) * scy))
+                    fillet_r = round(float(u_g.get("root_radius_mm") or (min(tw, tf) * 500.0)) / 1000.0, 4)
                     profile = add(
                         f"IFCISHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{ow:.4f},{od:.4f},{tw:.4f},{tf:.4f},{fillet_r:.4f},$,$)"
                     )
@@ -587,6 +646,34 @@ def generate_ifc(
                         else (2.0 * ow * tf + max(0.005, od - 2.0 * tf) * tw)
                     )
                     vol_m3 = area_m2 * sz
+                elif eff_prof in ("rhs_tube", "shs_tube"):
+                    shape_kind = "rhs_hollow"
+                    wt_h = max(0.003, min(min(sx, sy) * 0.4, float(u_g.get("wall_thickness_mm") or 8.0) / 1000.0))
+                    r_in_h = round(wt_h * 1.5, 4)
+                    r_out_h = round(wt_h * 2.0, 4)
+                    profile = add(
+                        f"IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{sx:.4f},{sy:.4f},{wt_h:.4f},{r_in_h:.4f},{r_out_h:.4f})"
+                    )
+                    vol_m3 = max(0.0, sx * sy - max(0.0, sx - 2 * wt_h) * max(0.0, sy - 2 * wt_h)) * sz
+                elif eff_prof in ("c_channel", "l_angle", "t_section", "z_purlin"):
+                    ow_s = max(0.03, float(u_g.get("flange_width_mm") or u_g.get("leg_width_mm") or sx * 1000.0) / 1000.0)
+                    od_s = max(0.04, float(u_g.get("height_mm") or sy * 1000.0) / 1000.0)
+                    tw_s = max(0.003, min(ow_s * 0.4, float(u_g.get("web_thickness_mm") or 8.0) / 1000.0))
+                    tf_s = max(0.004, min(od_s * 0.4, float(u_g.get("flange_thickness_mm") or tw_s * 1000.0) / 1000.0))
+                    fr_s = round(min(tw_s, tf_s) * 0.8, 4)
+                    if eff_prof == "c_channel":
+                        shape_kind = "c_shape"
+                        profile = add(f"IFCUSHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{od_s:.4f},{ow_s:.4f},{tw_s:.4f},{tf_s:.4f},{fr_s:.4f},0.,0.)")
+                    elif eff_prof == "l_angle":
+                        shape_kind = "l_shape"
+                        profile = add(f"IFCLSHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{od_s:.4f},{ow_s:.4f},{tw_s:.4f},{fr_s:.4f},0.,0.)")
+                    elif eff_prof == "t_section":
+                        shape_kind = "t_shape"
+                        profile = add(f"IFCTSHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{od_s:.4f},{ow_s:.4f},{tw_s:.4f},{tf_s:.4f},{fr_s:.4f},0.,0.,0.)")
+                    else:
+                        shape_kind = "z_shape"
+                        profile = add(f"IFCZSHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{od_s:.4f},{ow_s:.4f},{tw_s:.4f},{tf_s:.4f},{fr_s:.4f},0.)")
+                    vol_m3 = (od_s * tw_s + 2.0 * max(0.0, ow_s - tw_s) * tf_s) * sz
                 elif isinstance(footprint_xy, list) and len(footprint_xy) >= 3:
                     shape_kind = "polygon"
                     scaled_fp = [[float(pt_xy[0]) * scx, float(pt_xy[1]) * scy] for pt_xy in footprint_xy]
@@ -621,6 +708,13 @@ def generate_ifc(
 
         density = MATERIAL_DENSITY_KG_M3.get(mat_family, 2400.0)
         weight_kg = vol_m3 * density
+        univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else None
+        if univ and isinstance(univ.get("quantities"), dict):
+            uq = univ["quantities"]
+            if isinstance(uq.get("volume_m3"), (int, float)) and float(uq["volume_m3"]) > 0:
+                vol_m3 = float(uq["volume_m3"])
+            if isinstance(uq.get("mass_kg"), (int, float)) and float(uq["mass_kg"]) > 0:
+                weight_kg = float(uq["mass_kg"])
 
         solid_refs = ",".join(f"#{sid}" for sid in solid_ids)
         shape_rep = add(
@@ -628,7 +722,7 @@ def generate_ifc(
         )
         prod_shape = add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{shape_rep}))")
 
-        ifc_cls = _ifc_entity_for_component(tier, category)
+        ifc_cls = _ifc_entity_for_component(tier, category, comp, schema=eff_schema)
         elem_id = add(
             f"{ifc_cls}('{_ifc_guid()}',#{owner_hist},'{name}','{_escape_step(category)}',$,#{local_pl},#{prod_shape},'{_escape_step(str(comp.get('id') or name))}')"
         )
@@ -668,10 +762,159 @@ def generate_ifc(
             eng_props.append(add(f"IFCPROPERTYSINGLEVALUE('UtilizationRatio',$,IFCREAL({float(meta['utilization']):.3f}),$)"))
         if meta.get("code_clause"):
             eng_props.append(add(f"IFCPROPERTYSINGLEVALUE('GoverningCodeClause',$,IFCTEXT('{_escape_step(str(meta['code_clause']))}'),$)"))
+        rmodel = meta.get("reinforcement_model")
+        if isinstance(rmodel, dict) and rmodel.get("bars"):
+            eng_props.append(add(f"IFCPROPERTYSINGLEVALUE('ReinforcementCodeProfile',$,IFCTEXT('{_escape_step(str(rmodel.get('code_profile_id') or ''))}'),$)"))
+            eng_props.append(add(f"IFCPROPERTYSINGLEVALUE('ReinforcementBarCount',$,IFCINTEGER({sum(int(b.get('count') or 1) for b in rmodel['bars'])}),$)"))
+            eng_props.append(add(f"IFCPROPERTYSINGLEVALUE('ReinforcementTotalWeightKg',$,IFCREAL({sum(float(b.get('weight_kg') or 0.0) * int(b.get('count') or 1) for b in rmodel['bars']):.2f}),$)"))
         eng_pset = add(
             f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_Engineering',$,({','.join(f'#{ep}' for ep in eng_props)}))"
         )
         add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{eng_pset})")
+
+        if univ:
+            u_id = univ.get("identity") or {}
+            u_geom = univ.get("geometry") or {}
+            u_mat = univ.get("material") or {}
+            u_bim = univ.get("bim") or {}
+            u_eng = univ.get("engineering") or {}
+            u_con = univ.get("construction") or {}
+            u_props = [
+                add(f"IFCPROPERTYSINGLEVALUE('CatalogId',$,IFCTEXT('{_escape_step(str(u_id.get('catalog_id') or ''))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('Variant',$,IFCTEXT('{_escape_step(str(u_id.get('variant') or ''))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('Revision',$,IFCINTEGER({int(u_id.get('revision') or 1)}),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('Profile',$,IFCTEXT('{_escape_step(str(u_geom.get('profile') or ''))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('DimensionSource',$,IFCTEXT('{_escape_step(str(u_geom.get('dimension_source') or 'standard_catalog'))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('MaterialGrade',$,IFCTEXT('{_escape_step(str(u_mat.get('grade') or ''))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('MaterialFinish',$,IFCTEXT('{_escape_step(str(u_mat.get('finish') or ''))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('RequestedLOD',$,IFCINTEGER({int(u_bim.get('requested_lod') or 400)}),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('AchievedLOD',$,IFCINTEGER({int(u_bim.get('achieved_lod') or 400)}),$)"),
+            ]
+            if u_eng.get("standards"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('Standards',$,IFCTEXT('{_escape_step(', '.join(str(s) for s in u_eng['standards']))}'),$)"))
+            if u_con.get("assembly_id"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AssemblyId',$,IFCTEXT('{_escape_step(str(u_con['assembly_id']))}'),$)"))
+            if u_con.get("assembly_role"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AssemblyRole',$,IFCTEXT('{_escape_step(str(u_con['assembly_role']))}'),$)"))
+            if u_geom.get("bar_mark"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('BarMark',$,IFCTEXT('{_escape_step(str(u_geom['bar_mark']))}'),$)"))
+            if u_geom.get("shape_code"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ShapeCode',$,IFCTEXT('{_escape_step(str(u_geom['shape_code']))}'),$)"))
+            if u_geom.get("cover_m") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CoverM',$,IFCREAL({float(u_geom['cover_m']):.4f}),$)"))
+            u_qty = univ.get("quantities") or {}
+            if u_qty.get("length_m") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CutLengthM',$,IFCREAL({float(u_qty['length_m']):.4f}),$)"))
+            if u_geom.get("override_approved"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('OverrideApproved',$,IFCTEXT('TRUE'),$)"))
+            if u_geom.get("code_profile_id"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CodeProfileId',$,IFCTEXT('{_escape_step(str(u_geom['code_profile_id']))}'),$)"))
+            if u_geom.get("shape_standard"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ShapeStandard',$,IFCTEXT('{_escape_step(str(u_geom['shape_standard']))}'),$)"))
+            if u_geom.get("cover_reference_surface"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CoverReferenceSurface',$,IFCTEXT('{_escape_step(str(u_geom['cover_reference_surface']))}'),$)"))
+            if u_geom.get("bend_radius_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('BendRadiusMm',$,IFCREAL({float(u_geom['bend_radius_mm']):.2f}),$)"))
+            if u_geom.get("mandrel_factor") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MandrelFactor',$,IFCREAL({float(u_geom['mandrel_factor']):.2f}),$)"))
+            if u_geom.get("zone_tag"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ZoneTag',$,IFCTEXT('{_escape_step(str(u_geom['zone_tag']))}'),$)"))
+            if u_geom.get("lap_length_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('LapLengthMm',$,IFCREAL({float(u_geom['lap_length_mm']):.1f}),$)"))
+            if u_geom.get("development_length_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('DevelopmentLengthMm',$,IFCREAL({float(u_geom['development_length_mm']):.1f}),$)"))
+            if u_geom.get("bundle_count") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('BundleCount',$,IFCINTEGER({int(u_geom['bundle_count'])}),$)"))
+            if u_geom.get("fabrication_tolerance_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('FabricationToleranceMm',$,IFCREAL({float(u_geom['fabrication_tolerance_mm']):.1f}),$)"))
+            if u_geom.get("placement_tolerance_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('PlacementToleranceMm',$,IFCREAL({float(u_geom['placement_tolerance_mm']):.1f}),$)"))
+            if u_geom.get("crs"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CRS',$,IFCTEXT('{_escape_step(str(u_geom['crs']))}'),$)"))
+            if u_geom.get("vertical_datum"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('VerticalDatum',$,IFCTEXT('{_escape_step(str(u_geom['vertical_datum']))}'),$)"))
+            if u_geom.get("embedment_m") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('EmbedmentM',$,IFCREAL({float(u_geom['embedment_m']):.3f}),$)"))
+            if u_geom.get("cut_volume_m3") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CutVolumeM3',$,IFCREAL({float(u_geom['cut_volume_m3']):.3f}),$)"))
+            if u_geom.get("fill_volume_m3") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('FillVolumeM3',$,IFCREAL({float(u_geom['fill_volume_m3']):.3f}),$)"))
+            if u_eng.get("missing_evidence"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MissingEvidence',$,IFCTEXT('{_escape_step('; '.join(str(m) for m in u_eng['missing_evidence']))}'),$)"))
+            if u_geom.get("section_shape"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('SectionShape',$,IFCTEXT('{_escape_step(str(u_geom['section_shape']))}'),$)"))
+            if u_geom.get("end_release_i"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('EndReleaseI',$,IFCTEXT('{_escape_step(str(u_geom['end_release_i']))}'),$)"))
+            if u_geom.get("end_release_j"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('EndReleaseJ',$,IFCTEXT('{_escape_step(str(u_geom['end_release_j']))}'),$)"))
+            if u_geom.get("support_restraint") and u_geom.get("support_restraint") != "none":
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('SupportRestraint',$,IFCTEXT('{_escape_step(str(u_geom['support_restraint']))}'),$)"))
+            bim_props_dict = u_bim.get("properties") or {}
+            if bim_props_dict.get("CodeUtilizationRatio") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CodeUtilizationRatio',$,IFCREAL({float(bim_props_dict['CodeUtilizationRatio']):.4f}),$)"))
+            if bim_props_dict.get("AnalyticalMaxMomentKNm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AnalyticalMaxMomentKNm',$,IFCREAL({float(bim_props_dict['AnalyticalMaxMomentKNm']):.3f}),$)"))
+            if bim_props_dict.get("NetAreaM2") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('NetAreaM2',$,IFCREAL({float(bim_props_dict['NetAreaM2']):.4f}),$)"))
+            if u_geom.get("floor_index") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('FloorIndex',$,IFCINTEGER({int(u_geom['floor_index'])}),$)"))
+            if u_geom.get("room_name"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('RoomName',$,IFCTEXT('{_escape_step(str(u_geom['room_name']))}'),$)"))
+            if u_geom.get("pit_depth_m") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('PitDepthM',$,IFCREAL({float(u_geom['pit_depth_m']):.3f}),$)"))
+            if u_geom.get("headroom_m") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('HeadroomM',$,IFCREAL({float(u_geom['headroom_m']):.3f}),$)"))
+            if u_geom.get("system_id"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('SystemId',$,IFCTEXT('{_escape_step(str(u_geom['system_id']))}'),$)"))
+            if u_geom.get("service_discipline"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ServiceDiscipline',$,IFCTEXT('{_escape_step(str(u_geom['service_discipline']))}'),$)"))
+            if u_geom.get("nominal_dia_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('NominalDiaMm',$,IFCREAL({float(u_geom['nominal_dia_mm']):.1f}),$)"))
+            if u_geom.get("flow_rate") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('FlowRate',$,IFCREAL({float(u_geom['flow_rate']):.2f}),$)"))
+            if u_bim.get("render_resolution"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('RenderResolution',$,IFCTEXT('{_escape_step(str(u_bim['render_resolution']))}'),$)"))
+            if u_bim.get("lod_tbd_requirement"):
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('LodTbdRequirement',$,IFCTEXT('{_escape_step(str(u_bim['lod_tbd_requirement']))}'),$)"))
+            if u_bim.get("verified_accuracy_mm") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('VerifiedAccuracyMm',$,IFCREAL({float(u_bim['verified_accuracy_mm']):.2f}),$)"))
+            if u_con.get("install_day") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('InstallDay',$,IFCINTEGER({int(u_con['install_day'])}),$)"))
+            if u_con.get("removal_day") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('RemovalDay',$,IFCINTEGER({int(u_con['removal_day'])}),$)"))
+            eff_p_val = resolve_effective_profile(
+                str(u_geom.get("profile") or ""),
+                str(u_id.get("catalog_id") or ""),
+                str(u_id.get("variant") or ""),
+            )
+            if eff_p_val:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('EffectiveProfile',$,IFCTEXT('{_escape_step(eff_p_val)}'),$)"))
+            if u_qty.get("volume_m3") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AnalyticalVolumeM3',$,IFCREAL({float(u_qty['volume_m3']):.6f}),$)"))
+            if u_qty.get("mass_kg") is not None:
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AnalyticalMassKg',$,IFCREAL({float(u_qty['mass_kg']):.4f}),$)"))
+            if eff_p_val in (
+                "i_section", "h_section", "plate_girder", "castellated_beam", "tapered_peb",
+                "c_channel", "l_angle", "t_section", "z_purlin", "shs_tube", "rhs_tube", "chs_tube",
+                "rcc_beam", "rcc_column", "glulam_member", "clt_panel",
+            ):
+                sp_meta = UniversalGeometryMeta.model_validate({**u_geom, "profile": eff_p_val})
+                sp_m = compute_structural_section_properties(sp_meta)
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('SectionAreaM2',$,IFCREAL({sp_m['A_m2']:.6f}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MomentOfInertiaYM4',$,IFCREAL({sp_m['Iy_m4']:.8e}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MomentOfInertiaZM4',$,IFCREAL({sp_m['Iz_m4']:.8e}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('PlasticModulusYM3',$,IFCREAL({sp_m['Zpy_m3']:.8e}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('TorsionalConstantJM4',$,IFCREAL({sp_m['J_m4']:.8e}),$)"))
+            elif eff_p_val in ("hex_bolt", "tc_bolt", "anchor_bolt", "threaded_rod", "socket_screw", "anchor") and u_geom.get("diameter_mm"):
+                fsm_meta = UniversalGeometryMeta.model_validate({**u_geom, "profile": eff_p_val})
+                fsm = compute_fastener_stress_metrics(fsm_meta)
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ThreadPitchMm',$,IFCREAL({fsm['pitch_mm']:.3f}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('TensileStressAreaMm2',$,IFCREAL({fsm['tensile_stress_area_mm2']:.3f}),$)"))
+                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MinorDiameterMm',$,IFCREAL({fsm['core_diameter_d3_mm']:.3f}),$)"))
+            u_pset = add(
+                f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_UniversalComponent',$,({','.join(f'#{up}' for up in u_props)}))"
+            )
+            add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{u_pset})")
 
     for st_idx, elem_list in enumerate(storey_elements):
         if elem_list:
@@ -698,12 +941,13 @@ def generate_ifc(
             add(f"IFCRELREFERENCEDINSPATIALSTRUCTURE('{_ifc_guid()}',#{owner_hist},$,$,({z_refs}),#{zone_id})")
     add(f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{ifc_building},({','.join(f'#{z}' for z in zone_ids)}))")
 
+    schema_header = "IFC4X3_ADD2" if eff_schema == "IFC4X3" else "IFC4"
     header = "\n".join([
         "ISO-10303-21;",
         "HEADER;",
         "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');",
-        f"FILE_NAME('{_escape_step(project_name)}.ifc','{now_iso}',('StruvoCivil'),('StruvoCivil'),'IFC4 Exporter','StruvoCivil','Preliminary');",
-        "FILE_SCHEMA(('IFC4'));",
+        f"FILE_NAME('{_escape_step(project_name)}.ifc','{now_iso}',('StruvoCivil'),('StruvoCivil'),'{schema_header} Exporter','StruvoCivil','Preliminary');",
+        f"FILE_SCHEMA(('{schema_header}'));",
         "ENDSEC;",
         "DATA;",
     ])

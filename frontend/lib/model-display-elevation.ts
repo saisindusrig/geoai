@@ -16,6 +16,7 @@ export function modelDisplayElevation(
   return contextHeight !== null && Number.isFinite(contextHeight) ? contextHeight : 0;
 }
 
-export function globalBuildingsVisible(requested: boolean, terrainEnabled: boolean, terrainReady: boolean, vendorDisabled: boolean) {
-  return requested && terrainEnabled && terrainReady && !vendorDisabled;
+export function globalBuildingsVisible(requested: boolean, terrainReady: boolean, vendorDisabled: boolean) {
+  // The vendor tiles carry terrain-based heights. Flat maps use the clamped site footprints.
+  return requested && terrainReady && !vendorDisabled;
 }

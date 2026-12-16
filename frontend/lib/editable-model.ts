@@ -126,11 +126,60 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
   // imply a measured absence of material or cost, rather than unavailable data.
   if (document.components.length && document.components.every(component => component.quantity?.included === false)) return null;
   let concrete = 0;
+  let concreteUnmodeledRebar = 0;
   let asphalt = 0;
   let excavation = 0;
+  let backfill = 0;
   let steel = 0;
+  let rebarModeledKg = 0;
+  let timberM3 = 0;
+  let pipeLengthM = 0;
+  const concreteWithModeledRebar = new Set<string>();
+  for (const component of document.components) {
+    const matFam = (component.universal?.material?.family || component.material_family || "").toLowerCase();
+    const hostCid = component.universal?.connections?.host_component_id;
+    if (matFam === "rebar" && hostCid) {
+      concreteWithModeledRebar.add(hostCid);
+    }
+  }
   for (const component of document.components) {
     if (!component.visible || component.quantity?.included === false) continue;
+    if (component.universal) {
+      const uQty = component.universal.quantities;
+      const matFam = (component.universal.material?.family || component.material_family || "steel").toLowerCase();
+      if (matFam === "rebar") {
+        rebarModeledKg += Number(uQty.mass_kg || 0);
+      } else if (matFam === "steel") {
+        steel += Number(uQty.mass_kg || 0);
+      } else if (matFam === "timber") {
+        timberM3 += Number(uQty.volume_m3 || 0);
+      } else if (matFam === "glazing") {
+        concrete += 0; // explicitly exclude facade glazing from RCC concrete
+      } else if (matFam === "envelope" || matFam === "masonry") {
+        concrete += 0; // exclude brickwork/envelope finishes from RCC concrete
+      } else if (matFam === "concrete") {
+        const volM3 = Number(uQty.volume_m3 || 0);
+        concrete += volM3;
+        if (!concreteWithModeledRebar.has(component.id)) {
+          concreteUnmodeledRebar += volM3;
+        }
+      } else if (matFam === "earthwork") {
+        const uGeom = component.universal.geometry;
+        const cutV = Number(uGeom.cut_volume_m3 || 0);
+        const fillV = Number(uGeom.fill_volume_m3 || 0);
+        const volM3 = Number(uQty.volume_m3 || 0);
+        const catL = component.category.toLowerCase();
+        if (cutV > 0) excavation += cutV;
+        else if (catL.includes("excav") || catL.includes("trench")) excavation += volM3;
+        if (fillV > 0) backfill += fillV;
+        else if (catL.includes("backfill") || catL.includes("embank")) backfill += volM3;
+      }
+      const mepProf = String(component.universal.geometry.profile || "").toLowerCase();
+      if (["mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray"].includes(mepProf)) {
+        pipeLengthM += Number(uQty.length_m || 0);
+      }
+      continue;
+    }
     const layer = component.category.toLowerCase();
     if (
       layer.includes("rebar") ||
@@ -176,11 +225,15 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
     ) {
       steel += volume * 7850 * (component.geometry.kind === "box" || component.geometry.kind === "extrusion" ? 0.12 : layer === "cables" ? 0.75 : 0.18);
     } else if (!layer.includes("pipe") && layer !== "blinding" && layer !== "backfill" && layer !== "bedding" && layer !== "grading") {
-      concrete += layer.includes("barrier") ? volume * 0.65 : volume;
+      const cVol = layer.includes("barrier") ? volume * 0.65 : volume;
+      concrete += cVol;
+      if (!concreteWithModeledRebar.has(component.id)) {
+        concreteUnmodeledRebar += cVol;
+      }
     }
   }
-  const rebar = concrete * 110;
-  const total = concrete * 8500 + asphalt * 11000 + excavation * 250 + (steel + rebar) * 75;
+  const rebar = rebarModeledKg + concreteUnmodeledRebar * 110;
+  const total = concrete * 8500 + asphalt * 11000 + excavation * 250 + (steel + rebar) * 75 + timberM3 * 65000;
   return {
     quantities: {
       concrete_m3: concrete,
@@ -188,11 +241,11 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
       steel_kg: steel,
       rebar_kg: rebar,
       excavation_m3: excavation,
-      backfill_m3: 0,
+      backfill_m3: backfill,
       formwork_sqm: concrete ? concrete ** (2 / 3) * 6 : 0,
       asphalt_m3: asphalt,
-      pipe_length_m: 0,
-      pipe_diameter_mm: 0,
+      pipe_length_m: Number(pipeLengthM.toFixed(2)),
+      pipe_diameter_mm: pipeLengthM > 0 ? 150 : 0,
     },
     total_cost_estimate: total,
     currency: "INR",

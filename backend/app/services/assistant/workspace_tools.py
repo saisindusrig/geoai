@@ -1,5 +1,6 @@
 """Read-only workspace receipts. All numerical/source gates delegate to existing APIs."""
 from typing import Literal,Annotated
+from .cad_evidence import Inspection, inspect_revision
 from pydantic import Field,BaseModel,ConfigDict
 class Strict(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
@@ -52,6 +53,7 @@ class Beam(Target):
     provenance:Literal['user_dimensions_conceptual']
 
 TOOLS={
+ 'inspect_saved_cad':(Inspection,'Inspect up to 16 saved parts by ID or page. Native solid measurements, IFC4 properties, revision differences and geometry contacts. Prefer one or two IDs for detailed data. No writes.'),
  'prepare_beam_preview':(Beam,'Prepare one independent straight rectangular conceptual beam from two explicit user-supplied local ENU 3D endpoints, width, depth and m/cm/mm units. Ask for missing values. No verified selected-point endpoint registry exists: reject ambiguous point/object references and ask for numeric endpoints. Length, XYZ orientation and section convention are derived by existing geometry libraries. Preview only; user must click Apply then Save. No connectivity, strengths, loads, supports, reinforcement or analysis.'),
  'prepare_primitive_preview':(Primitive,'Prepare one independent box-shaped column, using explicitly user-supplied width/depth/height, units, local ENU centre, yaw orientation and null parent. Ask for missing dimensions/placement/orientation; never guess. Geometry only, no strengths, loads, supports or connections. Protected CAD/assemblies and beams are unsupported. Frontend must show temporary preview; user must click Apply then Save.'),
  'cancel_primitive_preview':(Target,'Cancel only the current temporary primitive preview in this owned workspace. Never deletes applied or saved geometry. Frontend confirmation required.'),
@@ -66,15 +68,22 @@ TOOLS={
  'show_saved_result':(Result,'Show an exact current verified saved result and explicit load case using existing visual controls. Foundation deformation and frame slab contours are unsupported. No calculation.'),
 }
 
-def execute(name,arguments,db,owner,request):
+def execute(name,arguments,db,owner,request,*,revision=None):
     args=TOOLS[name][0].model_validate(arguments)
     project=get_owned_project(args.project_id,db,owner)
-    revision=db.query(ModelRevision).filter_by(project_id=project.id).order_by(ModelRevision.id.desc()).first()
+    if revision is None:
+        revision=db.query(ModelRevision).filter_by(project_id=project.id).order_by(ModelRevision.id.desc()).first()
+    elif revision.project_id != project.id:
+        raise WorkspaceRejected('Saved model revision belongs to another project.')
     if not revision:raise WorkspaceRejected('This project has no saved model revision. Open its existing workspace to review inputs.')
     if request.dirty and name!='cancel_primitive_preview':raise WorkspaceRejected('Resolve the unsaved editor draft before controlling the workspace.')
     if request.project_id==project.id and request.revision_id not in (None,revision.id):raise WorkspaceRejected('Saved editor revision is stale. Open the current saved revision first.')
     doc=revision.document_json;components=doc.get('components',[])
     base={'projectId':project.id,'projectName':project.name,'revisionId':revision.id,'documentHash':digest(doc)}
+    if name == "inspect_saved_cad":
+        if request.project_id != project.id:
+            raise WorkspaceRejected("Open this project to inspect saved CAD.")
+        return {**base, **inspect_revision(db, revision, args)}
     if name in ('prepare_primitive_preview','prepare_beam_preview'):
         from math import isfinite
         from copy import deepcopy

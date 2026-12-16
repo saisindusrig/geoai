@@ -139,3 +139,34 @@ it("preserves inspector drafts by rejecting conflicting layer mutations", () => 
   expect(commit).not.toHaveBeenCalled();
   expect(screen.getByRole("status")).toHaveTextContent("Finish pending edits before changing layers.");
 });
+
+it("renders safely when a component omits material metadata", () => {
+  const noMat = {
+    ...mkComp("no-mat", "bracing-1", "bracing", true),
+    material: null,
+  } as unknown as EditableModelComponent;
+  render(
+    <SceneLayersPanel
+      editor={{
+        document: {
+          schema_version: 1,
+          project_id: 1,
+          scenario_id: 1,
+          project_type: "building",
+          units: "metric",
+          origin: { lng: 0, lat: 0, elevation_m: 0, heading_deg: 0 },
+          generator_parameters: {},
+          metadata: { source: "test", frame: "local_enu_meters" },
+          components: [noMat],
+        },
+        inspectorPending: false,
+        selectedIds: [],
+        commit: vi.fn(),
+        selectMany: vi.fn(),
+        select: vi.fn(),
+        dirty: false,
+      } as unknown as EditableModelEditor}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Bracing 1" })).toBeVisible();
+});

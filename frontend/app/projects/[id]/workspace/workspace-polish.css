@@ -546,7 +546,7 @@ body.bg-ambient:has(.engineering-workspace) {
   }
 }
 
-.engineering-workspace .site-assistant-docked .assistant-header button {
+.engineering-workspace .site-assistant-docked .assistant-header-actions > button {
   width: 32px;
   height: 32px;
 }

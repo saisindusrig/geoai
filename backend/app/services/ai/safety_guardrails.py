@@ -22,10 +22,12 @@ MANDATORY_PERMISSIONS = [
 def enforce(design: dict) -> dict:
     """Force conservative safety content regardless of what the LLM returned."""
     design["required_engineer_review"] = True
+    design["engineering_status"] = "UNVERIFIED"
+    design["permissions"] = {"approve_engineering":False, "execute_solver":False, "modify_saved_revision":False}
 
     risks = list(design.get("risks") or [])
     for risk in MANDATORY_RISKS:
-        if not any(risk.lower()[:20] in r.lower() for r in risks):
+        if risk not in risks:
             risks.append(risk)
     design["risks"] = risks
 

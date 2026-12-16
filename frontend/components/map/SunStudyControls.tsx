@@ -27,9 +27,9 @@ import { localDateTimeToUtc, localDateTimeValue, type EngineeringMapPreferences 
 
 const toolButtonClassName = "flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md border border-border bg-background-secondary px-1 py-1 text-[10px] font-medium text-foreground-secondary hover:bg-muted aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-55";
 
-export default function SunStudyControls({ viewer, Cesium, longitude, latitude, projectId, buildingsAvailable, terrainAvailable }: {
+export default function SunStudyControls({ viewer, Cesium, longitude, latitude, projectId, buildingsAvailable, terrainAvailable, modelView = false }: {
 
-  viewer: Viewer; Cesium: typeof import("cesium"); longitude: number; latitude: number; projectId?: number; buildingsAvailable: boolean; terrainAvailable: boolean;
+  viewer: Viewer; Cesium: typeof import("cesium"); longitude: number; latitude: number; projectId?: number; buildingsAvailable: boolean; terrainAvailable: boolean; modelView?: boolean;
 
 }) {
 
@@ -97,6 +97,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   }, [toggle]);
 
   const [preferences, setPreferences] = useState<EngineeringMapPreferences>(() => ({ preset: "REALISTIC", quality: "BALANCED", shadows: "BALANCED", utc: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+  const sunEnabled = preferences.shadows !== "OFF";
 
   const [ready, setReady] = useState(!projectId);
 
@@ -149,19 +150,40 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
     if (viewer.isDestroyed()) return;
 
-    viewer.clock.currentTime = Cesium.JulianDate.fromIso8601(preferences.utc);
-
     viewer.clock.shouldAnimate = false;
+    if (sunEnabled) viewer.clock.currentTime = Cesium.JulianDate.fromIso8601(preferences.utc);
     viewer.scene.requestRender();
 
-  }, [preferences.utc, viewer, Cesium]);
+  }, [sunEnabled, preferences.utc, viewer, Cesium]);
+
+  useEffect(() => {
+    if (viewer.isDestroyed()) return;
+    const scene = viewer.scene;
+    const solarLighting = sunEnabled && !modelView;
+    scene.globe.enableLighting = solarLighting && !underground && groundOpacity >= 1;
+    if (scene.sun) scene.sun.show = solarLighting;
+    if (scene.moon) scene.moon.show = solarLighting;
+    if (solarLighting) {
+      scene.light = new Cesium.SunLight();
+    } else {
+      // Keep 3D geometry legible with a fixed light independent of the clock.
+      const direction = modelView
+        ? new Cesium.Cartesian3(-0.45, -0.35, -0.82)
+        : Cesium.Cartesian3.negate(Cesium.Cartesian3.fromDegrees(longitude, latitude), new Cesium.Cartesian3());
+      scene.light = new Cesium.DirectionalLight({
+        direction: Cesium.Cartesian3.normalize(direction, direction),
+        color: Cesium.Color.WHITE,
+        intensity: modelView ? 2.1 : 1,
+      });
+    }
+    scene.requestRender();
+  }, [viewer, Cesium, sunEnabled, modelView, underground, groundOpacity, longitude, latitude]);
 
   useEffect(() => {
 
     if (viewer.isDestroyed()) return;
 
-    viewer.scene.globe.enableLighting = true;
-    setTerrainReliefEnabled(true);
+    setTerrainReliefEnabled(sunEnabled);
 
     const applyImageryStyle = () => {
       for (let index = 0; index < viewer.imageryLayers.length; index++) {
@@ -176,11 +198,10 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 
 
 
-    const shadowsEnabled = preferences.shadows !== "OFF";
     if (viewer.canvas?.dataset) viewer.canvas.dataset.sunShadows = preferences.shadows;
-    viewer.shadows = shadowsEnabled;
-    viewer.terrainShadows = shadowsEnabled ? Cesium.ShadowMode.ENABLED : Cesium.ShadowMode.DISABLED;
-    viewer.shadowMap.softShadows = shadowsEnabled;
+    viewer.shadows = sunEnabled;
+    viewer.terrainShadows = sunEnabled ? Cesium.ShadowMode.ENABLED : Cesium.ShadowMode.DISABLED;
+    viewer.shadowMap.softShadows = sunEnabled;
     viewer.shadowMap.size = preferences.shadows === "HIGH" ? 2048 : 1024;
     viewer.shadowMap.darkness = 0.38;
 
@@ -194,7 +215,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
     viewer.scene.requestRender();
     return () => removeImageryListener();
 
-  }, [preferences.shadows, preferences.quality, viewer, Cesium, setTerrainReliefEnabled]);
+  }, [sunEnabled, preferences.shadows, preferences.quality, viewer, Cesium, setTerrainReliefEnabled]);
 
   useEffect(() => {
     const updateCameraDataset = () => {
@@ -224,6 +245,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
   };
 
   function setTime(value: string) {
+    if (!sunEnabled) return;
     try { change("utc", localDateTimeToUtc(value, preferences.timeZone)); setError(null); }
     catch (reason) { setError(formatApiErrorMessage(reason)); }
   }
@@ -291,11 +313,11 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 caption: "Buildings",
                 icon: Building2,
                 pressed: layers.tiles3d,
-                status: !layers.tiles3d ? "Off" : !layers.terrain ? "No terrain" : buildingsAvailable ? "Loaded" : "Loading",
-                toggle: () => {
-                  if (!layers.tiles3d) useProjectStore.getState().setLayers({ terrain: true });
-                  toggleLayer("tiles3d");
-                },
+                status: !layers.tiles3d ? "Off"
+                  : terrainAvailable ? (buildingsAvailable ? "Loaded" : "Loading")
+                  : buildingsAvailable ? "Site footprints"
+                  : "Terrain required for global buildings",
+                toggle: () => toggleLayer("tiles3d"),
               },
               {
                 label: "Excavate site boundary",
@@ -392,7 +414,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
             <input
               type="checkbox"
               className="environment-switch"
-              checked={preferences.shadows !== "OFF"}
+              checked={sunEnabled}
               onChange={(event) => change("shadows", event.target.checked ? "BALANCED" : "OFF")}
             />
           </label>
@@ -408,11 +430,12 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
               min={0}
               max={1439}
               value={minute}
+              disabled={!sunEnabled}
               onChange={(e) => {
                 const n = Number(e.target.value);
                 setTime(`${displayTime.slice(0, 10)}T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`);
               }}
-              className="h-1.5 w-full cursor-pointer accent-primary"
+              className="h-1.5 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
             />
             <div className="flex justify-between text-[9px] text-muted-foreground">
               <span>00:00</span>

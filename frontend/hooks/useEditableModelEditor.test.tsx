@@ -19,6 +19,8 @@ vi.mock("@/lib/api", () => ({ api: mocks }));
 const project = { id: 7, project_type: "building", center_lat: 13, center_lng: 77 } as Project;
 const scenario = { id: 12 } as DesignScenario;
 const initial = documentFromGeometrySpec(project, scenario.id, { objects: [{ kind: "box", name: "Column", layer: "column", size: [1, 1, 3], center: [0, 0, 1.5] }] });
+const revision = { id: 1, project_id: project.id, scenario_id: scenario.id, revision_number: 1, document: initial };
+const platform = { ...platformFixture, project_id: project.id, scenario_id: scenario.id } as unknown as EditableModelDocument;
 const onSaved = vi.fn();
 const wrapper = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
 
@@ -26,7 +28,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   vi.clearAllMocks();
-  mocks.getOptional.mockResolvedValue({ id: 1, revision_number: 1, document: initial });
+  mocks.getOptional.mockResolvedValue(revision);
   mocks.get.mockResolvedValue({ revisions: [] });
 });
 
@@ -186,8 +188,8 @@ describe("local sandbox editor", () => {
 
 describe("model editor history and validation", () => {
   it("previews whole-assembly deletion from a selected tread and restores it with undo/redo", async () => {
-    const source=previewAttachment(platformFixture as unknown as EditableModelDocument,{id:"stairs",kind:"stairs",refs:["industrial-platform-5x3:platform-deck"],parameters:ATTACHMENT_DEFAULTS.stairs});
-    mocks.getOptional.mockResolvedValue({id:1,revision_number:1,document:source});
+    const source=previewAttachment(platform,{id:"stairs",kind:"stairs",refs:["industrial-platform-5x3:platform-deck"],parameters:ATTACHMENT_DEFAULTS.stairs});
+    mocks.getOptional.mockResolvedValue({...revision,document:source});
     const {result}=renderHook(()=>useEditableModelEditor({project,scenario,localSandbox:false,onSaved}));await waitFor(()=>expect(result.current.document).not.toBeNull());
     const id=source.components.find(c=>attachmentOf(c)==="stairs")!.id;
     act(()=>result.current.select(id));act(()=>result.current.deleteSelected());expect(result.current.document).toEqual(source);expect(result.current.canUndo).toBe(false);
@@ -196,8 +198,8 @@ describe("model editor history and validation", () => {
     act(()=>result.current.undo());expect(result.current.document).toEqual(source);act(()=>result.current.redo());expect(result.current.document?.components).toHaveLength(9);
   });
   it("blocks reference deletion and free transforms that detach generated geometry",async()=>{
-    const source=previewAttachment(platformFixture as unknown as EditableModelDocument,{id:"support",kind:"foundation",refs:["industrial-platform-5x3:column-sw"],parameters:ATTACHMENT_DEFAULTS.foundation});
-    mocks.getOptional.mockResolvedValue({id:1,revision_number:1,document:source});
+    const source=previewAttachment(platform,{id:"support",kind:"foundation",refs:["industrial-platform-5x3:column-sw"],parameters:ATTACHMENT_DEFAULTS.foundation});
+    mocks.getOptional.mockResolvedValue({...revision,document:source});
     const {result}=renderHook(()=>useEditableModelEditor({project,scenario,localSandbox:false,onSaved}));await waitFor(()=>expect(result.current.document).not.toBeNull());
     act(()=>result.current.select("industrial-platform-5x3:column-sw"));act(()=>result.current.deleteSelected());expect(result.current.document).toEqual(source);expect(result.current.editError).toContain("complete");
     act(()=>result.current.select(source.components.find(c=>attachmentOf(c)==="support")!.id));act(()=>result.current.nudgeSelected(0,1));expect(result.current.document).toEqual(source);expect(result.current.editError).toContain("disconnected");
@@ -245,7 +247,10 @@ describe("model editor history and validation", () => {
     let pending!: Promise<unknown>;
     act(() => { pending = result.current.validateDraft(); });
     act(() => result.current.updateRulePreset("max_dimension_m", 2));
-    await act(async () => { resolve({ passed: true, violations: [] }); await pending; });
+    await act(async () => {
+      resolve({ passed: true, violations: [] });
+      await expect(pending).rejects.toThrow("Draft changed while validation was pending");
+    });
     expect(result.current.layoutValidation).toBeNull();
     expect(result.current.dirty).toBe(true);
   });
@@ -280,9 +285,9 @@ describe('supervised primitive creation in the existing editor',()=>{
   expect(result.current.document?.components).toHaveLength(2);expect(result.current.document?.components[0]).toEqual(before?.components[0]);expect(result.current.dirty).toBe(true);expect(result.current.platformPreview).toBeNull();expect(mocks.post).not.toHaveBeenCalled();
   act(()=>result.current.undo());expect(result.current.document).toEqual(before);
   act(()=>result.current.redo());expect(result.current.document?.components).toHaveLength(2);
-  const draft=structuredClone(result.current.document);mocks.post.mockResolvedValue({id:2,document:draft,impact:null});
+  const draft=structuredClone(result.current.document);mocks.post.mockResolvedValue({...revision,id:2,revision_number:2,document:draft,impact:null});
   await act(async()=>{await result.current.save();});
-  expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/projects/7/scenarios/12/model-revisions',{base_revision_id:1,document:draft,source:'manual_edit'});
+  expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/projects/7/scenarios/12/model-revisions',{base_revision_id:1,document:draft,source:'ai_edit'});
   expect(result.current.baseRevision?.id).toBe(2);expect(result.current.dirty).toBe(false);
   expect(()=>result.current.stagePrimitivePreview(c)).toThrow();
  });
@@ -304,7 +309,7 @@ it('stages and applies an endpoint beam through the same undoable transaction an
  act(()=>result.current.stagePrimitivePreview(c));expect(result.current.document).toEqual(before);expect(result.current.dirty).toBe(false);expect(mocks.post).not.toHaveBeenCalled();
  act(()=>result.current.applyPrimitivePreview(c.actionId));expect(result.current.document?.components[1]).toEqual(c.candidate);expect(result.current.dirty).toBe(true);
  act(()=>result.current.undo());expect(result.current.document).toEqual(before);act(()=>result.current.redo());expect(result.current.document?.components[1]).toEqual(c.candidate);
- const draft=structuredClone(result.current.document);mocks.post.mockResolvedValue({id:2,document:draft,impact:null});await act(async()=>{await result.current.save();});
+ const draft=structuredClone(result.current.document);mocks.post.mockResolvedValue({...revision,id:2,revision_number:2,document:draft,impact:null});await act(async()=>{await result.current.save();});
  expect(result.current.baseRevision?.id).toBe(2);expect(result.current.dirty).toBe(false);expect(mocks.post).toHaveBeenCalledOnce();
 });
 
@@ -314,4 +319,38 @@ it('never substitutes generated geometry or quantities when a saved source canno
  const {result}=renderHook(()=>useEditableModelEditor({project,scenario:savedScenario,localSandbox:false,onSaved}));
  await waitFor(()=>expect(result.current.loadError).toBe('Saved revision unavailable'));
  expect(result.current.document).toBeNull();expect(result.current.baseRevision).toBeNull();expect(result.current.dirty).toBe(false);expect(mocks.post).not.toHaveBeenCalled();
+});
+
+it("auto-reloads on geoai:model-revision-refresh when clean and blocks saving empty documents", async () => {
+  const refreshedDoc = documentFromGeometrySpec(project, scenario.id, {
+    objects: [
+      { kind: "box", name: "Column-New", layer: "column", size: [0.5, 0.5, 3.5], center: [0, 0, 1.75] },
+      { kind: "box", name: "Beam-New", layer: "beam", size: [4.0, 0.4, 0.5], center: [2.0, 0, 3.25] },
+    ],
+  });
+  const rev2 = { id: 2, project_id: project.id, scenario_id: scenario.id, revision_number: 2, document: refreshedDoc };
+  mocks.getOptional.mockResolvedValueOnce(revision).mockResolvedValueOnce(rev2);
+  const { result } = renderHook(() => useEditableModelEditor({ project, scenario, localSandbox: false, onSaved }));
+  await waitFor(() => expect(result.current.baseRevision?.id).toBe(1));
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent("geoai:model-revision-refresh"));
+  });
+  await waitFor(() => expect(result.current.baseRevision?.id).toBe(2));
+  expect(result.current.document?.components).toHaveLength(2);
+
+  // Dirty user edits must NOT be clobbered by a background refresh event
+  act(() => result.current.updateComponent(result.current.document!.components[0].id, { name: "Manual Draft" }));
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent("geoai:model-revision-refresh"));
+  });
+  expect(result.current.dirty).toBe(true);
+  expect(result.current.document?.components[0].name).toBe("Manual Draft");
+
+  // Empty documents cannot be manually committed & saved over a valid model
+  act(() => result.current.commit({ ...result.current.document!, components: [] }));
+  await act(async () => {
+    await expect(result.current.save()).rejects.toThrow("Add at least one 3D component");
+  });
+  expect(mocks.post).not.toHaveBeenCalled();
 });

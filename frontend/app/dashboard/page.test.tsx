@@ -16,7 +16,7 @@ beforeEach(() => { vi.mocked(api.get).mockResolvedValue([]); vi.mocked(api.post)
 async function openDialog() {
   render(<DashboardPage />);
   await screen.findByText("No projects yet");
-  const trigger = screen.getAllByRole("button", { name: "New Project" })[0];
+  const trigger = screen.getByRole("button", { name: "New project" });
   await userEvent.click(trigger);
   return { trigger, dialog: screen.getByRole("dialog", { name: "New project" }) };
 }
@@ -56,7 +56,7 @@ describe("name-only project entry", () => {
     expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText("Infrastructure templates")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /More assets/i })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Create Project" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeDisabled();
   });
   it("trims the name and Enter opens the workspace directly", async () => {
     const { dialog } = await openDialog();
@@ -70,7 +70,7 @@ describe("name-only project entry", () => {
     const input = within(dialog).getByRole("textbox");
     expect(input).toHaveAttribute("maxlength", "255");
     await userEvent.type(input, "   ");
-    expect(within(dialog).getByRole("button", { name: "Create Project" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeDisabled();
     fireEvent.submit(dialog); expect(api.post).not.toHaveBeenCalled();
   });
   it("Escape closes and returns focus to the primary action", async () => {
@@ -108,8 +108,13 @@ describe("name-only project entry", () => {
     const { dialog } = await openDialog();
     const input = within(dialog).getByRole("textbox");
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(within(dialog).getByRole("button", { name: "Close new project dialog" })).toHaveFocus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
-    await userEvent.keyboard("{Tab}"); expect(input).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    expect(within(dialog).getByRole("button", { name: "Close new project dialog" })).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    expect(input).toHaveFocus();
   });
   it("uses the same dialog for the compatibility creation URL", async () => {
     NewProjectPage(); expect(redirect).toHaveBeenCalledWith("/dashboard?newProject=1");
@@ -132,9 +137,10 @@ describe("compact project dashboard", () => {
   it("continues the latest project and preserves workspace links", async () => {
     vi.mocked(api.get).mockImplementation(async url => url === "/api/projects" ? projects : []);
     render(<DashboardPage />);
-    const continued = within(screen.getByRole("region", { name: "Continue working" }));
-    expect(await continued.findByText("Latest study")).toBeInTheDocument();
-    expect(continued.getByRole("link", { name: "Open workspace" })).toHaveAttribute("href", "/projects/2/workspace");
+    const saved = within(screen.getByRole("region", { name: "Saved projects" }));
+    expect(await saved.findByText("Latest study")).toBeInTheDocument();
+    const latestCard = saved.getByRole("heading", { name: "Latest study" }).closest("a");
+    expect(latestCard).toHaveAttribute("href", "/projects/2/workspace");
     expect(screen.getByRole("heading", { name: "Recent projects" })).toBeInTheDocument();
   });
   it("links project actions to Estimate and Report directly", async () => {
@@ -155,7 +161,8 @@ describe("compact project dashboard", () => {
     expect(screen.getByRole("button", { name: "Project options for Latest study" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search projects" }), "missing-project");
     expect(screen.getByText("No matching projects")).toBeInTheDocument();
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Dashboard navigation" })).getByRole("button", { name: "Overview" }));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Search projects" }));
     expect(screen.getByRole("searchbox", { name: "Search projects" })).toHaveValue("");
     expect(screen.getByRole("button", { name: "Project options for Old road" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Project options for Latest study" })).toBeInTheDocument();
@@ -164,7 +171,7 @@ describe("compact project dashboard", () => {
     vi.mocked(api.get).mockRejectedValue(new Error("Offline")); render(<DashboardPage />);
     expect(await screen.findByText(/Saved projects are unavailable/)).toBeInTheDocument();
     expect(screen.queryByText("No projects yet")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Project" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
   });
 });
 
@@ -185,7 +192,7 @@ it("optimistically moves metadata, prevents conflicts, and rolls back a failed s
   expect(api.put).toHaveBeenCalledTimes(1);
   reject(new Error("Offline"));
   expect(await screen.findByRole("alert")).toHaveTextContent("previous folder was restored");
-  expect(options.closest("article")).toHaveTextContent("Unfiled");
+  expect(options.closest("article")).not.toHaveTextContent("Studies");
   expect(options).toBeEnabled();
 });
 

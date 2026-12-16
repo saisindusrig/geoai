@@ -7,6 +7,9 @@ from app.services.ai.nebius import assistant_json, AssistantProviderError
 
 
 def transport(monkeypatch, handler):
+    from app.services.ai import nebius
+    from contextvars import ContextVar
+    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     monkeypatch.setattr(settings,"NEBIUS_API_KEY","secret-fixture-key")
     monkeypatch.setattr(settings,"NEBIUS_CHAT_MODEL","fixture/model")
     monkeypatch.setattr(settings,"NEBIUS_BASE_URL","https://fixture.test/v1/")

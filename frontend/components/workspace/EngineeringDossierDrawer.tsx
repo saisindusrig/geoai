@@ -90,8 +90,31 @@ interface EngineeringAuditResponse {
     groutAllowableMpa: number;
     status: "PASS" | "WARNING" | "FAIL";
   } | null;
-  rebarClearanceAudit?: { pt_rebar_clashes?: number; cover_violations?: string[] } | null;
-  barBendingSchedule?: { total_steel_kg?: number; total_bar_count?: number } | null;
+  rebarClearanceAudit?: {
+    pt_rebar_clashes?: number;
+    cover_violations?: string[];
+    release_status?: string;
+    blocking_reasons?: string[];
+    validation_summary?: {
+      passed?: number;
+      fail?: number;
+      not_checked?: number;
+      review_required?: number;
+      blocker_or_critical_failures?: number;
+    };
+    constructability?: {
+      narrowest_clear_passage_mm?: number | null;
+      vibrator_access_ok?: boolean;
+      aggregate_passage_ok?: boolean;
+    };
+  } | null;
+  barBendingSchedule?: {
+    total_weight_kg?: number;
+    total_bar_segments?: number;
+    code_profile_id?: string;
+    total_steel_kg?: number;
+    total_bar_count?: number;
+  } | null;
   steelFabricationSchedule?: {
     totalSteelMassT?: number;
     fastenerHardwareMassKg?: number;
@@ -525,11 +548,24 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
             <p>
               Rebar-vs-PT Clashes: <strong>{audit.rebarClearanceAudit?.pt_rebar_clashes ?? 0}</strong> · Cover Violations:{" "}
               <strong>{audit.rebarClearanceAudit?.cover_violations?.length ?? 0}</strong>
+              {audit.rebarClearanceAudit?.release_status && (
+                <> · Rebar Gate: <strong>{audit.rebarClearanceAudit.release_status}</strong></>
+              )}
             </p>
+            {audit.rebarClearanceAudit?.constructability?.narrowest_clear_passage_mm != null && (
+              <p>
+                Min Clear Bar Passage:{" "}
+                <strong>{audit.rebarClearanceAudit.constructability.narrowest_clear_passage_mm} mm</strong> · Vibrator Access:{" "}
+                <strong>{audit.rebarClearanceAudit.constructability.vibrator_access_ok ? "OK" : "BLOCKED"}</strong>
+              </p>
+            )}
             {audit.barBendingSchedule && (
               <p>
-                BBS Rebar Mass: <strong>{(audit.barBendingSchedule.total_steel_kg ?? 0).toLocaleString()} kg</strong> (
-                {audit.barBendingSchedule.total_bar_count ?? 0} bars)
+                BBS Rebar Mass:{" "}
+                <strong>
+                  {(audit.barBendingSchedule.total_weight_kg ?? audit.barBendingSchedule.total_steel_kg ?? 0).toLocaleString()} kg
+                </strong>{" "}
+                ({audit.barBendingSchedule.total_bar_segments ?? audit.barBendingSchedule.total_bar_count ?? 0} bars)
               </p>
             )}
             {audit.steelFabricationSchedule && (

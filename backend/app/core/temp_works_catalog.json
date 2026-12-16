@@ -1,0 +1,2176 @@
+{
+  "schema_version": "1.0.0",
+  "plan": "PLAN_09",
+  "families": [
+    {
+      "id": "temp_formwork",
+      "label": "Formwork & Shuttering",
+      "discipline": "BIM"
+    },
+    {
+      "id": "temp_scaffolding",
+      "label": "Scaffolding & Access",
+      "discipline": "BIM"
+    },
+    {
+      "id": "temp_site_plant",
+      "label": "Site Plant & Earth Support",
+      "discipline": "BIM"
+    }
+  ],
+  "count": 3,
+  "items": [
+    {
+      "catalog_id": "tw.formwork.mivan_wall_panel",
+      "family": "temp_formwork",
+      "discipline": "BIM",
+      "name": "Mivan Aluminum / Steel Wall & Slab Formwork Panel",
+      "profile": "generic_box",
+      "category": "temporary_formwork",
+      "structural_tier": "outer_envelope_finishes",
+      "layer_group": "temporary_works",
+      "ifc_entity": "IfcBuildingElementProxy",
+      "ifc_predefined_type": "FORMWORK",
+      "uniformat_code": "Z10",
+      "uniclass_code": "Pr_85_60",
+      "coverage_registry_ids": [
+        "COMP-C08-001"
+      ],
+      "standards": [
+        "ACI 347R",
+        "BS 5975 Falsework"
+      ],
+      "material": {
+        "material_id": "alu-6061-mivan",
+        "family": "steel",
+        "standard": "6061-T6 Aluminum Formwork",
+        "density_kg_m3": 2700.0,
+        "finish": "anodized_formwork"
+      },
+      "appearance": {
+        "color": "#F97316",
+        "roughness": 0.45,
+        "metalness": 0.55,
+        "finish": "orange_formwork"
+      },
+      "variants": [
+        {
+          "variant_id": "MIVAN-2400x600",
+          "label": "Mivan Wall Formwork Panel (2400x600x65mm)",
+          "material_family": "steel",
+          "install_day": 12,
+          "removal_day": 26,
+          "geometry": {
+            "profile": "formwork_panel",
+            "width_mm": 600,
+            "height_mm": 2400,
+            "thickness_mm": 65,
+            "length_mm": 600
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 0.6,
+            "area_m2": 3.27,
+            "volume_m3": 0.0936,
+            "mass_kg": 252.72,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.formwork.mivan_wall_panel::MIVAN-2400x600",
+              "catalog_id": "tw.formwork.mivan_wall_panel",
+              "family": "temp_formwork",
+              "variant": "MIVAN-2400x600",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "formwork_panel",
+              "diameter_mm": null,
+              "length_mm": 600.0,
+              "thickness_mm": 65.0,
+              "width_mm": 600.0,
+              "height_mm": 2400.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "alu-6061-mivan",
+              "family": "steel",
+              "grade": "6061-T6",
+              "standard": "6061-T6 Aluminum Formwork",
+              "density_kg_m3": 2700.0,
+              "finish": "anodized_formwork"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "ACI 347R",
+                "BS 5975 Falsework"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "ACI 347R \u00b7 Mivan Wall Formwork Panel (2400x600x65mm)",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 0.6,
+              "area_m2": 3.27,
+              "volume_m3": 0.0936,
+              "mass_kg": 252.72,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "FORMWORK",
+              "properties": {
+                "variant_label": "Mivan Wall Formwork Panel (2400x600x65mm)",
+                "coverage_registry_ids": [
+                  "COMP-C08-001"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_60",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#F97316",
+                "roughness": 0.45,
+                "metalness": 0.55,
+                "finish": "orange_formwork"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "outer_envelope_finishes",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_formwork",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 12,
+              "duration_days": 14,
+              "removal_day": 26,
+              "predecessor_ids": []
+            }
+          }
+        },
+        {
+          "variant_id": "H20-ACROW-SLAB",
+          "label": "Timber H20 + Acrow Prop Slab Shuttering Bay (4x4m)",
+          "material_family": "steel",
+          "install_day": 14,
+          "removal_day": 32,
+          "geometry": {
+            "profile": "formwork_panel",
+            "width_mm": 4000,
+            "height_mm": 3200,
+            "thickness_mm": 150,
+            "length_mm": 4000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 4.0,
+            "area_m2": 27.76,
+            "volume_m3": 1.92,
+            "mass_kg": 5184.0,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.formwork.mivan_wall_panel::H20-ACROW-SLAB",
+              "catalog_id": "tw.formwork.mivan_wall_panel",
+              "family": "temp_formwork",
+              "variant": "H20-ACROW-SLAB",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "formwork_panel",
+              "diameter_mm": null,
+              "length_mm": 4000.0,
+              "thickness_mm": 150.0,
+              "width_mm": 4000.0,
+              "height_mm": 3200.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "alu-6061-mivan",
+              "family": "steel",
+              "grade": "BS 5975",
+              "standard": "6061-T6 Aluminum Formwork",
+              "density_kg_m3": 2700.0,
+              "finish": "anodized_formwork"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "ACI 347R",
+                "BS 5975 Falsework"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "ACI 347R \u00b7 Timber H20 + Acrow Prop Slab Shuttering Bay (4x4m)",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 4.0,
+              "area_m2": 27.76,
+              "volume_m3": 1.92,
+              "mass_kg": 5184.0,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "FORMWORK",
+              "properties": {
+                "variant_label": "Timber H20 + Acrow Prop Slab Shuttering Bay (4x4m)",
+                "coverage_registry_ids": [
+                  "COMP-C08-001"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_60",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#F97316",
+                "roughness": 0.45,
+                "metalness": 0.55,
+                "finish": "orange_formwork"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "outer_envelope_finishes",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_formwork",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 14,
+              "duration_days": 18,
+              "removal_day": 32,
+              "predecessor_ids": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "catalog_id": "tw.scaffold.cuplock_bay",
+      "family": "temp_scaffolding",
+      "discipline": "BIM",
+      "name": "Cuplock / Ringlock Access Scaffold Bay & Safety Catch Fan",
+      "profile": "generic_box",
+      "category": "temporary_scaffolding",
+      "structural_tier": "outer_envelope_finishes",
+      "layer_group": "temporary_works",
+      "ifc_entity": "IfcBuildingElementProxy",
+      "ifc_predefined_type": "SCAFFOLDING",
+      "uniformat_code": "Z10",
+      "uniclass_code": "Pr_85_50",
+      "coverage_registry_ids": [
+        "COMP-C08-002"
+      ],
+      "standards": [
+        "EN 12811-1",
+        "OSHA 1926 Subpart L"
+      ],
+      "material": {
+        "material_id": "steel-galv-scaff",
+        "family": "steel",
+        "standard": "EN 10219 S355J2H",
+        "density_kg_m3": 7850.0,
+        "finish": "galvanized_scaffold"
+      },
+      "appearance": {
+        "color": "#FACC15",
+        "roughness": 0.5,
+        "metalness": 0.45,
+        "finish": "safety_yellow_scaffold"
+      },
+      "variants": [
+        {
+          "variant_id": "SCAFF-CUP-3x1.8",
+          "label": "Cuplock Double Ledger Bay (3.0x1.8x6.0m H)",
+          "material_family": "steel",
+          "install_day": 18,
+          "removal_day": 75,
+          "geometry": {
+            "profile": "scaffolding_bay",
+            "width_mm": 1800,
+            "height_mm": 6000,
+            "thickness_mm": 180,
+            "length_mm": 3000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 3.0,
+            "area_m2": 24.408,
+            "volume_m3": 1.944,
+            "mass_kg": 15260.4,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.scaffold.cuplock_bay::SCAFF-CUP-3x1.8",
+              "catalog_id": "tw.scaffold.cuplock_bay",
+              "family": "temp_scaffolding",
+              "variant": "SCAFF-CUP-3x1.8",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "scaffolding_bay",
+              "diameter_mm": null,
+              "length_mm": 3000.0,
+              "thickness_mm": 180.0,
+              "width_mm": 1800.0,
+              "height_mm": 6000.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "steel-galv-scaff",
+              "family": "steel",
+              "grade": "EN 12811",
+              "standard": "EN 10219 S355J2H",
+              "density_kg_m3": 7850.0,
+              "finish": "galvanized_scaffold"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "EN 12811-1",
+                "OSHA 1926 Subpart L"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "EN 12811-1 \u00b7 Cuplock Double Ledger Bay (3.0x1.8x6.0m H)",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 3.0,
+              "area_m2": 24.408,
+              "volume_m3": 1.944,
+              "mass_kg": 15260.4,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "SCAFFOLDING",
+              "properties": {
+                "variant_label": "Cuplock Double Ledger Bay (3.0x1.8x6.0m H)",
+                "coverage_registry_ids": [
+                  "COMP-C08-002"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_50",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#FACC15",
+                "roughness": 0.5,
+                "metalness": 0.45,
+                "finish": "safety_yellow_scaffold"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "outer_envelope_finishes",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_scaffolding",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 18,
+              "duration_days": 57,
+              "removal_day": 75,
+              "predecessor_ids": []
+            }
+          }
+        },
+        {
+          "variant_id": "CATCH-FAN-PERIM",
+          "label": "Perimeter Safety Catch Fan & Debris Net (4.0m)",
+          "material_family": "steel",
+          "install_day": 20,
+          "removal_day": 80,
+          "geometry": {
+            "profile": "scaffolding_bay",
+            "width_mm": 2200,
+            "height_mm": 1500,
+            "thickness_mm": 120,
+            "length_mm": 4000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 4.0,
+            "area_m2": 7.488,
+            "volume_m3": 0.396,
+            "mass_kg": 3108.6,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.scaffold.cuplock_bay::CATCH-FAN-PERIM",
+              "catalog_id": "tw.scaffold.cuplock_bay",
+              "family": "temp_scaffolding",
+              "variant": "CATCH-FAN-PERIM",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "scaffolding_bay",
+              "diameter_mm": null,
+              "length_mm": 4000.0,
+              "thickness_mm": 120.0,
+              "width_mm": 2200.0,
+              "height_mm": 1500.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "steel-galv-scaff",
+              "family": "steel",
+              "grade": "HDPE/Galv",
+              "standard": "EN 10219 S355J2H",
+              "density_kg_m3": 7850.0,
+              "finish": "galvanized_scaffold"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "EN 12811-1",
+                "OSHA 1926 Subpart L"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "EN 12811-1 \u00b7 Perimeter Safety Catch Fan & Debris Net (4.0m)",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 4.0,
+              "area_m2": 7.488,
+              "volume_m3": 0.396,
+              "mass_kg": 3108.6,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "SCAFFOLDING",
+              "properties": {
+                "variant_label": "Perimeter Safety Catch Fan & Debris Net (4.0m)",
+                "coverage_registry_ids": [
+                  "COMP-C08-002"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_50",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#FACC15",
+                "roughness": 0.5,
+                "metalness": 0.45,
+                "finish": "safety_yellow_scaffold"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "outer_envelope_finishes",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_scaffolding",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 20,
+              "duration_days": 60,
+              "removal_day": 80,
+              "predecessor_ids": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "catalog_id": "tw.plant.tower_crane_shoring",
+      "family": "temp_site_plant",
+      "discipline": "BIM",
+      "name": "Tower Crane (with Swing Envelope) & Excavation Strut Shoring",
+      "profile": "eng_lattice_pylon",
+      "category": "temporary_site_plant",
+      "structural_tier": "primary_structural_core",
+      "layer_group": "temporary_works",
+      "ifc_entity": "IfcBuildingElementProxy",
+      "ifc_predefined_type": "CONSTRUCTIONEQUIPMENT",
+      "uniformat_code": "Z10",
+      "uniclass_code": "Pr_85_10",
+      "coverage_registry_ids": [
+        "COMP-C08-003"
+      ],
+      "standards": [
+        "FEM 1.001 Crane",
+        "BS 8004 Earth Support"
+      ],
+      "material": {
+        "material_id": "steel-s355-crane",
+        "family": "steel",
+        "standard": "EN 10025 S355",
+        "density_kg_m3": 7850.0,
+        "finish": "crane_yellow"
+      },
+      "appearance": {
+        "color": "#EF4444",
+        "roughness": 0.42,
+        "metalness": 0.65,
+        "finish": "tower_crane_red"
+      },
+      "variants": [
+        {
+          "variant_id": "CRANE-TOWER-42H",
+          "label": "Flat-Top Tower Crane 42m Mast / 50m Jib",
+          "material_family": "steel",
+          "install_day": 1,
+          "removal_day": 85,
+          "geometry": {
+            "profile": "tower_crane",
+            "width_mm": 2200,
+            "height_mm": 42000,
+            "thickness_mm": 2200,
+            "length_mm": 50000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 50.0,
+            "area_m2": 379.28,
+            "volume_m3": 203.28,
+            "mass_kg": 1595748.0,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.plant.tower_crane_shoring::CRANE-TOWER-42H",
+              "catalog_id": "tw.plant.tower_crane_shoring",
+              "family": "temp_site_plant",
+              "variant": "CRANE-TOWER-42H",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "tower_crane",
+              "diameter_mm": null,
+              "length_mm": 50000.0,
+              "thickness_mm": 2200.0,
+              "width_mm": 2200.0,
+              "height_mm": 42000.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "steel-s355-crane",
+              "family": "steel",
+              "grade": "12t/50m",
+              "standard": "EN 10025 S355",
+              "density_kg_m3": 7850.0,
+              "finish": "crane_yellow"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "FEM 1.001 Crane",
+                "BS 8004 Earth Support"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "FEM 1.001 Crane \u00b7 Flat-Top Tower Crane 42m Mast / 50m Jib",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 50.0,
+              "area_m2": 379.28,
+              "volume_m3": 203.28,
+              "mass_kg": 1595748.0,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "CONSTRUCTIONEQUIPMENT",
+              "properties": {
+                "variant_label": "Flat-Top Tower Crane 42m Mast / 50m Jib",
+                "coverage_registry_ids": [
+                  "COMP-C08-003"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_10",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#EF4444",
+                "roughness": 0.42,
+                "metalness": 0.65,
+                "finish": "tower_crane_red"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "primary_structural_core",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_site_plant",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 1,
+              "duration_days": 84,
+              "removal_day": 85,
+              "predecessor_ids": []
+            }
+          }
+        },
+        {
+          "variant_id": "SHORE-SOLDIER-STRUT",
+          "label": "Soldier Pile + Steel Trench Strut Bracing (6m)",
+          "material_family": "steel",
+          "install_day": 1,
+          "removal_day": 24,
+          "geometry": {
+            "profile": "trench_shoring",
+            "width_mm": 600,
+            "height_mm": 8000,
+            "thickness_mm": 400,
+            "length_mm": 6000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 6.0,
+            "area_m2": 16.48,
+            "volume_m3": 1.92,
+            "mass_kg": 15072.0,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.plant.tower_crane_shoring::SHORE-SOLDIER-STRUT",
+              "catalog_id": "tw.plant.tower_crane_shoring",
+              "family": "temp_site_plant",
+              "variant": "SHORE-SOLDIER-STRUT",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "trench_shoring",
+              "diameter_mm": null,
+              "length_mm": 6000.0,
+              "thickness_mm": 400.0,
+              "width_mm": 600.0,
+              "height_mm": 8000.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "steel-s355-crane",
+              "family": "steel",
+              "grade": "S355/HEB300",
+              "standard": "EN 10025 S355",
+              "density_kg_m3": 7850.0,
+              "finish": "crane_yellow"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "FEM 1.001 Crane",
+                "BS 8004 Earth Support"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "FEM 1.001 Crane \u00b7 Soldier Pile + Steel Trench Strut Bracing (6m)",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 6.0,
+              "area_m2": 16.48,
+              "volume_m3": 1.92,
+              "mass_kg": 15072.0,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "CONSTRUCTIONEQUIPMENT",
+              "properties": {
+                "variant_label": "Soldier Pile + Steel Trench Strut Bracing (6m)",
+                "coverage_registry_ids": [
+                  "COMP-C08-003"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_10",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#EF4444",
+                "roughness": 0.42,
+                "metalness": 0.65,
+                "finish": "tower_crane_red"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "primary_structural_core",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_site_plant",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 1,
+              "duration_days": 23,
+              "removal_day": 24,
+              "predecessor_ids": []
+            }
+          }
+        },
+        {
+          "variant_id": "BATCH-PLANT-HOARD",
+          "label": "Modular Site Concrete Batching Plant & Wheel-Wash",
+          "material_family": "steel",
+          "install_day": 1,
+          "removal_day": 88,
+          "geometry": {
+            "profile": "batching_plant",
+            "width_mm": 8000,
+            "height_mm": 11000,
+            "thickness_mm": 8000,
+            "length_mm": 14000
+          },
+          "quantities": {
+            "count": 1,
+            "length_m": 14.0,
+            "area_m2": 480.0,
+            "volume_m3": 704.0,
+            "mass_kg": 5526400.0,
+            "unit": "ea",
+            "included": true
+          },
+          "universal_template": {
+            "identity": {
+              "component_id": "tw.plant.tower_crane_shoring::BATCH-PLANT-HOARD",
+              "catalog_id": "tw.plant.tower_crane_shoring",
+              "family": "temp_site_plant",
+              "variant": "BATCH-PLANT-HOARD",
+              "revision": 1
+            },
+            "geometry": {
+              "profile": "batching_plant",
+              "diameter_mm": null,
+              "length_mm": 14000.0,
+              "thickness_mm": 8000.0,
+              "width_mm": 8000.0,
+              "height_mm": 11000.0,
+              "thread_pitch_mm": null,
+              "head_type": null,
+              "drive_type": null,
+              "head_width_mm": null,
+              "head_height_mm": null,
+              "outer_diameter_mm": null,
+              "inner_diameter_mm": null,
+              "nut_height_mm": null,
+              "hole_dia_mm": null,
+              "hole_rows": null,
+              "hole_cols": null,
+              "pitch_x_mm": null,
+              "pitch_y_mm": null,
+              "centerline_m": null,
+              "shape_code": null,
+              "bar_mark": null,
+              "cover_m": null,
+              "bend_radius_mm": null,
+              "hook_angle_deg": null,
+              "hook_length_mm": null,
+              "spacing_mm": null,
+              "strand_count": null,
+              "duct_profile": null,
+              "override_approved": false,
+              "crs": null,
+              "vertical_datum": null,
+              "elevation_grid": null,
+              "grid_spacing_m": null,
+              "groundwater_elev_m": null,
+              "stratum_soil_type": null,
+              "embedment_m": null,
+              "cut_volume_m3": null,
+              "fill_volume_m3": null,
+              "top_width_mm": null,
+              "top_height_mm": null,
+              "stem_thickness_mm": null,
+              "terrain_anchored": false,
+              "section_shape": null,
+              "start_pt_m": null,
+              "end_pt_m": null,
+              "start_depth_mm": null,
+              "end_depth_mm": null,
+              "flange_width_mm": null,
+              "web_thickness_mm": null,
+              "flange_thickness_mm": null,
+              "leg_width_mm": null,
+              "lip_mm": null,
+              "wall_thickness_mm": null,
+              "bolt_count": null,
+              "weld_leg_mm": null,
+              "end_release_i": null,
+              "end_release_j": null,
+              "support_restraint": null,
+              "analytical_node_i": null,
+              "analytical_node_j": null,
+              "load_udl_kn_m": null,
+              "shell_grid": null,
+              "mesh_indices": null,
+              "wall_layers": null,
+              "hosted_openings": null,
+              "sill_height_m": null,
+              "opening_width_m": null,
+              "opening_height_m": null,
+              "wall_offset_m": null,
+              "net_area_m2": null,
+              "room_name": null,
+              "room_zone": null,
+              "floor_index": null,
+              "mullion_spacing_m": null,
+              "transom_spacing_m": null,
+              "clearance_envelope_m": null,
+              "pit_depth_m": null,
+              "headroom_m": null,
+              "roof_pitch_deg": null,
+              "system_id": null,
+              "service_discipline": null,
+              "ports": null,
+              "route_slope_pct": null,
+              "duct_width_mm": null,
+              "duct_height_mm": null,
+              "nominal_dia_mm": null,
+              "insulation_mm": null,
+              "flow_rate": null,
+              "flow_rate_unit": null,
+              "velocity_ms": null,
+              "pressure_drop_pa_m": null,
+              "voltage_v": null,
+              "current_a": null,
+              "voltage_drop_pct": null,
+              "maintenance_clearance_m": null,
+              "chainage_start_m": null,
+              "chainage_end_m": null,
+              "station_m": null,
+              "superelevation_pct": null,
+              "grade_pct": null,
+              "curve_radius_m": null,
+              "tunnel_outer_diameter_m": null,
+              "lining_thickness_m": null,
+              "track_gauge_m": null,
+              "vertical_clearance_m": null,
+              "layer_thicknesses_m": null,
+              "crest_elevation_m": null,
+              "water_level_m": null,
+              "hydraulic_head_m": null,
+              "discharge_m3_s": null,
+              "crest_width_m": null,
+              "upstream_slope_hv": null,
+              "downstream_slope_hv": null,
+              "armor_unit_type": null,
+              "tank_diameter_m": null,
+              "shell_thickness_m": null,
+              "tower_height_m": null,
+              "top_diameter_m": null,
+              "base_diameter_m": null,
+              "crane_capacity_kn": null,
+              "rated_mw": null,
+              "root_radius_mm": null,
+              "toe_radius_mm": null,
+              "thread_length_mm": null,
+              "mandrel_factor": null,
+              "stiffener_spacing_mm": null,
+              "opening_pitch_mm": null,
+              "web_hole_dia_mm": null,
+              "elbow_radius_mm": null,
+              "flange_count": null,
+              "dimension_source": "standard_catalog",
+              "modified_from_variant": null,
+              "custom_note": null
+            },
+            "material": {
+              "material_id": "steel-s355-crane",
+              "family": "steel",
+              "grade": "60 m3/hr",
+              "standard": "EN 10025 S355",
+              "density_kg_m3": 7850.0,
+              "finish": "crane_yellow"
+            },
+            "placement": {
+              "position_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation_deg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "local_axes": {
+                "x": [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                "y": [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                "z": [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "snap_points": []
+            },
+            "connections": {
+              "attachment_points": [
+                "site_pad",
+                "form_tie"
+              ],
+              "host_component_id": null,
+              "compatible_interfaces": [
+                "temporary_works",
+                "4d_schedule"
+              ],
+              "constraints": []
+            },
+            "engineering": {
+              "yield_strength_mpa": null,
+              "tensile_strength_mpa": null,
+              "proof_load_kn": null,
+              "shear_capacity_kn": null,
+              "standards": [
+                "FEM 1.001 Crane",
+                "BS 8004 Earth Support"
+              ],
+              "source_type": "standard_catalog",
+              "evidence": "FEM 1.001 Crane \u00b7 Modular Site Concrete Batching Plant & Wheel-Wash",
+              "engineering_status": "catalog_preset",
+              "override_approved": false,
+              "conflict_reason": null,
+              "missing_evidence": []
+            },
+            "quantities": {
+              "count": 1,
+              "length_m": 14.0,
+              "area_m2": 480.0,
+              "volume_m3": 704.0,
+              "mass_kg": 5526400.0,
+              "unit": "ea",
+              "included": true
+            },
+            "bim": {
+              "ifc_entity": "IfcBuildingElementProxy",
+              "ifc_predefined_type": "CONSTRUCTIONEQUIPMENT",
+              "properties": {
+                "variant_label": "Modular Site Concrete Batching Plant & Wheel-Wash",
+                "coverage_registry_ids": [
+                  "COMP-C08-003"
+                ]
+              },
+              "requested_lod": 350,
+              "achieved_lod": 350,
+              "uniformat_code": "Z10",
+              "uniclass_code": "Pr_85_10",
+              "render_resolution": "detailed",
+              "lod_tbd_requirement": null,
+              "lod_tbd_source": null,
+              "verified_accuracy_mm": null,
+              "measurement_source": null
+            },
+            "visualization": {
+              "appearance": {
+                "color": "#EF4444",
+                "roughness": 0.42,
+                "metalness": 0.65,
+                "finish": "tower_crane_red"
+              },
+              "simplified_proxy": {},
+              "xray_layer": {
+                "structural_tier": "primary_structural_core",
+                "layer_group": "temporary_works"
+              },
+              "detail_zoom_threshold_m": 20.0
+            },
+            "construction": {
+              "installation_stage": "temporary_works",
+              "assembly_id": null,
+              "assembly_role": "temp_site_plant",
+              "parent_id": null,
+              "is_temporary": true,
+              "install_day": 1,
+              "duration_days": 87,
+              "removal_day": 88,
+              "predecessor_ids": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

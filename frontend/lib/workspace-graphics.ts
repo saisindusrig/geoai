@@ -74,7 +74,8 @@ export function bindWorkspaceGraphics(
     // Bound actual drawing-buffer resolution independently of devicePixelRatio.
     viewer.useBrowserRecommendedResolution = true;
     viewer.resolutionScale = settings.scale;
-    viewer.shadows = settings.shadows;
+    const sunShadows = canvas.dataset.sunShadows;
+    viewer.shadows = sunShadows ? sunShadows !== "OFF" : settings.shadows;
     if (viewer.scene.postProcessStages?.fxaa) viewer.scene.postProcessStages.fxaa.enabled = settings.fxaa;
     viewer.resize(); viewer.scene.requestRender();
     canvas.dataset.graphicsQuality = mode;

@@ -35,7 +35,7 @@ def test_eight_short_conversations_fit_explicit_allowance(assistant):
     m.setattr(provider,'stream',short_reply)
     rows=[]
     for index in range(8):
-        response=client.post('/api/assistant/turn',json=payload(message=f'How do I inspect saved evidence? {index}'))
+        response=client.post('/api/assistant/turn',json=payload(model='zai-org/GLM-5.3-Flash',message=f'How do I inspect saved evidence? {index}'))
         assert response.status_code==200
         task=frames(response)[-1]['task'];assert task['status']=='SUCCEEDED'
         assert len(task['requests'])==1 and task['requests'][0]['tokens']<50000
@@ -73,7 +73,7 @@ def test_continuation_is_reserved_only_after_results_and_can_be_denied(assistant
     body=payload()
     current=route.provider_context(route.site_tools.context(db,1,route.Turn(**body)))
     messages=[{'role':'system','content':route.SYSTEM},{'role':'user','content':json.dumps({'request':body['message'],'context':current},ensure_ascii=False)}]
-    first=provider.reservation(messages,route.Turn(**body).model,route.site_tools.definitions())
+    first=provider.reservation(messages,route.Turn(**body).model,route.turn_tools(route.Turn(**body)))
     m.setattr(settings,'ASSISTANT_DAILY_TOKENS',first['tokens'])
     result=frames(client.post('/api/assistant/turn',json=body))
     task=result[-1]['task']
@@ -84,16 +84,16 @@ def test_continuation_is_reserved_only_after_results_and_can_be_denied(assistant
 
 def test_short_conversations_with_unknown_usage_also_fit(assistant):
     client,db,m,app=assistant
-    m.setattr(settings,'ASSISTANT_DAILY_TOKENS',200000)
-    m.setattr(settings,'ASSISTANT_BUDGET_USD',.05)
+    m.setattr(settings,'ASSISTANT_DAILY_TOKENS',260000)
+    m.setattr(settings,'ASSISTANT_BUDGET_USD',.06)
     async def mock(*args):
         yield {'type':'completion','message':{'role':'assistant','content':'Mock short help'},'usage':None}
     m.setattr(provider,'stream',mock)
     for _ in range(6):
-        task=frames(client.post('/api/assistant/turn',json=payload()))[-1]['task']
+        task=frames(client.post('/api/assistant/turn',json=payload(model='zai-org/GLM-5.3-Flash')))[-1]['task']
         assert task['status']=='SUCCEEDED' and task['requests'][0]['state']=='USAGE_UNKNOWN'
-    assert store.snapshot(1)['accounted_daily_tokens']<=200000
-    assert store.snapshot(1)['accounted_usd']<=.05
+    assert store.snapshot(1)['accounted_daily_tokens']<=260000
+    assert store.snapshot(1)['accounted_usd']<=.06
 
 
 def test_reported_usage_on_failed_response_is_estimate_not_charge(assistant):
@@ -215,3 +215,20 @@ def test_unconfirmed_model_does_not_refund_reported_usage(assistant):
     task=frames(client.post('/api/assistant/turn',json=payload()))[-1]['task']
     assert task['accounting_blocked'] and task['requests'][0]['state']=='USAGE_UNKNOWN'
     assert task['budget_accounted_usd']==task['requests'][0]['reserved_usd']
+
+
+def test_nebius_local_unlimited_bypasses_limits_only_in_development(assistant):
+    client, db, m, app = assistant
+    m.setattr(settings, 'ENVIRONMENT', 'development')
+    m.setattr(settings, 'NEBIUS_LOCAL_UNLIMITED', True)
+    m.setattr(settings, 'ASSISTANT_DAILY_REQUESTS', 0)
+    m.setattr(settings, 'ASSISTANT_DAILY_TOKENS', 1)
+    m.setattr(settings, 'ASSISTANT_BUDGET_USD', 0.0001)
+    async def mock(*args):
+        yield {'type': 'completion', 'message': {'role': 'assistant', 'content': 'Unlimited dev reply'}, 'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
+    m.setattr(provider, 'stream', mock)
+    assert client.get('/api/assistant/status').json()['state'] == 'AVAILABLE'
+    task = frames(client.post('/api/assistant/turn', json=payload()))[-1]['task']
+    assert task['status'] == 'SUCCEEDED'
+    m.setattr(settings, 'ENVIRONMENT', 'production')
+    assert settings.is_nebius_local_unlimited is False

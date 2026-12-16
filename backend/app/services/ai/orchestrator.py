@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
+from .billing import planner_actor
 import time
 from typing import Any
 
@@ -134,9 +136,16 @@ async def _resolve_design(
         meta = {"planning_mode": "approved_plan", "llm_provider": "nebius", "llm_model": params.get("approved_building_model"),
                 "approved_building_plan_id": params["approved_building_plan_id"], "final_parameters": params,
                 "design_assumptions": design["assumptions"], "design_warnings": [], "missing_inputs": []}
+        meta.update(geometry_source="approved_building_generator", parameter_source="approved_building_spec")
+        design = safety_guardrails.enforce(DesignOutput.model_validate(design).model_dump())
         design.update(ai_provider="nebius", planning=meta)
         return design, "nebius", meta, params
-    cached = get_cached(f"design:{cache_key}")
+    chain = providers._provider_chain()
+    plan_key = scenario_input_hash(project.id, site_ctx, elevation_meta, {
+        "inputs":cache_key, "type":project.project_type, "mode":mode, "length":alignment_length_m,
+        "actor":user_id, "models":[(p, providers.model_for(p)) for p in chain],
+    })
+    cached = deepcopy(get_cached(f"design:{plan_key}"))
     if cached:
         logger.info("Using cached design layout for project %s", project.id)
         return (
@@ -149,18 +158,19 @@ async def _resolve_design(
     timer.start("llm_planning")
     project_type = project.project_type
 
-    if user_id is not None:
+    if user_id is not None and chain and design_planner.should_use_planner(params):
         user = db.get(User, user_id)
         if user is not None:
             enforce_usage_limit(db, user, "llm.plan", project_id=project.id)
 
-    planner_result = await design_planner.plan_design(
-        project_type=project_type,
-        params=params,
-        site_ctx=site_ctx,
-        alignment_length_m=alignment_length_m,
-        elevation_meta=elevation_meta,
-    )
+    with planner_actor(user_id):
+        planner_result = await design_planner.plan_design(
+            project_type=project_type,
+            params=params,
+            site_ctx=site_ctx,
+            alignment_length_m=alignment_length_m,
+            elevation_meta=elevation_meta,
+        )
     merged_params = dict(planner_result.parameters)
     planning_meta = planner_result.to_metadata()
 
@@ -190,7 +200,8 @@ async def _resolve_design(
         design = DesignOutput.model_validate(design_raw).model_dump()
         provider = "template-fallback"
         merged_params = dict(params)
-        planning_meta["planning_mode"] = "fallback"
+        planning_meta.update(planning_mode="fallback", parameter_source="form", final_parameters=merged_params,
+                             error_code="INVALID_TEMPLATE")
         planning_meta.setdefault("design_warnings", []).append("Template validation failed")
 
     design = safety_guardrails.enforce(design)
@@ -204,15 +215,10 @@ async def _resolve_design(
     design["ai_provider"] = provider
     design["planning"] = planning_meta
 
-    set_cached(
-        f"design:{cache_key}",
-        {
-            "design": design,
-            "provider": provider,
-            "planning": planning_meta,
-            "merged_params": merged_params,
-        },
-    )
+    if planning_meta["planning_mode"] != "fallback":
+        set_cached(f"design:{plan_key}", deepcopy({
+            "design": design, "provider": provider, "planning": planning_meta, "merged_params": merged_params,
+        }))
     return design, provider, planning_meta, merged_params
 
 
@@ -374,10 +380,7 @@ async def run_design_generation(
     _stage(job_id, "analyzing_site", message="Reading site geometry")
 
     timer.start("site_geometry")
-    site_ctx = get_cached(f"site:{cache_key}")
-    if site_ctx is None:
-        site_ctx = _site_context(db, project)
-        set_cached(f"site:{cache_key}", site_ctx)
+    site_ctx = _site_context(db, project)
     alignment_ctx = resolve_alignment_context(
         project.alignment_geojson,
         project.center_lng,
@@ -401,7 +404,7 @@ async def run_design_generation(
     timer.start("terrain_elevation")
     elevation_profile = None
     if family in ("flyover", "road"):
-        elev_cache_key = f"elevation:{cache_key}"
+        elev_cache_key = "elevation:" + scenario_input_hash(project.id, site_ctx, None, {"inputs":cache_key})
         elevation_profile = get_cached(elev_cache_key)
         if elevation_profile is None:
             elevation_profile = await build_elevation_profile(
@@ -435,10 +438,11 @@ async def run_design_generation(
         spec_sig = str(params["design_spec"].get("archetype") or "") + ":" + str(params["design_spec"].get("foundation_type") or "")
     elif params.get("archetype"):
         spec_sig = str(params["archetype"])
-    geom_cache_key = f"geometry:{cache_key}:{family}:{spec_sig}"
+    resolved_key = scenario_input_hash(project.id, None, None, params)
+    geom_cache_key = f"geometry:{cache_key}:{family}:{spec_sig}:{resolved_key}:{mode}"
     if elevation_profile is not None:
         geom_cache_key = f"{geom_cache_key}:{elevation_profile.cache_signature()}"
-    gen_result = get_cached(geom_cache_key)
+    gen_result = deepcopy(get_cached(geom_cache_key)) if planning_meta["planning_mode"] != "fallback" else None
     if gen_result is None:
         if not approved_plan and (
             params.get("design_spec")
@@ -494,7 +498,8 @@ async def run_design_generation(
             )
         else:
             gen_result = GENERATORS[family](params, design)
-        set_cached(geom_cache_key, gen_result)
+        if planning_meta["planning_mode"] != "fallback":
+            set_cached(geom_cache_key, deepcopy(gen_result))
     timer.stop("geometry_3d")
 
     quantities = gen_result["quantities"]
@@ -616,6 +621,7 @@ async def run_design_generation(
             "cost_summary": boq_result["cost_summary"],
         }
         design["geometry_spec"] = spec
+        design["preview_mode"] = False
 
         design_review = _attach_validation_and_review(
             design,

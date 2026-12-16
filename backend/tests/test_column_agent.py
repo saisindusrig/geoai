@@ -16,7 +16,9 @@ def mock_only(monkeypatch):
     monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',False)
     monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',0)
     async def forbidden(*a,**k):raise AssertionError('Paid network request attempted')
+    original = nebius._request
     monkeypatch.setattr(nebius,'_request',forbidden)
+    return original
 
 def prepare(db,provider='mock',model='zai-org/GLM-5.3'):
     return asyncio.run(route.prepare(1,route.Prepare(model_revision_id=1,component_id=ID,provider=provider,model=model),db,1))
@@ -140,11 +142,9 @@ def test_long_explanation_redaction_preserves_complete_text(monkeypatch):
     assert output.endswith('[REDACTED]')
 
 
-def test_unbudgeted_legacy_nebius_requests_blocked(monkeypatch):
+def test_unbudgeted_legacy_nebius_requests_blocked(monkeypatch, mock_only):
     monkeypatch.setattr(settings,'NEBIUS_ENFORCE_AGENT_BUDGET',True)
     from app.services.ai.provider import AssistantProviderError
     # Call actual helper (not the test fixture's mocked transport).
-    import importlib
-    module=importlib.reload(nebius)
-    with pytest.raises(AssistantProviderError) as exc:asyncio.run(module._request('POST','chat/completions'))
+    with pytest.raises(AssistantProviderError) as exc:asyncio.run(mock_only('POST','chat/completions'))
     assert exc.value.code=='BUDGET_REQUIRED'

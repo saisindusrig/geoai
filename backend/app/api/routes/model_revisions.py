@@ -238,7 +238,14 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     db.add(EngineeringAuditEvent(project_id=project_id, actor_user_id=user.id, action="model.revision.created",
         before_json={"model_revision_id": latest_id}, after_json={"model_revision_id": revision.id, "source": payload.source}))
 
-    impact = calculate_revision_impact(payload.document)
+    from app.services.design.catalog_cad import resolved_document, WorkerFailure
+    from app.services.design.editable_model import native_geometry_spec
+    try:
+        evaluated = resolved_document(payload.document)
+        render_spec = native_geometry_spec(evaluated)
+    except (WorkerFailure, ValueError) as exc:
+        raise HTTPException(503 if isinstance(exc,WorkerFailure) else 422,str(exc)) from exc
+    impact = calculate_revision_impact(evaluated)
     quantities = impact["quantities"]
     layer_q = impact.get("layer_quantities") or {}
     from app.services.calculations import boq as _boq
@@ -271,12 +278,12 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     )
     db.add(estimate)
 
-    spec = document_to_geometry_spec(payload.document)
+    spec = document_to_geometry_spec(evaluated)
     # CAD meshes are fetched through authorized private references by the editor.
     # The ordinary export contains only non-CAD objects; no private mesh bytes
     # or B-reps enter its legacy file URL.
     deferred=generated_enabled() and not commit
-    glb = None if deferred else generate_glb(spec, quality="final")
+    glb = None if deferred else generate_glb(render_spec, quality="final")
     if deferred:
         file_url=None  # No downloadable or successful publication before commit.
     elif private_store is not None:

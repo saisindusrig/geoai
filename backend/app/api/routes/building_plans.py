@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.services import jobs
 from app.services.ai import building_plan as planner
 from app.services.ai.nebius import NebiusError
+from app.services.ai.billing import planner_actor
 from app.services.rate_limit import enforce_rate_limit
 from app.services.usage import enforce_usage_limit
 
@@ -84,7 +85,8 @@ async def create(project_id, payload, request, db, user, parent_id=None):
     enforce_usage_limit(db, user, "llm.plan", project_id=project_id, request=request)
     revision = db.get(ModelRevision, ctx["base_revision_id"]) if ctx["base_revision_id"] else None
     try:
-        spec = await planner.propose(payload.prompt, ctx, parent.spec_json if parent else None,
+        with planner_actor(user.id):
+            spec = await planner.propose(payload.prompt, ctx, parent.spec_json if parent else None,
                                      revision.document_json if revision else None)
     except NebiusError as exc:
         raise HTTPException(503, str(exc)) from exc

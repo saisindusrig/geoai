@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import asyncio
+from contextlib import suppress
 from pathlib import Path
 import logging
 
@@ -13,6 +15,7 @@ from app.core.cors import build_cors_origin_regex, build_cors_origins
 from app.core.disclaimer import DISCLAIMER
 from app.core.exception_handlers import (
     http_exception_handler,
+    unified_routing_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
@@ -40,7 +43,15 @@ async def lifespan(app: FastAPI):
         readiness.get("production_ready"),
         readiness.get("critical_count"),
     )
-    yield
+    from app.services.design.finalization_pipeline import drain_unified_generation_outbox
+
+    generation_outbox = asyncio.create_task(drain_unified_generation_outbox())
+    try:
+        yield
+    finally:
+        generation_outbox.cancel()
+        with suppress(asyncio.CancelledError):
+            await generation_outbox
 
 
 app = FastAPI(
@@ -51,6 +62,8 @@ app = FastAPI(
 )
 
 app.add_exception_handler(HTTPException, http_exception_handler)
+from app.domain.routing_errors import UnifiedRoutingError
+app.add_exception_handler(UnifiedRoutingError, unified_routing_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
@@ -218,7 +231,11 @@ from app.api.routes import runtime_diagnostics
 app.include_router(runtime_diagnostics.router)
 from app.api.routes import site_assistant
 app.include_router(site_assistant.router)
+from app.api.routes import project_agent_planner
+app.include_router(project_agent_planner.router)
 from app.api.routes import engineering_audit
 app.include_router(engineering_audit.router)
 from app.api.routes import bim_coordination
 app.include_router(bim_coordination.router)
+from app.api.routes import catalog
+app.include_router(catalog.router)

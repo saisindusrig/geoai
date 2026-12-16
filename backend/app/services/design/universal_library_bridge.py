@@ -155,22 +155,29 @@ def search_universal_component_library_batch(
     if not cleaned:
         return search_universal_component_library(query="", domain=domain, limit=limit)
 
-    per_query_limit = max(1, min(12, int(limit)))
+    per_query_limit = max(1, min(6, int(limit)))
     results_by_query: dict[str, list[dict[str, Any]]] = {}
     unique_items: dict[str, dict[str, Any]] = {}
     for q in cleaned:
         res = search_universal_component_library(query=q, domain=domain, limit=per_query_limit)
         compact_rows: list[dict[str, Any]] = []
         for it in res.get("items") or []:
+            vars_trimmed = (it.get("variants") or [])[:4]
             compact_item = {
                 "domain": it.get("domain"),
                 "catalog_id": it.get("catalog_id"),
                 "name": it.get("name"),
                 "family": it.get("family"),
                 "ifc_entity": it.get("ifc_entity"),
-                "variants": (it.get("variants") or [])[:4],
+                "variants": vars_trimmed,
             }
-            compact_rows.append(compact_item)
+            compact_rows.append(
+                {
+                    "catalog_id": it.get("catalog_id"),
+                    "name": it.get("name"),
+                    "variant_ids": [v.get("variant_id") for v in vars_trimmed if v.get("variant_id")],
+                }
+            )
             cid = str(it.get("catalog_id") or "")
             if cid and cid not in unique_items:
                 unique_items[cid] = compact_item

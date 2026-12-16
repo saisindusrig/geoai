@@ -8,6 +8,14 @@ import re
 from typing import Any
 from uuid import uuid4
 
+from app.domain.universal_component import (
+    UniversalGeometryMeta,
+    compute_fastener_stress_metrics,
+    compute_hardware_volume_and_mass,
+    compute_structural_section_properties,
+    resolve_effective_profile,
+    validate_universal_block,
+)
 from app.services.design.layer_taxonomy import LAYER_SPECS, classify_layer
 from app.services.design.parametric_primitives import polygon_area_xy
 
@@ -45,7 +53,8 @@ def geometry_spec_to_document(project: Any, scenario: Any, geometry_spec: dict[s
         obj = deepcopy(raw)
         layer = str(obj.get("layer") or "misc")
         name = str(obj.get("name") or f"Component {index + 1}")
-        base_id = re.sub(r"[^a-z0-9]+", "-", f"{layer}-{name}".lower()).strip("-") or f"component-{index + 1}"
+        univ_cid = (obj.get("universal") or {}).get("identity", {}).get("component_id") if isinstance(obj.get("universal"), dict) else None
+        base_id = str(univ_cid) if isinstance(univ_cid, str) and univ_cid.strip() else (re.sub(r"[^a-z0-9]+", "-", f"{layer}-{name}".lower()).strip("-") or f"component-{index + 1}")
         component_id = base_id
         suffix = 2
         while component_id in used_ids:
@@ -99,6 +108,8 @@ def geometry_spec_to_document(project: Any, scenario: Any, geometry_spec: dict[s
         }
         if comp_meta:
             comp_entry["metadata"] = comp_meta
+        if isinstance(obj.get("universal"), dict):
+            comp_entry["universal"] = deepcopy(obj["universal"])
         components.append(comp_entry)
 
     doc_meta: dict[str, Any] = {"source": "ai_generate", "frame": "local_enu_meters"}
@@ -198,6 +209,7 @@ def validate_document(document: dict[str, Any], *, project_id: int, scenario_id:
         color = str(material.get("color") or "")
         if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             errors.append(f"{label}.material.color must be a six-digit hex color")
+        errors.extend(validate_universal_block(component.get("universal"), label))
     for component in components:
         if not isinstance(component,dict):continue
         parent_id = component.get("parent_id")
@@ -247,6 +259,8 @@ def document_to_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
             common["material_family"] = component["material_family"]
         if isinstance(component.get("metadata"), dict):
             common["metadata"] = deepcopy(component["metadata"])
+        if isinstance(component.get("universal"), dict):
+            common["universal"] = deepcopy(component["universal"])
         if kind == "extrusion" and isinstance(geometry.get("footprint_xy"), list) and len(geometry["footprint_xy"]) >= 3:
             base_size = geometry.get("size") or geometry.get("dimensions") or [1, 1, 1]
             size = [float(base_size[i]) * scale[i] for i in range(3)]
@@ -293,14 +307,122 @@ def document_to_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
     return {"frame": "local_meters", "objects": objects}
 
 
-def calculate_revision_impact(document: dict[str, Any]) -> dict[str, Any]:
+def native_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
+    from app.services.design.catalog_cad import resolved_document
+    doc = resolved_document(document, meshes=True)
+    for c in doc["components"]:
+        if c.get("universal") and not c.get("geometry"):
+            size = c["universal"].get("visualization",{}).get("simplified_proxy",{}).get("size_m")
+            c["geometry"] = {"kind":"box","size":size or [1,1,1]}
+    spec = document_to_geometry_spec(doc)
+    by_id = {c["id"]:c for c in doc["components"] if c.get("universal")}
+    for obj in spec["objects"]:
+        if obj["name"] in by_id:
+            c = by_id[obj["name"]]
+            obj["_native_mesh"] = c["_native_mesh"]
+            obj["kind"] = "box"
+            obj["center"] = c["transform"]["position"]
+            obj["rotation_deg"] = c["transform"]["rotation_deg"]
+    return spec
+
+
+def calculate_revision_impact(document: dict[str, Any], jurisdiction: str = "IN") -> dict[str, Any]:
+    from app.services.calculations.cost import resolve_revision_impact_rates
+
+    rates = resolve_revision_impact_rates(jurisdiction)
+    return _compute_revision_impact_with_rates(document, rates)
+
+
+def _compute_revision_impact_with_rates(document: dict[str, Any], rates: dict[str, Any]) -> dict[str, Any]:
     quantity_document = {**document, "components": [component for component in document.get("components", []) if (component.get("quantity") or {}).get("included", True)]}
     spec = document_to_geometry_spec(quantity_document)
-    concrete = asphalt = excavation = backfill = steel = pipe_length = blinding = 0.0
+    concrete = asphalt = excavation = backfill = steel = pipe_length = blinding = timber_m3 = 0.0
     barrier_m = drainage_m = glazing_sqm = cladding_sqm = roofing_sqm = 0.0
     lighting_count = 0
+    hardware_count = 0
+    hardware_mass_kg = 0.0
+    hardware_by_family: dict[str, int] = {}
+    rebar_modeled_kg = 0.0
+    concrete_with_modeled_rebar: set[str] = set()
+    for obj in spec["objects"]:
+        univ = obj.get("universal") if isinstance(obj.get("universal"), dict) else None
+        if univ:
+            u_mat = (univ.get("material") or {}).get("family", "").lower()
+            host_cid = (univ.get("connections") or {}).get("host_component_id")
+            if u_mat == "rebar" and host_cid:
+                concrete_with_modeled_rebar.add(str(host_cid))
+    concrete_unmodeled_rebar = 0.0
     for obj in spec["objects"]:
         layer = str(obj.get("layer") or "").lower()
+        univ = obj.get("universal") if isinstance(obj.get("universal"), dict) else None
+        if univ is not None:
+            u_qty = univ.get("quantities") or {}
+            u_mat = univ.get("material") or {}
+            u_id = univ.get("identity") or {}
+            cnt = int(u_qty.get("count") or 1)
+            mass_kg = float(u_qty.get("mass_kg") or 0.0)
+            fam = str(u_id.get("family") or layer or "hardware")
+            mat_fam = str(u_mat.get("family") or obj.get("material_family") or "steel").lower()
+            if mat_fam == "rebar":
+                rebar_modeled_kg += mass_kg
+                hardware_count += cnt
+                hardware_by_family[fam] = hardware_by_family.get(fam, 0) + cnt
+            elif mat_fam == "concrete":
+                vol_m3 = float(u_qty.get("volume_m3") or 0.0)
+                if layer == "blinding":
+                    blinding += vol_m3
+                else:
+                    concrete += vol_m3
+                    if str(obj.get("name") or "") not in concrete_with_modeled_rebar:
+                        concrete_unmodeled_rebar += vol_m3
+            elif mat_fam == "earthwork":
+                u_geom = univ.get("geometry") or {}
+                cut_v = float(u_geom.get("cut_volume_m3") or 0.0)
+                fill_v = float(u_geom.get("fill_volume_m3") or 0.0)
+                vol_m3 = float(u_qty.get("volume_m3") or 0.0)
+                if cut_v > 0:
+                    excavation += cut_v
+                elif "excav" in layer or "trench" in layer or "cut" in layer:
+                    excavation += vol_m3
+                if fill_v > 0:
+                    backfill += fill_v
+                elif layer in {"backfill", "embankment", "bedding", "grading", "shoulder"}:
+                    backfill += vol_m3
+            elif mat_fam == "timber":
+                timber_m3 += float(u_qty.get("volume_m3") or 0.0)
+            elif mat_fam == "glazing":
+                glazing_sqm += float(u_qty.get("area_m2") or 0.0)
+            elif mat_fam == "envelope":
+                if "roof" in layer:
+                    roofing_sqm += float(u_qty.get("area_m2") or 0.0)
+                else:
+                    cladding_sqm += float(u_qty.get("area_m2") or 0.0)
+            elif mat_fam == "masonry":
+                if "finish" in layer or "floor" in layer:
+                    cladding_sqm += float(u_qty.get("area_m2") or 0.0)
+                else:
+                    concrete += 0.0
+                    # Net masonry volume already excludes doors & windows
+                    concrete_unmodeled_rebar += 0.0
+                    hardware_mass_kg += mass_kg
+                    hardware_count += cnt
+                    hardware_by_family[fam] = hardware_by_family.get(fam, 0) + cnt
+            elif str((univ.get("geometry") or {}).get("profile") or "").startswith("mep_"):
+                prof_mep = str((univ.get("geometry") or {}).get("profile") or "")
+                if prof_mep in ("mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray"):
+                    pipe_length += float(u_qty.get("length_m") or 0.0)
+                if mat_fam == "steel":
+                    steel += mass_kg
+                hardware_count += cnt
+                hardware_mass_kg += mass_kg
+                hardware_by_family[fam] = hardware_by_family.get(fam, 0) + cnt
+            else:
+                hardware_count += cnt
+                hardware_mass_kg += mass_kg
+                hardware_by_family[fam] = hardware_by_family.get(fam, 0) + cnt
+                if mat_fam == "steel":
+                    steel += mass_kg
+            continue
         if layer in {"room", "wall", "door", "window", "rebar_cages", "pt_ducts", "expansion_joints", "markings"}:
             continue
         kind = obj["kind"]
@@ -345,22 +467,25 @@ def calculate_revision_impact(document: dict[str, Any]) -> dict[str, Any]:
             steel += volume * 7850 * factor
         elif "pipe" not in layer:
             concrete += volume
-    rebar = concrete * 110
+            if str(obj.get("name") or "") not in concrete_with_modeled_rebar:
+                concrete_unmodeled_rebar += volume
+    rebar = rebar_modeled_kg + (concrete_unmodeled_rebar * 110.0)
     cement_bags = (concrete + blinding) * 7.2
     total = (
-        concrete * 8500
-        + blinding * 5200
-        + asphalt * 11000
-        + excavation * 250
-        + backfill * 180
-        + (steel + rebar) * 75
-        + pipe_length * 2200
-        + drainage_m * 650
-        + barrier_m * 2800
-        + glazing_sqm * 5400
-        + cladding_sqm * 3200
-        + roofing_sqm * 1450
-        + lighting_count * 22000
+        concrete * float(rates["concrete_m3"])
+        + blinding * float(rates["blinding_m3"])
+        + asphalt * float(rates["asphalt_m3"])
+        + excavation * float(rates["excavation_m3"])
+        + backfill * float(rates["backfill_m3"])
+        + (steel + rebar) * float(rates["steel_kg"])
+        + timber_m3 * float(rates["timber_m3"])
+        + pipe_length * float(rates["pipe_m"])
+        + drainage_m * float(rates["drainage_m"])
+        + barrier_m * float(rates["barrier_m"])
+        + glazing_sqm * float(rates["glazing_sqm"])
+        + cladding_sqm * float(rates["cladding_sqm"])
+        + roofing_sqm * float(rates["roofing_sqm"])
+        + lighting_count * float(rates["lighting_nos"])
     )
     return {
         "quantities": {
@@ -379,9 +504,18 @@ def calculate_revision_impact(document: dict[str, Any]) -> dict[str, Any]:
             "cladding_sqm": round(cladding_sqm, 1),
             "roofing_sqm": round(roofing_sqm, 1),
             "lighting_count": lighting_count,
+            "hardware_count": hardware_count,
+            "hardware_mass_kg": round(hardware_mass_kg, 4),
+            "timber_m3": round(timber_m3, 3),
+        },
+        "hardware_summary": {
+            "total_count": hardware_count,
+            "total_mass_kg": round(hardware_mass_kg, 4),
+            "by_family": hardware_by_family,
         },
         "total_cost_estimate": round(total, 2),
-        "currency": "INR",
+        "currency": str(rates.get("currency") or "INR"),
+        "rate_authority": "app.services.calculations.cost",
     }
 
 
@@ -416,12 +550,188 @@ def build_ai_edit_preview(document: dict[str, Any], prompt: str) -> dict[str, An
             patch.append({"component_id": cid, "changes": {"transform": {**component["transform"], "scale": scale}}})
         else:
             warnings.append("Describe a move, raise, lower, scale, hide, or show operation with a component name or category.")
-    return {"patch": patch, "warnings": warnings, "preview_id": str(uuid4())}
+    diff_preview: dict[str, Any] = {}
+    if patch:
+        try:
+            before = calculate_revision_impact(document)
+            candidate = apply_component_patch(document, patch)
+            after = calculate_revision_impact(candidate)
+            bq, aq = before.get("quantities") or {}, after.get("quantities") or {}
+            diff_preview = {
+                "concrete_m3_delta": round(float(aq.get("concrete_m3", 0.0)) - float(bq.get("concrete_m3", 0.0)), 3),
+                "steel_kg_delta": round(float(aq.get("steel_kg", 0.0)) - float(bq.get("steel_kg", 0.0)), 2),
+                "rebar_kg_delta": round(float(aq.get("rebar_kg", 0.0)) - float(bq.get("rebar_kg", 0.0)), 2),
+                "cost_delta": round(float(after.get("total_cost_estimate", 0.0)) - float(before.get("total_cost_estimate", 0.0)), 2),
+                "currency": after.get("currency", "INR"),
+                "dependency_sync": (candidate.get("metadata") or {}).get("dependency_sync"),
+            }
+        except Exception:
+            pass
+    return {"patch": patch, "warnings": warnings, "preview_id": str(uuid4()), "diff_preview": diff_preview}
+
+
+_STRUCTURAL_PROFILES = {
+    "i_section", "h_section", "c_channel", "l_angle", "t_section", "z_purlin",
+    "shs_tube", "rhs_tube", "chs_tube", "tapered_peb", "plate_girder",
+    "castellated_beam", "rcc_column", "rcc_beam", "glulam_member", "cable_stay",
+}
+_FASTENER_PROFILES = {"hex_bolt", "tc_bolt", "anchor_bolt", "screw", "socket_screw", "anchor", "shear_stud"}
+_WALL_OPENING_PROFILES = {"door_assembly", "window_assembly", "masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel"}
+
+
+def _recompute_component_metrics(component: dict[str, Any], patched_keys: set[str]) -> None:
+    """Recompute quantities, section properties, and fastener metrics after a manual or AI edit."""
+    q_dict = component.get("quantity")
+    if isinstance(q_dict, dict) and q_dict.get("included") is False:
+        return
+
+    geom = component.get("geometry") or {}
+    tf = component.get("transform") or {}
+    scale = [float(v) for v in (tf.get("scale") or [1.0, 1.0, 1.0])]
+    univ = component.get("universal")
+
+    if isinstance(univ, dict):
+        u_geom = univ.setdefault("geometry", {})
+        u_mat = univ.setdefault("material", {})
+        u_qty = univ.setdefault("quantities", {})
+        u_ident = univ.get("identity") or {}
+        u_bim = univ.setdefault("bim", {})
+        bim_props = u_bim.setdefault("properties", {})
+
+        # Keep geometry.size and universal.geometry aligned when geometry or scale changed without explicit universal override
+        if ("geometry" in patched_keys or "transform" in patched_keys) and "universal" not in patched_keys:
+            kind = geom.get("kind")
+            if kind == "box" and isinstance(geom.get("size"), list) and len(geom["size"]) == 3:
+                sx, sy, sz = (float(geom["size"][i]) * scale[i] for i in range(3))
+                u_geom["length_mm"] = round(sx * 1000.0, 2)
+                u_geom["width_mm"] = round(sy * 1000.0, 2)
+                u_geom["height_mm"] = round(sz * 1000.0, 2)
+                if u_geom.get("thickness_mm") is not None:
+                    u_geom["thickness_mm"] = round(min(sx, sy) * 1000.0, 2)
+            elif kind == "cylinder":
+                p0, p1 = geom.get("start") or [0.0, 0.0, 0.0], geom.get("end") or [0.0, 0.0, 1.0]
+                cyl_len = max(0.01, sum(((float(p1[i]) - float(p0[i])) * scale[i]) ** 2 for i in range(3)) ** 0.5)
+                rad = float(geom.get("radius_m") or 0.25) * max(scale[0], scale[1])
+                u_geom["diameter_mm"] = round(rad * 2000.0, 2)
+                u_geom["length_mm"] = round(cyl_len * 1000.0, 2)
+        elif "universal" in patched_keys and "geometry" not in patched_keys:
+            if geom.get("kind") == "box" and u_geom.get("width_mm") and u_geom.get("height_mm"):
+                lx = float(u_geom.get("length_mm") or u_geom.get("width_mm") or 1000.0) / 1000.0
+                wy = float(u_geom.get("width_mm") or 1000.0) / 1000.0
+                hz = float(u_geom.get("height_mm") or u_geom.get("thickness_mm") or 1000.0) / 1000.0
+                if str(u_geom.get("profile") or "") not in _FASTENER_PROFILES:
+                    geom["size"] = [round(max(0.01, lx), 4), round(max(0.01, wy), 4), round(max(0.01, hz), 4)]
+
+        if "material" in patched_keys and isinstance(component.get("material"), dict):
+            mat_in = component["material"]
+            if mat_in.get("grade"):
+                u_mat["grade"] = str(mat_in["grade"])
+            if mat_in.get("density_kg_m3"):
+                u_mat["density_kg_m3"] = float(mat_in["density_kg_m3"])
+
+        try:
+            ug_meta = UniversalGeometryMeta.model_validate(u_geom)
+            density = float(u_mat.get("density_kg_m3") or 2400.0)
+            count = int(u_qty.get("count") or 1)
+            lm, am2, vm3, mkg = compute_hardware_volume_and_mass(ug_meta, density, count=count)
+            u_qty.update({"length_m": lm, "area_m2": am2, "volume_m3": vm3, "mass_kg": mkg})
+
+            prof = resolve_effective_profile(
+                str(u_geom.get("profile") or ""),
+                str(u_ident.get("catalog_id") or ""),
+                str(u_ident.get("variant") or ""),
+            )
+            if prof in _STRUCTURAL_PROFILES:
+                sec = compute_structural_section_properties(ug_meta)
+                bim_props.update({
+                    "SectionAreaM2": sec.get("A_m2"),
+                    "InertiaIyM4": sec.get("Iy_m4"),
+                    "InertiaIzM4": sec.get("Iz_m4"),
+                    "TorsionJM4": sec.get("J_m4"),
+                })
+            elif prof in _FASTENER_PROFILES:
+                fmet = compute_fastener_stress_metrics(ug_meta)
+                bim_props.update({
+                    "TensileStressAreaMm2": fmet.get("tensile_stress_area_mm2"),
+                    "ProofLoadKn": fmet.get("proof_load_kn"),
+                })
+            if vm3 > 0.0:
+                base_q = dict(q_dict) if isinstance(q_dict, dict) else {}
+                base_q.update({"included": True, "length_m": lm, "area_m2": am2, "volume_m3": vm3, "mass_kg": mkg})
+                component["quantity"] = base_q
+        except Exception:
+            pass
+    else:
+        kind = geom.get("kind") or "box"
+        vol = 0.0
+        area = 0.0
+        ln = 0.0
+        if kind == "box" and isinstance(geom.get("size"), list) and len(geom["size"]) == 3:
+            sx, sy, sz = (float(geom["size"][i]) * scale[i] for i in range(3))
+            vol, area, ln = sx * sy * sz, sx * sy, max(sx, sy, sz)
+        elif kind == "cylinder":
+            p0, p1 = geom.get("start") or [0.0, 0.0, 0.0], geom.get("end") or [0.0, 0.0, 1.0]
+            ln = max(0.01, sum(((float(p1[i]) - float(p0[i])) * scale[i]) ** 2 for i in range(3)) ** 0.5)
+            rad = float(geom.get("radius_m") or 0.25) * max(scale[0], scale[1])
+            area = 3.141592653589793 * rad * rad
+            vol = area * ln
+        elif kind == "extrusion" and geom.get("footprint_xy"):
+            ln = float(geom.get("height_m") or (geom.get("size") or [1, 1, 1])[2]) * scale[2]
+            area = abs(polygon_area_xy(geom["footprint_xy"])) * scale[0] * scale[1]
+            vol = area * ln
+        if vol > 0.0:
+            mat_fam = str(component.get("material_family") or "concrete").lower()
+            dens = 7850.0 if mat_fam in ("steel", "rebar") else (2300.0 if mat_fam == "asphalt" else 2400.0)
+            component["quantity"] = {
+                "included": True,
+                "length_m": round(ln, 4),
+                "area_m2": round(area, 4),
+                "volume_m3": round(vol, 5),
+                "mass_kg": round(vol * dens, 3),
+            }
+
+
+CDE_VALID_STATES: tuple[str, ...] = ("WIP", "Shared", "Published", "Archived")
+CDE_SUITABILITY_CODES: dict[str, str] = {
+    "WIP": "S0",
+    "Shared": "S1",
+    "Published": "A1",
+    "Archived": "CR",
+}
+
+
+def set_cde_state(
+    document: dict[str, Any],
+    state: str,
+    suitability_code: str | None = None,
+    *,
+    reviewer: str | None = None,
+) -> dict[str, Any]:
+    """Transition ISO 19650 CDE container state (WIP -> Shared -> Published -> Archived)."""
+    if state not in CDE_VALID_STATES:
+        raise ModelDocumentError(f"Unsupported ISO 19650 CDE state: {state!r}; expected one of {CDE_VALID_STATES}")
+    updated = deepcopy(document)
+    meta = updated.setdefault("metadata", {})
+    meta["cde_state"] = state
+    meta["cde_suitability"] = suitability_code or CDE_SUITABILITY_CODES[state]
+    meta["cde_locked"] = state in ("Published", "Archived")
+    if reviewer:
+        meta["cde_reviewer"] = reviewer
+    return updated
 
 
 def apply_component_patch(document: dict[str, Any], patch: list[dict[str, Any]]) -> dict[str, Any]:
     result = deepcopy(document)
+    meta = result.get("metadata") if isinstance(result.get("metadata"), dict) else {}
+    cde_state = str(meta.get("cde_state") or "WIP")
+    if cde_state in ("Published", "Archived") or meta.get("cde_locked") is True:
+        raise ModelDocumentError(
+            f"ISO 19650 CDE container '{cde_state}' is frozen and cannot be patched directly; create a new WIP revision."
+        )
     by_id = {c["id"]: c for c in result.get("components") or []}
+    patched_ids: set[str] = set()
+    geom_changed_ids: set[str] = set()
+
     for operation in patch:
         component = by_id.get(operation.get("component_id"))
         if not component:
@@ -429,7 +739,57 @@ def apply_component_patch(document: dict[str, Any], patch: list[dict[str, Any]])
         changes = operation.get("changes") or {}
         if component.get("locked") and any(key not in ("visible", "locked") for key in changes):
             raise ModelDocumentError(f"Locked component cannot be edited: {component['id']}")
-        for key in ("visible", "locked", "transform", "material", "geometry", "name", "category"):
+        patched_keys: set[str] = set()
+        for key in ("visible", "locked", "transform", "material", "geometry", "name", "category", "universal", "quantity"):
             if key in changes:
                 component[key] = deepcopy(changes[key])
+                patched_keys.add(key)
+        patched_ids.add(str(component["id"]))
+        if patched_keys & {"transform", "geometry", "material", "universal"}:
+            _recompute_component_metrics(component, patched_keys)
+            geom_changed_ids.add(str(component["id"]))
+
+    if geom_changed_ids:
+        comps = result.get("components") or []
+        dep_sync: dict[str, Any] = {"updated_walls": 0, "rebar_synced": 0, "override_conflicts": [], "staled_dependents": []}
+
+        # 1. Propagate door/window/wall area & volume edits
+        touches_arch = any(
+            str(((c.get("universal") or {}).get("geometry") or {}).get("profile") or "").lower() in _WALL_OPENING_PROFILES
+            or str(c.get("category") or "").lower() in ("wall", "door", "window", "glazing", "cladding")
+            for c in comps
+            if str(c.get("id")) in geom_changed_ids
+        )
+        if touches_arch:
+            from app.services.design.arch_parametric import sync_openings_and_wall_finishes
+            arch_res = sync_openings_and_wall_finishes(comps)
+            dep_sync["updated_walls"] = arch_res.get("updated_walls", 0)
+
+        # 2. Propagate reinforced host element size/position edits to rebar cages while preserving manual overrides
+        rebar_hosts = [
+            str(c["id"])
+            for c in comps
+            if str(c.get("id")) in geom_changed_ids and isinstance((c.get("metadata") or {}).get("detailing_spec"), dict)
+        ]
+        if rebar_hosts:
+            from app.services.design.bbs_and_clash import sync_reinforcement_to_host
+            for hid in rebar_hosts:
+                r_res = sync_reinforcement_to_host(result, host_component_id=hid)
+                result = r_res["document"]
+                dep_sync["rebar_synced"] += int(r_res.get("synced_count") or 0)
+                dep_sync["override_conflicts"].extend(r_res.get("override_conflicts") or [])
+
+        # 3. Flag non-auto-synced child dependents (fasteners/bearings/plates) referencing a modified parent
+        for c in result.get("components") or []:
+            cid = str(c.get("id"))
+            if cid in geom_changed_ids:
+                continue
+            parent_ref = c.get("parent_id") or ((c.get("universal") or {}).get("connections") or {}).get("host_component_id")
+            if parent_ref and str(parent_ref) in geom_changed_ids:
+                if str(c.get("category") or "").lower() not in ("rebar", "pt_tendon", "door", "window"):
+                    dep_sync["staled_dependents"].append({"component_id": cid, "parent_id": str(parent_ref)})
+
+        if any(dep_sync[k] for k in ("updated_walls", "rebar_synced", "override_conflicts", "staled_dependents")):
+            result.setdefault("metadata", {})["dependency_sync"] = dep_sync
+
     return result

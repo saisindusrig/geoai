@@ -209,6 +209,9 @@ def test_missing_selection_clarifies(site_db):
 @pytest.mark.parametrize("status,body,expected",[(429,{},"RATE_LIMITED"),(500,{},"UNAVAILABLE"),(200,{"choices":[]},"INVALID_RESPONSE"),
     (200,{"choices":[{"message":{"content":"not json"}}]},"INVALID_RESPONSE")])
 def test_transport_errors(monkeypatch,status,body,expected):
+    from app.services.ai import nebius
+    from contextvars import ContextVar
+    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     import httpx
     from app.core.config import settings
     from app.services.ai.nebius import assistant_json

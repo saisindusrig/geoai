@@ -37,16 +37,24 @@ LAYER_COLORS = {
 
 
 def line_to_local_xy(coords_lnglat: list[list[float]], center_lng: float, center_lat: float) -> list[tuple[float, float]]:
-    """Project lng/lat coords to local meters (equirectangular, fine for sites)."""
+    """Project WGS84 lng/lat coordinates to local UTM metric offsets (fallback to equirectangular if out of bounds)."""
+    if -180.0 <= center_lng <= 180.0 and -90.0 <= center_lat <= 90.0:
+        try:
+            from app.services.geospatial.crs import estimate_utm_epsg, wgs84_to_project
+
+            epsg = estimate_utm_epsg(float(center_lng), float(center_lat))
+            e0, n0 = wgs84_to_project(float(center_lng), float(center_lat), epsg)
+            out: list[tuple[float, float]] = []
+            for lng, lat in coords_lnglat:
+                e, n = wgs84_to_project(float(lng), float(lat), epsg)
+                out.append((e - e0, n - n0))
+            return out
+        except Exception:
+            pass
     k = math.pi / 180.0
     lat0 = center_lat * k
     r = 6371000.0
-    out = []
-    for lng, lat in coords_lnglat:
-        x = (lng - center_lng) * k * r * math.cos(lat0)
-        y = (lat - center_lat) * k * r
-        out.append((x, y))
-    return out
+    return [((lng - center_lng) * k * r * math.cos(lat0), (lat - center_lat) * k * r) for lng, lat in coords_lnglat]
 
 
 def line_length_lnglat(coords_lnglat: list[list[float]]) -> float:

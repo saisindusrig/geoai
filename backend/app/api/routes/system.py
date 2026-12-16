@@ -9,7 +9,7 @@ from app.core.sentry import sentry_enabled
 from app.db.session import IS_POSTGRES
 from app.services import jobs, storage
 from app.services.ai.ollama_client import check_ollama_available
-from app.services.ai.providers import normalize_ai_provider
+from app.services.ai.providers import active_provider, normalize_ai_provider
 from app.core.production import production_readiness
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -27,25 +27,7 @@ async def _ai_provider_status() -> dict:
     configured = normalize_ai_provider()
     ollama = await check_ollama_available()
 
-    # Active = configured primary when reachable, else first fallback
-    if configured == "nebius":
-        active = "nebius" if settings.NEBIUS_API_KEY else "unavailable"
-    elif configured == "auto" and settings.NEBIUS_API_KEY:
-        active = "nebius"
-    elif configured == "ollama" and ollama["available"]:
-        active = "ollama"
-    elif configured == "openai" and settings.OPENAI_API_KEY:
-        active = "openai"
-    elif configured == "anthropic" and settings.ANTHROPIC_API_KEY:
-        active = "anthropic"
-    elif settings.OPENAI_API_KEY:
-        active = "openai"
-    elif settings.ANTHROPIC_API_KEY:
-        active = "anthropic"
-    elif ollama["available"]:
-        active = "ollama"
-    else:
-        active = "mock"
+    active = active_provider(ollama)
 
     return {
         "configured_provider": configured,

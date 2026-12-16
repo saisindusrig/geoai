@@ -114,13 +114,14 @@ def test_local_launch_commands_bind_loopback():
     from pathlib import Path
     import json
     root=Path(__file__).resolve().parents[2]
-    # The BAT now delegates startup instead of duplicating the Next command.
+    # The BAT delegates startup to the current loopback PS1 + Python runner without opening non-loopback interfaces.
     launcher=(root/'run-website.bat').read_text()
-    assert 'start-copilot-review.ps1' in launcher and 'call npm run dev' in launcher
-    assert 'next dev -p 3001 -H 127.0.0.1' in (root/'start-copilot-review.ps1').read_text()
+    assert 'start-synthetic-local.ps1' in launcher and 'http://127.0.0.1:3047/' in launcher
+    ps1=(root/'scripts/start-synthetic-local.ps1').read_text()
+    assert "'--webpack','-H','127.0.0.1','-p','3047'" in ps1 and 'http://127.0.0.1:8047' in ps1
     scripts=json.loads((root/'frontend/package.json').read_text())['scripts']
     assert '-H 127.0.0.1' in scripts['dev'] and '-H 127.0.0.1' in scripts['start']
-    assert 'proxy_headers=False' in (root/'backend/scripts/serve_copilot_review_local.py').read_text()
+    assert 'proxy_headers=False' in (root/'scripts/serve_synthetic_local.py').read_text()
 
 
 @pytest.mark.parametrize('name,content',[('unsupported.dwg',b'not DWG'),('invalid.dxf',b'not DXF'),('oversized.dxf',b'x'*2_000_001)],ids=['unsupported-format','invalid-content','oversized'])

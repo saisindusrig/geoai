@@ -225,7 +225,7 @@ async def advance(db, *, project_id,user_id,run_id,provider=None,store=None,reco
     row.metadata_json={**metadata,"status":"RUNNING","claimedAt":now(),"calls":metadata["calls"]+1,
         "attempts":{**metadata["attempts"],key:attempts+1}}
     db.commit()
-    selected_provider=provider or NebiusProvider()
+    selected_provider=provider or NebiusProvider(owner=user_id)
     try:
         async with asyncio.timeout(route.timeout):
             output=await selected_provider.complete(system_instruction,packet,route)

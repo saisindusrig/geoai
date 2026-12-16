@@ -12,7 +12,7 @@ def extract(content:bytes,filename:str,classification:str):
  if not filename.lower().endswith('.dxf'):raise ValueError('Only text DXF reference import is supported; IFC/DWG/PDF structural extraction is unavailable')
  if not content or len(content)>2_000_000:raise ValueError('DXF reference must be nonempty and at most 2 MB')
  if ezdxf is None:raise ValueError('Existing ezdxf runtime unavailable; no automatic installation')
- try:d=ezdxf.read(io.StringIO(content.decode('utf-8-sig')))
+ try:d=ezdxf.read(io.StringIO(content.decode('utf-8-sig').replace('\r\n','\n').replace('\r','\n')))
  except Exception as e:raise ValueError('Invalid or unsupported text DXF') from e
  unit=d.header.get('$INSUNITS');scale={4:.001,6:1}.get(unit)
  if scale is None:raise ValueError('Explicit DXF INSUNITS of millimetres (4) or metres (6) required; unitless and other units unsupported')

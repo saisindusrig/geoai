@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from app.core.config import BACKEND_DIR, settings
-from app.core.startup_security import is_secure_environment
+from app.core.startup_security import StartupSecurityError, is_secure_environment
 from app.db.session import engine, IS_POSTGRES
 
 
@@ -63,8 +63,12 @@ def dependency_status():
             redis_ok = bool(redis.ping())
             worker_ok = redis_ok and settings.USE_ARQ_WORKER and bool(redis.exists("geoai:worker:health"))
     except Exception: pass
-    s3 = storage._get_s3()
     storage_status = "LOCAL_ONLY"
+    try:
+        s3 = storage._get_s3()
+    except StartupSecurityError:
+        s3 = None
+        storage_status = "UNAVAILABLE"
     if s3:
         try:
             s3.head_bucket(Bucket=settings.S3_BUCKET)
@@ -74,7 +78,7 @@ def dependency_status():
     local_path = Path(settings.LOCAL_STORAGE_DIR)
     ai_status = nebius.assistant_configuration()
     if ai_status == "CONFIGURED":
-        last = nebius.LAST_ASSISTANT_RESULT
+        last = nebius.LAST_ASSISTANT_RESULT.get() if nebius.LAST_ASSISTANT_RESULT is not None else None
         current = nebius.assistant_diagnostics()
         ai_status = last["status"] if last and all(last["diagnostics"].get(k)==current[k] for k in ("configuredModel","baseHost","basePath")) else "UNVERIFIED"
     return {"database":database_status(), "redis":{"status":"AVAILABLE" if redis_ok else "UNAVAILABLE"},

@@ -8,11 +8,121 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, ApiError, formatApiErrorMessage } from "@/lib/api";
+import { GenerationIssueCard, routingIssue, type DimensionBound, type RoutingIssue } from "./GenerationFeedback";
 import type { ProjectType, ProjectTemplate } from "@/lib/types";
 import { projectTypeFamily, type ProjectTypeFamily } from "@/lib/project-catalog";
 import { selectClassName } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+type GenerationCapability = {
+  registry_id: string;
+  label: string;
+  requires_alignment: boolean;
+  dimension_bounds: Record<string, DimensionBound>;
+};
+
+export function StructureGenerationForm({ projectId, projectType, hasAlignment, disabled, onSubmitted }: {
+  projectId: number; projectType: string; hasAlignment: boolean; disabled?: boolean; onSubmitted: () => void;
+}) {
+  const [capabilities, setCapabilities] = useState<GenerationCapability[]>();
+  const [selection, setSelection] = useState(`ASSET-${projectType}`);
+  const [brief, setBrief] = useState("");
+  const [dimensions, setDimensions] = useState<Record<string, string>>({});
+  const [jurisdiction, setJurisdiction] = useState("IN");
+  const [error, setError] = useState<string>();
+  const [issue, setIssue] = useState<RoutingIssue>();
+  const [pending, setPending] = useState(false);
+  const currentProject = useRef(projectId);
+  useEffect(() => { currentProject.current = projectId; }, [projectId]);
+  useEffect(() => {
+    const abort = new AbortController();
+    api.get<{ entries: GenerationCapability[] }>(`/api/projects/${projectId}/design/capabilities`, abort.signal)
+      .then(result => setCapabilities(result.entries))
+      .catch(reason => { if (!abort.signal.aborted) setError(formatApiErrorMessage(reason)); });
+    return () => abort.abort();
+  }, [projectId]);
+  const active = capabilities?.find(capability => capability.registry_id === selection);
+  const missingAlignment = active?.requires_alignment && !hasAlignment;
+
+  function select(id: string) {
+    setSelection(id);
+    setDimensions({});
+    setIssue(undefined);
+    setError(undefined);
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || disabled || missingAlignment) return;
+    const registry = active?.registry_id;
+    const identity = registry?.startsWith("STRUC-") ? { master_registry_id: registry }
+      : registry?.startsWith("ASSET-") ? { asset_catalog_id: registry.slice(6) }
+        : registry?.startsWith("ARCH-") ? { archetype: registry.slice(5) } : {};
+    const values = Object.fromEntries(Object.entries(dimensions).filter(([, value]) => value !== "")
+      .map(([key, value]) => [key, Number(value)]));
+    setPending(true);
+    setError(undefined);
+    setIssue(undefined);
+    try {
+      const result = await api.post<{ scenario_id: number; job_id?: string; status: string }>(
+        `/api/projects/${projectId}/design/generate`, { intent: {
+          ...identity, brief: brief.trim(), execution_mode: "async_job", generation_mode: "balanced",
+          dimensions: { values }, design_basis: { jurisdiction },
+        } },
+      );
+      if (currentProject.current !== projectId) return;
+      const detail = { projectId, scenarioId: result.scenario_id, jobId: result.job_id };
+      if (result.job_id) window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail }));
+      else if (result.status === "completed") window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail }));
+      onSubmitted();
+    } catch (reason) {
+      const details = reason instanceof ApiError ? routingIssue(reason.detail) : undefined;
+      if (details) setIssue(details);
+      else setError(formatApiErrorMessage(reason));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <form onSubmit={submit} className="space-y-3 p-3" aria-label="Generate structure" aria-busy={pending}>
+    <label className="block space-y-1 text-xs font-medium">Structure
+      <select className={cn(selectClassName, "w-full")} value={active?.registry_id ?? ""} disabled={!capabilities || pending}
+        onChange={event => select(event.target.value)}>
+        <option value="">Describe a structure</option>
+        {capabilities?.map(capability => <option key={capability.registry_id} value={capability.registry_id}>
+          {capability.label} · {capability.registry_id}
+        </option>)}
+      </select>
+    </label>
+    {!active && <label className="block space-y-1 text-xs font-medium">Structure description
+      <Input value={brief} onChange={event => setBrief(event.target.value)} disabled={pending} maxLength={2000} required />
+    </label>}
+    <label className="block space-y-1 text-xs font-medium">Jurisdiction
+      <select className={cn(selectClassName, "w-full")} value={jurisdiction} disabled={pending} onChange={event => setJurisdiction(event.target.value)}>
+        <option value="IN">India</option><option value="US">United States</option>
+        <option value="EU">European Union</option><option value="UK">United Kingdom</option>
+      </select>
+    </label>
+    {active && Object.keys(active.dimension_bounds).length > 0 && <details className="rounded-md border border-border p-2 text-xs">
+      <summary className="cursor-pointer">Dimensions</summary>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {Object.entries(active.dimension_bounds).map(([key, bound]) => <label key={key} className="text-xs">
+          {key.replace(/_(m|mm|deg)$/, "").replaceAll("_", " ")} {bound.unit === "count" ? "" : `(${bound.unit})`}
+          <Input type="number" step={bound.integral ? 1 : "any"} min={bound.min_val} max={bound.max_val}
+            value={dimensions[key] ?? ""} onChange={event => setDimensions(previous => ({ ...previous, [key]: event.target.value }))}
+            disabled={pending} />
+        </label>)}
+      </div>
+    </details>}
+    {missingAlignment && <p role="status" className="text-xs">Save a site alignment for this structure.</p>}
+    {issue && <GenerationIssueCard issue={issue} onSelect={select} />}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    <Button type="submit" size="sm" disabled={disabled || pending || !capabilities || missingAlignment}>
+      {pending ? "Submitting…" : "Generate model"}
+    </Button>
+  </form>;
+}
 
 interface FieldDef {
   name: string;

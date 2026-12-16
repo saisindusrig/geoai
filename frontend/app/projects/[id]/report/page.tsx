@@ -381,6 +381,15 @@ export default function ReportPage() {
         </GlassCard>
       )}
 
+      <section
+        aria-label="Export scope"
+        className="rounded-xl border border-border bg-card/60 px-4 py-2.5 text-xs text-muted-foreground"
+      >
+        <p className="text-[11px] leading-relaxed">
+          Deliverables below use the latest saved project planning state; the PDF control below explicitly selects a scenario and revision, and does not certify calculations or engineering approvals.
+        </p>
+      </section>
+
       <details className="rounded-xl border border-border bg-card/60 px-4 py-3 text-xs text-muted-foreground">
         <summary className="cursor-pointer font-medium text-foreground">
           Readiness checks &amp; engineering scope disclaimer

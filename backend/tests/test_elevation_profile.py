@@ -86,7 +86,7 @@ def test_flyover_pier_heights_change_with_terrain():
     assert spec["elevation_mode"] == "profile"
     piers = [o for o in spec["objects"] if o["layer"] == "piers"]
     assert len(piers) >= 2
-    pier_z = sorted(o["center"][2] for o in piers)
+    pier_z = sorted((o["center"][2] if "center" in o else 0.5 * (o["start"][2] + o["end"][2])) for o in piers)
     assert pier_z[-1] > pier_z[0]
 
 

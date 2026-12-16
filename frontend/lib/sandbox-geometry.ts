@@ -1,6 +1,18 @@
 import * as THREE from "three";
 import type { EditableModelComponent } from "@/lib/types";
+import { componentRotationOrder } from "./editor-transform";
+import { nativeGeometry } from "./native-catalog";
 import { cadBufferGeometry } from "@/lib/cad-mesh";
+import { getSharedHardwareGeometry, type HardwareGeometryDetail } from "@/lib/hardware-geometry";
+import { getSharedDetailingGeometry } from "@/lib/detailing-geometry";
+import { getSharedGeotechGeometry } from "@/lib/geotech-geometry";
+import { getSharedStructuralGeometry } from "@/lib/structural-geometry";
+import { getSharedArchGeometry } from "@/lib/arch-geometry";
+import { getSharedMepGeometry } from "@/lib/mep-geometry";
+import { getSharedTransportGeometry } from "@/lib/transport-geometry";
+import { catalogPartGeometry } from "@/lib/catalog-part-geometry";
+import { getSharedSpecialInfraGeometry } from "@/lib/special-infra-geometry";
+import { getSharedTempWorksGeometry } from "@/lib/temp-works-geometry";
 
 type BatchedSegment = {
   kind?: string;
@@ -61,7 +73,7 @@ function buildBatchedSegmentsGeometry(
     const dir = end.clone().sub(start);
     const len = dir.length();
     if (!Number.isFinite(len) || len < 1e-4) continue;
-    const r = Math.max(0.012, Number(seg.radius_m ?? 0.025));
+    const r = Math.max(0.004, Number(seg.radius_m ?? 0.025));
     const cyl = new THREE.CylinderGeometry(r, r, len, radialSegments, 1, false);
     const q = new THREE.Quaternion().setFromUnitVectors(up, dir.normalize());
     const m = new THREE.Matrix4().compose(start.add(end).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
@@ -73,18 +85,37 @@ function buildBatchedSegmentsGeometry(
 }
 
 /** Component meshes retain the document's east/north/up axes. */
-export function componentObject(component: EditableModelComponent): THREE.Group {
+export function componentObject(
+  component: EditableModelComponent,
+  options?: { detail?: HardwareGeometryDetail },
+): THREE.Group {
   const group = new THREE.Group();
   group.userData.componentId = component.id;
   group.position.fromArray(component.transform.position);
-  group.rotation.order = "ZYX";
+  group.rotation.order = componentRotationOrder(component);
   group.rotation.set(...component.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]);
   group.scale.fromArray(component.transform.scale);
   const geometry = component.geometry;
   const material = new THREE.MeshStandardMaterial({ color: component.material.color, roughness: component.material.roughness, metalness: component.material.metalness });
+  const native = nativeGeometry(component, options?.detail ?? "detailed");
+  // Native geometry already includes the instance scale.
+  if (native) group.scale.setScalar(1);
+  const sharedHardwareGeom = native ??
+    catalogPartGeometry(component) ??
+    getSharedTempWorksGeometry(component, options?.detail ?? "detailed") ??
+    getSharedSpecialInfraGeometry(component, options?.detail ?? "detailed") ??
+    getSharedTransportGeometry(component, options?.detail ?? "detailed") ??
+    getSharedMepGeometry(component, options?.detail ?? "detailed") ??
+    getSharedArchGeometry(component, options?.detail ?? "detailed") ??
+    getSharedStructuralGeometry(component, options?.detail ?? "detailed") ??
+    getSharedGeotechGeometry(component, options?.detail ?? "detailed") ??
+    getSharedDetailingGeometry(component, options?.detail ?? "detailed") ??
+    getSharedHardwareGeometry(component, options?.detail ?? "detailed");
   const batchedRaw = component.metadata?.batched_segments ?? component.metadata?.segments;
   let mesh: THREE.Mesh;
-  if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
+  if (sharedHardwareGeom) {
+    mesh = new THREE.Mesh(sharedHardwareGeom, material);
+  } else if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
     const layer = String(component.layer_group ?? component.category ?? "");
     const batchedRadial =
       layer === "rebar_cages"
@@ -137,7 +168,9 @@ export function releaseComponentObject(root: THREE.Object3D) {
   root.traverse((object) => {
     if (object instanceof THREE.Sprite) { object.material.map?.dispose(); object.material.dispose(); }
     if (object instanceof THREE.Mesh) {
-      object.geometry.dispose();
+      if (!object.geometry.userData?.sharedHardware) {
+        object.geometry.dispose();
+      }
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       materials.forEach((material) => material.dispose());
     }

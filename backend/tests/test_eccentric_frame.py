@@ -58,9 +58,12 @@ def test_no_inferred_or_unsupported_connection(db_session,bad):
 def test_offset_authorization_and_input_staleness(db_session,monkeypatch):
  import asyncio
  from app.api.routes import physical_frames as route
+ from app.core.config import settings
  from app.services.ai import nebius
  from fastapi import HTTPException
  from app.db.models import EngineeringAnalysis
+ monkeypatch.setattr(settings,'ENVIRONMENT','development')
+ monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  seed(db_session);rev=db_session.get(ModelRevision,1);rev.document_json=eccentric_doc(rev.document_json);db_session.commit();q=explicit(rev.document_json)
  async def forbidden(*a,**k):raise AssertionError('No paid inference authorized')
  monkeypatch.setattr(nebius,'_request',forbidden)

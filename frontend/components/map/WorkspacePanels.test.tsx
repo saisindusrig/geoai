@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EngineeringEvidencePanel from "./EngineeringEvidencePanel";
 import SunStudyControls from "./SunStudyControls";
 import { api } from "@/lib/api";
+import { useProjectStore } from "@/stores/projectStore";
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() }, formatApiErrorMessage: (error: Error) => error.message }));
 vi.mock("@/components/layout/WorkspaceMapControl", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
@@ -59,12 +60,17 @@ describe("site data panel", () => {
 
 function scene() {
   const imagery = { saturation: 1, brightness: 1 };
-  const viewer = { imageryLayers: { length: 1, get: () => imagery, layerAdded: { addEventListener: vi.fn(() => vi.fn()) } }, isDestroyed: () => false, clock: { currentTime: "", shouldAnimate: false, multiplier: 1 }, scene: { globe: {}, screenSpaceCameraController: {}, postUpdate: { addEventListener: vi.fn(() => vi.fn()) }, verticalExaggeration: 2, requestRender: vi.fn() }, shadowMap: {} };
-  const Cesium = { JulianDate: { fromIso8601: (value: string) => value, toIso8601: () => "2026-10-03T09:30:00.000Z" }, ClockStep: { SYSTEM_CLOCK_MULTIPLIER: 1 }, ShadowMode: { DISABLED: 0, ENABLED: 1 }, Simon1994PlanetaryPositions: { computeSunPositionInEarthInertialFrame: () => ({}) }, Transforms: { computeIcrfToCentralBodyFixedMatrix: () => undefined } };
+  const viewer = { imageryLayers: { length: 1, get: () => imagery, layerAdded: { addEventListener: vi.fn(() => vi.fn()) } }, isDestroyed: () => false, clock: { currentTime: "", shouldAnimate: false, multiplier: 1 }, scene: { globe: {}, sun: { show: true }, moon: { show: true }, screenSpaceCameraController: {}, postUpdate: { addEventListener: vi.fn(() => vi.fn()) }, verticalExaggeration: 2, requestRender: vi.fn() }, shadowMap: {} };
+  class Cartesian3 {
+    static fromDegrees() { return new Cartesian3(); }
+    static negate() { return new Cartesian3(); }
+    static normalize(value: Cartesian3) { return value; }
+  }
+  const Cesium = { JulianDate: { fromIso8601: (value: string) => value }, ShadowMode: { DISABLED: 0, ENABLED: 1 }, Cartesian3, Color: { WHITE: {} }, SunLight: class {}, DirectionalLight: class {} };
   return { viewer, Cesium };
 }
 describe("scene and sunlight panel", () => {
-  it("shows all controls together and keeps realistic rendering when changing sun settings", () => {
+  it("disables the sun, solar relief and time slider together", () => {
     const { viewer, Cesium } = scene();
     render(<SunStudyControls viewer={viewer as unknown as import("cesium").Viewer} Cesium={Cesium as unknown as typeof import("cesium")} longitude={77} latitude={12} buildingsAvailable terrainAvailable />);
     fireEvent.click(screen.getByRole("button", { name: "Map environment" }));
@@ -77,19 +83,42 @@ describe("scene and sunlight panel", () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Sun timezone")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Play day" })).not.toBeInTheDocument();
+    const slider = screen.getByRole("slider", { name: "Sun time of day" });
+    const initialTime = viewer.clock.currentTime;
     fireEvent.click(screen.getByRole("checkbox", { name: "Sun shadows" }));
     expect(viewer).toMatchObject({ shadows: false });
-    expect(viewer.scene.globe).toMatchObject({ enableLighting: true });
+    expect(viewer.scene).toMatchObject({ globe: { enableLighting: false }, sun: { show: false }, light: expect.any(Cesium.DirectionalLight) });
+    expect(useProjectStore.getState().terrainReliefEnabled).toBe(false);
+    expect(slider).toBeDisabled();
+    fireEvent.change(slider, { target: { value: "300" } });
+    expect(viewer.clock.currentTime).toBe(initialTime);
     expect(viewer.imageryLayers.get()).toMatchObject({ saturation: 1, brightness: 1 });
     fireEvent.click(screen.getByRole("checkbox", { name: "Sun shadows" }));
     expect(viewer).toMatchObject({ shadows: true });
-    const slider = screen.getByRole("slider", { name: "Sun time of day" });
+    expect(viewer.scene).toMatchObject({ globe: { enableLighting: true }, sun: { show: true }, light: expect.any(Cesium.SunLight) });
+    expect(slider).toBeEnabled();
     fireEvent.change(slider, { target: { value: "720" } });
     const noon = viewer.clock.currentTime;
     fireEvent.change(slider, { target: { value: "780" } });
     expect(slider).toHaveAttribute("aria-valuetext", "13:00");
     expect(Date.parse(viewer.clock.currentTime) - Date.parse(noon)).toBe(3600000);
     expect(viewer.clock.shouldAnimate).toBe(false);
+  });
+
+  it("can enable buildings while terrain is off and leaves buildings on when terrain is toggled", () => {
+    useProjectStore.getState().setLayers({ terrain: false, tiles3d: false });
+    const { viewer, Cesium } = scene();
+    render(<SunStudyControls viewer={viewer as unknown as import("cesium").Viewer} Cesium={Cesium as unknown as typeof import("cesium")} longitude={77} latitude={12} buildingsAvailable terrainAvailable={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Map environment" }));
+    const terrain = screen.getByRole("button", { name: "Terrain elevation" });
+    const buildings = screen.getByRole("button", { name: "Global 3D buildings" });
+    fireEvent.click(buildings);
+    expect(terrain).toHaveAttribute("aria-pressed", "false");
+    expect(buildings).toHaveAccessibleDescription("Site footprints");
+    fireEvent.click(terrain);
+    fireEvent.click(terrain);
+    expect(terrain).toHaveAttribute("aria-pressed", "false");
+    expect(buildings).toHaveAttribute("aria-pressed", "true");
   });
 
   it("makes loading failures visible on the Scene tab and supports retry", async () => {

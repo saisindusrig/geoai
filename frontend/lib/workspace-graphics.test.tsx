@@ -32,7 +32,8 @@ it("redraws quality and resize changes, recovers context and cleans subscription
  expect(viewer.scene.requestRenderMode).toBe(true);expect(viewer.scene.maximumRenderTimeChange).toBe(Infinity);
  quality="performance";binding.update();expect(viewer.resolutionScale).toBe(.65);
  quality="high";window.dispatchEvent(new Event("orientationchange"));expect(viewer.shadows).toBe(true);expect(viewer.scene.postProcessStages.fxaa.enabled).toBe(true);
- resize();expect(viewer.resize).toHaveBeenCalled();
+ canvas.dataset.sunShadows="OFF";resize();expect(viewer.shadows).toBe(false);expect(viewer.resize).toHaveBeenCalled();
+ canvas.dataset.sunShadows="BALANCED";quality="performance";binding.update();expect(viewer.shadows).toBe(true);
  const lost=new Event("webglcontextlost",{cancelable:true});canvas.dispatchEvent(lost);
  expect(lost.defaultPrevented).toBe(true);expect(viewer.useDefaultRenderLoop).toBe(false);expect(context).toHaveBeenLastCalledWith("lost");
  const calls=viewer.resize.mock.calls.length;binding.update();expect(viewer.resize).toHaveBeenCalledTimes(calls);

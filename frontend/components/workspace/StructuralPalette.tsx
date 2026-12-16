@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Save, Building2, Columns3, Route, BrickWall, Layers3, Cable } from "lucide-react";
+import { Plus, Save, Building2, Columns3, Route, BrickWall, Layers3, Cable, Package } from "lucide-react";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { StructuralElementType } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,15 @@ export default function StructuralPalette({ editor }: { editor: EditableModelEdi
       </select>
       <Button size="sm" onClick={() => editor.addStructuralComponent(kind)} disabled={!editor.document}><Plus className="size-3" />Add</Button>
     </div>
+    <Button
+      size="sm"
+      variant="secondary"
+      className="w-full justify-start text-xs"
+      disabled={!editor.document}
+      onClick={() => window.dispatchEvent(new Event("geoai:open-catalog"))}
+    >
+      <Package className="mr-1.5 size-3.5 text-primary" /> Open Hardware &amp; Component Catalog
+    </Button>
     <p className="text-[10px] text-muted-foreground">Placed at the project origin. Set position and dimensions in Inspect.</p>
     <Button className="w-full" size="sm" disabled={!editor.dirty || editor.saving || !editor.canPersist} onClick={() => {
       void toastPromise(editor.save(), { loading: "Checking and saving layout…", success: "Layout revision saved", error: "Layout could not be saved" }).catch(() => undefined);

@@ -26,13 +26,13 @@ async function expectCompactViewportCard(page: Page) {
   expect(placement.horizontalOverflow).toBeLessThanOrEqual(1);
 }
 
-for (const viewport of [{ width: 1280, height: 768 }, { width: 1547, height: 893 }, { width: 1920, height: 917 }]) {
+for (const viewport of [{ width: 1280, height: 768 }, { width: 1440, height: 893 }, { width: 1920, height: 917 }]) {
   test(`workspace chrome fits a ${viewport.width} × ${viewport.height} desktop`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.route("**/api/geocode/map-runtime-config", route => route.fulfill({ json: { cesium_ion_token: null, google_maps_api_key: null } }));
     await page.goto("/projects/5/workspace");
     await expect(page.getByRole("button", { name: "Map environment", exact: true })).toBeVisible({ timeout: 60000 });
-    await expect(page.locator("#workspace-header-save-slot button")).toBeVisible();
+    await expect(page.locator("#workspace-header-save-slot").getByRole("button", {name:"Generate", exact:true})).toBeVisible();
 
     const layers = page.getByRole("tab", { name: "Layers", exact: true });
     await layers.click();
@@ -66,15 +66,20 @@ for (const viewport of [{ width: 1280, height: 768 }, { width: 1547, height: 893
 
     await dock.click();
     const ask = page.locator(".workspace-right-rail").getByRole("button", { name: "StruvoCivil Assistant", exact: true });
-    await ask.click();
+    if (await ask.getAttribute("aria-expanded") !== "true") await ask.click();
     const assistant = page.getByRole("complementary", { name: "StruvoCivil Assistant", exact: true });
     await expect(assistant).toBeVisible();
+    const composer = assistant.getByRole("textbox", { name: "Message StruvoCivil Assistant" });
+    await expect(composer).toBeInViewport();
     const layerPanel = page.getByRole("tabpanel", { name: "Layers", exact: true });
     if (viewport.width < 1600) await expect(layerPanel).toBeHidden();
     else await expect(layerPanel).toBeVisible();
     const compactWidth = (await assistant.boundingBox())!.width;
     await assistant.getByRole("button", { name: "Expand assistant" }).click();
     expect((await assistant.boundingBox())!.width - compactWidth).toBeGreaterThan(40);
+    await expect(composer).toBeInViewport();
+    const [assistantBox, mapBox] = await Promise.all([assistant.boundingBox(), page.locator(".workspace-map-viewport").boundingBox()]);
+    expect(assistantBox!.x).toBeGreaterThanOrEqual(mapBox!.x + mapBox!.width - 2);
     const assistantBottom = await assistant.locator(".assistant-header").evaluate(node => node.getBoundingClientRect().bottom);
     expect(Math.abs(assistantBottom - await dockBottom())).toBeLessThan(2);
     await scene.click();
@@ -110,7 +115,7 @@ for (const viewport of [{ width: 1280, height: 768 }, { width: 1547, height: 893
     await expect(page.getByRole("tab", { name: "Inspect", exact: true })).toBeFocused();
     await expect(page.getByRole("tabpanel", { name: "Inspect", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Component properties" })).toBeVisible();
-    if (viewport.width === 1547) {
+    if (viewport.width === 1440) {
       await page.getByRole("button", { name: "Browse layers" }).click();
       await expect(layerPanel).toBeVisible();
       for (const [label, heading] of [

@@ -8,7 +8,7 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
-    libpq-dev \
+    libpq-dev libgl1 libxrender1 libxext6 libsm6 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

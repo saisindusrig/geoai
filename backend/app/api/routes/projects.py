@@ -36,6 +36,7 @@ class ProjectCreate(BaseModel):
 
 class ProjectUpdate(BaseModel):
     name: str | None = None
+    project_type: str | None = None
     status: str | None = None
     units: str | None = None
     location_name: str | None = None
@@ -276,6 +277,10 @@ def update_project(
     _validate_geojson(payload.boundary_geojson, {"Polygon"})
     _validate_geojson(payload.alignment_geojson, {"LineString"})
     data = payload.model_dump(exclude_unset=True)
+    if "project_type" in data:
+        pt = data["project_type"]
+        if pt is None or (pt != "unclassified" and pt not in PROJECT_TYPES):
+            raise HTTPException(422, f"project_type must be one of {sorted(PROJECT_TYPES | {'unclassified'})}")
     if "units" in data and data["units"] not in UNIT_OPTIONS:
         raise HTTPException(422, f"units must be one of {sorted(UNIT_OPTIONS)}")
     if "folder_id" in data:

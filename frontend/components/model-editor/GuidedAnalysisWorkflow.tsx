@@ -23,8 +23,8 @@ export default function GuidedAnalysisWorkflow({editor,projectId,children}:{edit
  const hydrated=useRef(''),heading=useRef<HTMLHeadingElement>(null),method=methodFor(family,doc),base=`/api/projects/${projectId}/engineering/${endpoint(method)}`,list=rows[method],eligible=list.filter(r=>isCurrentResult(r,rid,capabilities?.methods[method].current_results.find(i=>i.id===r.id),projectId,method)),result=selectedResult===undefined?eligible[0]:eligible.find(r=>r.id===selectedResult),proposal=list.find(r=>method==='frame'?!!r.result.proposal:method==='slab'?!r.result.frames:method==='foundation'?r.type==='FOUNDATION_SYSTEM_PROPOSAL':!!r.result.proposal_sha256&&!r.result.cases),input=method==='frame'?list.find(r=>!!r.result.inputs&&!r.result.nodes):method==='slab'?list.find(r=>!r.result.frames):undefined;
  const blocked=loading||!!phase||!rid||editor.dirty||!!editor.platformPreview||!!editor.aiPreview||!!editor.comparison,available=availability(family,doc,capabilities),savedCurrent=!input||(input.model_revision_id===rid&&input.status!=='STALE'),inputsChanged=!!input&&loadedInput!==undefined&&input.id!==loadedInput;
  const members = doc?.components ?? [];
- const frameColumns = members.filter(component => component.category === "column");
- const frameBeams = members.filter(component => component.category === "beam");
+ const frameColumns = members.filter(component => component.category?.replace(/s$/i, "").toLowerCase() === "column");
+ const frameBeams = members.filter(component => component.category?.replace(/s$/i, "").toLowerCase() === "beam");
  const hasFrameMembers = frameColumns.length >= 2 && frameBeams.length > 0;
  const selectedMembers = editor.selectedIds.map(id => members.find(component => component.id === id));
  const columns = selectedMembers.filter(member => member?.category === "column");
@@ -70,7 +70,7 @@ export default function GuidedAnalysisWorkflow({editor,projectId,children}:{edit
  const framePicks = picks ?? viewportPicks;
  const memberCategories = ["column", "beam", "column"] as const;
  const validPicks = new Set(framePicks).size === 3 && framePicks.every((id, index) =>
-   doc?.components.some(component => component.id === id && component.category === memberCategories[index])
+   doc?.components.some(component => component.id === id && component.category?.replace(/s$/i, "").toLowerCase() === memberCategories[index])
  );
  const inspect = () => void action("Checking selected geometry", async () => {
    if (!validPicks || blocked) return;

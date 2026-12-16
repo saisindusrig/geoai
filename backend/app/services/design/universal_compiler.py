@@ -147,10 +147,13 @@ def _segment_points(
         n_segs = max(8, min(64, int(round(length_m / 12.0))))
         pts = [(-half + length_m * (i / n_segs), 0.0) for i in range(n_segs + 1)]
         total_len = length_m
-    if break_stations is not None:
-        pts = insert_station_breakpoints(pts, total_len, break_stations, max_seg_m=16.0)
+    breaks = list(break_stations or ())
     if ramp_len_m > 0.0:
-        pts = refine_polyline_for_vertical_ramps(pts, total_len, ramp_len_m, max_ramp_step_m=6.0)
+        breaks.extend((ramp_len_m, total_len - ramp_len_m))
+    if breaks:
+        pts = insert_station_breakpoints(pts, total_len, breaks, max_seg_m=8.0)
+    if ramp_len_m > 0.0:
+        pts = refine_polyline_for_vertical_ramps(pts, total_len, min(ramp_len_m, total_len * 0.48), max_ramp_step_m=6.0)
     segs = polyline_segments(pts)
     if segs:
         assign_segment_stations(segs, pts, total_len)
@@ -252,7 +255,19 @@ def _compile_bridge_like(
     inner_piers = stations[1:-1] if (spec.archetype == "bridge_box_girder" and len(stations) >= 3) else []
     haunch_half_span = max(8.0, float(dims.span_length_m or 32.0) * 0.34)
 
+    def _ramp_factor(st: float) -> float:
+        eff_ramp = min(ramp_len, length_m * 0.48)
+        if eff_ramp <= 1e-3:
+            return 1.0
+        distance_to_end = min(st, length_m - st)
+        u = min(1.0, max(0.0, distance_to_end / eff_ramp))
+        # Nonzero approach grade at the abutment, with a tangent C1 transition to the deck.
+        return u + u * u * (1.0 - u)
+
     def girder_d_at(st: float) -> float:
+        if spec.archetype == "bridge_cable_stayed" and ramp_len > 0.0:
+            approach_depth = min(0.65, girder_d)
+            return approach_depth + (girder_d - approach_depth) * _ramp_factor(st)
         if not inner_piers:
             return girder_d
         min_dist = min(abs(st - pst) for pst in inner_piers)
@@ -264,23 +279,10 @@ def _compile_bridge_like(
         return round(girder_d * (0.82 + 0.54 * u * u), 3)
 
     # Guarantee abutment bridge seats sit cleanly above ground (>= 1.45m clear under bearings) so ZERO girders ever dive underground
-    end_seat_clear = max(1.45, min(clearance * 0.36, 2.50))
+    end_seat_clear = 1.45 if spec.archetype == "bridge_cable_stayed" and ramp_len > 0.0 else max(1.45, min(clearance * 0.36, 2.50))
     abut_base_rise = end_seat_clear + bearing_h + girder_d_at(0.0) + deck_thk
     target_mid_rise = max(abut_base_rise, clearance + bearing_h + girder_d + deck_thk)
     deck_top_rise = max(0.0, target_mid_rise - abut_base_rise)
-
-    def _ramp_factor(st: float) -> float:
-        if ramp_len <= 1e-3:
-            return 1.0
-        if st <= 0.0 or st >= length_m:
-            return 0.0
-        if st < ramp_len:
-            u = st / ramp_len
-            return 3.0 * u * u - 2.0 * u * u * u
-        if st > length_m - ramp_len:
-            u = (length_m - st) / ramp_len
-            return 3.0 * u * u - 2.0 * u * u * u
-        return 1.0
 
     def deck_top_z(st: float) -> float:
         return _ground_z(elevation_profile, st) + abut_base_rise + _ramp_factor(st) * deck_top_rise
@@ -430,7 +432,7 @@ def _compile_bridge_like(
                 rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
                 objs.append(build_rebar_mat(f"box_soffit_rebar_{si+1}", tuple(box_obj["center"]), tuple(box_obj["size"]), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=rot3, cover_m=0.04, max_bars_per_dir=6))
         for web_i, sign in enumerate((-1.0, 1.0)):
-            for wi, box_obj in enumerate(_off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.42, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d_at(seg["station_m"]) / 2, z_at_station=deck_top_z)):
+            for wi, box_obj in enumerate(_off_boxes(f"box_web_{web_i+1}", "concrete", segments, 0.58, girder_d, offset_m=sign * (box_w * 0.36), z_fn=lambda seg: super_base_z(seg["station_m"]) + girder_d_at(seg["station_m"]) / 2, z_at_station=deck_top_z)):
                 seg_st = segments[wi]["station_m"] if wi < len(segments) else 0.0
                 local_gd = girder_d_at(seg_st)
                 rot3 = tuple(box_obj["rotation_deg"]) if "rotation_deg" in box_obj else None
@@ -444,14 +446,25 @@ def _compile_bridge_like(
                         bearing_deg=float(box_obj.get("rotation_z_deg", 0.0)),
                         pitch_deg=pitch,
                         side_sign=sign,
+                        web_thk=0.58,
                     )
                 )
                 if spec.layers.include_rebar_detail:
-                    # Tilt web rebar cage by exact trapezoidal web batter angle so bars run strictly parallel inside concrete cover
+                    # Tilt web rebar cage by exact trapezoidal web batter angle; 0.54m width inside 0.58m web clears twin 150mm PT ducts (>=15mm)
                     batter = min(0.52, local_gd * 0.22)
                     web_roll = round(-sign * math.degrees(math.atan2(2.0 * batter, max(0.5, local_gd))), 2)
                     web_rot3 = (web_roll, pitch, float(box_obj.get("rotation_z_deg", 0.0)))
-                    objs.append(build_batched_rebar_cage(f"box_web_{web_i+1}_rebar_{wi+1}", tuple(box_obj["center"]), (float(box_obj["size"][0]), 0.40, max(0.45, local_gd - 0.34)), rotation_z_deg=box_obj.get("rotation_z_deg", 0.0), rotation_deg=web_rot3, cover_m=0.045, bar_radius_m=0.014))
+                    objs.append(
+                        build_batched_rebar_cage(
+                            f"box_web_{web_i+1}_rebar_{wi+1}",
+                            tuple(box_obj["center"]),
+                            (float(box_obj["size"][0]), 0.58, max(0.45, local_gd - 0.30)),
+                            rotation_z_deg=box_obj.get("rotation_z_deg", 0.0),
+                            rotation_deg=web_rot3,
+                            cover_m=0.045,
+                            bar_radius_m=0.014,
+                        )
+                    )
             if spec.layers.include_rebar_detail:
                 # Twin-tier parabolic draped post-tensioning tendon ducts centered strictly inside the sloped trapezoidal web
                 span_l = max(12.0, float(dims.span_length_m or 32.0))
@@ -1380,6 +1393,27 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
     steel_beam_d = 0.48
     steel_beam_bf = 0.24
 
+    rot_deg = float(dims.site_bearing_deg or 0.0)
+    sc = spec.site_constraints
+    _card_vecs = {"N": (0.0, 1.0), "E": (1.0, 0.0), "S": (0.0, -1.0), "W": (-1.0, 0.0)}
+
+    def _to_local_face(world_cardinal: str | None) -> tuple[str, float, float]:
+        if not world_cardinal or world_cardinal.upper() not in _card_vecs:
+            return ("S", 0.0, -1.0)
+        wx, wy = _card_vecs[world_cardinal.upper()]
+        rad_inv = math.radians(-rot_deg)
+        lx = wx * math.cos(rad_inv) - wy * math.sin(rad_inv)
+        ly = wx * math.sin(rad_inv) + wy * math.cos(rad_inv)
+        if abs(ly) >= abs(lx):
+            return ("N" if ly >= 0 else "S", lx, ly)
+        return ("E" if lx >= 0 else "W", lx, ly)
+
+    front_face, _, _ = _to_local_face(sc.primary_frontage_side) if sc.primary_frontage_side else ("S", 0.0, -1.0)
+    _, core_lx, core_ly = _to_local_face(sc.service_core_side) if sc.service_core_side else ("C", 0.0, 0.0)
+    core_dx = round(core_lx * min(w * 0.22, 4.2), 2) if sc.service_core_side else 0.0
+    core_dy = round(core_ly * min(d * 0.22, 4.2), 2) if sc.service_core_side else 0.0
+    shaded_local_faces = {_to_local_face(s)[0] for s in (sc.solar_shading_sides or [])}
+
     massing = dims.massing_style if not is_shed else "rectangular"
     # Tier 2 + Tier 3 + Tier 4: Floors, columns, beams, shear core, stairs, rebar cages / LOD 400 steel connections
     for f in range(floors):
@@ -1442,7 +1476,21 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
                             # Structural column drop-panel / capital at floor soffit
                             objs.append(prim_box(f"drop_panel_f{f+1}_{i}_{j}", "slabs", (x, y, z0 + floor_h - slab_thk - 0.14), (col_sz * 2.4, col_sz * 2.4, 0.18)))
                         if spec.layers.include_rebar_detail and col_layer == "columns":
-                            objs.append(build_batched_rebar_cage(f"col_rebar_f{f+1}_{i}_{j}", (x, y, z0 + floor_h / 2), (col_sz, col_sz, floor_h), cover_m=0.04, bar_radius_m=0.016, include_l_hooks=(f == 0), bar_dia_mm=20, stirrup_dia_mm=10))
+                            objs.append(
+                                build_batched_rebar_cage(
+                                    f"col_rebar_f{f+1}_{i}_{j}",
+                                    (x, y, z0 + floor_h / 2),
+                                    (col_sz, col_sz, floor_h),
+                                    cover_m=0.04,
+                                    bar_radius_m=0.016,
+                                    include_l_hooks=(f == 0),
+                                    bar_dia_mm=20,
+                                    stirrup_dia_mm=10,
+                                    member_type="column",
+                                    concrete_grade=spec.materials.concrete_grade,
+                                    rebar_grade=spec.materials.rebar_grade,
+                                )
+                            )
             # Frame beams along X & Y + full beam flexural/stirrup cages OR true steel I-beams + moment connections + shear studs
             beam_top_z = z0 + floor_h - slab_thk
             beam_cz = round(beam_top_z - steel_beam_d * 0.5, 4)
@@ -1475,7 +1523,18 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
                 else:
                     objs.append(prim_box(f"beam_x_f{f+1}_{j}", beam_layer, (0.0, y, z0 + floor_h - 0.35), (fw, 0.32, 0.52)))
                     if spec.layers.include_rebar_detail and beam_layer == "beams":
-                        objs.append(build_batched_rebar_cage(f"beam_x_rebar_f{f+1}_{j}", (0.0, y, z0 + floor_h - 0.35), (fw, 0.32, 0.52), cover_m=0.035, bar_radius_m=0.015))
+                        objs.append(
+                            build_batched_rebar_cage(
+                                f"beam_x_rebar_f{f+1}_{j}",
+                                (0.0, y, z0 + floor_h - 0.35),
+                                (fw, 0.32, 0.52),
+                                cover_m=0.035,
+                                bar_radius_m=0.015,
+                                member_type="beam",
+                                concrete_grade=spec.materials.concrete_grade,
+                                rebar_grade=spec.materials.rebar_grade,
+                            )
+                        )
             for i, x in enumerate(xs):
                 if is_tower and abs(x) > fw / 2 + 0.2:
                     continue
@@ -1505,7 +1564,18 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
                 else:
                     objs.append(prim_box(f"beam_y_f{f+1}_{i}", beam_layer, (x, 0.0, z0 + floor_h - 0.35), (0.32, fd_m, 0.52)))
                     if spec.layers.include_rebar_detail and beam_layer == "beams":
-                        objs.append(build_batched_rebar_cage(f"beam_y_rebar_f{f+1}_{i}", (x, 0.0, z0 + floor_h - 0.35), (0.32, fd_m, 0.52), cover_m=0.035, bar_radius_m=0.015))
+                        objs.append(
+                            build_batched_rebar_cage(
+                                f"beam_y_rebar_f{f+1}_{i}",
+                                (x, 0.0, z0 + floor_h - 0.35),
+                                (0.32, fd_m, 0.52),
+                                cover_m=0.035,
+                                bar_radius_m=0.015,
+                                member_type="beam",
+                                concrete_grade=spec.materials.concrete_grade,
+                                rebar_grade=spec.materials.rebar_grade,
+                            )
+                        )
             # Extended end-plate moment connections with HSFG bolts + column web continuity plates + perimeter X-bracing with corner gussets
             if is_steel_frame:
                 if spec.layers.include_rebar_detail:
@@ -1555,9 +1625,11 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
                                         meta={"bracing_gusset": True, "steel_plate_kg": round(0.42 * 0.022 * 0.36 * 7850.0, 1)},
                                     )
                                 )
-            # Stair flight per story
+            # Stair flight per story (placed beside structural/service core zone)
             if spec.layers.include_stairs and f < floors:
-                objs.append(prim_box(f"stair_flight_{f+1}", "stairs", (fw * 0.16, -fd_m * 0.12, z0 + floor_h / 2), (4.2, 2.0, floor_h * 0.55), rotation_deg=(0.0, -28.0, 0.0)))
+                st_x = round(core_dx + fw * 0.16, 3) if sc.service_core_side else fw * 0.16
+                st_y = round(core_dy - fd_m * 0.12, 3) if sc.service_core_side else -fd_m * 0.12
+                objs.append(prim_box(f"stair_flight_{f+1}", "stairs", (st_x, st_y, z0 + floor_h / 2), (4.2, 2.0, floor_h * 0.55), rotation_deg=(0.0, -28.0, 0.0)))
         else:
             # LOD 400 Industrial Steel Truss Shed: H-section portal columns on bolted baseplates + welded eave haunches + Pratt trusses
             shed_col_d, shed_col_bf = 0.50, 0.30
@@ -1739,13 +1811,15 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
         objs.append(prim_box("roof_slab", "roofing", (0.0, 0.0, total_h + slab_thk / 2), (roof_w + 0.4, roof_d + 0.4, slab_thk)))
         if spec.layers.include_shear_core:
             core_w, core_d = min(roof_w * 0.24, 5.5), min(roof_d * 0.28, 6.0)
-            objs.append(prim_box("shear_core_wall_n", "shear_core", (0.0, core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
-            objs.append(prim_box("shear_core_wall_s", "shear_core", (0.0, -core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
-            objs.append(prim_box("shear_core_wall_w", "shear_core", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d, total_h + 1.2)))
+            c_dx = max(-(roof_w * 0.5 - core_w * 0.6), min(roof_w * 0.5 - core_w * 0.6, core_dx))
+            c_dy = max(-(roof_d * 0.5 - core_d * 0.6), min(roof_d * 0.5 - core_d * 0.6, core_dy))
+            objs.append(prim_box("shear_core_wall_n", "shear_core", (c_dx, c_dy + core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
+            objs.append(prim_box("shear_core_wall_s", "shear_core", (c_dx, c_dy - core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.2)))
+            objs.append(prim_box("shear_core_wall_w", "shear_core", (c_dx - core_w / 2, c_dy, total_h / 2), (0.32, core_d, total_h + 1.2)))
             if spec.layers.include_rebar_detail:
-                objs.append(build_rebar_mat("shear_core_rebar_n", (0.0, core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
-                objs.append(build_rebar_mat("shear_core_rebar_s", (0.0, -core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
-                objs.append(build_rebar_mat("shear_core_rebar_w", (-core_w / 2, 0.0, total_h / 2), (0.32, core_d, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
+                objs.append(build_rebar_mat("shear_core_rebar_n", (c_dx, c_dy + core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
+                objs.append(build_rebar_mat("shear_core_rebar_s", (c_dx, c_dy - core_d / 2, total_h / 2), (core_w, 0.32, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
+                objs.append(build_rebar_mat("shear_core_rebar_w", (c_dx - core_w / 2, c_dy, total_h / 2), (0.32, core_d, total_h + 1.0), cover_m=0.04, max_bars_per_dir=7))
         elif spec.archetype == "building_steel_frame":
             objs.append(prim_cylinder("core_brace_1", "bracing", (xs[0], ys[0], 0.2), (xs[1], ys[0], total_h - 0.2), 0.11))
             objs.append(prim_cylinder("core_brace_2", "bracing", (xs[1], ys[0], 0.2), (xs[0], ys[0], total_h - 0.2), 0.11))
@@ -1753,11 +1827,15 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             if spec.layers.include_glazing:
                 objs.append(prim_box("curtain_glazing_south", "glazing", (0.0, -roof_d / 2 - 0.15, total_h / 2), (roof_w, 0.1, total_h)))
                 objs.append(prim_box("curtain_glazing_north", "glazing", (0.0, roof_d / 2 + 0.15, total_h / 2), (roof_w, 0.1, total_h)))
-            # Horizontal architectural floor spandrel bands along N/S facades
+            # Horizontal architectural floor spandrel bands & passive solar shading fins along N/S facades
             for f in range(1, floors + 1):
                 sp_z = f * floor_h - 0.18
                 objs.append(prim_box(f"spandrel_south_f{f}", "cladding", (0.0, -roof_d / 2 - 0.22, sp_z), (roof_w + 0.3, 0.18, 0.42)))
                 objs.append(prim_box(f"spandrel_north_f{f}", "cladding", (0.0, roof_d / 2 + 0.22, sp_z), (roof_w + 0.3, 0.18, 0.42)))
+                if "S" in shaded_local_faces:
+                    objs.append(prim_box(f"solar_hood_south_f{f}", "cladding", (0.0, -roof_d / 2 - 0.65, sp_z + 0.12), (roof_w + 0.2, 0.90, 0.10), quantity_included=False, meta={"passive_solar_shading": True}))
+                if "N" in shaded_local_faces:
+                    objs.append(prim_box(f"solar_hood_north_f{f}", "cladding", (0.0, roof_d / 2 + 0.65, sp_z + 0.12), (roof_w + 0.2, 0.90, 0.10), quantity_included=False, meta={"passive_solar_shading": True}))
             objs.append(prim_box("cladding_west", "cladding", (-roof_w / 2 - 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
             objs.append(prim_box("cladding_east", "cladding", (roof_w / 2 + 0.15, 0.0, total_h / 2), (0.14, roof_d, total_h)))
             # Rooftop perimeter parapet walls + mechanical core penthouse
@@ -1766,16 +1844,24 @@ def _compile_building_or_shed(spec: UniversalStructuralSpec) -> tuple[list[dict[
             objs.append(prim_box("roof_parapet_n", "roofing", (0.0, roof_d / 2, total_h + slab_thk + parapet_h / 2), (roof_w + 0.4, 0.24, parapet_h)))
             objs.append(prim_box("roof_parapet_w", "roofing", (-roof_w / 2, 0.0, total_h + slab_thk + parapet_h / 2), (0.24, roof_d + 0.4, parapet_h)))
             objs.append(prim_box("roof_parapet_e", "roofing", (roof_w / 2, 0.0, total_h + slab_thk + parapet_h / 2), (0.24, roof_d + 0.4, parapet_h)))
-            objs.append(prim_box("roof_penthouse", "roofing", (0.0, 0.0, total_h + slab_thk + 1.5), (min(roof_w * 0.32, 6.5), min(roof_d * 0.32, 6.5), 2.8)))
-            objs.append(prim_box("entry_ramp", "ramps", (0.0, -d / 2 - 2.4, 0.15), (4.8, 3.6, 0.3)))
-            objs.append(prim_box("entry_canopy", "roofing", (0.0, -d / 2 - 1.8, floor_h + 0.15), (6.0, 3.4, 0.18)))
+            objs.append(prim_box("roof_penthouse", "roofing", (c_dx if spec.layers.include_shear_core else 0.0, c_dy if spec.layers.include_shear_core else 0.0, total_h + slab_thk + 1.5), (min(roof_w * 0.32, 6.5), min(roof_d * 0.32, 6.5), 2.8)))
+            # Orient entry ramp & canopy toward resolved primary frontage edge
+            if front_face == "N":
+                ramp_c, can_c, ramp_sz, can_sz = (0.0, d / 2 + 2.4, 0.15), (0.0, d / 2 + 1.8, floor_h + 0.15), (4.8, 3.6, 0.3), (6.0, 3.4, 0.18)
+            elif front_face == "E":
+                ramp_c, can_c, ramp_sz, can_sz = (w / 2 + 2.4, 0.0, 0.15), (w / 2 + 1.8, 0.0, floor_h + 0.15), (3.6, 4.8, 0.3), (3.4, 6.0, 0.18)
+            elif front_face == "W":
+                ramp_c, can_c, ramp_sz, can_sz = (-w / 2 - 2.4, 0.0, 0.15), (-w / 2 - 1.8, 0.0, floor_h + 0.15), (3.6, 4.8, 0.3), (3.4, 6.0, 0.18)
+            else:
+                ramp_c, can_c, ramp_sz, can_sz = (0.0, -d / 2 - 2.4, 0.15), (0.0, -d / 2 - 1.8, floor_h + 0.15), (4.8, 3.6, 0.3), (6.0, 3.4, 0.18)
+            objs.append(prim_box("entry_ramp", "ramps", ramp_c, ramp_sz, meta={"frontage_face": front_face}))
+            objs.append(prim_box("entry_canopy", "roofing", can_c, can_sz, meta={"frontage_face": front_face}))
             # Ground-floor perimeter plinth protection apron + 4 corner rainwater downpipes
             objs.append(prim_box("plinth_protection_apron", "blinding", (0.0, 0.0, 0.04), (w + 2.2, d + 2.2, 0.08), meta={"plinth_protection_apron": True}))
             for c_tag, cx_s, cy_s in (("sw", -1.0, -1.0), ("se", 1.0, -1.0), ("nw", -1.0, 1.0), ("ne", 1.0, 1.0)):
                 rx_p, ry_p = cx_s * (roof_w * 0.5 + 0.18), cy_s * (roof_d * 0.5 + 0.18)
                 objs.append(prim_cylinder(f"roof_downpipe_{c_tag}", "drainage", (rx_p, ry_p, 0.1), (rx_p, ry_p, total_h + slab_thk), 0.085, quantity_included=False, meta={"rainwater_downpipe": True}))
 
-    rot_deg = float(dims.site_bearing_deg or 0.0)
     if abs(rot_deg) > 0.05:
         rad = math.radians(rot_deg)
         cr, sr = math.cos(rad), math.sin(rad)
@@ -2024,9 +2110,12 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
     excavation_m3 = 0.0
     backfill_m3 = 0.0
     asphalt_m3 = 0.0
+    timber_m3 = 0.0
     glazing_sqm = 0.0
     cladding_sqm = 0.0
+    masonry_sqm = 0.0
     roofing_sqm = 0.0
+    mep_len_m = 0.0
     barrier_m = 0.0
     drainage_m = 0.0
     pipe_len_m = 0.0
@@ -2035,7 +2124,9 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
     for obj in objects:
         layer = str(obj.get("layer") or "").lower()
         # NEVER count rebar_cages / pt_ducts / expansion_joints / markings toward concrete_m3
-        if layer in {"rebar_cages", "pt_ducts", "expansion_joints", "markings"} or obj.get("quantity_included") is False:
+        if layer in {"rebar_cages", "pt_ducts", "expansion_joints", "markings"}:
+            continue
+        if obj.get("quantity_included") is False and layer not in {"masonry_walls", "mep_hvac", "mep_electrical", "mep_plumbing", "mep_fire"}:
             continue
         vol = _object_volume(obj)
         kind = obj.get("kind", "box")
@@ -2049,8 +2140,10 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
             piles_m3 += vol
         elif layer in {"pile_caps", "footings", "raft", "plinth_beams", "abutments", "wingwalls", "foundation", "foundations", "manhole"}:
             conc_subsurface += vol
-        elif layer in {"piers", "pier_caps", "columns", "beams", "shear_core", "concrete", "deck", "slabs", "cantilevers", "stairs", "ramps"}:
+        elif layer in {"piers", "pier_caps", "columns", "beams", "shear_core", "concrete", "deck", "slabs", "cantilevers", "balconies", "stairs", "ramps"}:
             conc_super += vol
+        elif layer == "timber":
+            timber_m3 += vol
         elif layer in {"girders", "trusses", "cables", "diaphragms", "bracing", "bearings", "gusset_plates", "steel", "railings"}:
             factor = 0.12 if kind == "box" else (0.75 if layer == "cables" else 0.18)
             steel_kg += vol * 7850.0 * factor
@@ -2065,6 +2158,11 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
         elif layer == "cladding":
             sx, sy, sz = obj.get("size", [1, 1, 1])
             cladding_sqm += max(sx, sy) * sz
+        elif layer == "masonry_walls":
+            sx, sy, sz = obj.get("size", [1, 1, 1])
+            masonry_sqm += max(sx, sy) * sz
+        elif layer in {"mep_hvac", "mep_electrical", "mep_plumbing", "mep_fire"} and kind == "cylinder":
+            mep_len_m += math.dist(obj["start"], obj["end"])
         elif layer == "roofing":
             sx, sy, sz = obj.get("size", [1, 1, 1])
             roofing_sqm += sx * sy
@@ -2129,6 +2227,12 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
         boq_inputs.append({"item_code": "ROOF-SHEET", "item_name": "Roof deck / metal sheeting", "category": "finishing", "quantity": round(roofing_sqm, 1), "unit": "sqm", "assumption": "Roof covering envelope"})
     if lighting_count > 0:
         boq_inputs.append({"item_code": "LIGHT-POLE", "item_name": "Lighting poles & luminaires", "category": "finishing", "quantity": float(lighting_count), "unit": "nos", "assumption": "Bridge/site lighting poles"})
+    if timber_m3 > 0:
+        boq_inputs.append({"item_code": "TIMBER-GLT", "item_name": "Mass timber Glulam / CLT members", "category": "finishing", "quantity": round(timber_m3, 1), "unit": "m3", "assumption": "Engineered glulam & CLT framing"})
+    if masonry_sqm > 0:
+        boq_inputs.append({"item_code": "MASONRY-WALL", "item_name": "Exterior cavity masonry / brick walling", "category": "finishing", "quantity": round(masonry_sqm, 1), "unit": "sqm", "assumption": "Punched masonry perimeter envelope"})
+    if mep_len_m > 0:
+        boq_inputs.append({"item_code": "MEPF-RUNS", "item_name": "Coordinated HVAC/Fire/Elec/Plumbing runs", "category": "pipeline", "quantity": round(mep_len_m, 1), "unit": "m", "assumption": "Coordinated multi-floor MEPF network"})
 
     layer_breakdown = {
         "subsurface_concrete_m3": round(conc_subsurface + piles_m3, 2),
@@ -2142,6 +2246,56 @@ def compute_layer_boq(objects: list[dict[str, Any]], spec: UniversalStructuralSp
     return quantities, boq_inputs, layer_breakdown
 
 
+def _enrich_compiled_objects_bim(objects: list[dict[str, Any]], spec: UniversalStructuralSpec) -> None:
+    """Ensure every compiled Wave-1 object carries standardized BIM, LOD, and quantity metadata."""
+    density_map = {"concrete": 2400.0, "steel": 7850.0, "rebar": 7850.0, "asphalt": 2300.0, "earth": 1850.0, "glass": 2500.0, "timber": 520.0}
+    for o in objects:
+        if not isinstance(o, dict):
+            continue
+        tier = str(o.get("structural_tier") or "primary_structural_core")
+        layer = str(o.get("layer") or "structural")
+        mat = str(o.get("material_family") or "concrete")
+        lod = 350 if tier in ("internal_structural_detail", "decks_slabs") else 300
+        size = o.get("size") or [1.0, 1.0, 1.0]
+        if o.get("kind") == "cylinder":
+            r = float(o.get("radius_m") or 0.25)
+            p0 = o.get("start") or [0.0, 0.0, 0.0]
+            p1 = o.get("end") or [0.0, 0.0, 1.0]
+            ln = max(0.05, math.sqrt(sum((float(p1[k]) - float(p0[k])) ** 2 for k in range(3))))
+            vol = math.pi * r * r * ln
+            area = 2.0 * math.pi * r * ln
+        elif o.get("kind") == "extrusion" and o.get("footprint_xy"):
+            ln = float(o.get("height_m") or size[2] or 1.0)
+            a_xy = abs(polygon_area_xy(o["footprint_xy"]))
+            vol = a_xy * ln
+            area = a_xy
+        else:
+            ln = max(float(size[0]), float(size[1]), float(size[2]))
+            vol = float(size[0]) * float(size[1]) * float(size[2])
+            area = max(0.01, float(size[0]) * float(size[1]))
+        dens = density_map.get(mat, 2400.0)
+        o.setdefault(
+            "quantity",
+            {
+                "length_m": round(ln, 4),
+                "area_m2": round(area, 4),
+                "volume_m3": round(vol, 5),
+                "mass_kg": round(vol * dens, 3),
+                "unit": "m3",
+            },
+        )
+        o.setdefault(
+            "bim",
+            {
+                "requested_lod": lod,
+                "achieved_lod": lod,
+                "layer": layer,
+                "structural_tier": tier,
+                "archetype": spec.archetype,
+            },
+        )
+
+
 def compile_universal_design(
     spec: UniversalStructuralSpec,
     *,
@@ -2153,7 +2307,15 @@ def compile_universal_design(
         objects, derived = _compile_bridge_like(spec, alignment_ctx, elevation_profile)
         driver = ("length_m", derived["length_m"])
     elif spec.archetype in ("building_rcc_frame", "building_steel_frame", "industrial_truss_shed"):
-        objects, derived = _compile_building_or_shed(spec)
+        if spec.archetype == "industrial_truss_shed":
+            from app.services.design.compositional_builder import augment_industrial_shed
+
+            objects, derived = _compile_building_or_shed(spec)
+            objects, derived = augment_industrial_shed(spec, objects, derived)
+        else:
+            from app.services.design.compositional_builder import compose_building_objects
+
+            objects, derived = compose_building_objects(spec)
         driver = ("floors", derived["floors"])
     elif spec.archetype == "custom_parametric":
         objects, derived = _compile_custom_parametric(spec, alignment_ctx=alignment_ctx, elevation_profile=elevation_profile)
@@ -2162,6 +2324,7 @@ def compile_universal_design(
         objects, derived = _compile_civil_or_hydraulic(spec, alignment_ctx, elevation_profile)
         driver = ("length_m", spec.dimensions.length_m)
 
+    _enrich_compiled_objects_bim(objects, spec)
     quantities, boq_inputs, layer_breakdown = compute_layer_boq(objects, spec)
     derived["layer_breakdown"] = layer_breakdown
 
@@ -2171,6 +2334,7 @@ def compile_universal_design(
     meta["archetype"] = spec.archetype
     meta["foundation_type"] = spec.foundation_type
     meta["layer_breakdown"] = layer_breakdown
+    meta["semantic_profile"] = spec.semantic_profile.model_dump(mode="json")
 
     return {
         "quantities": quantities,

@@ -3,6 +3,9 @@ from pydantic import BaseModel,ConfigDict,Field
 from typing import Literal
 from app.core.config import settings
 from app.services.ai import nebius
+from app.services.ai.strict_json import object_json as strict_json
+import math
+import json
 from app.services.assistant.accounting import MODELS as ALL_NEBIUS_MODELS
 from app.services.design.opensees_benchmark import digest
 
@@ -86,23 +89,35 @@ def system_prompt(stage):
     if stage=='review':return common+'Read EVERY supplied component. Return the supplied review_schema JSON shape. Copy model_revision_id, component_count and category_counts exactly. Separate saved geometry/references as facts from a qualitative hypothesized load path and assumptions. Do not mistake stair parts for separate stairs. Identify independent bays when present. Identify engineering inputs that are not supplied. Suggest qualitative improvements for engineer review, without numbers or automatic application. No whole-frame solver tools are available. Keep observations concise.'
     return common+'Explain only the actual provided results, equilibrium, verification scope and limitations. Quantitative values are displayed separately: no digits or numerical claims in narrative. Never call a design safe, adequate, compliant or approved. Return exactly narrative, analysis_id and evidence_sha256 unchanged.'
 
-def reservation(stage,payload,model):
-    import json
-    encoded=json.dumps(payload,default=str)
-    if len(encoded.encode())>180000:raise ValueError('Engineering context exceeds the bounded request limit')
-    prices=MODELS[model]
-    return ((len((system_prompt(stage)+encoded).encode())+1024)*prices[0]+MAX_OUTPUT*prices[1])/1e6
+def request_body(stage, payload, model):
+    system = system_prompt(stage)
+    encoded = json.dumps(payload, default=str, allow_nan=False)
+    request={'model':model,'messages':[{'role':'system','content':system},{'role':'user','content':encoded}],'max_tokens':MAX_OUTPUT,'temperature':.1,'reasoning_effort':'low'}
+    if stage in ('proposal','frame_proposal'):
+        tool_name='prepare_frame_analysis' if stage=='frame_proposal' else 'prepare_column_analysis'
+        native_schema=NativeFrameProposal if stage=='frame_proposal' else NativeProposal
+        request.update(tools=[{'type':'function','function':{'name':tool_name,'description':'Prepare a bounded reviewable verification proposal only; never run a solver.','parameters':native_schema.model_json_schema()}}],tool_choice={'type':'function','function':{'name':tool_name}})
+    else:request['response_format']={'type':'json_object'}
+    return request
+
+
+def reservation(stage, payload, model):
+    from app.services.assistant.accounting import estimate_usd
+    encoded = json.dumps(request_body(stage, payload, model), allow_nan=False).encode()
+    if len(encoded) > 180000:
+        raise ValueError("Engineering context exceeds the bounded request limit")
+    return estimate_usd(model, len(encoded) + 2048, MAX_OUTPUT)
+
 
 def availability():
     return {'provider':'nebius','mode':settings.ENGINEERING_AI_MODE,
         'status':'MOCK_AVAILABLE' if settings.ENGINEERING_AI_MODE=='mock' else 'BUDGET_LOCKED' if not settings.ENGINEERING_AI_BUDGET_APPROVED or settings.ENGINEERING_AI_BUDGET_USD<=0 else nebius.assistant_configuration(),
-        'cloud_inference_enabled':settings.ENGINEERING_AI_MODE=='nebius' and settings.ENGINEERING_AI_BUDGET_APPROVED and settings.ENGINEERING_AI_BUDGET_USD>0 and nebius.assistant_configuration()=='CONFIGURED',
+        'cloud_inference_enabled':settings.ENGINEERING_AI_MODE=='nebius' and settings.ENGINEERING_AI_BUDGET_APPROVED and math.isfinite(settings.ENGINEERING_AI_BUDGET_USD) and settings.ENGINEERING_AI_BUDGET_USD>0 and nebius.assistant_configuration()=='CONFIGURED',
         'models':[{'id':m,'input_usd_per_million':p[0],'output_usd_per_million':p[1]} for m,p in MODELS.items()],
         'price_source':PRICE_SOURCE,'price_checked_date':'2026-10-11','budget_usd':settings.ENGINEERING_AI_BUDGET_USD if settings.ENGINEERING_AI_BUDGET_APPROVED else 0}
 
 async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
     if model not in MODELS: raise ValueError('Unsupported model')
-    system=system_prompt(stage)
     if stage in ('proposal','frame_proposal'):
         fixture={'summary':'Inspect the saved geometry and explicit engineering inputs. Missing properties must be supplied by the user before a solver proposal can be authorized.' if payload['missing'] else 'The explicit inputs are ready for review. Authorize only the isolated axial solver execution; this is not engineering approval.', 'missing_properties':payload['missing'],'tool':{'name':'prepare_column_analysis','arguments':payload['arguments']}}
         if stage=='frame_proposal':fixture['tool']['name']='prepare_frame_analysis';fixture['summary']='Inspect the dedicated saved verification geometry and explicit inputs. Missing material, section, load, joint or restraint data must be supplied before execution.' if payload['missing'] else 'Review the explicit elastic beam or portal inputs and fixed restraints before authorizing local solver execution. No design approval is provided.'
@@ -118,29 +133,27 @@ async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
     if not availability()['cloud_inference_enabled']:raise ValueError('Cloud inference blocked: explicit testing-budget approval and backend configuration required')
     from app.services.ai.nebius_config import resolve
     if resolve().base_url!='https://api.tokenfactory.nebius.com/v1':raise ValueError('Engineering AI requires the official Nebius endpoint')
-    encoded=__import__('json').dumps(payload,default=str)
+    if not nebius.AGENT_BUDGET_RESERVED.get():
+        raise ValueError("Missing engineering ledger reservation")
     prices=MODELS[model]
     # Conservative upper bound: UTF-8 bytes per input token plus bounded output. Reserve before requesting.
     reserve=reservation(stage,payload,model)
     if spent+reserve>settings.ENGINEERING_AI_BUDGET_USD:raise ValueError('Approved testing budget cannot cover this bounded request')
     catalogue=await nebius.available_assistant_models()
     if model not in catalogue:raise ValueError('Selected model is not available to this account')
-    request={'model':model,'messages':[{'role':'system','content':system},{'role':'user','content':encoded}],'max_tokens':MAX_OUTPUT,'temperature':.1,'reasoning_effort':'low'}
-    if stage in ('proposal','frame_proposal'):
-        tool_name='prepare_frame_analysis' if stage=='frame_proposal' else 'prepare_column_analysis'
-        native_schema=NativeFrameProposal if stage=='frame_proposal' else NativeProposal
-        request.update(tools=[{'type':'function','function':{'name':tool_name,'description':'Prepare a bounded reviewable verification proposal only; never run a solver.','parameters':native_schema.model_json_schema()}}],tool_choice={'type':'function','function':{'name':tool_name}})
-    else:request['response_format']={'type':'json_object'}
+    request = request_body(stage,payload,model)
+    if stage in ("proposal", "frame_proposal"):
+        tool_name = request["tool_choice"]["function"]["name"]
+        native_schema = NativeFrameProposal if stage=="frame_proposal" else NativeProposal
     import time
     start=time.monotonic()
     if usage_sink is not None:usage_sink.append({'inference_requested':True,'requested_model':model,'estimated_cost_usd':reserve,'usage_status':'REQUEST_STARTED_USAGE_UNKNOWN'})
-    token=nebius.AGENT_BUDGET_RESERVED.set(True)
-    try:body=await nebius._request('POST','chat/completions',model=model,timeout=180,payload=request,limit=1000000)
-    finally:nebius.AGENT_BUDGET_RESERVED.reset(token)
-    import json
-    choice=body['choices'][0];usage=body.get('usage',{})
+    body = await nebius._request("POST", "chat/completions", model=model, timeout=180, payload=request, limit=1000000)
+    if body.get("model") != model:
+        raise ValueError("Provider model mismatch")
+    choice=body['choices'][0];usage=body.get('usage') if isinstance(body.get('usage'),dict) else {}
     counts=[usage.get(k) for k in ('prompt_tokens','completion_tokens')]
-    if any(not isinstance(n,int) or isinstance(n,bool) or n<0 for n in counts):
+    if any(not isinstance(n,int) or isinstance(n,bool) or n<0 for n in counts) or counts[0] == 0 or usage.get('total_tokens',sum(counts)) != sum(counts):
         cost=reserve;usage_status='UNKNOWN_RESERVED_UPPER_BOUND'
     else:cost=(counts[0]*prices[0]+counts[1]*prices[1])/1e6;usage_status='PROVIDER_REPORTED_ESTIMATE'
     metadata={'provider':'nebius','requested_model':model,'returned_model':nebius.sanitized(body.get('model')) or None,'mock':False,'prompt_tokens':counts[0],'completion_tokens':counts[1],'estimated_cost_usd':cost,'actual_charged_usd':None,'reserved_upper_bound_usd':reserve,'usage_status':usage_status,'price_source':PRICE_SOURCE,'elapsed_seconds':time.monotonic()-start,'finish_reason':choice.get('finish_reason'),'response_id':body.get('id'),'http_status':200,'native_tool_calls':len(choice['message'].get('tool_calls') or []),'inference_requested':True,'reasoning_tokens':(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')}
@@ -149,6 +162,8 @@ async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
     metadata['structured_response_sha256']=digest(final_evidence)
     metadata['structured_response_redacted']=nebius.sanitized(json.dumps(final_evidence),max_length=20000)
     if usage_sink is not None:usage_sink.append(metadata)
+    if cost > reserve or (type(counts[1]) is int and counts[1] > MAX_OUTPUT):
+        raise ValueError("Provider exceeded engineering reservation")
     calls=choice['message'].get('tool_calls') or []
     if stage in ('proposal','frame_proposal') and calls:
         if choice.get('finish_reason')!='tool_calls' or len(calls)!=1 or calls[0].get('type')!='function' or calls[0]['function']['name']!=tool_name:raise ValueError('Unsupported native tool call')
@@ -158,14 +173,3 @@ async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
         if choice.get('finish_reason')!='stop':raise ValueError('Incomplete AI response')
         answer=strict_json(choice['message']['content'])
     return answer,metadata
-
-def strict_json(text):
-    import json
-    def pairs(items):
-        result={}
-        for key,value in items:
-            if key in result:raise ValueError('Duplicate JSON key')
-            result[key]=value
-        return result
-    def invalid(value):raise ValueError('Nonfinite JSON constant')
-    return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid)

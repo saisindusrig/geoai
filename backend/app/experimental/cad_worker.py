@@ -117,80 +117,116 @@ def _compile_batch(geometry, *, timeout_s, memory_mb, cpu_s, cancelled):
         raise WorkerFailure("INPUT_LIMIT")
     with _scratch_directory() as directory:
         root = Path(directory)
-        # Native worker logs go to bounded-on-read private scratch, never API output.
-        with (root / "stdout").open("wb") as output, (root / "stderr").open("wb") as errors:
-            kwargs = {"start_new_session": True} if os.name != "nt" else {}
-            allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PYTHONPATH", "PYTHONIOENCODING", "LANG", "LC_ALL"}
-            env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
-            env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", PYTHONNOUSERSITE="1")
-            command = _command(root)
-            if os.name != "nt":
-                command = [sys.executable, "-m", "app.experimental.cad_worker_bootstrap", str(memory_mb), str(cpu_s), *command]
-            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=output, stderr=errors, env=env, **kwargs)
-            close_job = None
-            try:
-                if os.name == "nt":
-                    close_job = _windows_job(process, memory_mb, cpu_s)
-                if cancelled():
-                    raise WorkerFailure("CANCELLED")
-                process.stdin.write(payload)
-                process.stdin.close()
-                deadline = time.monotonic() + timeout_s
-                while process.poll() is None:
-                    if cancelled():
-                        raise WorkerFailure("CANCELLED")
-                    if time.monotonic() >= deadline:
-                        raise WorkerFailure("TIMEOUT")
-                    if any(p.stat().st_size > 32_000_000 for p in root.iterdir() if p.is_file()):
-                        raise WorkerFailure("OUTPUT_LIMIT")
-                    time.sleep(.02)
-                if process.returncode != 0:
-                    raise WorkerFailure("WORKER_CRASH")
-                if cancelled():
-                    raise WorkerFailure("CANCELLED")
-            except (BrokenPipeError, OSError) as exc:
-                raise WorkerFailure("WORKER_IO_FAILURE") from exc
-            finally:
-                if process.stdin and not process.stdin.closed:
-                    process.stdin.close()
-                if close_job:
-                    close_job()
-                elif os.name != "nt":
-                    # Kill the group even when the leader crashed or exited first.
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                if process.poll() is None:
-                    process.kill()
-                process.wait()
-        if (root / "stdout").stat().st_size > 2_000_000:
-            raise WorkerFailure("MANIFEST_LIMIT")
+        _execute(root, _command(root), payload, timeout_s, memory_mb, cpu_s, cancelled)
+        return _read_batch(root, request)
+
+
+def run_catalog_worker(operation, data):
+    if operation not in ("mesh", "step", "ifc", "inspect", "inspect_ifc"):
+        raise ValueError("Unsupported catalog operation")
+    payload = encode(data)
+    if len(payload) > 96_000_000:
+        raise WorkerFailure("INPUT_LIMIT")
+    if not _slots.acquire(timeout=15):
+        raise WorkerFailure("CONCURRENCY_LIMIT")
+    try:
+        with _scratch_directory() as directory:
+            root = Path(directory)
+            # -c also works with the desktop's single compiled app package.
+            command = [sys.executable, "-c",
+                       "from app.services.design.catalog_worker import main; main()",
+                       operation, directory]
+            if getattr(sys, "frozen", False) and os.name == "nt":
+                command = [sys.executable, "--catalog-worker", operation, directory]
+            _execute(root, command, payload, 120, 2048, 60, lambda: False,
+                     cwd=Path(__file__).resolve().parents[2])
+            if (root/"error").is_file():
+                raise ValueError((root/"error").read_text(encoding="utf-8")[:1500])
+            output = root/"result"
+            if not output.is_file() or output.stat().st_size > 32_000_000:
+                raise WorkerFailure("OUTPUT_LIMIT")
+            return output.read_bytes()
+    finally:
+        _slots.release()
+
+
+def _execute(root, command, payload, timeout_s, memory_mb, cpu_s, cancelled, *, cwd=None):
+    # Native worker logs go to bounded-on-read private scratch, never API output.
+    with (root / "stdout").open("wb") as output, (root / "stderr").open("wb") as errors:
+        kwargs = {"start_new_session": True} if os.name != "nt" else {}
+        allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PYTHONPATH", "PYTHONIOENCODING", "LANG", "LC_ALL"}
+        env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
+        env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", PYTHONNOUSERSITE="1")
+        if os.name != "nt":
+            command = [sys.executable, "-m", "app.experimental.cad_worker_bootstrap", str(memory_mb), str(cpu_s), *command]
+        with tempfile.TemporaryFile() as source:
+            source.write(payload)
+            source.seek(0)
+            process = subprocess.Popen(command, stdin=source, stdout=output, stderr=errors,
+                                       env=env, cwd=cwd, **kwargs)
+        close_job = None
         try:
-            results = [Result.model_validate(r) for r in json.loads((root / "stdout").read_bytes())]
-            expected = {d.component_id: digest(d) for d in request.definitions}
-            if len(results) != len(expected) or {r.component_id: r.definition_hash for r in results} != expected:
-                raise ValueError("RESULT_BINDING_MISMATCH")
-            blobs = {}
-            for r in results:
-                for a in (r.brep, r.mesh):
-                    path = root / a.sha256
-                    if path.stat().st_size != a.byte_length:
-                        raise ValueError("ARTIFACT_SIZE_MISMATCH")
-                    data = path.read_bytes()
-                    if hashlib.sha256(data).hexdigest() != a.sha256:
-                        raise ValueError("ARTIFACT_HASH_MISMATCH")
-                    blobs[a.sha256] = data
-                    if a.kind == "MESH":
-                        mesh = json.loads(data)
-                        positions, triangles = mesh["positions"], mesh["triangles"]
-                        if mesh["units"] != "m" or not positions or not triangles or len(positions) > 250000 or len(triangles) > 500000:
-                            raise ValueError("INVALID_MESH")
-                        import math
-                        if any(len(p) != 3 or any(not math.isfinite(v) for v in p) for p in positions) or any(len(t) != 3 or any(type(i) is not int or not 0 <= i < len(positions) for i in t) for t in triangles):
-                            raise ValueError("INVALID_MESH")
-            if sum(len(b) for b in blobs.values()) > 32_000_000:
-                raise ValueError("BATCH_BYTE_LIMIT")
-        except (ValueError, KeyError, OSError, TypeError) as exc:
-            raise WorkerFailure("INVALID_WORKER_OUTPUT") from exc
-        return results, blobs
+            if os.name == "nt":
+                close_job = _windows_job(process, memory_mb, cpu_s)
+            if cancelled():
+                raise WorkerFailure("CANCELLED")
+            deadline = time.monotonic() + timeout_s
+            while process.poll() is None:
+                if cancelled():
+                    raise WorkerFailure("CANCELLED")
+                if time.monotonic() >= deadline:
+                    raise WorkerFailure("TIMEOUT")
+                if any(p.stat().st_size > 32_000_000 for p in root.iterdir() if p.is_file()):
+                    raise WorkerFailure("OUTPUT_LIMIT")
+                time.sleep(.02)
+            if process.returncode != 0:
+                raise WorkerFailure("WORKER_CRASH")
+            if cancelled():
+                raise WorkerFailure("CANCELLED")
+        except (BrokenPipeError, OSError) as exc:
+            raise WorkerFailure("WORKER_IO_FAILURE") from exc
+        finally:
+            if close_job:
+                close_job()
+            elif os.name != "nt":
+                # Kill the group even when the leader crashed or exited first.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+
+
+def _read_batch(root, request):
+    if (root / "stdout").stat().st_size > 2_000_000:
+        raise WorkerFailure("MANIFEST_LIMIT")
+    try:
+        results = [Result.model_validate(r) for r in json.loads((root / "stdout").read_bytes())]
+        expected = {d.component_id: digest(d) for d in request.definitions}
+        if len(results) != len(expected) or {r.component_id: r.definition_hash for r in results} != expected:
+            raise ValueError("RESULT_BINDING_MISMATCH")
+        blobs = {}
+        for r in results:
+            for a in (r.brep, r.mesh):
+                path = root / a.sha256
+                if path.stat().st_size != a.byte_length:
+                    raise ValueError("ARTIFACT_SIZE_MISMATCH")
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != a.sha256:
+                    raise ValueError("ARTIFACT_HASH_MISMATCH")
+                blobs[a.sha256] = data
+                if a.kind == "MESH":
+                    mesh = json.loads(data)
+                    positions, triangles = mesh["positions"], mesh["triangles"]
+                    if mesh["units"] != "m" or not positions or not triangles or len(positions) > 250000 or len(triangles) > 500000:
+                        raise ValueError("INVALID_MESH")
+                    import math
+                    if any(len(p) != 3 or any(not math.isfinite(v) for v in p) for p in positions) or any(len(t) != 3 or any(type(i) is not int or not 0 <= i < len(positions) for i in t) for t in triangles):
+                        raise ValueError("INVALID_MESH")
+        if sum(len(b) for b in blobs.values()) > 32_000_000:
+            raise ValueError("BATCH_BYTE_LIMIT")
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        raise WorkerFailure("INVALID_WORKER_OUTPUT") from exc
+    return results, blobs

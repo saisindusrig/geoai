@@ -8,6 +8,13 @@ from typing import Any
 
 from shapely.geometry import LineString, Polygon, shape
 
+from app.services.assistant.architectural_site_physics import (
+    _meters_per_deg,
+    _opt_climate_normals_sync,
+    build_architectural_site_report,
+    compass_direction,
+    compute_terrain_watershed,
+)
 from app.services.geospatial import osm_overpass, spatial_analysis, terrain
 
 
@@ -46,22 +53,18 @@ def _sample_points_for_project(project: Any, geom: dict) -> tuple[list[tuple[flo
     poly = shape(geom)
     minx, miny, maxx, maxy = poly.bounds
     pts: list[tuple[float, float]] = []
-    for iy in range(4):
-        for ix in range(4):
-            lng = minx + (maxx - minx) * ix / 3
-            lat = miny + (maxy - miny) * iy / 3
+    grid_n = 6
+    for iy in range(grid_n):
+        for ix in range(grid_n):
+            lng = minx + (maxx - minx) * ix / (grid_n - 1)
+            lat = miny + (maxy - miny) * iy / (grid_n - 1)
             pts.append((lat, lng))
     span_m = max(1.0, spatial_analysis.line_length_m({"type": "LineString", "coordinates": [[minx, miny], [maxx, maxy]]}))
     return pts, span_m
 
 
 def _compass_direction(dx: float, dy: float) -> str:
-    import math
-    if abs(dx) < 1e-9 and abs(dy) < 1e-9:
-        return "on-site"
-    ang = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
-    dirs = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-    return dirs[int((ang + 22.5) // 45.0) % 8]
+    return compass_direction(dx, dy)
 
 
 def parcel_metrics_from_geojson(geom: dict | None) -> dict[str, Any]:
@@ -76,9 +79,23 @@ def parcel_metrics_from_geojson(geom: dict | None) -> dict[str, Any]:
     lngs = [float(c[0]) for c in ring]
     c_lat = sum(lats) / len(lats)
     c_lng = sum(lngs) / len(lngs)
-    m_per_lat = 110540.0
-    m_per_lng = 111320.0 * max(0.1, math.cos(math.radians(c_lat)))
-    pts_m = [((float(c[0]) - c_lng) * m_per_lng, (float(c[1]) - c_lat) * m_per_lat) for c in ring]
+    pts_m: list[tuple[float, float]] | None = None
+    if -180.0 <= c_lng <= 180.0 and -90.0 <= c_lat <= 90.0:
+        try:
+            from app.services.geospatial.crs import estimate_utm_epsg, wgs84_to_project
+
+            epsg = estimate_utm_epsg(c_lng, c_lat)
+            e0, n0 = wgs84_to_project(c_lng, c_lat, epsg)
+            pts_m = []
+            for c in ring:
+                e, n = wgs84_to_project(float(c[0]), float(c[1]), epsg)
+                pts_m.append((e - e0, n - n0))
+        except Exception:
+            pts_m = None
+    if pts_m is None:
+        m_per_lat = 110540.0
+        m_per_lng = 111320.0 * max(0.1, math.cos(math.radians(c_lat)))
+        pts_m = [((float(c[0]) - c_lng) * m_per_lng, (float(c[1]) - c_lat) * m_per_lat) for c in ring]
     poly_m = Polygon(pts_m)
     area_sqm = round(abs(poly_m.area), 1)
     rect = poly_m.minimum_rotated_rectangle
@@ -109,13 +126,15 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
     import math
     target = shape(geom)
     t_cent = target.centroid
-    m_per_lat = 110540.0
-    m_per_lng = 111320.0 * max(0.1, math.cos(math.radians(t_cent.y)))
+    m_per_lat, m_per_lng = _meters_per_deg(t_cent.y)
     length_m = spatial_analysis.line_length_m(geom) if geom.get("type") == "LineString" else 0.0
-    crossings: dict[str, list[dict[str, Any]]] = {"waterways": [], "roads": [], "railways": [], "buildings": [], "trees": [], "other": []}
-    nearby_counts: dict[str, int] = {"waterways": 0, "roads": 0, "railways": 0, "buildings": 0, "trees": 0, "green_cover": 0, "landuse": 0, "other": 0}
+    crossings: dict[str, list[dict[str, Any]]] = {"waterways": [], "roads": [], "railways": [], "buildings": [], "trees": [], "utilities": [], "other": []}
+    nearby_counts: dict[str, int] = {"waterways": 0, "roads": 0, "railways": 0, "buildings": 0, "trees": 0, "green_cover": 0, "landuse": 0, "utilities": 0, "transit": 0, "other": 0}
     nearest_roads: list[dict[str, Any]] = []
     nearest_buildings: list[dict[str, Any]] = []
+    nearest_transit: list[dict[str, Any]] = []
+    tree_points_enu: list[tuple[float, float]] = []
+    waterway_lines_enu: list[list[tuple[float, float]]] = []
     landuse_tags: set[str] = set()
     green_areas: list[str] = []
 
@@ -124,14 +143,18 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
         raw_cat = str(props.get("category") or "").lower()
         if raw_cat in ("water", "waterway") or props.get("waterway"):
             bucket = "waterways"
-        elif raw_cat == "road" or props.get("highway"):
-            bucket = "roads"
         elif raw_cat == "railway" or props.get("railway"):
             bucket = "railways"
+        elif raw_cat == "road" or (props.get("highway") and props.get("highway") != "bus_stop"):
+            bucket = "roads"
         elif raw_cat == "building" or props.get("building"):
             bucket = "buildings"
         elif raw_cat == "tree" or props.get("natural") == "tree":
             bucket = "trees"
+        elif raw_cat in ("utility", "utilities") or props.get("power"):
+            bucket = "utilities"
+        elif raw_cat in ("transit", "amenity"):
+            bucket = "transit"
         elif raw_cat == "green_cover":
             bucket = "green_cover"
         elif raw_cat == "landuse":
@@ -160,8 +183,14 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
             nearest_roads.append({
                 "name": props.get("name") or "(unnamed road)",
                 "highway": props.get("highway") or "road",
+                "lanes": props.get("lanes") or None,
+                "oneway": props.get("oneway") or None,
+                "maxspeed": props.get("maxspeed") or None,
+                "sidewalk": props.get("sidewalk") or None,
                 "distanceM": dist_m,
                 "direction": direction,
+                "dxM": round(dx_m, 1),
+                "dyM": round(dy_m, 1),
             })
         elif bucket == "buildings":
             nearest_buildings.append({
@@ -171,7 +200,22 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
                 "height": props.get("height") or None,
                 "distanceM": dist_m,
                 "direction": direction,
+                "dxM": round(dx_m, 1),
+                "dyM": round(dy_m, 1),
             })
+        elif bucket == "transit":
+            nearest_transit.append({
+                "name": props.get("name") or props.get("amenity") or props.get("highway") or "transit",
+                "kind": props.get("amenity") or props.get("highway") or "transit",
+                "distanceM": dist_m,
+                "direction": direction,
+            })
+        elif bucket == "trees" and dist_m <= 2.0:
+            tree_points_enu.append((round(dx_m, 2), round(dy_m, 2)))
+        elif bucket == "waterways" and dist_m <= 15.0 and isinstance(fgeom, LineString):
+            waterway_lines_enu.append(
+                [((float(px) - t_cent.x) * m_per_lng, (float(py) - t_cent.y) * m_per_lat) for px, py in fgeom.coords]
+            )
         elif bucket == "green_cover" and len(green_areas) < 8:
             label = props.get("name") or props.get("leisure") or props.get("natural") or props.get("landuse") or "green area"
             green_areas.append(f"{label} ({direction}, {dist_m}m)")
@@ -196,15 +240,23 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
 
     nearest_roads.sort(key=lambda r: r["distanceM"])
     nearest_buildings.sort(key=lambda b: b["distanceM"])
+    nearest_transit.sort(key=lambda t: t["distanceM"])
     surrounding = {
         "nearestRoads": nearest_roads[:5],
-        "nearestBuildings": nearest_buildings[:5],
+        "nearestBuildings": nearest_buildings[:8],
+        "nearestTransit": nearest_transit[:4],
         "treesInsideParcel": len(crossings["trees"]),
         "treesNearby": nearby_counts["trees"],
         "greenAreasNearby": green_areas,
         "landuseZones": sorted(landuse_tags)[:8],
     }
-    return {"crossings": crossings, "nearbyCounts": nearby_counts, "surroundingContext": surrounding}
+    return {
+        "crossings": crossings,
+        "nearbyCounts": nearby_counts,
+        "surroundingContext": surrounding,
+        "_treePointsEnu": tree_points_enu,
+        "_waterwayLinesEnu": waterway_lines_enu,
+    }
 
 
 def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
@@ -215,15 +267,23 @@ def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
     raw = [float(e) for e in (res.get("elevations_m") or []) if e is not None]
     if not raw:
         return {"available": False, "provider": res.get("provider", "NONE"), "assumed": True}
+    cent = shape(geom).centroid
+    m_lat, m_lng = _meters_per_deg(cent.y)
+    samples_xyz = [
+        ((lng - cent.x) * m_lng, (lat - cent.y) * m_lat, float(z))
+        for (lat, lng), z in zip(pts, raw)
+    ]
     min_e = round(min(raw), 2)
     max_e = round(max(raw), 2)
     avg_e = round(sum(raw) / len(raw), 2)
     relief = round(max_e - min_e, 2)
     slope = spatial_analysis.slope_percent(raw, span_m)
-    if relief < 1.5 and (slope is None or slope < 2.0):
+    watershed = compute_terrain_watershed(samples_xyz, relief, slope)
+    eff_slope = watershed["effectiveSlopePct"]
+    if relief < 1.5 and eff_slope < 2.0:
         grade_class = "flat"
         leveling = "Minimal earthworks needed; standard shallow leveling pad is sufficient."
-    elif relief < 6.0 and (slope is None or slope < 6.0):
+    elif relief < 6.0 and eff_slope < 6.0:
         grade_class = "moderate"
         leveling = "Moderate ground undulation: use balanced cut/fill pad leveling for buildings/roads, or stepped pier heights for bridges."
     else:
@@ -239,14 +299,27 @@ def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
         "avgElevationM": avg_e,
         "reliefM": relief,
         "slopePct": slope,
+        "effectiveSlopePct": eff_slope,
+        "slopeAspectDeg": watershed["downslopeBearingDeg"],
+        "downslopeDirection": watershed["downslopeDirection"],
+        "upslopeDirection": watershed["upslopeDirection"],
+        "plinthStrategy": watershed["plinthStrategy"],
         "gradeClass": grade_class,
         "levelingAdvice": leveling,
         "elevationsM": [round(v, 2) for v in raw],
+        "_samplesXyz": samples_xyz,
     }
 
 
-def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
-    """Analyze OSM crossings/features and terrain elevation profile for a project site."""
+def analyze_site(
+    project: Any,
+    buffer_m: float = 250.0,
+    *,
+    include_architectural: bool = True,
+    include_live_climate: bool = False,
+    requested_floors: int = 6,
+) -> dict[str, Any]:
+    """Analyze OSM crossings/features, terrain slope aspect, and 8-element architectural site synthesis."""
     geom = _site_geometry(project)
     if not geom:
         return {"ok": False, "reason": "Project has no site boundary, alignment, or center coordinates."}
@@ -260,7 +333,11 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
     except Exception as exc:
         degraded_reasons.append(f"OSM lookup unavailable ({str(exc)[:100]})")
 
-    features = osm.get("features") or []
+    features = [] if osm.get("mock") else (osm.get("features") or [])
+    if osm.get("mock"):
+        degraded_reasons.append("OSM public mirrors timed out; identify real roads, canal, buildings, and trees from attached satellite/3D viewport imagery")
+    elif osm.get("partialReason"):
+        degraded_reasons.append(str(osm["partialReason"]))
     classified = _classify_features(geom, features)
 
     try:
@@ -272,6 +349,8 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
     crossings = classified["crossings"]
     surrounding = classified["surroundingContext"]
     parcel_geom = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
+    samples_xyz = list(terr.pop("_samplesXyz", []))
+
     recs: list[str] = []
     if crossings["waterways"]:
         recs.append("Waterway/river crosses site: keep piers out of main channel, add scour-protected foundations, and verify hydraulic clearance (>= 6–8 m).")
@@ -294,7 +373,28 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
     elif degraded_reasons:
         recs.append("External terrain/OSM lookup timed out or was rate-limited; using safe conceptual site metrics fallback.")
 
-    return {
+    cent = shape(geom).centroid
+    c_lat = float(parcel_geom.get("centerLat") or getattr(project, "center_lat", None) or cent.y)
+    c_lng = float(parcel_geom.get("centerLng") or getattr(project, "center_lng", None) or cent.x)
+    arch_report: dict[str, Any] | None = None
+    if include_architectural:
+        wind_override = _opt_climate_normals_sync(c_lat, c_lng) if include_live_climate else None
+        arch_report = build_architectural_site_report(
+            lat_deg=c_lat,
+            lng_deg=c_lng,
+            boundary_geojson=getattr(project, "boundary_geojson", None),
+            parcel_metrics=parcel_geom or {"widthM": 30.0, "depthM": 30.0, "areaSqm": 900.0, "parcelBearingDeg": 0.0, "centerLat": c_lat, "centerLng": c_lng},
+            surrounding=surrounding,
+            crossings=crossings,
+            terrain_profile=terr,
+            samples_xyz=samples_xyz,
+            tree_points_enu=classified.get("_treePointsEnu"),
+            waterway_lines_enu=classified.get("_waterwayLinesEnu"),
+            wind_override=wind_override,
+            requested_floors=requested_floors,
+        )
+
+    out: dict[str, Any] = {
         "ok": True,
         "osmSource": "fallback" if degraded_reasons else ("mock" if osm.get("mock") else "overpass"),
         "degraded": bool(degraded_reasons),
@@ -307,6 +407,9 @@ def analyze_site(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
         "terrainProfile": terr,
         "recommendations": recs,
     }
+    if arch_report is not None:
+        out["architecturalAnalysis"] = arch_report
+    return out
 
 
 def plan_earthworks(
@@ -415,6 +518,12 @@ def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[s
     elif terr.get("levelingAdvice"):
         earthwork_strategy = str(terr["levelingAdvice"])
 
+    arch = site_info.get("architecturalAnalysis") or {}
+    arch_synth = arch.get("synthesis") or {}
+    arch_env = (arch.get("coreElements") or {}).get("buildableEnvelope") or {}
+    arch_topo = (arch.get("coreElements") or {}).get("topographyWatershed") or {}
+    arch_audit = arch.get("mistakesAudit") or []
+
     return {
         "ok": True,
         "degraded": bool(site_info.get("degraded", not site_info.get("ok", True))),
@@ -434,4 +543,13 @@ def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[s
         "maxFillHeightM": max_fill_m,
         "earthworkStrategy": earthwork_strategy,
         "recommendations": list(site_info.get("recommendations") or []),
+        "netBuildableAreaSqm": arch_env.get("netBuildableAreaSqm"),
+        "optimalSolarBearingDeg": arch_synth.get("optimalOrientationDeg"),
+        "slopeAspectDeg": arch_topo.get("downslopeBearingDeg"),
+        "primaryFrontageSide": arch_synth.get("primaryEntrySide"),
+        "serviceCoreSide": arch_synth.get("serviceCoreSide"),
+        "solarShadingSides": list(arch_synth.get("solarShadingSides") or []),
+        "plinthStrategy": arch_synth.get("plinthStrategy") or "flat_pad",
+        "mistakesAvoided": [m["title"] for m in arch_audit if m.get("status") != "PASS"][:5],
+        "architecturalAnalysis": arch or None,
     }

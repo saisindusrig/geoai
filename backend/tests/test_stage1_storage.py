@@ -158,4 +158,4 @@ def test_downgrade_refuses_history_loss(tmp_path):
     migrate(url)
     result=subprocess.run([sys.executable,'-m','alembic','downgrade','007'],cwd=ROOT,
         env=os.environ|{'DATABASE_URL':url},capture_output=True,text=True)
-    assert result.returncode != 0 and 'Restore a verified' in result.stderr
+    assert result.returncode != 0 and ('Retain' in result.stderr or 'Restore a verified' in result.stderr)

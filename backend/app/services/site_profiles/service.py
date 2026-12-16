@@ -181,6 +181,65 @@ class SiteProfileService:
                 if relief[name]["sourceKind"]=="UNKNOWN":
                     relief[name]["missingInformationIds"]=[elevation_missing]
         active=snapshot["active"]
+        from app.services.assistant.architectural_site_physics import (
+            compute_climate_microclimate,
+            compute_solar_envelope,
+            compute_terrain_watershed,
+            _meters_per_deg,
+        )
+        loc_val = (metrics.get("location") or {}).get("value") or {}
+        env_facts = []
+        plan_facts = []
+        if isinstance(loc_val.get("latitude"), (int, float)) and isinstance(loc_val.get("longitude"), (int, float)):
+            p_lat = float(loc_val["latitude"])
+            p_lng = float(loc_val["longitude"])
+            bw_fact = (metrics.get("dimensions") or {}).get("boundingWidth", {}).get("fact") or {}
+            bd_fact = (metrics.get("dimensions") or {}).get("boundingDepth", {}).get("fact") or {}
+            bw_m = float((bw_fact.get("value") or {}).get("value") or 30.0)
+            bd_m = float((bd_fact.get("value") or {}).get("value") or 30.0)
+            aspect = max(bw_m, bd_m) / max(1.0, min(bw_m, bd_m))
+            az_fact = (metrics.get("orientation") or {}).get("azimuth") or {}
+            bearing_deg = float((az_fact.get("value") or {}).get("value") or 0.0)
+            solar = compute_solar_envelope(p_lat, p_lng, parcel_bearing_deg=bearing_deg, aspect_ratio=aspect)
+            mean_elev = None
+            valid_elevs = [s["elevation"]["value"]["value"] for s in samples if s["elevation"]["sourceKind"] != "UNKNOWN"]
+            if valid_elevs:
+                mean_elev = sum(valid_elevs) / len(valid_elevs)
+            clim = compute_climate_microclimate(p_lat, p_lng, mean_elevation_m=mean_elev)
+            arch_eid = collector.derived(
+                [metrics["evidenceId"]],
+                {"solar": solar["optimalSolarAxisDeg"], "winterNoonDeg": solar["winterSolstice"]["noonAltitudeDeg"], "climate": clim["climateRegime"]},
+                "architectural-site-physics/1",
+            )
+            env_facts.extend([
+                known("solarOptimalAxisDeg", f"{solar['optimalSolarAxisDeg']:+.1f} deg ENU", [arch_eid], "DERIVED", "CONCEPT"),
+                known("solarWinterNoonAltDeg", f"{solar['winterSolstice']['noonAltitudeDeg']} deg ({solar['equatorFacingLabel']})", [arch_eid], "DERIVED", "CONCEPT"),
+                known("climateRegime", str(clim["climateRegime"]), [arch_eid], "DERIVED", "CONCEPT"),
+                known("westThermalRisk", str(solar["westThermalRisk"]), [arch_eid], "DERIVED", "CONCEPT"),
+            ])
+            if valid_elevs and len(valid_elevs) >= 4:
+                m_lat, m_lng = _meters_per_deg(p_lat)
+                xyz = [
+                    ((s["position"]["longitude"] - p_lng) * m_lng, (s["position"]["latitude"] - p_lat) * m_lat, float(s["elevation"]["value"]["value"]))
+                    for s in samples if s["elevation"]["sourceKind"] != "UNKNOWN"
+                ]
+                ws = compute_terrain_watershed(xyz, float(max(valid_elevs) - min(valid_elevs)), None)
+                plan_facts.append(
+                    known("downslopeRunoffDirection", f"{ws['downslopeDirection']} ({ws['downslopeBearingDeg']} deg, {ws['plinthStrategy']})", [arch_eid], "DERIVED", "CONCEPT")
+                )
+            road_feats = (nearby.get("roads") or {}).get("features") or []
+            if road_feats:
+                first_road = road_feats[0]
+                r_name = ((first_road.get("name") or {}).get("value")) or "mapped road"
+                r_cls = ((first_road.get("attributes") or {}).get("classification") or {}).get("value") or "road"
+                plan_facts.append(
+                    known("primaryStreetContext", f"{r_name} ({r_cls}) near site perimeter", [arch_eid], "DERIVED", "CONCEPT")
+                )
+            if bw_fact and bd_fact:
+                net_est_pct = round(max(30.0, ((bw_m - 6.0) * (bd_m - 7.5)) / max(1.0, bw_m * bd_m) * 100.0), 1)
+                plan_facts.append(
+                    known("conceptualBuildableRatioPct", f"{net_est_pct}% (assumes conceptual 3.0-4.5m setbacks; local bylaws UNKNOWN)", [arch_eid], "DERIVED", "CONCEPT")
+                )
         data={"id":vid,"siteProfileId":profile_id,"projectId":str(project_id),"version":number,"contentHash":result_hash,"createdAt":now(),
             "selectionVersion":{"id":selection["id"],"version":selection["version"],"contentHash":selection["contentHash"]},
             "boundarySnapshot":boundary_fact,"location":metrics["location"],"coordinateSystem":WGS84,"calculationCrs":metrics["calculationCrs"],"verticalReference":vertical,
@@ -188,7 +247,7 @@ class SiteProfileService:
                 "datasetId":str(active["terrain_dataset_id"]) if active else None,"versionId":str(active["terrain_version_id"]) if active else None,
                 "coverage":{"status":coverage_status,"coveredFraction":fraction,"checkedGeometryHash":selection["contentHash"],"methodVersion":"coverage/1","evidenceIds":[coverage_eid]},
                 "sampleSetId":sample_id,"sampleSummary":{"requested":len(samples),"valid":valid,"failed":len(samples)-valid}},
-            "relief":relief,"nearby":nearby,"surveyDatasetRefs":survey_refs,"constraints":constraints,"environmentalFacts":[],"planningFacts":[],"onSiteObjects":[],
+            "relief":relief,"nearby":nearby,"surveyDatasetRefs":survey_refs,"constraints":constraints,"environmentalFacts":env_facts,"planningFacts":plan_facts,"onSiteObjects":[],
             "evidenceIds":[selection["transformationEvidenceId"],*collector.records],"missingInformationIds":[m["id"] for m in missing],
             "readinessAssessmentId":str(analysis.id),"dependencyManifestId":ctx["manifestId"],
             "limitations":["Bounded samples do not establish continuous terrain or subsurface conditions.","Stored map context has unverified extent and age; absence is not clearance."] +

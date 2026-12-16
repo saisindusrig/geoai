@@ -25,7 +25,9 @@ try {
       "--include-module=sqlalchemy.dialects.sqlite.pysqlite",
       "--include-module=uvicorn.loops.asyncio", "--include-module=uvicorn.lifespan.on",
       "--include-module=uvicorn.protocols.http.h11_impl",
-      "--include-data-files=app/core/asset-types.json=app/core/asset-types.json",
+      "--include-data-files=app/core/*.json=app/core/",
+      "--include-module=app.services.design.catalog_worker",
+      "--include-package-data=ifcopenshell",
       "--include-data-files=app/services/exports/assets/struvocivil-main-light.png=app/services/exports/assets/struvocivil-main-light.png",
       "--include-data-files=app/experimental/cad_review.html=app/experimental/cad_review.html", "desktop_api.py"
     )

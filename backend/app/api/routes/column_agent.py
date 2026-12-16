@@ -1,5 +1,6 @@
 """Reviewable AI proposal → explicit solver authorization → evidence-bound explanation."""
-import asyncio
+from sqlalchemy import text
+from app.services.ai import nebius
 from datetime import datetime,timezone
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException
@@ -18,7 +19,7 @@ from app.services.design.opensees_benchmark import digest
 router=APIRouter(prefix='/api/projects/{project_id}/engineering/agent',tags=['engineering-agent'])
 PROPOSAL='AI_COLUMN_PROPOSAL';EXPLANATION='AI_COLUMN_EXPLANATION';USAGE='AI_COLUMN_USAGE'
 REVIEW='AI_PROJECT_REVIEW'
-inference_lock=asyncio.Lock()
+
 
 class Prepare(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -74,48 +75,69 @@ def view(row,db,user):
     return {'id':row.id,'model_revision_id':row.model_revision_id,'status':status,'result':result}
 
 async def invoke(stage,payload,model,provider,pid,rid,db,user):
-    async with inference_lock:
-        spent=sum(float(r.result_json.get('budget_accounted_usd',0)) for r in db.query(EngineeringAnalysis).filter_by(analysis_type=USAGE).all())
-        ledger=None
-        if provider=='nebius':
-            if not agent.availability()['cloud_inference_enabled']:raise HTTPException(403,'Cloud inference budget is not approved or backend configuration is unavailable')
-            remaining=min(settings.ENGINEERING_AI_BUDGET_USD,50)-spent
-            reserve=agent.reservation(stage,payload,model)
-            if remaining<=reserve:raise HTTPException(403,'Approved inference budget cannot cover the conservative request reservation')
-            # Persist reservation BEFORE the network request; failed/unknown requests retain it.
-            ledger=record(db,pid,rid,USAGE,'RESERVED',{'budget_accounted_usd':reserve,'actual_charge_unknown':True,'model':model,'stage':stage,'started_at':datetime.now(timezone.utc).isoformat(),'request_sha256':digest(payload)},user)
-        usage_evidence=[]
+    ledger = None
+    spent = 0.0
+    if provider == "nebius":
+        if not agent.availability()["cloud_inference_enabled"]:
+            raise HTTPException(403, "Cloud inference is disabled")
         try:
-            if provider=='nebius':answer,usage=await agent.infer(stage,payload,model,provider,spent,usage_sink=usage_evidence)
-            else:answer,usage=await agent.infer(stage,payload,model,provider,spent)
-            schema=agent.FrameProposal if stage=='frame_proposal' else agent.Proposal if stage=='proposal' else agent.ProjectReview if stage=='review' else agent.Explanation
-            validated=schema.model_validate(answer).model_dump()
-            if stage in ('proposal','frame_proposal'):
-                if validated['tool']['arguments']!=payload['arguments'] or validated['missing_properties']!=payload['missing']:raise ValueError('AI changed restricted arguments or missing-input list')
-                import re
-                if re.search(r'\d|\b(?:safe|adequate|compliant|approved)\b',validated['summary'],re.I):raise ValueError('AI proposal must not introduce numeric or engineering-approval claims')
-                validated['summary']=sanitized(validated['summary'],max_length=2000)
-            elif stage=='explain':
-                if validated['analysis_id']!=payload['analysis_id'] or validated['evidence_sha256']!=payload['evidence_sha256']:raise ValueError('AI explanation is not bound to solver evidence')
-                # Quantitative values belong to the authoritative solver display, never AI prose.
-                import re
-                if re.search(r'\d',validated['narrative']):raise ValueError('AI prose must not introduce numerical claims; use the computed-results display')
-                if re.search(r'\b(safe|adequate|compliant|approved|passes?\s+(?:code|buckling|bending))\b',validated['narrative'],re.I):raise ValueError('Unsupported engineering-approval claim')
-                validated['narrative']=sanitized(validated['narrative'],max_length=3000) if provider=='nebius' else validated['narrative']
-            else:
-                if any(validated[k]!=payload[k] for k in ('model_revision_id','component_count','category_counts')):raise ValueError('AI inventory does not match saved model')
-                ids={c['id'] for c in payload['components']}
-                if any(cid not in ids for fact in validated['facts'] for cid in fact['component_ids']):raise ValueError('AI cited a nonexistent component')
-            if ledger:
-                ledger.status='ACCOUNTED';ledger.result_json={**ledger.result_json,'budget_accounted_usd':usage['estimated_cost_usd'],'usage':usage};db.commit()
-            return validated,usage
-        except (ValueError,KeyError,IndexError,TypeError,ValidationError) as error:
-            if ledger:
-                ledger.status='FAILED_RESPONSE_VALIDATION' if usage_evidence and usage_evidence[-1].get('http_status')==200 else 'FAILED_USAGE_UNKNOWN'
-                ledger.result_json={**ledger.result_json,'error_type':type(error).__name__,'validation_error':sanitized(str(error)),'provider_error_code':getattr(error,'code',None)}
-                if usage_evidence:ledger.result_json={**ledger.result_json,'budget_accounted_usd':usage_evidence[-1]['estimated_cost_usd'],'usage':usage_evidence[-1]}
-                db.commit()
-            raise HTTPException(502,'AI response failed validation or provider unavailable; model unchanged and solver not authorized')
+            reserve = agent.reservation(stage, payload, model)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise HTTPException(422, "Invalid engineering request") from exc
+        # Serialize the sum and insert across workers, never across provider I/O.
+        dialect = db.get_bind().dialect.name
+        if dialect == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(427127863)"))
+        elif dialect == "sqlite":
+            # Acquire the database write lock even when there is no usage row yet.
+            db.execute(EngineeringAnalysis.__table__.update().where(False).values(status="RESERVED"))
+        else:
+            raise HTTPException(503, "Unsupported budget store")
+        spent = sum(float(r.result_json["budget_accounted_usd"]) for r in
+                    db.query(EngineeringAnalysis).filter_by(analysis_type=USAGE).populate_existing())
+        if not spent + reserve <= min(settings.ENGINEERING_AI_BUDGET_USD, 50):
+            db.rollback()
+            raise HTTPException(403, "Approved inference budget cannot cover the conservative request reservation")
+        ledger = record(db,pid,rid,USAGE,"RESERVED",{"budget_accounted_usd":reserve,
+            "actual_charge_unknown":True,"model":model,"stage":stage,"started_at":datetime.now(timezone.utc).isoformat(),
+            "request_sha256":digest(payload)},user)
+    usage_evidence=[]
+    try:
+        if ledger is not None:
+            token = nebius.AGENT_BUDGET_RESERVED.set(True)
+            try:
+                answer,usage = await agent.infer(stage,payload,model,provider,spent,usage_sink=usage_evidence)
+            finally:
+                nebius.AGENT_BUDGET_RESERVED.reset(token)
+        else:answer,usage=await agent.infer(stage,payload,model,provider,spent)
+        schema=agent.FrameProposal if stage=='frame_proposal' else agent.Proposal if stage=='proposal' else agent.ProjectReview if stage=='review' else agent.Explanation
+        validated=schema.model_validate(answer).model_dump()
+        if stage in ('proposal','frame_proposal'):
+            if validated['tool']['arguments']!=payload['arguments'] or validated['missing_properties']!=payload['missing']:raise ValueError('AI changed restricted arguments or missing-input list')
+            import re
+            if re.search(r'\d|\b(?:safe|adequate|compliant|approved)\b',validated['summary'],re.I):raise ValueError('AI proposal must not introduce numeric or engineering-approval claims')
+            validated['summary']=sanitized(validated['summary'],max_length=2000)
+        elif stage=='explain':
+            if validated['analysis_id']!=payload['analysis_id'] or validated['evidence_sha256']!=payload['evidence_sha256']:raise ValueError('AI explanation is not bound to solver evidence')
+            # Quantitative values belong to the authoritative solver display, never AI prose.
+            import re
+            if re.search(r'\d',validated['narrative']):raise ValueError('AI prose must not introduce numerical claims; use the computed-results display')
+            if re.search(r'\b(safe|adequate|compliant|approved|passes?\s+(?:code|buckling|bending))\b',validated['narrative'],re.I):raise ValueError('Unsupported engineering-approval claim')
+            validated['narrative']=sanitized(validated['narrative'],max_length=3000) if provider=='nebius' else validated['narrative']
+        else:
+            if any(validated[k]!=payload[k] for k in ('model_revision_id','component_count','category_counts')):raise ValueError('AI inventory does not match saved model')
+            ids={c['id'] for c in payload['components']}
+            if any(cid not in ids for fact in validated['facts'] for cid in fact['component_ids']):raise ValueError('AI cited a nonexistent component')
+        if ledger:
+            ledger.status='ACCOUNTED';ledger.result_json={**ledger.result_json,'budget_accounted_usd':usage['estimated_cost_usd'],'usage':usage};db.commit()
+        return validated,usage
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError,ValidationError) as error:
+        if ledger:
+            ledger.status='FAILED_RESPONSE_VALIDATION' if usage_evidence and usage_evidence[-1].get('http_status')==200 else 'FAILED_USAGE_UNKNOWN'
+            ledger.result_json={**ledger.result_json,'error_type':type(error).__name__,'validation_error':'Provider or schema validation failed','provider_error_code':getattr(error,'code',None)}
+            if usage_evidence:ledger.result_json={**ledger.result_json,'budget_accounted_usd':usage_evidence[-1]['estimated_cost_usd'],'usage':usage_evidence[-1]}
+            db.commit()
+        raise HTTPException(502,'AI response failed validation or provider unavailable; model unchanged and solver not authorized')
 
 @router.get('/availability')
 def availability(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):

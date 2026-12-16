@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ArchetypeLiteral = Literal[
     "bridge_i_girder",
@@ -74,7 +74,16 @@ class SpecDimensions(BaseModel):
     pile_diameter_m: float = Field(default=1.0, ge=0.3, le=3.5)
     piles_per_cap: int = Field(default=4, ge=1, le=24)
     site_bearing_deg: float = Field(default=0.0, ge=-360.0, le=360.0)
-    massing_style: Literal["rectangular", "podium_tower", "l_shape", "courtyard", "pavilion"] = "rectangular"
+    massing_style: Literal[
+        "rectangular",
+        "podium_tower",
+        "l_shape",
+        "courtyard",
+        "pavilion",
+        "stepped_terrace",
+        "atrium_twin",
+        "cantilever_overhang",
+    ] = "rectangular"
 
 
 class MaterialGradeSpec(BaseModel):
@@ -112,6 +121,14 @@ class SiteConstraintSummary(BaseModel):
     slope_pct: float | None = None
     grade_class: str = "flat"
     avoid_stations: list[dict[str, Any]] = Field(default_factory=list)
+    net_buildable_area_sqm: float | None = None
+    optimal_solar_bearing_deg: float | None = None
+    slope_aspect_deg: float | None = None
+    primary_frontage_side: str | None = None
+    service_core_side: str | None = None
+    solar_shading_sides: list[str] = Field(default_factory=list)
+    plinth_strategy: str = "flat_pad"
+    mistakes_avoided: list[str] = Field(default_factory=list)
 
 
 class CustomModuleSpec(BaseModel):
@@ -132,6 +149,75 @@ class CustomModuleSpec(BaseModel):
     notes: str = ""
 
 
+class SemanticDesignProfile(BaseModel):
+    """Orthogonal architectural, structural, geotechnical & MEPF design intent."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    program_type: str = "general"
+    massing_style: Literal[
+        "rectangular",
+        "podium_tower",
+        "l_shape",
+        "courtyard",
+        "pavilion",
+        "stepped_terrace",
+        "atrium_twin",
+        "cantilever_overhang",
+    ] = "rectangular"
+    roof_style: Literal[
+        "flat",
+        "gable",
+        "hip",
+        "barrel_vault",
+        "sawtooth",
+        "dome",
+        "cantilever_canopy",
+    ] = "flat"
+    facade_style: Literal[
+        "mixed",
+        "curtain_wall",
+        "punched_masonry",
+        "louvered_brise_soleil",
+        "precast_ribbed",
+        "composite_cladding",
+        "open_colonnade",
+    ] = "mixed"
+    structural_system: Literal[
+        "rcc_moment_frame",
+        "steel_moment_frame",
+        "composite_steel_rcc",
+        "diagrid_braced",
+        "timber_glulam",
+        "peb_truss",
+        "masonry_bearing",
+        "bridge_deck",
+        "hydraulic_monolith",
+        "civil_corridor",
+    ] = "rcc_moment_frame"
+    foundation_preference: str | None = None
+    courtyard_ratio: float = Field(default=0.42, ge=0.22, le=0.68)
+    podium_floors: int | None = Field(default=None, ge=1, le=20)
+    tower_setback_ratio: float = Field(default=0.66, ge=0.35, le=0.92)
+    overhang_m: float = Field(default=1.0, ge=0.0, le=12.0)
+    include_mepf: bool = True
+    mepf_subsystems: list[str] = Field(default_factory=lambda: ["hvac", "electrical", "plumbing", "fire"])
+    include_balconies: bool = False
+    include_interior_partitions: bool = True
+    include_basement: bool = False
+    basement_floors: int = Field(default=0, ge=0, le=5)
+    include_helipad: bool = False
+    include_crane_runway: bool = False
+    include_post_tensioned_slabs: bool = False
+    include_solar_canopy: bool = False
+    include_stilts: bool = False
+    requested_spaces: list[str] = Field(default_factory=list)
+    explicit_overrides: list[str] = Field(default_factory=list)
+    requirement_provenance: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    unsupported_requirements: list[dict[str, Any]] = Field(default_factory=list)
+    conflicting_requirements: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class UniversalStructuralSpec(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -140,6 +226,7 @@ class UniversalStructuralSpec(BaseModel):
     project_type: str = "bridge"
     title: str = "Conceptual Structural Design"
     design_intent: str = ""
+    semantic_profile: SemanticDesignProfile = Field(default_factory=SemanticDesignProfile)
     foundation_type: FoundationLiteral = "stepped_footing"
     superstructure_system: str = "composite_i_girder"
     roof_or_deck_type: str = "rcc_deck_asphalt"
@@ -148,6 +235,28 @@ class UniversalStructuralSpec(BaseModel):
     layers: LayerFlags = Field(default_factory=LayerFlags)
     site_constraints: SiteConstraintSummary = Field(default_factory=SiteConstraintSummary)
     custom_modules: list[CustomModuleSpec] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _sync_dimensions_and_semantic_profile(self) -> "UniversalStructuralSpec":
+        if self.dimensions.massing_style != "rectangular" and self.semantic_profile.massing_style == "rectangular":
+            if "massing_style" not in self.semantic_profile.explicit_overrides:
+                self.semantic_profile = self.semantic_profile.model_copy(
+                    update={"massing_style": self.dimensions.massing_style}
+                )
+        elif self.semantic_profile.massing_style != "rectangular" and self.dimensions.massing_style == "rectangular":
+            self.dimensions = self.dimensions.model_copy(
+                update={"massing_style": self.semantic_profile.massing_style}
+            )
+        if self.semantic_profile.program_type == "general":
+            if self.archetype == "building_steel_frame" and self.semantic_profile.structural_system == "rcc_moment_frame":
+                self.semantic_profile = self.semantic_profile.model_copy(
+                    update={"structural_system": "steel_moment_frame"}
+                )
+            elif self.archetype == "industrial_truss_shed" and self.semantic_profile.structural_system == "rcc_moment_frame":
+                self.semantic_profile = self.semantic_profile.model_copy(
+                    update={"structural_system": "peb_truss"}
+                )
+        return self
 
 
 ALL_ARCHETYPES: tuple[str, ...] = (
@@ -206,48 +315,19 @@ def infer_archetype_from_text(
     structure_type: str | None = None,
     has_alignment: bool = False,
 ) -> ArchetypeLiteral:
+    from app.services.design.semantic_intent import build_semantic_design_spec
+
     text = f"{structure_type or ''} {prompt_notes}".lower()
     if any(k in text for k in ("footbridge", "pedestrian bridge", "skybridge", "canopy", "parking", "multi-level parking", "hybrid", "custom", "gravity dam", "arch dam", "spillway", "barrage", "weir")) or structure_type == "dam":
         if not any(k in text for k in ("office building", "apartment")) or any(k in text for k in ("footbridge", "parking", "hybrid", "canopy", "dam", "spillway")):
             return "custom_parametric"
-    if "box girder" in text or "box-girder" in text:
-        return "bridge_box_girder"
-    if "cable-stayed" in text or "cable stayed" in text:
-        return "bridge_cable_stayed"
-    if "arch bridge" in text or "tied arch" in text or ("arch" in text and "bridge" in text):
-        return "bridge_arch"
-    if "truss bridge" in text or ("truss" in text and "bridge" in text):
-        return "bridge_truss"
-    if "warehouse" in text or "industrial shed" in text or "factory shed" in text or "portal frame" in text or "truss shed" in text:
-        return "industrial_truss_shed"
-    if "steel building" in text or "steel frame building" in text or "steel office" in text:
-        return "building_steel_frame"
-    if "culvert" in text:
-        return "box_culvert"
-    if "retaining wall" in text or "retaining_wall" in text:
-        return "retaining_wall"
-    if "water tank" in text or "overhead tank" in text or "reservoir tank" in text or "wastewater" in text:
-        return "water_tank"
-    if "flyover" in text or "viaduct" in text or "interchange" in text:
-        return "flyover_viaduct"
-    if "bridge" in text:
-        return "bridge_i_girder"
-    if "pipeline" in text or "pipe" in text:
-        return "pipeline_corridor"
-    if "road" in text or "highway" in text or "railway" in text or "tunnel" in text:
-        return "road_corridor"
-    if "building" in text or "story" in text or "storey" in text or "floor" in text or "office" in text or "tower" in text:
-        return "building_rcc_frame"
-    if structure_type in ("bridge",):
-        return "bridge_i_girder"
-    if structure_type in ("flyover", "interchange"):
-        return "flyover_viaduct"
-    if structure_type in ("building", "substation", "solar_farm"):
-        return "building_rcc_frame"
-    if structure_type in ("road", "railway", "tunnel"):
-        return "road_corridor"
-    if structure_type == "pipeline":
-        return "pipeline_corridor"
+    sem = build_semantic_design_spec(
+        prompt_notes=prompt_notes,
+        structure_type=structure_type,
+        has_alignment=has_alignment,
+    )
+    if sem.archetype in ALL_ARCHETYPES:
+        return sem.archetype  # type: ignore[return-value]
     return "bridge_i_girder" if has_alignment else "building_rcc_frame"
 
 

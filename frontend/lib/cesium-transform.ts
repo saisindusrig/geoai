@@ -10,7 +10,8 @@ type Patch = ReturnType<typeof applyTransformDelta>;
 function gizmoIcon(shape: "arrow" | "ring" | "square" | "plane" | "uniform", color: string) {
   const image = document.createElement("canvas");
   image.width = image.height = 56;
-  const ctx = image.getContext("2d")!;
+  const ctx = image.getContext("2d");
+  if (!ctx) return image;
   ctx.scale(2, 2);
   ctx.lineJoin = ctx.lineCap = "round";
   ctx.strokeStyle = "#12222e";
@@ -66,7 +67,10 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
     }catch{feedback("Alignment snapping requires valid geographic design coordinates.");}
   }
   const toWorld = (point: THREE.Vector3) => { const world = point.clone().applyMatrix4(frame); return new C.Cartesian3(world.x, world.y, world.z); };
-  const project = (point: THREE.Vector3) => C.SceneTransforms.worldToWindowCoordinates(viewer.scene, toWorld(point));
+  const project = (point: THREE.Vector3) => {
+    try { return C.SceneTransforms.worldToWindowCoordinates(viewer.scene, toWorld(point)); }
+    catch { return undefined; }
+  };
   const ds = new C.CustomDataSource("transform-handles");
   void viewer.dataSources.add(ds);
   let length = Math.max(.15, C.Cartesian3.distance(viewer.camera.positionWC, toWorld(pivot)) * 0.075);
@@ -78,11 +82,12 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
     billboard: { image: gizmoIcon(shape, color), width: handleSize(id), height: handleSize(id), disableDepthTestDistance: Infinity },
   });
   if (settings.mode !== "scale") ds.entities.add({ position: toWorld(pivot), point: { pixelSize: 5, color: C.Color.WHITE, disableDepthTestDistance: Infinity } });
-  const linePrimitives = viewer.scene.primitives.add(new C.PrimitiveCollection());
+  const linePrimitives = viewer.scene.primitives?.add?.(new C.PrimitiveCollection());
   const lineMaterials = new Map<string, { material: Cesium.Material; color: Cesium.Color }>();
   const initialLength = length;
   const worldPivot = toWorld(pivot);
   const axisLine = (name: string, points: THREE.Vector3[], cssColor: string) => {
+    if (!linePrimitives) return;
     const color = C.Color.fromCssColorString(cssColor);
     const material = C.Material.fromType("Color", { color });
     lineMaterials.set(name, { material, color });
@@ -269,7 +274,7 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
       // Keyboard precision mode: G/R/S, optional axis, value, Enter.
       const name = /^[xyz]$/i.test(event.key) ? event.key.toUpperCase() : settings.mode === "scale" ? "uniform" : settings.mode === "rotate" ? "Z" : "X";
       const axis = axes[Math.max(0,"XYZ".indexOf(name))];
-      const screen = C.SceneTransforms.worldToWindowCoordinates(viewer.scene,toWorld(pivot));
+      const screen = project(pivot);
       if(!screen)return;
       const rect=canvas.getBoundingClientRect();
       const input={clientX:screen.x+rect.left,clientY:screen.y+rect.top,stopImmediatePropagation:()=>{}} as PointerEvent;
@@ -320,16 +325,17 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
         const offset = C.Cartesian3.multiplyByScalar(worldPivot, 1 - scale, new C.Cartesian3());
         const matrix = C.Matrix4.fromUniformScale(scale);
         C.Matrix4.setTranslation(matrix, offset, matrix);
-        for (let index = 0; index < linePrimitives.length; index++) linePrimitives.get(index).modelMatrix = matrix;
+        for (let index = 0; index < (linePrimitives?.length ?? 0); index++) linePrimitives.get(index).modelMatrix = matrix;
         viewer.scene.requestRender();
       }
     }
-    const pivotScreen=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,toWorld(pivot));
+    const pivotScreen=project(pivot);
     if(pivotScreen)handles.pivot={x:pivotScreen.x,y:pivotScreen.y};
     for(const entity of ds.entities.values){
       const position=entity.position?.getValue(viewer.clock.currentTime);
       if(!position)continue;
-      const screen=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,position);
+      let screen: Cesium.Cartesian2 | undefined;
+      try{screen=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,position);}catch{continue;}
       if (!screen) continue;
       const name = entity.id.replace("transform:", "");
       handles[name] = {x:screen.x,y:screen.y};
@@ -354,7 +360,7 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
     canvas.removeEventListener("blur",cancel);
     if (!viewer.isDestroyed()) {
       viewer.dataSources.remove(ds,true);
-      viewer.scene.primitives.remove(linePrimitives);
+      if (linePrimitives) viewer.scene.primitives?.remove?.(linePrimitives);
     }
   };
 }

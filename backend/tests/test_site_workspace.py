@@ -269,8 +269,8 @@ def test_api_full_site_and_persistent_message_flow(api_client):
     convo=c.post("/api/projects/1/conversations",json={"clientRequestId":"api"}).json()
     msg=message(siteSelectionVersionId=selection["id"],siteProfileVersionId=profile["version"]["id"])
     sent=c.post(f"/api/projects/1/conversations/{convo['id']}/messages",json=msg.model_dump(mode="json",by_alias=True))
-    assert sent.status_code==202,sent.text
-    assert len(c.get(f"/api/projects/1/conversations/{convo['id']}/messages").json()["messages"])==1
+    assert sent.status_code==410,sent.text
+    assert len(c.get(f"/api/projects/1/conversations/{convo['id']}/messages").json()["messages"])==0
 
 
 def test_profile_refresh_reuses_equivalent_version(site_db):

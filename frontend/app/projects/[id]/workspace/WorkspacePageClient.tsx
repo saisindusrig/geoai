@@ -19,6 +19,8 @@ import WorkspaceToolRail from "@/components/workspace/WorkspaceToolRail";
 import { requestWorkspacePresentation } from "@/lib/workspace-edit-actions";
 import WorkspaceMenuBar from "@/components/workspace/WorkspaceMenuBar";
 import EmptyProjectStarter from "@/components/workspace/EmptyProjectStarter";
+import { StructureGenerationForm } from "@/components/workspace/ParameterForm";
+import { GenerationEvaluationSummary, GenerationIssueCard, readGenerationEvaluation, routingIssue } from "@/components/workspace/GenerationFeedback";
 import SiteAssistant from "@/components/ai/SiteAssistant";
 import { assetSupportsGeneration } from "@/lib/asset-types";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,8 @@ export default function WorkspacePage() {
   const { setActiveJob, activeJob } = useProjectStore();
   const [creatingManual, setCreatingManual] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
+  const generationDialog = useRef<HTMLDialogElement>(null);
+  const [generationOpen, setGenerationOpen] = useState(false);
   const manualRequest=useRef(false);
   const currentManualProject=useRef(projectId);
   useEffect(() => { currentManualProject.current = projectId; }, [projectId]);
@@ -84,7 +88,12 @@ export default function WorkspacePage() {
 
   const { cancelJob, cancelling, pollingError, retryPolling } = useActiveJobPolling({
     enabled: !isLocalSandbox,
-    onCompleted: () => load({ silent: true }),
+    onCompleted: () => {
+      void load({ silent: true }).finally(() => {
+        const finishedScenarioId = useProjectStore.getState().activeJob?.result?.scenario_id;
+        window.dispatchEvent(new CustomEvent("geoai:model-revision-refresh", { detail: { projectId, scenarioId: finishedScenarioId } }));
+      });
+    },
     onPreviewReady: () => load({ silent: true }),
   });
 
@@ -271,8 +280,12 @@ export default function WorkspacePage() {
     };
     window.addEventListener("geoai:design-job-started", onDesignJobStarted);
     const onModelUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId?: number }>).detail;
-      if (!detail?.projectId || detail.projectId === projectId) void load({ silent: true });
+      const detail = (event as CustomEvent<{ projectId?: number; scenarioId?: number }>).detail;
+      if (!detail?.projectId || detail.projectId === projectId) {
+        void load({ silent: true }).finally(() => {
+          window.dispatchEvent(new CustomEvent("geoai:model-revision-refresh", { detail: { projectId, scenarioId: detail?.scenarioId } }));
+        });
+      }
     };
     window.addEventListener("geoai:model-updated", onModelUpdated);
     return () => {
@@ -341,9 +354,21 @@ export default function WorkspacePage() {
         : canSaveModel ? "Save model" : modelEditor.dirty ? "Save blocked" : modelEditor.baseRevision ? "Saved" : "Save model";
   const saveStatus = savingDrafts ? "Saving changes" : modelEditor.saveError || siteSaveError ? "Save failed" :
     canSave ? "Unsaved changes" : modelEditor.dirty ? "Model changes need review before saving" : "";
+  const routingFailure = routingIssue(activeJob?.diagnostics?.routing_error);
+  const evaluation = readGenerationEvaluation(design?.engineering_evaluation);
 
   return (
     <div className="engineering-workspace flex flex-1 flex-col min-h-0 overflow-hidden pb-0">
+      <dialog ref={generationDialog} onClose={() => setGenerationOpen(false)} aria-label="Structure generation"
+        className="m-auto max-h-[85vh] w-[min(28rem,calc(100%-2rem))] overflow-auto rounded-xl border border-border bg-background text-foreground shadow-xl backdrop:bg-black/50">
+        <div className="flex justify-between border-b border-border px-3 py-2">
+          <h2 className="text-sm font-semibold">Generate structure</h2>
+          <button type="button" className="text-xs underline underline-offset-2" onClick={() => generationDialog.current?.close()}>Close</button>
+        </div>
+        {generationOpen && <StructureGenerationForm key={projectId} projectId={projectId} projectType={project.project_type}
+          hasAlignment={Boolean(project.alignment_geojson)} disabled={generating || modelEditor.dirty || hasUnsavedSiteGeometry}
+          onSubmitted={() => generationDialog.current?.close()} />}
+      </dialog>
       {headerWorkflowSlot && createPortal(
         <div className="workspace-workflow flex items-center" role="group" aria-label="Design workflow">
           <button aria-current={workflowStep === "site" ? "step" : undefined} onClick={() => requestWorkspacePresentation("site")}>Site</button>
@@ -376,6 +401,11 @@ export default function WorkspacePage() {
       )}
       {headerSaveSlot && createPortal(
         <div className="workspace-save flex items-center gap-2">
+          {!isPublicDemo && !isLocalSandbox && <Button size="sm" variant="secondary"
+            disabled={generating || modelEditor.dirty || hasUnsavedSiteGeometry}
+            onClick={() => { setGenerationOpen(true); generationDialog.current?.showModal(); }}>
+            Generate
+          </Button>}
           <span role="status" className="workspace-save-status text-xs text-muted-foreground">{saveStatus}</span>
           <Button size="sm" variant={canSave && !savingDrafts ? "default" : "secondary"} disabled={!canSave || savingDrafts} title={saveStatus || undefined} onClick={() => void handleUnifiedSave()}>
             {saveButtonLabel === "Saved" && <Check className="size-3.5" aria-hidden="true" />}{saveButtonLabel}
@@ -387,7 +417,7 @@ export default function WorkspacePage() {
         <WorkspaceLayout
           projectId={projectId}
           defaultFocus={false}
-          toolbar={pollingError ? <div role="alert" className="flex w-full items-center gap-3 border-l-2 border-warning px-3 py-2 text-warning-text"><span>Job status disconnected. {pollingError} The job may still be running.</span><button type="button" onClick={retryPolling} className="min-h-11 shrink-0 underline underline-offset-4">Retry job status</button></div> : undefined}
+          toolbar={pollingError ? <div role="alert" className="flex w-full items-center gap-3 border-l-2 border-warning px-3 py-2 text-warning-text"><span>Job status disconnected. {pollingError} The job may still be running.</span><button type="button" onClick={retryPolling} className="min-h-11 shrink-0 underline underline-offset-4">Retry job status</button></div> : routingFailure ? <GenerationIssueCard issue={routingFailure} /> : evaluation ? <GenerationEvaluationSummary evaluation={evaluation} /> : undefined}
           mapCreditsContainer={mapCreditsContainer}
           dockLeftContainer={dockLeftContainer}
           dockCenterContainer={dockCenterContainer}

@@ -1,0 +1,1055 @@
+{
+  "version": "1.0.0",
+  "families": [
+    {
+      "id": "mep_hvac",
+      "label": "Mechanical & HVAC",
+      "discipline": "MEP"
+    },
+    {
+      "id": "mep_electrical",
+      "label": "Electrical & LV",
+      "discipline": "MEP"
+    },
+    {
+      "id": "mep_plumbing",
+      "label": "Plumbing & Drainage",
+      "discipline": "MEP"
+    },
+    {
+      "id": "mep_fire",
+      "label": "Fire Protection",
+      "discipline": "MEP"
+    },
+    {
+      "id": "mep_smart_renewables",
+      "label": "Smart, Solar & Buried",
+      "discipline": "MEP"
+    }
+  ],
+  "items": [
+    {
+      "catalog_id": "mep_hvac_plant",
+      "name": "Chiller Plant / Cooling Tower / Air Handling Unit (AHU & FCU)",
+      "family": "mep_hvac",
+      "profile": "mep_equipment",
+      "service_discipline": "HVAC",
+      "default_system_id": "HVAC-SA",
+      "registry_ids": [
+        "COMP-C06-001",
+        "COMP-C06-002"
+      ],
+      "standards": [
+        "ASHRAE 90.1",
+        "AHRI 550/590"
+      ],
+      "ifc_entity": "IFCFLOWTERMINAL",
+      "ifc_predefined_type": "AIRCONDITIONINGUNIT",
+      "uniformat_code": "D3030",
+      "uniclass_code": "Pr_65_65_04",
+      "default_layer": "hvac_equipment",
+      "default_category": "hvac",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "supply_duct_port",
+        "return_duct_port",
+        "chws_port",
+        "lv_feed"
+      ],
+      "material": {
+        "material_id": "hvac-coated-steel",
+        "family": "steel",
+        "standard": "SMACNA / AHRI",
+        "density_kg_m3": 2800.0,
+        "finish": "Powder-coated galvanized plant casing"
+      },
+      "appearance": {
+        "color": "#2596be",
+        "roughness": 0.4,
+        "metalness": 0.55,
+        "finish": "hvac_cyan"
+      },
+      "variants": [
+        {
+          "variant_id": "AHU-12000CFM",
+          "label": "12,000 CFM Double-Skin AHU (w/ 1.2m Coil Pull Clearance)",
+          "width_mm": 2400,
+          "height_mm": 1800,
+          "thickness_mm": 3200,
+          "length_mm": 3200,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 5660.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": 415,
+          "current_a": 42,
+          "maintenance_clearance_m": [
+            1.2,
+            1.0,
+            0.6
+          ],
+          "grade": "ASHRAE 62.1 Double-Skin"
+        },
+        {
+          "variant_id": "CHILLER-500TR",
+          "label": "500 TR Water-Cooled Centrifugal Chiller + Pumps",
+          "width_mm": 2200,
+          "height_mm": 2400,
+          "thickness_mm": 4200,
+          "length_mm": 4200,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 84.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": 415,
+          "current_a": 420,
+          "maintenance_clearance_m": [
+            1.5,
+            1.2,
+            1.0
+          ],
+          "grade": "COP 6.1 R134a Chiller"
+        },
+        {
+          "variant_id": "VRF-FCU-CASSETTE",
+          "label": "4-Way Cassette FCU / VRF Indoor Unit",
+          "width_mm": 840,
+          "height_mm": 290,
+          "thickness_mm": 840,
+          "length_mm": 840,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 450.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": 230,
+          "current_a": 1.5,
+          "maintenance_clearance_m": [
+            0.6,
+            0.6,
+            0.5
+          ],
+          "grade": "Inverter VRF Indoor"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_hvac_duct_rect",
+      "name": "Galvanized Rectangular HVAC Duct, Dampers & Trapeze Hanger",
+      "family": "mep_hvac",
+      "profile": "mep_duct_rect",
+      "service_discipline": "HVAC",
+      "default_system_id": "HVAC-SA",
+      "registry_ids": [
+        "COMP-C06-003",
+        "COMP-C06-004"
+      ],
+      "standards": [
+        "SMACNA Duct Construction",
+        "ASHRAE Fundamentals",
+        "UL 555"
+      ],
+      "ifc_entity": "IFCFLOWSEGMENT",
+      "ifc_predefined_type": "DUCT",
+      "uniformat_code": "D3040",
+      "uniclass_code": "Pr_65_65_25",
+      "default_layer": "hvac_ducts",
+      "default_category": "ductwork",
+      "unit": "m",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "ahu_supply_port",
+        "vcd_damper",
+        "diffuser_tap",
+        "trapeze_hanger"
+      ],
+      "material": {
+        "material_id": "gi-duct-z180",
+        "family": "steel",
+        "standard": "ASTM A653 / IS 277 Z180",
+        "density_kg_m3": 7850.0,
+        "finish": "Lock-forming GI w/ TDC flanges"
+      },
+      "appearance": {
+        "color": "#38bdf8",
+        "roughness": 0.34,
+        "metalness": 0.78,
+        "finish": "galvanized_duct"
+      },
+      "variants": [
+        {
+          "variant_id": "DUCT-600X300",
+          "label": "600x300 mm Galvanized Supply Main Duct (1.0mm)",
+          "width_mm": 600,
+          "height_mm": 300,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": 600,
+          "duct_height_mm": 300,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": 1.0,
+          "insulation_mm": 25.0,
+          "route_slope_pct": null,
+          "flow_rate": 1100.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "20G SMACNA + 25mm Nitrile"
+        },
+        {
+          "variant_id": "DUCT-400X250",
+          "label": "400x250 mm Branch / Return Duct (0.8mm)",
+          "width_mm": 400,
+          "height_mm": 250,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": 400,
+          "duct_height_mm": 250,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": 0.8,
+          "insulation_mm": 19.0,
+          "route_slope_pct": null,
+          "flow_rate": 550.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "22G SMACNA"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_hvac_chws_pipe",
+      "name": "Insulated Chilled-Water Pipe, Round Spiral Duct & Diffuser",
+      "family": "mep_hvac",
+      "profile": "mep_pipe",
+      "service_discipline": "HVAC",
+      "default_system_id": "HVAC-CHWS",
+      "registry_ids": [
+        "COMP-C06-003",
+        "COMP-C06-004"
+      ],
+      "standards": [
+        "ASTM A53 Sch.40",
+        "ASHRAE 90.1"
+      ],
+      "ifc_entity": "IFCFLOWSEGMENT",
+      "ifc_predefined_type": "PIPE",
+      "uniformat_code": "D3040",
+      "uniclass_code": "Pr_65_52_63",
+      "default_layer": "chws_piping",
+      "default_category": "hvac_piping",
+      "unit": "m",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "chiller_header",
+        "ahu_coil_port",
+        "vibration_isolator"
+      ],
+      "material": {
+        "material_id": "ms-erw-sch40",
+        "family": "steel",
+        "standard": "ASTM A53 Gr.B Sch.40",
+        "density_kg_m3": 7850.0,
+        "finish": "Armacell NBR thermal insulation cladding"
+      },
+      "appearance": {
+        "color": "#0284c7",
+        "roughness": 0.45,
+        "metalness": 0.45,
+        "finish": "insulated_chws"
+      },
+      "variants": [
+        {
+          "variant_id": "CHWS-DN150-INS",
+          "label": "DN150 (168.3mm) Chilled-Water Supply Main + 50mm Insul",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 168.3,
+          "wall_thickness_mm": 7.11,
+          "insulation_mm": 50.0,
+          "route_slope_pct": null,
+          "flow_rate": 35.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "Sch.40 Carbon Steel + PUF"
+        },
+        {
+          "variant_id": "SPIRAL-DIA315",
+          "label": "\u00d8315 mm Spiral Round Exhaust / Fresh-Air Duct",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 315.0,
+          "wall_thickness_mm": 0.8,
+          "insulation_mm": 0.0,
+          "route_slope_pct": null,
+          "flow_rate": 650.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "Spiral Lock-Seam GI"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_elec_switchgear",
+      "name": "Cast-Resin Transformer, MDB Switchgear & Busbar Riser",
+      "family": "mep_electrical",
+      "profile": "mep_equipment",
+      "service_discipline": "Electrical",
+      "default_system_id": "ELEC-MDB",
+      "registry_ids": [
+        "COMP-C06-005",
+        "COMP-C06-008"
+      ],
+      "standards": [
+        "IEC 61439-1",
+        "NFPA 70 (NEC)",
+        "IS 8623"
+      ],
+      "ifc_entity": "IFCDISTRIBUTIONCONTROLELEMENT",
+      "ifc_predefined_type": "SWITCHGEAR",
+      "uniformat_code": "D5010",
+      "uniclass_code": "Pr_60_70_22",
+      "default_layer": "electrical_panels",
+      "default_category": "electrical",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "cable_tray_riser",
+        "busbar_port",
+        "earthing_grid"
+      ],
+      "material": {
+        "material_id": "switchgear-steel-cu",
+        "family": "steel",
+        "standard": "IEC 61439 Form 4b",
+        "density_kg_m3": 3500.0,
+        "finish": "RAL 7035 Electrostatic Epoxy + Cu Bus"
+      },
+      "appearance": {
+        "color": "#eab308",
+        "roughness": 0.38,
+        "metalness": 0.6,
+        "finish": "switchgear_amber"
+      },
+      "variants": [
+        {
+          "variant_id": "MDB-2500A-415V",
+          "label": "2500A 415V 3-Ph Main Distribution Board (1.5m Arc Clearance)",
+          "width_mm": 2600,
+          "height_mm": 2200,
+          "thickness_mm": 1000,
+          "length_mm": 2600,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 415,
+          "current_a": 2500,
+          "maintenance_clearance_m": [
+            1.5,
+            1.0,
+            0.8
+          ],
+          "grade": "IEC 61439 Form 4b Cu"
+        },
+        {
+          "variant_id": "TX-1600KVA-CRT",
+          "label": "1600 kVA 11kV/415V Cast-Resin Dry Transformer",
+          "width_mm": 1800,
+          "height_mm": 2100,
+          "thickness_mm": 1400,
+          "length_mm": 1800,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 11000,
+          "current_a": 2220,
+          "maintenance_clearance_m": [
+            1.5,
+            1.2,
+            1.0
+          ],
+          "grade": "AN/AF IP20 Class F"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_elec_cable_tray",
+      "name": "Perforated / Ladder GI Cable Tray, Conduit & Luminaires",
+      "family": "mep_electrical",
+      "profile": "mep_cable_tray",
+      "service_discipline": "Electrical",
+      "default_system_id": "ELEC-LV",
+      "registry_ids": [
+        "COMP-C06-006",
+        "COMP-C06-007",
+        "COMP-C06-009"
+      ],
+      "standards": [
+        "IEC 61537",
+        "NEMA VE 1",
+        "BS 4568"
+      ],
+      "ifc_entity": "IFCFLOWSEGMENT",
+      "ifc_predefined_type": "CABLECARRIERSEGMENT",
+      "uniformat_code": "D5020",
+      "uniclass_code": "Pr_65_70_11",
+      "default_layer": "cable_trays",
+      "default_category": "electrical_tray",
+      "unit": "m",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "mdb_feeder_port",
+        "floor_db",
+        "trapeze_hanger"
+      ],
+      "material": {
+        "material_id": "hdg-tray-2mm",
+        "family": "steel",
+        "standard": "BS EN ISO 1461 HDG",
+        "density_kg_m3": 7850.0,
+        "finish": "Hot-dip galvanized perforated steel"
+      },
+      "appearance": {
+        "color": "#f59e0b",
+        "roughness": 0.35,
+        "metalness": 0.8,
+        "finish": "cable_tray_gold"
+      },
+      "variants": [
+        {
+          "variant_id": "TRAY-300X75-PERF",
+          "label": "300x75x2.0 mm Perforated Power Cable Tray",
+          "width_mm": 300,
+          "height_mm": 75,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": 2.0,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 415,
+          "current_a": 400,
+          "maintenance_clearance_m": null,
+          "grade": "HDG 2.0mm NEMA VE1"
+        },
+        {
+          "variant_id": "LADDER-600X100-HV",
+          "label": "600x100x2.5 mm Heavy Cable Ladder Rack",
+          "width_mm": 600,
+          "height_mm": 100,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": 2.5,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 11000,
+          "current_a": 800,
+          "maintenance_clearance_m": null,
+          "grade": "Heavy Ladder HDG"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_plumb_pump_tank",
+      "name": "Domestic Booster Pump Skid, Tanks, Manholes & Sanitary Fixtures",
+      "family": "mep_plumbing",
+      "profile": "mep_equipment",
+      "service_discipline": "Plumbing",
+      "default_system_id": "PLUMB-CW",
+      "registry_ids": [
+        "COMP-C06-010",
+        "COMP-C06-011",
+        "COMP-C06-012",
+        "COMP-C06-016"
+      ],
+      "standards": [
+        "IPC 2021",
+        "IS 1172",
+        "EN 806"
+      ],
+      "ifc_entity": "IFCFLOWTERMINAL",
+      "ifc_predefined_type": "PUMP",
+      "uniformat_code": "D2020",
+      "uniclass_code": "Pr_65_53_96",
+      "default_layer": "plumbing_equipment",
+      "default_category": "plumbing",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "cw_suction",
+        "cw_discharge",
+        "san_drain",
+        "hv_feed"
+      ],
+      "material": {
+        "material_id": "ss316-pump-skid",
+        "family": "steel",
+        "standard": "EN 10088 SS316",
+        "density_kg_m3": 3100.0,
+        "finish": "Stainless booster skid & GRP sectional tank"
+      },
+      "appearance": {
+        "color": "#16a34a",
+        "roughness": 0.4,
+        "metalness": 0.5,
+        "finish": "plumbing_green"
+      },
+      "variants": [
+        {
+          "variant_id": "BOOSTER-VFD-2X10LS",
+          "label": "Duplex VFD Domestic Water Booster Pump Skid (10 L/s @ 4.5 bar)",
+          "width_mm": 1400,
+          "height_mm": 1300,
+          "thickness_mm": 1800,
+          "length_mm": 1800,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 10.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": 415,
+          "current_a": 18,
+          "maintenance_clearance_m": [
+            1.0,
+            0.9,
+            0.6
+          ],
+          "grade": "SS316 Multistage VFD"
+        },
+        {
+          "variant_id": "GRP-TANK-20KL",
+          "label": "20,000L Sectional GRP Potable Storage Tank",
+          "width_mm": 4000,
+          "height_mm": 2000,
+          "thickness_mm": 2500,
+          "length_mm": 4000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 20.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": [
+            1.0,
+            0.8,
+            0.8
+          ],
+          "grade": "WRAS Food-Grade GRP"
+        },
+        {
+          "variant_id": "MANHOLE-IC-900",
+          "label": "900x900 mm Inspection Chamber w/ DI Cover",
+          "width_mm": 900,
+          "height_mm": 1200,
+          "thickness_mm": 900,
+          "length_mm": 900,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": [
+            0.9,
+            0.9,
+            1.5
+          ],
+          "grade": "IS 1726 Heavy Duty DI"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_plumb_supply_drain_pipe",
+      "name": "Water Supply Copper/PPR Pipe & Sloped Gravity Sanitary/Storm Drain",
+      "family": "mep_plumbing",
+      "profile": "mep_pipe",
+      "service_discipline": "Plumbing",
+      "default_system_id": "PLUMB-SAN",
+      "registry_ids": [
+        "COMP-C06-010",
+        "COMP-C06-011",
+        "COMP-C06-012",
+        "COMP-C06-015"
+      ],
+      "standards": [
+        "ASTM B88",
+        "IS 4985 / EN 1401",
+        "Manning Open Channel"
+      ],
+      "ifc_entity": "IFCFLOWSEGMENT",
+      "ifc_predefined_type": "PIPE",
+      "uniformat_code": "D2030",
+      "uniclass_code": "Pr_65_52_24",
+      "default_layer": "plumbing_pipes",
+      "default_category": "piping",
+      "unit": "m",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "pump_header",
+        "fixture_drop",
+        "inspection_chamber"
+      ],
+      "material": {
+        "material_id": "hdpe-upvc-pn10",
+        "family": "polymer",
+        "standard": "EN 1401 SN8 / PPR PN20",
+        "density_kg_m3": 1400.0,
+        "finish": "Green PPR supply / Terracotta HDPE drain"
+      },
+      "appearance": {
+        "color": "#22c55e",
+        "roughness": 0.45,
+        "metalness": 0.1,
+        "finish": "plumbing_pipe"
+      },
+      "variants": [
+        {
+          "variant_id": "CW-PPR-DN100",
+          "label": "DN100 PPR Cold/Hot Water Supply Header",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 110.0,
+          "wall_thickness_mm": 10.0,
+          "insulation_mm": null,
+          "route_slope_pct": 0.0,
+          "flow_rate": 10.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "PN20 PPR Type-3"
+        },
+        {
+          "variant_id": "SAN-UPVC-DN160-1PCT",
+          "label": "DN160 Gravity Sanitary Soil Main (1.0% Slope)",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 160.0,
+          "wall_thickness_mm": 4.7,
+          "insulation_mm": null,
+          "route_slope_pct": 1.0,
+          "flow_rate": 15.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "SN8 uPVC SWR"
+        },
+        {
+          "variant_id": "GAS-CU-DN50",
+          "label": "DN50 Yellow-Coded Piped Natural Gas Main w/ Solenoid",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 54.0,
+          "wall_thickness_mm": 2.0,
+          "insulation_mm": null,
+          "route_slope_pct": 0.0,
+          "flow_rate": 5.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "ASTM B88 Type K Cu"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_fire_pump_sprinkler",
+      "name": "NFPA Fire Pump Set, Sprinkler Distribution Main & Penetration Collar",
+      "family": "mep_fire",
+      "profile": "mep_pipe",
+      "service_discipline": "Fire",
+      "default_system_id": "FIRE-FPS",
+      "registry_ids": [
+        "COMP-C06-013",
+        "COMP-C06-014"
+      ],
+      "standards": [
+        "NFPA 13",
+        "NFPA 14",
+        "UL 1479 Firestop"
+      ],
+      "ifc_entity": "IFCFLOWSEGMENT",
+      "ifc_predefined_type": "SPRINKLER",
+      "uniformat_code": "D4010",
+      "uniclass_code": "Pr_65_54_31",
+      "default_layer": "fire_sprinkler",
+      "default_category": "fire_protection",
+      "unit": "m",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "fire_pump_riser",
+        "sprinkler_head",
+        "firestop_sleeve"
+      ],
+      "material": {
+        "material_id": "fire-red-sch40",
+        "family": "steel",
+        "standard": "ASTM A795 Sch.40",
+        "density_kg_m3": 7850.0,
+        "finish": "RAL 3000 Fire-Red Epoxy"
+      },
+      "appearance": {
+        "color": "#dc2626",
+        "roughness": 0.38,
+        "metalness": 0.55,
+        "finish": "fire_red"
+      },
+      "variants": [
+        {
+          "variant_id": "FPS-MAIN-DN100",
+          "label": "DN100 (114.3mm) Wet Sprinkler Distribution Main",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 114.3,
+          "wall_thickness_mm": 6.02,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 32.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "UL/FM Listed Sch.40"
+        },
+        {
+          "variant_id": "FPS-RISER-DN150",
+          "label": "DN150 Fire Hydrant & Wet Riser Standpipe",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 168.3,
+          "wall_thickness_mm": 7.11,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": 50.0,
+          "flow_rate_unit": "L/s",
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "UL/FM NFPA 14"
+        },
+        {
+          "variant_id": "FIRESTOP-SLV-160",
+          "label": "Intumescent 2-Hr Firestop Collar & Wall Penetration Sleeve",
+          "width_mm": null,
+          "height_mm": null,
+          "thickness_mm": null,
+          "length_mm": 300,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": 160.0,
+          "wall_thickness_mm": 8.0,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": null,
+          "grade": "UL 1479 2-Hr EI120"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_smart_bms_shm",
+      "name": "BMS DDC Controller, SHM Strain/Tilt Sensor & Access Control Gate",
+      "family": "mep_smart_renewables",
+      "profile": "mep_terminal",
+      "service_discipline": "Smart",
+      "default_system_id": "SMART-BMS",
+      "registry_ids": [
+        "COMP-C06-009",
+        "COMP-C06-014"
+      ],
+      "standards": [
+        "BACnet ISO 16484",
+        "IEC 62443"
+      ],
+      "ifc_entity": "IFCDISTRIBUTIONCONTROLELEMENT",
+      "ifc_predefined_type": "CONTROLLER",
+      "uniformat_code": "D5090",
+      "uniclass_code": "Pr_75_51_12",
+      "default_layer": "smart_sensors",
+      "default_category": "smart_infrastructure",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "bacnet_bus",
+        "structural_column_face",
+        "fire_alarm_loop"
+      ],
+      "material": {
+        "material_id": "smart-enclosure-al",
+        "family": "steel",
+        "standard": "IP65 Aluminum / BACnet",
+        "density_kg_m3": 2400.0,
+        "finish": "Industrial IP65 Enclosure"
+      },
+      "appearance": {
+        "color": "#9333ea",
+        "roughness": 0.35,
+        "metalness": 0.5,
+        "finish": "smart_violet"
+      },
+      "variants": [
+        {
+          "variant_id": "BMS-DDC-32IO",
+          "label": "BMS BACnet Field Controller Panel (1.0m Service Front)",
+          "width_mm": 600,
+          "height_mm": 800,
+          "thickness_mm": 250,
+          "length_mm": 600,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 24,
+          "current_a": 5,
+          "maintenance_clearance_m": [
+            1.0,
+            0.5,
+            0.5
+          ],
+          "grade": "BACnet MS/TP + IP"
+        },
+        {
+          "variant_id": "SHM-VW-STRAIN",
+          "label": "Structural Health Vibrating-Wire Strain & Tilt Node",
+          "width_mm": 180,
+          "height_mm": 120,
+          "thickness_mm": 80,
+          "length_mm": 180,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 12,
+          "current_a": 0.5,
+          "maintenance_clearance_m": null,
+          "grade": "IP68 Geokon/Campbell SHM"
+        },
+        {
+          "variant_id": "PIEZO-GW-SENSOR",
+          "label": "Subsurface Vibrating-Wire Piezometer & Air Quality Node",
+          "width_mm": 200,
+          "height_mm": 250,
+          "thickness_mm": 150,
+          "length_mm": 200,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 24,
+          "current_a": 1.0,
+          "maintenance_clearance_m": null,
+          "grade": "IP68 LoRaWAN + Modbus"
+        }
+      ]
+    },
+    {
+      "catalog_id": "mep_solar_bess_buried",
+      "name": "Rooftop Solar PV Array, BESS Container & Buried Utility Duct Bank",
+      "family": "mep_smart_renewables",
+      "profile": "mep_equipment",
+      "service_discipline": "Smart",
+      "default_system_id": "RENEW-PV",
+      "registry_ids": [
+        "COMP-C06-017",
+        "COMP-C06-018"
+      ],
+      "standards": [
+        "IEC 61215",
+        "NFPA 855 BESS",
+        "IEEE 525"
+      ],
+      "ifc_entity": "IFCELECTRICGENERATOR",
+      "ifc_predefined_type": "SOLARPANEL",
+      "uniformat_code": "D5090",
+      "uniclass_code": "Pr_60_70_65",
+      "default_layer": "solar_renewables",
+      "default_category": "solar_pv",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "inverter_dc_port",
+        "mdb_ac_tie_in",
+        "buried_duct_bank"
+      ],
+      "material": {
+        "material_id": "pv-mono-perc-al",
+        "family": "composite",
+        "standard": "IEC 61215 / 61730",
+        "density_kg_m3": 1900.0,
+        "finish": "Tempered AR Glass + Anodized Al Rail"
+      },
+      "appearance": {
+        "color": "#1e3a8a",
+        "roughness": 0.22,
+        "metalness": 0.55,
+        "finish": "photovoltaic_blue"
+      },
+      "variants": [
+        {
+          "variant_id": "PV-ARRAY-10KWP",
+          "label": "10 kWp Rooftop Bifacial Solar PV Skid (4x4.5m)",
+          "width_mm": 4500,
+          "height_mm": 450,
+          "thickness_mm": 4000,
+          "length_mm": 4500,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 800,
+          "current_a": 15,
+          "maintenance_clearance_m": [
+            0.8,
+            0.8,
+            1.0
+          ],
+          "grade": "550Wp Mono-PERC Tier-1"
+        },
+        {
+          "variant_id": "BESS-500KWH-SKID",
+          "label": "500 kWh LFP Battery Storage + PCS Inverter Skid",
+          "width_mm": 2400,
+          "height_mm": 2600,
+          "thickness_mm": 6000,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": 415,
+          "current_a": 650,
+          "maintenance_clearance_m": [
+            1.5,
+            1.5,
+            1.0
+          ],
+          "grade": "NFPA 855 Liquid-Cooled LFP"
+        },
+        {
+          "variant_id": "DUCTBANK-4X160-UG",
+          "label": "4-Way 160mm Buried HV/Fiber Concrete Encased Duct Bank",
+          "width_mm": 600,
+          "height_mm": 500,
+          "thickness_mm": 6000,
+          "length_mm": 6000,
+          "duct_width_mm": null,
+          "duct_height_mm": null,
+          "nominal_dia_mm": null,
+          "wall_thickness_mm": null,
+          "insulation_mm": null,
+          "route_slope_pct": null,
+          "flow_rate": null,
+          "flow_rate_unit": null,
+          "voltage_v": null,
+          "current_a": null,
+          "maintenance_clearance_m": [
+            0.5,
+            0.5,
+            1.2
+          ],
+          "grade": "M20 Concrete Encased HDPE"
+        }
+      ]
+    }
+  ]
+}

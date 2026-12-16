@@ -118,12 +118,10 @@ export default function MapViewerArea({
   }
 
   useEffect(() => {
-
     if (basemap === "terrain") {
       queueMicrotask(() => setBasemap("satellite"));
       useProjectStore.getState().setLayers({ satellite: true });
     }
-    useProjectStore.getState().setLayers({ terrain: true });
   }, [basemap]);
 
   const activeBasemap: MapBasemap =

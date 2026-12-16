@@ -5,19 +5,8 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { InlineSpinner } from "@/components/ui/loading-feedback";
 import { api } from "@/lib/api";
+import { assetDefinition, assetSupportsGeneration } from "@/lib/asset-types";
 import type { Project } from "@/lib/types";
-
-const ALLOWED_TEMPLATES = new Set([
-  "bridge",
-  "flyover",
-  "building",
-  "culvert",
-  "retaining_wall",
-  "wastewater",
-  "road",
-  "pipeline",
-  "dam",
-]);
 
 export default function NewProjectDialog({
   onClose,
@@ -34,7 +23,7 @@ export default function NewProjectDialog({
   const submitting = useRef(false);
   const mounted = useRef(false);
   const [name, setName] = useState("");
-  const projectType = ALLOWED_TEMPLATES.has(initialTemplate) ? initialTemplate : "auto";
+  const projectType = assetSupportsGeneration(initialTemplate) ? initialTemplate : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closeRef = useRef(onClose);
@@ -61,7 +50,7 @@ export default function NewProjectDialog({
     if (!trimmed || trimmed.length > 255 || submitting.current) return;
     submitting.current = true; setBusy(true); setError(null);
     try {
-      const payload = ALLOWED_TEMPLATES.has(projectType)
+      const payload = projectType
         ? { name: trimmed, project_type: projectType }
         : { name: trimmed };
       const project = await api.post<Project>("/api/projects", payload);
@@ -83,7 +72,9 @@ export default function NewProjectDialog({
       <label className="mt-4 block text-sm font-medium text-[#475569]">Project name
         <input ref={nameInput} required maxLength={255} disabled={busy} placeholder="e.g. Valley Crossing Bridge" value={name} onChange={e => setName(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 text-sm text-[#0f172a] outline-none transition focus:border-[#0f766e] focus:bg-white" />
       </label>
-      <p className="mt-2.5 text-xs text-[#64748b]">Structure type is detected automatically from your workspace prompt.</p>
+      <p className="mt-2.5 text-xs text-[#64748b]">{projectType
+        ? `${assetDefinition(projectType)?.name ?? projectType} template selected.`
+        : "Choose a structure in the workspace after creating your project."}</p>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       <div className="mt-6 flex justify-end gap-3">
         <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-medium text-[#475569] transition hover:bg-[#f8fafc]">Cancel</button>

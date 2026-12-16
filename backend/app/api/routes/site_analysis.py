@@ -67,7 +67,8 @@ async def run_site_analysis(
     if osm_data is None:
         osm_data = await fetch_osm_features(bbox)
         if redis is not None:
-            redis.setex(cache_key, CACHE_TTL, json.dumps(osm_data))
+            ttl = 60 if (osm_data.get("mock") or osm_data.get("degraded")) else CACHE_TTL
+            redis.setex(cache_key, ttl, json.dumps(osm_data))
 
     features = osm_data.get("features", [])
     roads = [f for f in features if f["properties"].get("category") == "road"]

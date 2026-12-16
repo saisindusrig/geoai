@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { downloadFile } from "./download";
 import { DownloadButton } from "@/components/ui/download-button";
 const mocks=vi.hoisted(()=>({fetch:vi.fn()}));
-vi.mock("./api",()=>({fetchBinary:mocks.fetch}));vi.mock("./toast",()=>({toast:vi.fn()}));
+vi.mock("./api",()=>({fetchBinary:mocks.fetch}));vi.mock("./toast",()=>({toast:vi.fn(),useToastStore:{getState:()=>({dismiss:vi.fn()})}}));
 beforeEach(()=>{vi.clearAllMocks();});afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it("does not create a download if its scope is aborted while reading the response",async()=>{
   let finish!:(v:Response)=>void;mocks.fetch.mockReturnValue(new Promise(r=>{finish=r;}));const controller=new AbortController();

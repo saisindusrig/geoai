@@ -160,6 +160,27 @@ class ModelRevision(Base):
     scenario = relationship("DesignScenario", back_populates="model_revisions")
 
 
+class StructureGeneration(Base):
+    """Durable canonical request and artifact publication record."""
+
+    __tablename__ = "structure_generations"
+    __table_args__ = (UniqueConstraint("project_id", "idempotency_key", name="uq_structure_generation_key"),)
+
+    scenario_id = Column(Integer, ForeignKey("design_scenarios.id", ondelete="CASCADE"), primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    idempotency_key = Column(String(160), nullable=False)
+    generation_request_hash = Column(String(64), nullable=False)
+    job_id = Column(String(64), unique=True, nullable=True)
+    state = Column(String(32), nullable=False, index=True)
+    intent_json = Column(JSON, nullable=False)
+    artifact_manifest_json = Column(JSON, nullable=True)
+    result_json = Column(JSON, nullable=True)
+    attempts = Column(Integer, default=0, nullable=False)
+    last_error_json = Column(JSON, nullable=True)
+    dispatch_after = Column(DateTime(timezone=True), index=True, nullable=True)
+
+
 class BuildingPlan(Base):
     """Immutable AI proposal; approval pins a single generation job."""
     __tablename__ = "building_plans"

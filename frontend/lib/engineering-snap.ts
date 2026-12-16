@@ -10,6 +10,12 @@ export function engineeringSnapTargets(doc:EditableModelDocument,excluded:string
     if(item.geometry.kind==="cylinder" || item.geometry.kind==="sweep"){
       for(const [name,point] of [["start",item.geometry.start],["end",item.geometry.end]] as const)targets.push({name:`${item.name} ${name}`,point:new THREE.Vector3(...point).applyMatrix4(transformMatrix(item.transform))});
     }
+    if(item.universal?.placement?.snap_points?.length){
+      const matrix = transformMatrix(item.transform);
+      for(const snap of item.universal.placement.snap_points){
+        targets.push({name:`${item.name} — ${snap.label}`,point:new THREE.Vector3(...snap.local_m).applyMatrix4(matrix)});
+      }
+    }
   }
   return targets;
 }

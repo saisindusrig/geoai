@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 
 const desktop = path.resolve(__dirname, '..');
 const { _electron: electron } = require(path.join(desktop, '.build/workspace/node_modules/playwright'));
@@ -36,6 +37,8 @@ async function run() {
     await dialog.getByRole('button', { name: /^create project$/i }).click();
     assert.equal((await created).status(), 201);
     await page.waitForURL(/\/projects\/\d+\/workspace/);
+    const workspaceUrl = page.url();
+    const projectId = Number(new URL(workspaceUrl).pathname.split('/')[2]);
     await page.locator('.cesium-widget canvas').waitFor({ timeout: 60_000 });
     const canvas = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
@@ -45,7 +48,17 @@ async function run() {
     });
     assert.ok(canvas, 'WebGL 2 should be available');
     console.log(`WebGL renderer: ${canvas}`);
-    for (const extension of ['glb', 'ifc', 'pdf', 'csv']) {
+    // Exercise the actual component viewer and downloads with external browser traffic blocked.
+    const offline = route => new URL(route.request().url()).origin === ORIGIN ? route.continue() : route.abort();
+    await page.route('**/*', offline);
+    await page.getByRole('tab', { name: 'Catalog', exact: true }).click();
+    const inspector = page.getByLabel('Live 3D Precision Component Inspector');
+    await inspector.getByText(/Native CAD/).waitFor({ timeout: 60000 });
+    await inspector.locator('canvas').waitFor();
+    if (process.env.STRUVO_CATALOG_SCREENSHOT) {
+      await inspector.screenshot({ path: process.env.STRUVO_CATALOG_SCREENSHOT });
+    }
+    for (const extension of ['glb', 'ifc', 'step', 'dxf', 'pdf', 'csv']) {
       const destination = path.join(data, `sample.${extension}`);
       const result = instance.evaluate(async ({ BrowserWindow }, { destination }) => {
         const contents = BrowserWindow.getAllWindows()[0].webContents;
@@ -56,7 +69,11 @@ async function run() {
           item.setSavePath(destination);
         }));
       }, { destination });
-      await page.evaluate(extension => {
+      const part = extension === 'ifc' || extension === 'step';
+      if (part) {
+        console.log('Testing offline component download', extension);
+        await inspector.getByRole('button', { name: extension === 'step' ? 'STEP' : 'IFC4', exact: true }).click();
+      } else await page.evaluate(extension => {
         const href = URL.createObjectURL(new Blob(['desktop export smoke test']));
         const link = document.createElement('a');
         link.href = href;
@@ -65,18 +82,43 @@ async function run() {
         link.click();
         link.remove();
       }, extension);
-      const { options, state } = await result;
+      const { options, state } = await Promise.race([
+        result, new Promise((_, reject) => setTimeout(() => reject(new Error('No download for ' + extension)), 45000).unref()),
+      ]);
       assert.deepEqual(options.filters[0].extensions, [extension]);
       assert.equal(state, 'completed');
-      assert.equal(await fs.readFile(destination, 'utf8'), 'desktop export smoke test');
+      const text = await fs.readFile(destination, 'utf8');
+      if (part) assert.ok(text.includes(extension === 'step' ? 'AP242' : 'IFC4'));
+      else assert.equal(text, 'desktop export smoke test');
     }
+    await page.unroute('**/*', offline);
+    await page.getByRole('tab', { name: 'Catalog', exact: true }).click();
+    console.log('Native offline component preview and STEP / IFC4 downloads passed.');
     const managedOrigin = 'https://struvocivil-api-agskpyxofa-el.a.run.app';
     const credential = 'offline-smoke-credential-test';
     await instance.evaluate((_electron, { managedOrigin, credential }) => {
       const nativeFetch = globalThis.fetch;
+      globalThis.projectAgentRequests = [];
       globalThis.fetch = (url, options) => {
         if (new URL(url).origin !== managedOrigin) return nativeFetch(url, options);
-        const accepted = options.headers.get('Authorization') === `Bearer ${credential}`;
+        const accepted = new Headers(options.headers).get('Authorization') === `Bearer ${credential}`;
+        if (new URL(url).pathname === '/api/assistant/project-plan' && accepted) {
+          const request = JSON.parse(options.body);
+          globalThis.projectAgentRequests.push(request);
+          if (request.prompt === 'Simulate offline') return Promise.reject(new TypeError('Mock offline'));
+          if (request.prompt === 'Wait for cancellation') return new Promise((_, reject) => {
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+          });
+          if (request.prompt.startsWith('Preview a column')) return Promise.resolve(Response.json({ steps: [{
+            tool: 'prepare_primitive_preview',
+            arguments: { primitive: 'column', name: 'Preview column', units: 'm', dimensions: [0.4, 0.5, 3],
+              position: [5, 0, 1.5], position_reference: 'local_enu_center', rotation_deg: [0, 0, 0],
+              parent_id: null, provenance: 'user_dimensions_conceptual' },
+          }] }));
+          return Promise.resolve(Response.json({ steps: [
+            { tool: 'list_components' }, { tool: 'check_layout' }, { tool: 'read_quantities' },
+          ] }));
+        }
         return Promise.resolve(Response.json({ accepted }, { status: accepted ? 200 : 401 }));
       };
     }, { managedOrigin, credential });
@@ -90,6 +132,96 @@ async function run() {
       const response = await fetch('/local-api/api/assistant/status');
       return response.json();
     }), { accepted: true });
+    const database = new DatabaseSync(path.join(data, 'geoai_local.db'));
+    try {
+      database.exec('PRAGMA busy_timeout=5000');
+      const scenario = Number(database.prepare("INSERT INTO design_scenarios (project_id,name,status) VALUES (?,'Agent fixture','completed')").run(projectId).lastInsertRowid);
+      const document = {
+        schema_version: 1, project_id: projectId, scenario_id: scenario, project_type: 'unclassified',
+        units: 'metric', origin: { lng: 77, lat: 12, elevation_m: 0, heading_deg: 0 },
+        generator_parameters: {}, metadata: { frame: 'local_enu_meters' },
+        components: [{ id: 'local-only-component', name: 'Local-only column', category: 'column', parent_id: null,
+          visible: true, locked: false, geometry: { kind: 'box', size: [0.4, 0.4, 3] },
+          transform: { position: [0, 0, 1.5], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+          material: { name: 'Appearance', color: '#60A5FA' } }],
+      };
+      const revision = Number(database.prepare(`INSERT INTO model_revisions
+        (project_id,design_scenario_id,revision_number,document_json,source) VALUES (?,?,1,?,'manual_edit')`)
+        .run(projectId, scenario, JSON.stringify(document)).lastInsertRowid);
+      database.prepare('INSERT INTO quantity_estimates (design_scenario_id,model_revision_id,concrete_m3) VALUES (?,?,42.25)')
+        .run(scenario, revision);
+    } finally { database.close(); }
+    await page.goto(workspaceUrl);
+    await page.locator('.cesium-widget canvas').waitFor({ timeout: 60_000 });
+    const assistant = page.getByRole('complementary', { name: 'StruvoCivil Assistant' });
+    await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
+    const prompt = assistant.getByRole('textbox', { name: 'Project task' });
+    const runTask = assistant.getByRole('button', { name: 'Run task' });
+    await prompt.fill('Inspect saved components and summarize quantities');
+    assert.equal(await runTask.isDisabled(), true);
+    assert.equal(await page.evaluate(async project => {
+      const response = await fetch(`/local-api/api/desktop/project-agent/${project}/runs`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision_id: 1, prompt: 'Attempt without cloud consent' }),
+      });
+      return response.status;
+    }, projectId), 403);
+    assert.deepEqual(await instance.evaluate(() => globalThis.projectAgentRequests), []);
+    await assistant.getByRole('button', { name: 'Allow cloud planning' }).click();
+    await assistant.getByText('Cloud planning allowed for this project', { exact: true }).waitFor();
+    await prompt.fill('Inspect saved components and summarize quantities');
+    await runTask.click();
+    await assistant.getByText('42.25 m³', { exact: true }).waitFor();
+    const outbound = await instance.evaluate(() => globalThis.projectAgentRequests);
+    assert.equal(outbound.length, 1);
+    assert.deepEqual(Object.keys(outbound[0]).sort(), ['component_counts', 'follow_up', 'prompt', 'request_id']);
+    assert.deepEqual(outbound[0].component_counts, { column: 1 });
+    await prompt.fill('Simulate offline');
+    await runTask.click();
+    await assistant.getByText('The managed planner could not be reached. Try again when online.', { exact: true }).waitFor();
+    await prompt.fill('Wait for cancellation');
+    await runTask.click();
+    await assistant.getByRole('button', { name: 'Stop task' }).waitFor();
+    await assistant.getByRole('button', { name: 'Revoke cloud permission' }).click();
+    await assistant.getByText('Cloud permission revoked.', { exact: true }).waitFor();
+    await prompt.fill('Still denied');
+    assert.equal(await runTask.isDisabled(), true);
+    assert.equal(await page.evaluate(async project => {
+      const response = await fetch(`/local-api/api/desktop/project-agent/%69nternal/${project}/00000000-0000-0000-0000-000000000000/request`);
+      return response.status;
+    }, projectId), 404);
+    await assistant.getByRole('button', { name: 'Allow cloud planning' }).click();
+    let proposalIndex = 0;
+    const openProposal = async () => {
+      await prompt.fill('Preview a column 0.4 by 0.5 by 3 m centered at ENU [5, 0, 1.5] m, yaw 0 degrees.');
+      const created = page.waitForResponse(response => response.url().endsWith('/runs') && response.request().method() === 'POST');
+      await runTask.click();
+      const task = await (await created).json();
+      const turn = assistant.locator('article').filter({ hasText: 'Preview a column' }).nth(proposalIndex++);
+      await turn.getByRole('button', { name: 'Review 3D preview' }).click();
+      const review = page.getByRole('region', { name: 'Supervised column review' });
+      await review.getByRole('button', { name: 'Apply column' }).waitFor();
+      return { task, review };
+    };
+    const savedRevision = () => page.evaluate(async project => {
+      const response = await fetch(`/local-api/api/projects/${project}/scenarios/1/model-revisions/latest`);
+      return response.json();
+    }, projectId);
+    const first = await openProposal();
+    await first.review.getByRole('button', { name: 'Cancel proposal' }).click();
+    assert.equal((await savedRevision()).revision_number, 1);
+    if (!(await assistant.isVisible())) await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
+    const second = await openProposal();
+    assert.notEqual(second.task.id, first.task.id);
+    await second.review.getByRole('button', { name: 'Apply column' }).click();
+    await second.review.getByText('Column applied to the editor draft · not saved.').waitFor();
+    assert.equal((await savedRevision()).revision_number, 1);
+    await second.review.getByRole('button', { name: 'Save model revision' }).click();
+    await second.review.getByText(/Saved column in revision/).waitFor();
+    const savedModel = await savedRevision();
+    assert.equal(savedModel.revision_number, 2);
+    assert.ok(savedModel.document.components.some(component => component.name === 'Preview column'));
+    await page.goto(`${ORIGIN}/settings/api-keys`);
     await page.getByRole('button', { name: 'Remove saved token', exact: true }).click();
     await page.getByText('Managed AI credential removed.', { exact: true }).waitFor();
     await assert.rejects(fs.access(path.join(data, 'managed-ai.dpapi')));
@@ -105,7 +237,10 @@ async function run() {
     await fs.access(path.join(data, 'geoai_local.db'));
     page = await open();
     await page.getByRole('button', { name: `Project options for ${name} saved` }).waitFor();
-    console.log('Electron launch, Cesium, native export routing, encrypted credentials, and UI persistence passed.');
+    await page.goto(workspaceUrl);
+    await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
+    await page.getByText('42.25 m³', { exact: true }).waitFor();
+    console.log('Electron launch, local agent evidence, consent, offline handling, preview approval, and UI persistence passed.');
   } finally {
     await instance?.close();
     await fs.rm(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

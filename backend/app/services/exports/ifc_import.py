@@ -10,6 +10,9 @@ from typing import Any
 import numpy as np
 import trimesh
 
+from app.domain.universal_component import UniversalComponentProperties
+from app.services.exports.ifc_semantics import MATERIAL_DENSITY_KG_M3, classify_tier
+
 IFC_TYPE_COLORS: dict[str, tuple[int, int, int, int]] = {
     "IFCWALL": (214, 211, 209, 255),
     "IFCWALLSTANDARDCASE": (214, 211, 209, 255),
@@ -34,6 +37,13 @@ IFC_TYPE_COLORS: dict[str, tuple[int, int, int, int]] = {
     "IFCPLATE": (71, 85, 105, 255),
     "IFCBEARING": (245, 158, 11, 255),
     "IFCMECHANICALFASTENER": (51, 65, 85, 255),
+    "IFCRAIL": (90, 98, 110, 255),
+    "IFCCOURSE": (60, 64, 72, 255),
+    "IFCPAVEMENT": (60, 64, 72, 255),
+    "IFCBOREHOLE": (161, 136, 127, 255),
+    "IFCGEOTECHNICALSTRATUM": (141, 110, 99, 255),
+    "IFCEARTHWORKSCUT": (146, 64, 14, 255),
+    "IFCEARTHWORKSFILL": (180, 83, 9, 255),
 }
 
 SKIP_IFC_TYPES = {
@@ -41,8 +51,27 @@ SKIP_IFC_TYPES = {
     "IFCSITE",
     "IFCBUILDING",
     "IFCBUILDINGSTOREY",
+    "IFCBRIDGE",
+    "IFCBRIDGEPART",
+    "IFCROAD",
+    "IFCROADPART",
+    "IFCRAILWAY",
+    "IFCRAILWAYPART",
+    "IFCMARINEFACILITY",
+    "IFCMARINEPART",
+    "IFCFACILITY",
+    "IFCFACILITYPART",
+    "IFCFACILITYPARTCOMMON",
+    "IFCALIGNMENT",
+    "IFCALIGNMENTHORIZONTAL",
+    "IFCALIGNMENTVERTICAL",
+    "IFCALIGNMENTSEGMENT",
+    "IFCPROJECTEDCRS",
+    "IFCMAPCONVERSION",
+    "IFCELEMENTASSEMBLY",
     "IFCSPATIALZONE",
     "IFCRELAGGREGATES",
+    "IFCRELNESTS",
     "IFCRELCONTAINEDINSPATIALSTRUCTURE",
     "IFCRELREFERENCEDINSPATIALSTRUCTURE",
     "IFCRELDEFINESBYPROPERTIES",
@@ -214,6 +243,17 @@ def _build_solid_mesh(
     if solid_id not in entities:
         return None
     etype, args = entities[solid_id]
+    if etype == "IFCTRIANGULATEDFACESET" and len(args)>=4:
+        point_list = entities.get(_ref_id(args[0]))
+        if not point_list or point_list[0] != "IFCCARTESIANPOINTLIST3D":
+            return None
+        def triples(raw, cast):
+            return [[cast(x) for x in row.split(",")] for row in re.findall(r"\(([^()]+)\)",raw)]
+        points = np.asarray(triples(point_list[1][0],float))
+        faces = np.asarray(triples(args[3],int))-1
+        if not len(faces) or np.min(faces)<0 or np.max(faces)>=len(points):
+            raise ValueError("Invalid IFC triangle reference")
+        return trimesh.Trimesh(vertices=points,faces=faces,process=False)
     if etype != "IFCEXTRUDEDAREASOLID":
         return None
     prof_id = _ref_id(args[0]) if len(args) > 0 else None
@@ -450,7 +490,50 @@ _IFC_TYPE_TO_CATEGORY: dict[str, str] = {
     "IFCTENDON": "pt_ducts",
     "IFCFASTENER": "bolts_fasteners",
     "IFCMECHANICALFASTENER": "bolts_fasteners",
+    "IFCRAIL": "rail_tracks",
+    "IFCCOURSE": "road_pavements",
+    "IFCPAVEMENT": "road_pavements",
+    "IFCBOREHOLE": "geotech_borehole",
+    "IFCGEOTECHNICALSTRATUM": "soil_strata",
+    "IFCEARTHWORKSCUT": "excavation",
+    "IFCEARTHWORKSFILL": "backfill",
 }
+
+
+def _parse_scalar_ifc_val(raw: str) -> Any:
+    txt = _unquote(raw)
+    if raw.strip().startswith("IFCBOOLEAN("):
+        return txt.upper() in (".T.", "TRUE", "1")
+    if txt in (".T.", "TRUE"):
+        return True
+    if txt in (".F.", "FALSE"):
+        return False
+    if raw.strip().startswith("IFCINTEGER("):
+        try:
+            return int(float(txt))
+        except ValueError:
+            return txt
+    if raw.strip().startswith("IFCREAL("):
+        try:
+            return float(txt)
+        except ValueError:
+            return txt
+    return txt
+
+
+def _infer_material_family(mat_name: str, category: str) -> str:
+    txt = f"{mat_name} {category}".lower()
+    if any(k in txt for k in ("steel", "yst", "e250", "e350", "a992", "plate", "fastener", "bolt", "rail", "bearing")):
+        return "steel"
+    if "rebar" in txt or "fe500" in txt or "tendon" in txt:
+        return "rebar"
+    if "asphalt" in txt or "bitumen" in txt or "pavement" in txt:
+        return "asphalt"
+    if "timber" in txt or "glulam" in txt or "clt" in txt:
+        return "timber"
+    if "earth" in txt or "soil" in txt or "stratum" in txt or "excav" in txt:
+        return "earth"
+    return "concrete"
 
 
 def parse_ifc_to_components(
@@ -460,8 +543,9 @@ def parse_ifc_to_components(
     model_prefix: str = "fed",
     offset_xyz: tuple[float, float, float] = (0.0, 0.0, 0.0),
     rotation_z_deg: float = 0.0,
+    editable: bool = False,
 ) -> list[dict[str, Any]]:
-    """Parse an external IFC STEP file into StruvoCivil 3D component dicts for BIM federation & clash checking."""
+    """Parse an external IFC4 / IFC4X3 STEP file into StruvoCivil 3D component dicts."""
     text = raw_bytes.decode("utf-8", errors="replace")
     if "ISO-10303-21" not in text and "IFC" not in text.upper():
         raise ValueError("File does not appear to be a valid ISO-10303-21 IFC STEP file")
@@ -471,6 +555,8 @@ def parse_ifc_to_components(
         raise ValueError("No IFC entities found in STEP file")
 
     element_props: dict[int, dict[str, Any]] = {}
+    element_qto: dict[int, dict[str, float]] = {}
+    element_materials: dict[int, str] = {}
     for _, (etype, args) in entities.items():
         if etype == "IFCRELDEFINESBYPROPERTIES" and len(args) >= 6:
             targets = _ref_list(args[4])
@@ -478,15 +564,37 @@ def parse_ifc_to_components(
             if pset_id and pset_id in entities:
                 pset_type, pset_args = entities[pset_id]
                 props_dict: dict[str, Any] = {}
+                qto_dict: dict[str, float] = {}
                 if pset_type == "IFCPROPERTYSET" and len(pset_args) >= 5:
                     for pid in _ref_list(pset_args[4]):
                         if pid in entities and entities[pid][0] == "IFCPROPERTYSINGLEVALUE":
                             p_args = entities[pid][1]
                             pname = _unquote(p_args[0])
                             pval = p_args[2] if len(p_args) > 2 else ""
-                            props_dict[pname] = _unquote(pval)
+                            props_dict[pname] = _parse_scalar_ifc_val(pval) if editable else _unquote(pval)
+                elif pset_type == "IFCELEMENTQUANTITY" and len(pset_args) >= 6:
+                    for qid in _ref_list(pset_args[5]):
+                        if qid in entities:
+                            qt, qargs = entities[qid]
+                            qname = _unquote(qargs[0]) if qargs else qt
+                            if len(qargs) >= 4:
+                                try:
+                                    qto_dict[qname] = float(qargs[3])
+                                except (TypeError, ValueError):
+                                    pass
                 for tid in targets:
-                    element_props.setdefault(tid, {}).update(props_dict)
+                    if props_dict:
+                        element_props.setdefault(tid, {}).update(props_dict)
+                    if qto_dict:
+                        element_qto.setdefault(tid, {}).update(qto_dict)
+        elif etype == "IFCRELASSOCIATESMATERIAL" and len(args) >= 6:
+            targets = _ref_list(args[4])
+            mat_id = _ref_id(args[5])
+            if mat_id and mat_id in entities and entities[mat_id][0] == "IFCMATERIAL":
+                m_args = entities[mat_id][1]
+                mat_name = _unquote(m_args[0]) if m_args else ""
+                for tid in targets:
+                    element_materials[tid] = mat_name
 
     fed_mat = np.eye(4, dtype=np.float64)
     if abs(rotation_z_deg) > 1e-8:
@@ -642,37 +750,129 @@ def parse_ifc_to_components(
             }
             position = [round(float(center_pt[0]), 5), round(float(center_pt[1]), 5), round(float(center_pt[2]), 5)]
 
-        components.append(
-            {
-                "id": comp_id,
-                "name": name,
-                "category": category,
-                "discipline": norm_disc,
-                "ifcType": etype,
-                "visible": True,
-                "locked": True,
-                "geometry": geometry,
-                "transform": {
-                    "position": position,
-                    "rotation_deg": rotation_deg,
-                    "scale": [1.0, 1.0, 1.0],
-                },
-                "material": {
-                    "name": f"Federated {norm_disc} ({etype})",
-                    "color": hex_color,
-                    "roughness": 0.45,
-                    "metalness": 0.25,
-                },
-                "metadata": {
-                    "federated": True,
-                    "discipline": norm_disc,
-                    "ifcId": eid,
-                    "ifcType": etype,
-                    "ifcGlobalId": global_id,
-                    "properties": element_props.get(eid, {}),
-                },
-            }
+        props_e = element_props.get(eid, {})
+        qto_e = element_qto.get(eid, {})
+        mat_label = element_materials.get(eid, "")
+        mat_family = str(props_e.get("material_family") or _infer_material_family(mat_label, category))
+        tier = str(props_e.get("structural_tier") or classify_tier({"category": category}))
+        layer_grp = str(props_e.get("layer_group") or category)
+        size_xyz = geometry.get("size") or (
+            [round(float(geometry["radius_m"]) * 2.0, 5), round(float(geometry["radius_m"]) * 2.0, 5), 1.0]
+            if geometry.get("kind") == "cylinder"
+            else [1.0, 1.0, 1.0]
         )
+        vol_est = float(
+            qto_e.get("NetVolume")
+            or props_e.get("AnalyticalVolumeM3")
+            or props_e.get("VolumeM3")
+            or (size_xyz[0] * size_xyz[1] * size_xyz[2])
+        )
+        mass_est = float(
+            qto_e.get("NetWeight")
+            or props_e.get("AnalyticalMassKg")
+            or (vol_est * MATERIAL_DENSITY_KG_M3.get(mat_family, 2400.0))
+        )
+        len_est = float(qto_e.get("Length") or props_e.get("LengthM") or max(size_xyz))
+
+        comp_dict: dict[str, Any] = {
+            "id": str(props_e.get("ComponentId") or comp_id) if editable and props_e.get("ComponentId") else comp_id,
+            "name": name,
+            "category": category,
+            "discipline": norm_disc,
+            "structural_tier": tier,
+            "layer_group": layer_grp,
+            "material_family": mat_family,
+            "ifcType": etype,
+            "visible": True,
+            "locked": not editable,
+            "geometry": geometry if not (editable and "size" not in geometry) else {**geometry, "size": size_xyz},
+            "transform": {
+                "position": position,
+                "rotation_deg": rotation_deg,
+                "scale": [1.0, 1.0, 1.0],
+            },
+            "material": {
+                "name": mat_label or f"Federated {norm_disc} ({etype})",
+                "color": hex_color,
+                "roughness": 0.45,
+                "metalness": 0.25,
+            },
+            "quantity": {
+                "volume_m3": round(vol_est, 5),
+                "mass_kg": round(mass_est, 3),
+                "length_m": round(len_est, 4),
+                "count": int(float(qto_e.get("Count") or 1)),
+            },
+            "metadata": {
+                "federated": not editable,
+                "ifc_imported": True,
+                "discipline": norm_disc,
+                "ifcId": eid,
+                "ifcType": etype,
+                "ifcGlobalId": global_id,
+                "properties": props_e,
+            },
+        }
+        if editable or props_e.get("ComponentId") or props_e.get("EffectiveProfile"):
+            eff_profile = str(
+                props_e.get("EffectiveProfile")
+                or props_e.get("Profile")
+                or ("cylinder" if geometry.get("kind") == "cylinder" else "box")
+            )
+            try:
+                univ_obj = UniversalComponentProperties.model_validate(
+                    {
+                        "identity": {
+                            "component_id": comp_dict["id"],
+                            "catalog_id": str(props_e.get("CatalogId") or f"ifc.{category}"),
+                            "family": str(props_e.get("Family") or norm_disc.lower()),
+                            "variant": str(props_e.get("Variant") or etype),
+                            "revision": int(float(props_e.get("Revision") or 1)),
+                        },
+                        "geometry": {
+                            "profile": eff_profile,
+                            "width_mm": float(props_e.get("WidthMm") or size_xyz[0] * 1000.0),
+                            "height_mm": float(props_e.get("HeightMm") or size_xyz[1] * 1000.0),
+                            "length_mm": float(props_e["LengthMm"]) if props_e.get("LengthMm") is not None else (
+                                float(props_e["CutLengthM"]) * 1000.0 if props_e.get("CutLengthM") is not None else len_est * 1000.0
+                            ),
+                            "thickness_mm": float(props_e.get("ThicknessMm")) if props_e.get("ThicknessMm") is not None else None,
+                            "diameter_mm": float(props_e.get("DiameterMm")) if props_e.get("DiameterMm") is not None else None,
+                            "dimension_source": str(props_e.get("DimensionSource") or "ifc_import"),
+                        },
+                        "material": {
+                            "material_id": f"{mat_family}-ifc",
+                            "family": mat_family,
+                            "grade": str(props_e.get("MaterialGrade") or mat_label or mat_family.upper()),
+                            "density_kg_m3": MATERIAL_DENSITY_KG_M3.get(mat_family, 2400.0),
+                        },
+                        "placement": {
+                            "position_m": list(position),
+                            "rotation_deg": list(rotation_deg),
+                            "scale": [1.0, 1.0, 1.0],
+                        },
+                        "quantities": {
+                            "count": int(float(qto_e.get("Count") or 1)),
+                            "length_m": round(len_est, 4),
+                            "volume_m3": round(vol_est, 5),
+                            "mass_kg": round(mass_est, 3),
+                        },
+                        "bim": {
+                            "ifc_entity": etype,
+                            "requested_lod": int(float(props_e.get("RequestedLOD") or 300)),
+                            "achieved_lod": int(float(props_e.get("AchievedLOD") or 300)),
+                            "properties": dict(props_e),
+                        },
+                        "construction": {
+                            "assembly_id": str(props_e.get("AssemblyId")) if props_e.get("AssemblyId") else None,
+                            "assembly_role": str(props_e.get("AssemblyRole")) if props_e.get("AssemblyRole") else None,
+                        },
+                    }
+                )
+                comp_dict["universal"] = univ_obj.model_dump()
+            except Exception:
+                pass
+        components.append(comp_dict)
 
     if not components:
         raise ValueError("No 3D IFC product geometry found in STEP file")

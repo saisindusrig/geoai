@@ -22,6 +22,7 @@ from app.services.design.universal_spec import (
     infer_archetype_from_text,
     map_archetype_to_project_type,
 )
+from app.services.design.semantic_intent import build_semantic_design_spec
 
 
 class EngineeringDesignBrief(BaseModel):
@@ -203,15 +204,20 @@ def build_engineering_brief(
     )
     depth_m = float(overrides.get("depth_m") or (max(16.0, round(area_sqm / max(width_m, 12.0), 1)) if "building" in resolved_archetype or resolved_archetype == "industrial_truss_shed" else width_m))
     if "building" in resolved_archetype and not overrides.get("width_m") and not overrides.get("deck_width_m"):
-        from app.services.assistant.site_intelligence import parcel_metrics_from_geojson
-        parcel = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
-        if parcel:
-            width_m = round(max(12.0, min(80.0, parcel["widthM"] * 0.78)), 1)
-            depth_m = round(max(12.0, min(80.0, parcel["depthM"] * 0.78)), 1)
+        arch_env = ((site.get("architecturalAnalysis") or {}).get("coreElements") or {}).get("buildableEnvelope") or {}
+        if arch_env.get("inscribedMaxWidthM") and arch_env.get("inscribedMaxDepthM"):
+            width_m = round(max(8.0, min(80.0, float(arch_env["inscribedMaxWidthM"]) * 0.94)), 1)
+            depth_m = round(max(8.0, min(80.0, float(arch_env["inscribedMaxDepthM"]) * 0.92)), 1)
         else:
-            side = round(max(16.0, min(60.0, math.sqrt(max(area_sqm * 0.65, 400.0)))), 1)
-            width_m = side
-            depth_m = side
+            from app.services.assistant.site_intelligence import parcel_metrics_from_geojson
+            parcel = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
+            if parcel:
+                width_m = round(max(12.0, min(80.0, parcel["widthM"] * 0.78)), 1)
+                depth_m = round(max(12.0, min(80.0, parcel["depthM"] * 0.78)), 1)
+            else:
+                side = round(max(16.0, min(60.0, math.sqrt(max(area_sqm * 0.65, 400.0)))), 1)
+                width_m = side
+                depth_m = side
 
     clearance_m = float(
         overrides.get("clearance_m")
@@ -241,6 +247,8 @@ def build_engineering_brief(
     resolved_deck_type = roof_or_deck_type or default_deck_type
 
     is_building = resolved_archetype in ("building_rcc_frame", "building_steel_frame", "industrial_truss_shed")
+    if is_building and not overrides.get("length_m"):
+        length_m = round(max(width_m, depth_m), 2)
     height_m = round(floors * floor_h, 2) if is_building else round(clearance_m + 2.2, 2)
     concrete_grade = (
         "M45"
@@ -294,27 +302,80 @@ def build_engineering_brief(
     include_shear_core = "shear core" in prompt_notes.lower() or (is_building and floors >= 3)
 
     parcel_bearing = 0.0
-    if getattr(project, "boundary_geojson", None) and "building" in resolved_archetype:
+    if site.get("optimalSolarBearingDeg") is not None and "building" in resolved_archetype:
+        parcel_bearing = float(site["optimalSolarBearingDeg"])
+    elif getattr(project, "boundary_geojson", None) and "building" in resolved_archetype:
         from app.services.assistant.site_intelligence import parcel_metrics_from_geojson
         parcel_bearing = float((parcel_metrics_from_geojson(project.boundary_geojson) or {}).get("parcelBearingDeg") or 0.0)
     site_bearing_deg = float(overrides.get("site_bearing_deg") if overrides.get("site_bearing_deg") is not None else parcel_bearing)
+    overrides = dict(overrides or {})
     notes_lc = (prompt_notes or "").lower()
-    inferred_massing = "rectangular"
-    if "podium" in notes_lc or "tower" in notes_lc:
-        inferred_massing = "podium_tower"
-    elif "l-shape" in notes_lc or "l shape" in notes_lc:
-        inferred_massing = "l_shape"
-    elif "courtyard" in notes_lc or "u-shape" in notes_lc:
-        inferred_massing = "courtyard"
-    elif "pavilion" in notes_lc:
-        inferred_massing = "pavilion"
-    massing_style = str(overrides.get("massing_style") or inferred_massing)
+    _sem = build_semantic_design_spec(
+        prompt_notes=prompt_notes,
+        overrides=overrides,
+        site_constraints=site,
+        structure_type=structure_type,
+        project_type=resolved_project_type,
+        archetype=archetype,
+        has_alignment=has_alignment,
+    )
+    if not archetype and _sem.archetype and resolved_archetype in ("building_rcc_frame", "road_corridor") and _sem.archetype != resolved_archetype:
+        if _sem.archetype in ("building_steel_frame", "industrial_truss_shed", "custom_parametric") or _sem.master_registry_id:
+            resolved_archetype = _sem.archetype
+            is_building = resolved_archetype in ("building_rcc_frame", "building_steel_frame", "industrial_truss_shed")
+            resolved_project_type = _sem.structure_type or resolved_project_type
+            system, resolved_deck_type, system_rationale = _superstructure_meta(
+                resolved_archetype, overrides.get("superstructure_system"), roof_or_deck_type, prompt_notes
+            )
+
+    # Explicit prompt & parameter overrides are ALWAYS authoritative over site-derived envelope defaults
+    _exp = set(_sem.explicit_overrides)
+    if "floors" in _exp and "floors" in _sem.dimensions:
+        floors = max(1, int(_sem.dimensions["floors"]))
+    if "floor_height_m" in _exp and "floor_height_m" in _sem.dimensions:
+        floor_h = float(_sem.dimensions["floor_height_m"])
+    if "width_m" in _exp and "width_m" in _sem.dimensions:
+        width_m = float(_sem.dimensions["width_m"])
+    if "depth_m" in _exp and "depth_m" in _sem.dimensions:
+        depth_m = float(_sem.dimensions["depth_m"])
+    if "length_m" in _exp and "length_m" in _sem.dimensions:
+        length_m = float(_sem.dimensions["length_m"])
+    elif is_building and ("width_m" in _exp or "depth_m" in _exp or overrides.get("width_m") is not None):
+        length_m = round(max(width_m, depth_m), 2)
+    if "span_length_m" in _exp and "span_length_m" in _sem.dimensions:
+        span_length_m = float(_sem.dimensions["span_length_m"])
+        if not is_building and "length_m" not in _exp:
+            length_m = round(span_length_m * span_count, 2)
+    if "clearance_m" in _exp and "clearance_m" in _sem.dimensions:
+        clearance_m = float(_sem.dimensions["clearance_m"])
+    if "foundation_depth_m" in _exp and "foundation_depth_m" in _sem.dimensions:
+        foundation_depth_m = float(_sem.dimensions["foundation_depth_m"])
+    if "span_count" in _exp and "span_count" in _sem.dimensions:
+        span_count = max(1, int(_sem.dimensions["span_count"]))
+    if "girder_count" in _exp and "girder_count" in _sem.dimensions:
+        girder_count = max(1, int(_sem.dimensions["girder_count"]))
+    if "height_m" in _exp and "height_m" in _sem.dimensions:
+        height_m = float(_sem.dimensions["height_m"])
+    elif is_building:
+        height_m = round(floors * floor_h, 2)
+    if "foundation_type" in _exp and _sem.foundation_type in ("pile_group", "stepped_footing", "raft", "abutment_spread", "strip_footing"):
+        selected_foundation = _sem.foundation_type
+
+    concrete_grade = str(_sem.materials.get("concrete_grade") or concrete_grade)
+    rebar_grade = str(_sem.materials.get("rebar_grade") or "Fe500")
+    steel_grade = str(_sem.materials.get("structural_steel_grade") or "E350")
+    massing_style = str(overrides.get("massing_style") or _sem.semantic_profile.massing_style or "rectangular")
+
+    bay_x_m = float(overrides.get("bay_spacing_x_m") or overrides.get("bay_spacing_m") or _sem.dimensions.get("bay_spacing_x_m") or (12.0 if resolved_archetype == "industrial_truss_shed" else 6.0))
+    bay_y_m = float(overrides.get("bay_spacing_y_m") or overrides.get("bay_spacing_m") or _sem.dimensions.get("bay_spacing_y_m") or (8.0 if resolved_archetype == "industrial_truss_shed" else 6.0))
+    include_shear_core = "shear core" in notes_lc or (is_building and floors >= 3 and _sem.semantic_profile.structural_system != "peb_truss")
 
     spec = UniversalStructuralSpec(
         archetype=resolved_archetype,
         project_type=resolved_project_type,
         title=f"{getattr(project, 'name', 'Project')} — {resolved_archetype.replace('_', ' ').title()}",
         design_intent=prompt_notes or f"Site-aware {resolved_archetype.replace('_', ' ')} conceptual design",
+        semantic_profile=_sem.semantic_profile,
         foundation_type=selected_foundation,
         superstructure_system=system,
         roof_or_deck_type=resolved_deck_type,
@@ -329,8 +390,8 @@ def build_engineering_brief(
             girder_count=girder_count,
             floors=floors,
             floor_height_m=floor_h,
-            bay_spacing_x_m=float(overrides.get("bay_spacing_m") or (12.0 if resolved_archetype == "industrial_truss_shed" else 6.0)),
-            bay_spacing_y_m=float(overrides.get("bay_spacing_m") or (8.0 if resolved_archetype == "industrial_truss_shed" else 6.0)),
+            bay_spacing_x_m=bay_x_m,
+            bay_spacing_y_m=bay_y_m,
             foundation_depth_m=foundation_depth_m,
             pile_diameter_m=pile_diameter_m,
             piles_per_cap=piles_per_cap,
@@ -339,8 +400,8 @@ def build_engineering_brief(
         ),
         materials=MaterialGradeSpec(
             concrete_grade=concrete_grade,
-            rebar_grade="Fe500",
-            structural_steel_grade="E350",
+            rebar_grade=rebar_grade,
+            structural_steel_grade=steel_grade,
             rebar_ratio_kg_per_m3=rebar_ratio,
         ),
         layers=LayerFlags(
@@ -348,7 +409,7 @@ def build_engineering_brief(
             include_lighting=include_lighting,
             include_shear_core=include_shear_core,
             include_glazing=is_building,
-            include_stairs=is_building,
+            include_stairs=is_building and floors >= 2,
         ),
         site_constraints=SiteConstraintSummary(
             has_waterway_crossing=bool(site.get("hasWaterwayCrossing")),
@@ -360,6 +421,14 @@ def build_engineering_brief(
             slope_pct=site.get("slopePct"),
             grade_class=str(site.get("gradeClass") or "flat"),
             avoid_stations=list(site.get("avoidStations") or []),
+            net_buildable_area_sqm=site.get("netBuildableAreaSqm"),
+            optimal_solar_bearing_deg=site.get("optimalSolarBearingDeg"),
+            slope_aspect_deg=site.get("slopeAspectDeg"),
+            primary_frontage_side=site.get("primaryFrontageSide"),
+            service_core_side=site.get("serviceCoreSide"),
+            solar_shading_sides=list(site.get("solarShadingSides") or []),
+            plinth_strategy=str(site.get("plinthStrategy") or "flat_pad"),
+            mistakes_avoided=list(site.get("mistakesAvoided") or []),
         ),
         custom_modules=resolved_modules,
     )
@@ -420,6 +489,10 @@ def build_engineering_brief(
     ]
     if site.get("degraded"):
         assumptions.insert(0, f"Site context used fallback geometry synthesis ({site.get('fallbackReason', 'external GIS timed out')}); verify crossings and ground levels manually.")
+    for conflict in _sem.conflicting_requirements:
+        assumptions.append(f"[CONFLICT:{conflict['code']}] {conflict['message']} ({conflict['resolution']})")
+    for unsup in _sem.unsupported_requirements:
+        assumptions.append(f"[UNSUPPORTED] {unsup['requirement']}: {unsup['reason']}")
 
     return EngineeringDesignBrief(
         conceptual_only=True,
@@ -432,18 +505,30 @@ def build_engineering_brief(
             "project_type": resolved_project_type,
             "superstructure_system": system,
             "roof_or_deck_type": resolved_deck_type,
+            "massing_style": _sem.semantic_profile.massing_style,
+            "roof_style": _sem.semantic_profile.roof_style,
+            "facade_style": _sem.semantic_profile.facade_style,
+            "structural_system": _sem.semantic_profile.structural_system,
+            "include_mepf": _sem.semantic_profile.include_mepf,
+            "requirements_report": _sem.requirements_report,
             "rationale": system_rationale,
         },
         site_summary={
             "has_alignment": has_alignment,
             "alignment_length_m": site.get("alignmentLengthM"),
             "boundary_area_sqm": site.get("boundaryAreaSqm"),
+            "net_buildable_area_sqm": site.get("netBuildableAreaSqm"),
+            "optimal_solar_bearing_deg": site.get("optimalSolarBearingDeg"),
+            "primary_frontage_side": site.get("primaryFrontageSide"),
+            "service_core_side": site.get("serviceCoreSide"),
+            "plinth_strategy": site.get("plinthStrategy", "flat_pad"),
             "grade_class": site.get("gradeClass", "flat"),
             "relief_m": site.get("reliefM", 0.0),
             "slope_pct": site.get("slopePct"),
             "crossings": site.get("crossings", {}),
             "avoid_stations": site.get("avoidStations", []),
             "earthwork_strategy": site.get("earthworkStrategy", "Standard localized foundation pad grading."),
+            "mistakes_avoided": site.get("mistakesAvoided", []),
             "degraded_fallback": bool(site.get("degraded", False)),
         },
         load_path=load_path,

@@ -14,15 +14,19 @@ export const defaultTransformSettings: TransformSettings = {
   translationSnap: 0.5, rotationSnap: 15, scaleSnap: 0.1,
 };
 export const snap = (value: number, interval: number) => interval > 0 ? Math.round(value / interval) * interval : value;
-export function transformMatrix(transform: EditableModelComponent["transform"]) {
+// Match the existing supervised beam generator and GLB exporter.
+export function componentRotationOrder(component: EditableModelComponent) {
+  return component.metadata?.source === "assistant_supervised_primitive" ? "XYZ" : "ZYX";
+}
+export function transformMatrix(transform: EditableModelComponent["transform"], order: THREE.EulerOrder = "ZYX") {
   return new THREE.Matrix4().compose(new THREE.Vector3(...transform.position),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], "ZYX")),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], order)),
     new THREE.Vector3(...transform.scale));
 }
 /** Inspect a rectangular member through the renderer's existing XYZ transform. */
 export function boxFrame(component:EditableModelComponent){
   if(component.geometry.kind!=='box')throw Error('Box geometry required');
-  const matrix=transformMatrix(component.transform),half=component.geometry.size[0]/2;
+  const matrix=transformMatrix(component.transform,componentRotationOrder(component)),half=component.geometry.size[0]/2;
   const start=new THREE.Vector3(-half,0,0).applyMatrix4(matrix),end=new THREE.Vector3(half,0,0).applyMatrix4(matrix);
   return {start,end,length:start.distanceTo(end),direction:end.clone().sub(start).normalize()};
 }
@@ -55,8 +59,9 @@ export function applyTransformDelta(components: EditableModelComponent[], settin
       transform.position = new THREE.Vector3(...transform.position).add(delta).toArray() as [number, number, number];
     } else if (settings.mode === "rotate") {
       const rotation = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-      const original = new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], "ZYX"));
-      const euler = new THREE.Euler(0, 0, 0, "ZYX").setFromQuaternion(rotation.clone().multiply(original));
+      const order = componentRotationOrder(component);
+      const original = new THREE.Quaternion().setFromEuler(new THREE.Euler(...transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number], order));
+      const euler = new THREE.Euler(0, 0, 0, order).setFromQuaternion(rotation.clone().multiply(original));
       transform.rotation_deg = [euler.x, euler.y, euler.z].map(THREE.MathUtils.radToDeg) as [number, number, number];
       if (settings.pivot !== "individual") transform.position = new THREE.Vector3(...transform.position).sub(pivot).applyQuaternion(rotation).add(pivot).toArray() as [number, number, number];
     } else if (settings.mode === "scale") {

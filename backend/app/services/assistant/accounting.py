@@ -31,7 +31,10 @@ MODELS = {
 
 
 def estimate_usd(model, prompt, output):
-    prices=MODELS[model]
+    return estimate_at_rates(MODELS[model], prompt, output)
+
+
+def estimate_at_rates(prices, prompt, output):
     value=(Decimal(prompt)*Decimal(str(prices[0]))+Decimal(output)*Decimal(str(prices[1])))/Decimal(1000000)
     return float(value.quantize(Decimal('0.000000000001'),rounding=ROUND_CEILING))
 
@@ -47,5 +50,9 @@ def reported_accounting(quote, usage):
     reasoning=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens') if isinstance(usage.get('completion_tokens_details') or {},dict) else None
     if reasoning is not None and (type(reasoning) is not int or reasoning<0 or reasoning>output):
         return None
-    return {'tokens':prompt+output,'estimated_usd':estimate_usd(quote['model'],prompt,output),
+    if quote.get("provider") in ("anthropic", "openai"):
+        price = estimate_at_rates((quote["input_usd_per_million"], quote["output_usd_per_million"]), prompt, output)
+    else:
+        price = estimate_usd(quote["model"],prompt,output)
+    return {'tokens':prompt+output,'estimated_usd':price,
             'within_bound':prompt<=quote['input_token_bound'] and output<=quote['output_token_cap']}

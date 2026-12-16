@@ -54,7 +54,7 @@ def run_autonomous_verify_and_repair(
     audit = inspect_res.get("engineeringAudit") or {}
     issues = list(inspect_res.get("issues") or [])
     params = dict(inspect_res.get("currentParameters") or {})
-    project_type = str(inspect_res.get("projectType") or "bridge")
+    project_type = str(inspect_res.get("projectType") or "unclassified")
     archetype = str(inspect_res.get("archetype") or params.get("archetype") or "")
     completeness = int(audit.get("completenessScore") or 0)
     bim_layers = int(audit.get("bimLayerCount") or 0)
@@ -106,7 +106,7 @@ def run_autonomous_verify_and_repair(
             new_clear = round(max(5.5, cur_clear - 0.8), 1)
             edit_args["clearance_m"] = new_clear
             repair_actions.append(f"Adjusted vertical clearance from {cur_clear:.1f}m to {new_clear:.1f}m to ease steep approach ramp grade ({max_grade:.1f}%).")
-    elif project_type == "building":
+    elif project_type in ("building", "residential", "commercial", "institutional"):
         cur_bay = float(params.get("bay_spacing_m") or 6.5)
         if flexure_fail or axial_fail:
             new_bay = round(max(4.5, cur_bay - 1.0), 1)
@@ -115,6 +115,9 @@ def run_autonomous_verify_and_repair(
         if bearing_fail and params.get("foundation_type") != "raft":
             edit_args["foundation_type"] = "raft"
             repair_actions.append("Upgraded foundation system to thickened RCC raft to distribute building loads safely.")
+    elif bearing_fail and params.get("foundation_type") not in ("raft", "pile_group"):
+        edit_args["foundation_type"] = "pile_group"
+        repair_actions.append("Upgraded foundation support to pile_group to relieve bearing demand.")
 
     # 2. Check missing structural geometry / 5-layer completeness
     if issues and not repair_actions:

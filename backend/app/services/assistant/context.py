@@ -55,6 +55,8 @@ def build_context(db, project_id, message, policy, budget=MAX_CONTEXT_BYTES):
     if profile:
         from app.services.assistant.ai3d_validation import site_summary
         optional("siteAnalysisSummary",site_summary(db,project_id,context))
+        if profile.get("environmentalFacts") or profile.get("planningFacts"):
+            optional("siteArchitecturalFacts", {"environmentalFacts": profile.get("environmentalFacts", []), "planningFacts": profile.get("planningFacts", [])})
     from app.services.assistant.composition import project_composition
     composition = project_composition(db, project_id)
     optional("composition", {"assets":composition["assets"][:100],"relationships":composition["relationships"][:100]})

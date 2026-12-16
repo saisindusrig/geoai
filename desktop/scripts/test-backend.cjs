@@ -24,6 +24,8 @@ async function run() {
   assert.equal((await fetch(`${url}/api/health`, { headers: { ...headers, Origin: 'https://example.org' } })).status, 403);
   assert.equal((await fetch(`${url}/api/health`, { headers: { ...headers, 'X-Struvo-Launch-Token': 'wrong' } })).status, 403);
   assert.equal((await fetch(`${url}/api/health`, { headers })).status, 200);
+  const privateAgentRoute = `${url}/api/desktop/project-agent/internal/1/00000000-0000-0000-0000-000000000000/request`;
+  assert.equal((await fetch(privateAgentRoute, { headers })).status, 403);
   assert.equal((await fetch(`${url}/docs`, { headers })).status, 404);
   assert.equal((await fetch(`${url}/api/projects/demo`, { headers })).status, 404);
   assert.deepEqual(await (await fetch(`${url}/api/projects`, { headers })).json(), []);
@@ -41,6 +43,25 @@ async function run() {
     assert.equal(exported.status, 200, await exported.clone().text());
     assert.ok((await exported.text()).startsWith(prefix));
   }
+  const postCatalog = async (route, body) => {
+    const response = await fetch(url + '/api/catalog/' + route, { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal(response.status, 200, response.ok ? '' : await response.text());
+    return response.json();
+  };
+  const { component } = await postCatalog('hardware/component', {
+    component_id: 'desktop-plate', catalog_id: 'hw.plate.structural', variant_id: '400x400x20-3x2',
+  });
+  const [solid] = await postCatalog('native-geometry', { components: [component] });
+  assert.ok(solid.mesh.triangles.length > 100 && solid.mesh_volume_error <= 0.005);
+  assert.equal(Object.keys(solid.anchors).length, 12);
+  for (const format of ['step', 'ifc']) {
+    const part = await fetch(url + '/api/catalog/part/' + format, {
+      method: 'POST', headers, body: JSON.stringify({ universal: component.universal, size: component.geometry.size }),
+    });
+    const body = await part.text();
+    assert.equal(part.status, 200, body.slice(0, 500));
+    assert.ok(body.includes(format === 'step' ? 'AP242' : 'IFC4'));
+  }
   const createFlyover = async () => {
     const result = await fetch(`${url}/api/projects`, {
       method: 'POST', headers,
@@ -55,8 +76,13 @@ async function run() {
   assert.equal(backend.child.exitCode, 0);
   await assert.rejects(fetch(`${url}/api/health`, { headers }));
   assert.ok(fs.existsSync(path.join(data, 'geoai_local.db')));
+  let revisionId;
   const db = new DatabaseSync(path.join(data, 'geoai_local.db'));
   try {
+    const scenarioId = db.prepare("INSERT INTO design_scenarios (project_id, name, status) VALUES (?, 'CAD', 'completed')").run(id).lastInsertRowid;
+    const document = { project_id: id, scenario_id: scenarioId, components: [component] };
+    revisionId = db.prepare(`INSERT INTO model_revisions (project_id, design_scenario_id, revision_number, document_json, source)
+      VALUES (?, ?, 1, ?, 'manual_edit')`).run(id, scenarioId, JSON.stringify(document)).lastInsertRowid;
     db.prepare(`INSERT INTO design_scenarios (project_id, name, status, design_output_json)
                 VALUES (?, 'Demo Scenario', 'completed', ?)`).run(legacyDemo, '{"ai_provider":"mock-seed"}');
   } finally {
@@ -70,7 +96,14 @@ async function run() {
     const results = await (await fetch(`${reopened}${route}`, { headers })).json();
     assert.deepEqual(results.map(row => row.id ?? row.project_id).sort((a, b) => a - b), [id, userFlyover]);
   }
-  console.log('Loopback admission, project creation, SQLite persistence, and clean shutdown passed.');
+  for (const [format, signature] of [['step', 'MANIFOLD_SOLID_BREP'], ['ifc', 'IFCTRIANGULATEDFACESET']]) {
+    const exported = await fetch(`${reopened}/api/projects/${id}/exports/model.${format}?revision_id=${revisionId}`, { headers });
+    const content = await exported.text();
+    assert.equal(exported.status, 200, content.slice(0, 500));
+    assert.equal(exported.headers.get('X-Struvo-Revision-Id'), String(revisionId));
+    assert.ok(content.includes(signature));
+  }
+  console.log('Loopback admission, native CAD, STEP and IFC4, SQLite persistence, and clean shutdown passed.');
 }
 
 run().catch(error => {

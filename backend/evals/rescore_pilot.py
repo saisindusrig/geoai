@@ -17,8 +17,15 @@ def rescore_pilot(source,destination):
     cases=[next(c for c in all_cases if c.id==key) for key in original_summary['case_ids']]
     # Historical evidence must retain the configuration actually used for that
     # run. Today's model catalogue is not part of an offline archived replay.
-    config=type(config).model_validate(original_summary['evaluation_configuration'])
-    assert original_summary['evaluation_configuration']==redact(config.model_dump())
+    raw_cfg=dict(original_summary['evaluation_configuration'])
+    archived_redacted_version=raw_cfg.get('version')=='[REDACTED]-eval/1'
+    if archived_redacted_version:
+        raw_cfg['version']='geoai-eval/1'
+    config=type(config).model_validate(raw_cfg)
+    redacted_cfg=redact(config.model_dump())
+    if archived_redacted_version:
+        redacted_cfg['version']='[REDACTED]-eval/1'
+    assert original_summary['evaluation_configuration']==redacted_cfg
     assert original_summary['dataset_hash']==hashlib.sha256(json.dumps([c.model_dump() for c in cases],sort_keys=True).encode()).hexdigest()
     # Historical replay uses the archived prompt, not today's production instructions.
     frozen_instructions=original_summary['system_instructions']

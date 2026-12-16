@@ -115,14 +115,14 @@ def validate_receipt(row,project,key):
     valid=(isinstance(key,str) and re.fullmatch(r'projects/'+str(project)+r'/private/[a-f0-9]{32}/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}',key)
         and isinstance(m,dict) and m.get('private_file_version')==1
         and m.get('key')==key and row.file_url=='/files/'+key
-        and (row.file_type=='private' or row.file_type in ('glb','pdf') and m.get('generated_kind')==row.file_type)
+        and (row.file_type=='private' or row.file_type in ('glb','pdf','excavation_glb') and m.get('generated_kind')==row.file_type)
         and isinstance(m.get('sha256'),str) and re.fullmatch(r'[a-f0-9]{64}',m['sha256'])
         and m.get('generation')=='local-sha256:'+m['sha256']
         and type(m.get('size_bytes')) is int and 0<m['size_bytes']<=MAX_BYTES
         and m.get('publication_state') in ('PENDING','PUBLISHED'))
     if not valid:raise HTTPException(503,'Private file receipt is invalid')
     if m.get('generated_kind'):
-        if (m['generated_kind'] not in ('glb','pdf') or type(m.get('owner_user_id')) is not int
+        if (m['generated_kind'] not in ('glb','pdf','excavation_glb') or type(m.get('owner_user_id')) is not int
                 or not isinstance(m.get('document_sha256'),str) or not re.fullmatch('[a-f0-9]{64}',m['document_sha256'])
                 or m.get('project_id')!=row.project_id or m.get('scenario_id')!=row.design_scenario_id
                 or m.get('model_revision_id')!=row.model_revision_id
@@ -138,18 +138,19 @@ def reserve_generated(db,user,project,scenario,revision,kind,digest,data):
     saved=generated_binding(db,user,project,scenario,revision,digest)
     from app.services.assistant.storage import lock_project
     lock_project(db,project)
-    if kind not in ('glb','pdf') or not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:
+    if kind not in ('glb','pdf','excavation_glb') or not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:
         raise HTTPException(413,'Generated file rejected')
     existing=find_generated(db,project,scenario,revision,kind)
     if existing:raise HTTPException(409,'Generated publication already reserved; reconcile existing receipt')
-    key=f'projects/{project}/private/{uuid.uuid4().hex}/model.{kind}'
+    filename='model_excavation.glb' if kind=='excavation_glb' else f'model.{kind}'
+    key=f'projects/{project}/private/{uuid.uuid4().hex}/{filename}'
     sha=hashlib.sha256(data).hexdigest()
     row=GeneratedFile(project_id=project,design_scenario_id=scenario,model_revision_id=revision,file_type=kind,file_url='/files/'+key,
         metadata_json=dict(private_file_version=1,publication_state='PENDING',key=key,sha256=sha,
             generation='local-sha256:'+sha,size_bytes=len(data),generated_kind=kind,owner_user_id=user,
             project_id=project,scenario_id=scenario,model_revision_id=revision,revision_number=saved.revision_number,
             document_sha256=digest,digest_format='sorted-json-utf8-v1'))
-    if kind=='glb':row.metadata_json={**row.metadata_json,'frame':'local_meters'}
+    if kind in ('glb','excavation_glb'):row.metadata_json={**row.metadata_json,'frame':'local_meters'}
     db.add(row);db.flush()
     return row
 

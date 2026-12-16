@@ -77,6 +77,15 @@ class Settings(BaseSettings):
 
     # AI — AI_PROVIDER selects primary: nebius | ollama | openai | anthropic | mock (auto)
     AI_PROVIDER: str = "mock"
+    AI_ALLOW_CLOUD_FALLBACK: bool = False
+    AI_PLANNER_ATTEMPTS: int = 2
+    OPENAI_PLANNER_MODEL: str = "gpt-4o-mini"
+    ANTHROPIC_PLANNER_MODEL: str = "claude-sonnet-4-20250514"
+    # Operator supplied upper-bound prices per million tokens. Zero disables dispatch.
+    OPENAI_PLANNER_INPUT_USD: float = 0
+    OPENAI_PLANNER_OUTPUT_USD: float = 0
+    ANTHROPIC_PLANNER_INPUT_USD: float = 0
+    ANTHROPIC_PLANNER_OUTPUT_USD: float = 0
     # Explicit local template mode; never overrides a production provider.
     GEOAI_OFFLINE_PLATFORM_DEMO: bool = False
     OPENAI_API_KEY: str = ""
@@ -96,7 +105,12 @@ class Settings(BaseSettings):
     ENGINEERING_AI_BUDGET_APPROVED: bool = False
     ENGINEERING_AI_BUDGET_USD: float = 0
     NEBIUS_ENFORCE_AGENT_BUDGET: bool = False
+    NEBIUS_LOCAL_UNLIMITED: bool = False
     # Site-wide assistant is opt-in; UI/model text cannot authorize spending.
+
+    @property
+    def is_nebius_local_unlimited(self) -> bool:
+        return bool(self.NEBIUS_LOCAL_UNLIMITED and str(self.ENVIRONMENT).lower() == "development")
     ASSISTANT_INFERENCE_APPROVED: bool = False
     # Separate specialist opt-in; never enables inference or an allowance alone.
     SPECIALIST_AI_ENABLED: bool = False

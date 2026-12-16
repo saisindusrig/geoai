@@ -5,12 +5,14 @@ const path = require('node:path');
 const { ORIGIN, MAP_HOSTS, policy, startWorkspace } = require('./workspace.cjs');
 const { credentialVault } = require('./vault.cjs');
 const { startBackend } = require('./backend.cjs');
+const { projectAgent } = require('./project-agent.cjs');
 
 const desktop = path.resolve(__dirname, '..');
 const managedOrigin = 'https://struvocivil-api-agskpyxofa-el.a.run.app';
 const mapHosts = new Set(MAP_HOSTS);
 const exportTypes = new Map([
   ['glb', 'Binary glTF'], ['ifc', 'Industry Foundation Classes'],
+  ['step', 'STEP CAD assembly'], ['dxf', 'DXF drawing'],
   ['pdf', 'PDF document'], ['csv', 'CSV spreadsheet'],
 ]);
 const readMethods = new Set(['GET', 'HEAD']);
@@ -169,6 +171,8 @@ async function boot() {
   workspace = await startWorkspace(path.join(desktop, '.release/workspace'), workspaceToken);
   const ses = session.fromPartition('persist:struvocivil-workspace');
   const vault = credentialVault(data);
+  const agent = projectAgent({ backendUrl, launchToken, vault, managedOrigin, origin: ORIGIN });
+  app.once('before-quit', agent.shutdown);
   attachBoundaries(ses, vault);
 
   ses.protocol.handle('https', async request => {
@@ -191,6 +195,10 @@ async function boot() {
       if (url.pathname.startsWith('/local-api/')) {
         const route = url.pathname.slice('/local-api'.length);
         if (!apiMethods.has(request.method) || !/^\/(?:api|files)\//.test(route)) return problem(404, 'Route not found.');
+        const decodedRoute = decodeURIComponent(route);
+        if (decodedRoute.startsWith('/api/assistant/project-plan') || decodedRoute.startsWith('/api/desktop/project-agent')) {
+          return await agent.handle(request, route);
+        }
         if (route === '/api/assistant/turn' || route === '/api/assistant/status') {
           if (!await vault.read() && route === '/api/assistant/status') {
             // Preserve the local unavailable state and model selector metadata.

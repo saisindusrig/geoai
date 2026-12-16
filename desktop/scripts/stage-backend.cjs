@@ -12,7 +12,7 @@ fs.cpSync(source, app, {
   filter: file => {
     const name = path.basename(file);
     return name !== '__pycache__' && !name.startsWith('.') &&
-      (fs.statSync(file).isDirectory() || name.endsWith('.py') || assets.has(name));
+      (fs.statSync(file).isDirectory() || name.endsWith('.py') || assets.has(name) || /^(?:[a-z_]+_catalog|coverage_registry)\.json$/.test(name));
   },
 });
 fs.copyFileSync(path.join(desktop, 'backend/desktop_api.py'), path.join(target, 'desktop_api.py'));

@@ -146,4 +146,4 @@ def test_normal_reply_uses_geoai_brand(site_db):
     msg,rid=message(site_db,"Hello");queue_run(site_db,1,1,rid)
     asyncio.run(process(site_db,1,rid,FixtureProvider([evaluate(msg)["intent"],{"text":"Qwen/Qwen3.5-397B-A17B on Nebius is ready."}])))
     text=rows(site_db,"conversation_messages",1)[-1]["parts"][0]["text"]
-    assert "Qwen" not in text and "Nebius" not in text and "GeoAI" in text
+    assert "Qwen" not in text and "Nebius" not in text and ("StruvoCivil" in text or "GeoAI" in text)

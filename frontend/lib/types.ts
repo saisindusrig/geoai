@@ -420,6 +420,7 @@ export interface DesignPlanningMetadata {
 }
 
 export interface DesignOutput {
+  engineering_evaluation?: unknown;
   project_type: string;
   summary: string;
   assumptions: string[];
@@ -470,6 +471,7 @@ export interface EditableModelComponent {
   material: { name: string; color: string; roughness: number; metalness: number };
   quantity?: { included?: boolean };
   metadata?: Record<string, unknown>;
+  universal?: import("@/lib/universal-component").UniversalComponentData;
 }
 
 export interface EditableModelDocument {
@@ -599,6 +601,7 @@ export interface JobStatus {
 }
 
 export interface JobDiagnostics {
+  routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue;
   total_duration_ms?: number | null;
   llm_planning_ms?: number | null;
   elevation_sampling_ms?: number | null;

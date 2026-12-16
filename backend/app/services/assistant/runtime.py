@@ -108,9 +108,9 @@ async def process(db,p,run_id,provider=None):
             provider = provider_for_request(db, p, message)
             if provider is None:
                 from app.core.config import settings
-                if settings.AI_PROVIDER == "mock":
+                if settings.AI_PROVIDER.strip().lower() not in ("nebius", "auto"):
                     raise AssistantProviderError("AI_PROVIDER_UNAVAILABLE")
-                provider = NebiusProvider()
+                provider = NebiusProvider(owner=run["context_snapshot"]["actorId"])
         async with asyncio.timeout(FLOW_TIMEOUT_SECONDS):
             preliminary=evaluate(message)
             from app.services.assistant.context_preflight import assert_current_model

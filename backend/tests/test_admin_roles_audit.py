@@ -3,6 +3,7 @@
 import asyncio
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -13,6 +14,12 @@ from app.main import app
 from app.services import jobs
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _ensure_tables():
+    from app.db.init_db import init_db
+    init_db()
 
 
 def _auth(user_id: int) -> dict:

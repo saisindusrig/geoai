@@ -129,16 +129,56 @@ def validate_spec(spec: BuildingSpec, ctx):
             if other.id < opening.id and other.wall_id == opening.wall_id:
                 if max(other.offset, opening.offset) < min(other.offset + other.width, opening.offset + opening.width):
                     errors.append(f"Openings {opening.id} and {other.id} overlap.")
+    column_solids = []
     for column in spec.columns:
+        r = column.size / 2
+        solid = box(column.x-r, column.y-r, column.x+r, column.y+r)
+        if any(solid.intersection(other).area > 1e-8 for other in column_solids):
+            errors.append("Column footprints overlap.")
+        column_solids.append(solid)
         half = max(column.size, spec.foundation_width) / 2
         if not plot.covers(box(column.x-half, column.y-half, column.x+half, column.y+half)):
             errors.append("A column or foundation extends outside the plot.")
         if not footprint.covers(box(column.x-column.size/2, column.y-column.size/2, column.x+column.size/2, column.y+column.size/2)):
             errors.append("A column extends outside the building footprint.")
-    for beam in spec.beams:
-        line = LineString([beam.start, beam.end])
-        if line.length < 0.2 or not plot.covers(line.buffer(beam.width/2, cap_style=2)):
-            errors.append("A beam is too short or extends outside the plot.")
+    # Model coordinates are metres. Use the actual flat-ended beam footprint.
+    lines = [LineString([b.start, b.end]) for b in spec.beams]
+    beam_solids = [line.buffer(b.width/2, cap_style=2) for line,b in zip(lines, spec.beams)]
+    tolerance = 1e-6
+    adjacent = [set() for _ in lines]
+    supported = set()
+    for i, (line, solid) in enumerate(zip(lines, beam_solids)):
+        if line.length < 0.2 or not plot.covers(solid):
+            errors.append(f"Beam {i+1} is too short or extends outside the plot.")
+        if not footprint.buffer(tolerance).covers(solid):
+            errors.append(f"Beam {i+1} extends outside the building footprint.")
+        if any(solid.intersects(col) for col in column_solids):
+            supported.add(i)
+        for j in range(i):
+            if line.intersection(lines[j]).length > tolerance:
+                errors.append(f"Beams {j+1} and {i+1} have overlapping axes.")
+            if solid.distance(beam_solids[j]) <= tolerance:
+                adjacent[i].add(j)
+                adjacent[j].add(i)
+    pending = list(supported)
+    while pending:
+        for index in adjacent[pending.pop()] - supported:
+            supported.add(index)
+            pending.append(index)
+    if len(supported) != len(lines):
+        errors.append("Disconnected beam group has no geometric contact with any column.")
+    for opening in spec.openings:
+        wall = walls.get(opening.wall_id)
+        if wall is None:
+            continue
+        line = LineString([wall.start,wall.end])
+        segment = LineString([line.interpolate(opening.offset),line.interpolate(opening.offset+opening.width)])
+        void = segment.buffer(wall.thickness/2, cap_style=2)
+        if any(void.intersection(col).area > 1e-8 for col in column_solids):
+            errors.append(f"Opening {opening.id} conflicts with a column.")
+        for beam, solid in zip(spec.beams, beam_solids):
+            if opening.sill + opening.height > spec.floor_height - spec.slab_thickness - beam.depth + tolerance and void.intersection(solid).area > 1e-8:
+                errors.append(f"Opening {opening.id} conflicts with a beam.")
     return list(dict.fromkeys(errors))
 
 

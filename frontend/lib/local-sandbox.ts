@@ -105,6 +105,11 @@ export function parseSandboxPayload(input: unknown): SandboxPayload {
       if (!vector(g.start) || !vector(g.end) || !finite(g.radius_m) || g.radius_m <= 0 || (g.start as number[]).every((n, i) => n === (g.end as number[])[i])) throw new Error(`Invalid cylinder geometry for ${c.name}.`);
     } else throw new Error("Unsupported component geometry.");
     if (c.quantity !== undefined && (!record(c.quantity) || (c.quantity.included !== undefined && typeof c.quantity.included !== "boolean"))) throw new Error("Invalid quantity setting.");
+    if (c.universal !== undefined) {
+      if (!record(c.universal) || !record(c.universal.identity) || !record(c.universal.geometry) || !record(c.universal.quantities)) {
+        throw new Error(`Invalid universal component metadata for ${c.name}.`);
+      }
+    }
   }
   for (const c of doc.components) if (c.parent_id !== null && (!ids.has(c.parent_id) || c.parent_id === c.id)) throw new Error("Invalid parent identifier.");
   return JSON.parse(JSON.stringify(input)) as SandboxPayload;

@@ -1,6 +1,7 @@
 """Cost estimation from quantities x regional rates, with low/med/high range."""
 
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -10,6 +11,39 @@ CONTINGENCY_PERCENT = 10.0
 DESIGN_SURVEY_APPROVAL_PERCENT = 6.0  # placeholder for soft costs
 RANGE_LOW_FACTOR = 0.85
 RANGE_HIGH_FACTOR = 1.30
+
+JURISDICTION_CURRENCY_PROFILES: dict[str, dict[str, Any]] = {
+    "IN": {"currency": "INR", "cost_multiplier_from_usd": 1.0, "fx_per_usd": 83.0},
+    "US": {"currency": "USD", "cost_multiplier_from_usd": 1.35, "fx_per_usd": 1.0},
+    "EU": {"currency": "EUR", "cost_multiplier_from_usd": 1.28, "fx_per_usd": 0.92},
+    "UK": {"currency": "GBP", "cost_multiplier_from_usd": 1.32, "fx_per_usd": 0.79},
+    "AE": {"currency": "AED", "cost_multiplier_from_usd": 1.18, "fx_per_usd": 3.67},
+    "SG": {"currency": "SGD", "cost_multiplier_from_usd": 1.30, "fx_per_usd": 1.34},
+    "AU": {"currency": "AUD", "cost_multiplier_from_usd": 1.34, "fx_per_usd": 1.52},
+}
+
+# Single source of truth for canonical volumetric USD material rates (aligned with 4D & BOQ engines)
+CANONICAL_MATERIAL_USD_M3: dict[str, float] = {
+    "concrete": 165.0,
+    "steel": 1450.0,
+    "rebar": 1950.0,
+    "asphalt": 210.0,
+    "earthwork": 24.0,
+    "earth": 24.0,
+    "masonry": 135.0,
+    "timber": 680.0,
+    "glazing": 890.0,
+    "glass": 890.0,
+    "polymer": 420.0,
+    "composite": 1150.0,
+    "elastomer": 950.0,
+    "envelope": 540.0,
+    "copper": 2200.0,
+    "aluminium": 1650.0,
+    "aluminum": 1650.0,
+    "pipe": 480.0,
+    "blinding": 95.0,
+}
 
 DEFAULT_FALLBACK_RATES: dict[str, tuple[str, float]] = {
     "CONC-M10-PCC": ("m3", 5200.0),
@@ -35,7 +69,121 @@ DEFAULT_FALLBACK_RATES: dict[str, tuple[str, float]] = {
     "CLADDING-AL": ("sqm", 2800.0),
     "ROOF-SHEET": ("sqm", 1450.0),
     "LIGHT-POLE": ("nos", 38000.0),
+    "TIMBER-STRUCT": ("m3", 65000.0),
 }
+
+
+def resolve_revision_impact_rates(jurisdiction: str = "IN") -> dict[str, float]:
+    """Return canonical unit rates anchored to DEFAULT_FALLBACK_RATES and regional FX multipliers."""
+    jur = JURISDICTION_CURRENCY_PROFILES.get(jurisdiction, JURISDICTION_CURRENCY_PROFILES["IN"])
+    scale = float(jur["cost_multiplier_from_usd"]) * (float(jur["fx_per_usd"]) / 83.0)
+    return {
+        "concrete_m3": round(DEFAULT_FALLBACK_RATES["CONC-M35"][1] * scale, 2),
+        "blinding_m3": round(DEFAULT_FALLBACK_RATES["CONC-M10-PCC"][1] * scale, 2),
+        "asphalt_m3": round(DEFAULT_FALLBACK_RATES["ASPHALT"][1] * scale, 2),
+        "excavation_m3": round(DEFAULT_FALLBACK_RATES["EXC-SOIL"][1] * scale, 2),
+        "backfill_m3": round(DEFAULT_FALLBACK_RATES["BACKFILL"][1] * scale, 2),
+        "steel_kg": round(DEFAULT_FALLBACK_RATES["STEEL-FE500"][1] * scale, 2),
+        "rebar_kg": round(DEFAULT_FALLBACK_RATES["STEEL-FE500"][1] * scale, 2),
+        "timber_m3": round(DEFAULT_FALLBACK_RATES["TIMBER-STRUCT"][1] * scale, 2),
+        "pipe_m": round(DEFAULT_FALLBACK_RATES["PIPE-RCC-600"][1] * scale, 2),
+        "drainage_m": round(DEFAULT_FALLBACK_RATES["DRAIN-PVC"][1] * scale, 2),
+        "barrier_m": round(DEFAULT_FALLBACK_RATES["BARRIER"][1] * scale, 2),
+        "glazing_sqm": round(DEFAULT_FALLBACK_RATES["GLAZING-CW"][1] * scale, 2),
+        "cladding_sqm": round(DEFAULT_FALLBACK_RATES["CLADDING-AL"][1] * scale, 2),
+        "roofing_sqm": round(DEFAULT_FALLBACK_RATES["ROOF-SHEET"][1] * scale, 2),
+        "lighting_nos": round(DEFAULT_FALLBACK_RATES["LIGHT-POLE"][1] * scale, 2),
+        "currency": str(jur["currency"]),
+    }
+
+
+def resolve_universal_component_cost(
+    component: dict[str, Any],
+    *,
+    jurisdiction: str = "IN",
+    apply_regional_multiplier: bool = True,
+) -> dict[str, Any]:
+    """Resolve authoritative USD & local cost for one UniversalComponent using CANONICAL_MATERIAL_USD_M3."""
+    jur = JURISDICTION_CURRENCY_PROFILES.get(jurisdiction, JURISDICTION_CURRENCY_PROFILES["IN"])
+    mult = float(jur["cost_multiplier_from_usd"]) if apply_regional_multiplier else 1.0
+    fx = float(jur["fx_per_usd"])
+    currency = str(jur["currency"])
+
+    u = component.get("universal") if isinstance(component.get("universal"), dict) else {}
+    q = u.get("quantities") if isinstance(u.get("quantities"), dict) else {}
+    m = u.get("material") if isinstance(u.get("material"), dict) else {}
+    fam = str(m.get("family") or component.get("material_family") or "concrete").lower()
+    cat = str(component.get("category") or "general").lower()
+
+    vol = float(q.get("volume_m3") or 0.0)
+    mass = float(q.get("mass_kg") or 0.0)
+    if vol <= 0.0 and isinstance(component.get("quantity"), dict):
+        cq = component["quantity"]
+        if cq.get("included") is False:
+            return {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0, "currency": currency}
+        vol = float(cq.get("volume_m3") or 0.0)
+        mass = float(cq.get("mass_kg") or 0.0)
+
+    base_usd_rate = CANONICAL_MATERIAL_USD_M3.get(fam, 220.0)
+    usd_rate = base_usd_rate * mult
+    cost_usd = vol * usd_rate
+    cost_local = cost_usd * fx
+    return {
+        "category": str(component.get("category") or "general"),
+        "material_family": fam,
+        "count": int(q.get("count") or 1),
+        "volume_m3": vol,
+        "mass_kg": mass,
+        "rate_usd_m3": usd_rate,
+        "cost_usd": cost_usd,
+        "cost_local": cost_local,
+        "currency": currency,
+    }
+
+
+def compute_components_boq_summary(
+    components: list[dict[str, Any]],
+    jurisdiction: str = "IN",
+) -> dict[str, Any]:
+    """Single canonical BOQ aggregator backing both regional BOQ deliverables and 4D S-curves."""
+    jur = JURISDICTION_CURRENCY_PROFILES.get(jurisdiction, JURISDICTION_CURRENCY_PROFILES["IN"])
+    currency = str(jur["currency"])
+
+    lines: dict[str, dict[str, Any]] = {}
+    total_vol = 0.0
+    total_mass = 0.0
+    total_cost_usd = 0.0
+    total_cost_local = 0.0
+
+    for c in components:
+        rc = resolve_universal_component_cost(c, jurisdiction=jurisdiction, apply_regional_multiplier=True)
+        cat = rc["category"]
+        fam = rc["material_family"]
+        key = f"{cat}::{fam}"
+        row = lines.setdefault(
+            key,
+            {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0},
+        )
+        row["count"] += rc["count"]
+        row["volume_m3"] = round(row["volume_m3"] + rc["volume_m3"], 3)
+        row["mass_kg"] = round(row["mass_kg"] + rc["mass_kg"], 2)
+        row["cost_usd"] = round(row["cost_usd"] + rc["cost_usd"], 2)
+        row["cost_local"] = round(row["cost_local"] + rc["cost_local"], 2)
+        total_vol += rc["volume_m3"]
+        total_mass += rc["mass_kg"]
+        total_cost_usd += rc["cost_usd"]
+        total_cost_local += rc["cost_local"]
+
+    return {
+        "jurisdiction": jurisdiction,
+        "currency": currency,
+        "total_components": len(components),
+        "total_volume_m3": round(total_vol, 3),
+        "total_mass_tons": round(total_mass / 1000.0, 3),
+        "estimated_cost_usd": round(total_cost_usd, 2),
+        "estimated_cost_local": round(total_cost_local, 2),
+        "line_items": list(lines.values()),
+    }
 
 
 def get_rates(db: Session, region: str = "default") -> dict[str, RateItem]:
