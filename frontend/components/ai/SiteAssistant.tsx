@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, BrainCircuit, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { AssistantRequestError, createImageThumbnail, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 
@@ -387,17 +387,28 @@ export default function SiteAssistant() {
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const maxDim = 768;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext("2d");
-          if (ctx) {
+          const encodeBoundedJpeg = (targetMaxDim: number, quality: number): string | null => {
+            const scale = Math.min(1, targetMaxDim / Math.max(img.width, img.height, 1));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return null;
+            fillCanvasWhite(ctx, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const fullUrl = canvas.toDataURL("image/jpeg", 0.78);
+            return canvas.toDataURL("image/jpeg", quality);
+          };
+          const maxPayloadChars = 1_650_000;
+          let fullUrl = encodeBoundedJpeg(1600, 0.88);
+          if (fullUrl && fullUrl.length > maxPayloadChars) {
+            fullUrl = encodeBoundedJpeg(1600, 0.78);
+          }
+          if (fullUrl && fullUrl.length > maxPayloadChars) {
+            fullUrl = encodeBoundedJpeg(1280, 0.76);
+          }
+          if (fullUrl) {
             void createImageThumbnail(fullUrl).then((thumbUrl) => {
-              setAttachedImage({ name: file.name, dataUrl: fullUrl, thumbUrl: thumbUrl || undefined });
+              setAttachedImage({ name: file.name, dataUrl: fullUrl!, thumbUrl: thumbUrl || undefined });
               setIncludeMapWithAttachment(false);
             });
           } else if (typeof reader.result === "string") {

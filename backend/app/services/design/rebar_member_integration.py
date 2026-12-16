@@ -83,9 +83,21 @@ def _station_positions(length_m: float, first_offset_m: float, lo_m: float, so_m
     s_end = half - first_offset_m
     stations: list[tuple[float, str]] = []
 
-    lo_eff = min(lo_m, length_m * 0.38)
+    lo_eff = min(lo_m, length_m * 0.50)
     zone_i_end = min(0.0, s_start + lo_eff)
     zone_j_start = max(0.0, s_end - lo_eff)
+
+    # When both end confinement zones meet or overlap (short columns/piers/pedestals),
+    # distribute ties uniformly across the full clear length at <= so_m spacing.
+    if zone_j_start <= zone_i_end + 1e-4 or (s_end - s_start) <= 2.0 * lo_m + 1e-4:
+        span = max(0.0, s_end - s_start)
+        n_gaps = max(1, int(math.ceil(span / max(0.04, so_m))))
+        step = span / n_gaps
+        for k in range(n_gaps + 1):
+            pos = round(s_start + k * step, 4)
+            tag = "end_confinement_i" if pos <= 0.0 else "end_confinement_j"
+            stations.append((pos, tag))
+        return stations
 
     # End confinement i
     cur = s_start
@@ -254,7 +266,7 @@ def build_code_profiled_member_cage(
     rotation_deg: tuple[float, float, float] | None = None,
     parent_id: str | None = None,
     bar_radius_m: float = 0.022,
-    cover_m: float = 0.04,
+    cover_m: float | None = None,
     include_seismic_hooks: bool = True,
     include_l_hooks: bool = False,
     bar_dia_mm: int = 20,
@@ -302,7 +314,7 @@ def build_code_profiled_member_cage(
         if required_ast_mm2 is None:
             fy_mpa = 500.0 if "500" in grade_use else (415.0 if "415" in grade_use else 420.0)
             b_mm = (sy if axis == "x" else sx) * 1000.0
-            d_eff_mm = max(120.0, (sz if axis != "z" else sy) * 1000.0 - max(25.0, float(cover_m) * 1000.0) - 20.0)
+            d_eff_mm = max(120.0, (sz if axis != "z" else sy) * 1000.0 - max(25.0, float(cover_m if cover_m is not None else 0.04) * 1000.0) - 20.0)
             m_tot_nmm = math.hypot(m_ux_knm, m_uy_knm) * 1.0e6
             ast_flex = m_tot_nmm / max(1.0, 0.87 * fy_mpa * 0.82 * d_eff_mm)
             ast_min = (0.008 * b_mm * (d_eff_mm + 45.0)) if mtype == "column" else (0.85 * b_mm * d_eff_mm / fy_mpa)
@@ -329,7 +341,8 @@ def build_code_profiled_member_cage(
 
     cov_info = resolve_required_cover_mm(cp, member_type=mtype, exposure_class=exposure_class)  # type: ignore[arg-type]
     req_cov_mm = cov_info["required_cover_mm"]
-    cov_m = max(0.015, float(cover_m))
+    eff_cover_m = (req_cov_mm / 1000.0) if cover_m is None else float(cover_m)
+    cov_m = max(0.015, eff_cover_m)
     cov_mm = round(cov_m * 1000.0, 1)
 
     # Clear length & transverse dimensions
@@ -540,27 +553,33 @@ def build_code_profiled_member_cage(
     so_m = max(0.075, min(0.15, float(seis.get("confinement_spacing_max_mm", 100.0)) / 1000.0))
     s_mid_m = max(0.12, min(0.28, float(seis.get("mid_zone_spacing_max_mm", 200.0)) / 1000.0))
 
-    # Cap total visual segment count while preserving true end confinement spacing in reinforced members
+    # Cap total visual segment count while preserving true end confinement spacing across full l_o
     stations = _station_positions(length_m - 2.0 * cov_m, first_off_m, lo_m, so_m, s_mid_m)
-    if len(stations) > 22 and mtype != "beam":
-        # Keep all confinement zone stations near both ends and thin only redundant mid-zone visual links cleanly
-        end_i = [s for s in stations if s[1] == "end_confinement_i"][:5]
-        end_j = [s for s in stations if s[1] == "end_confinement_j"][-5:]
+    if len(stations) > 26 and mtype != "beam":
+        # Keep ALL confinement zone stations within l_o near both ends; thin only redundant mid-zone links
+        end_i = [s for s in stations if s[1] == "end_confinement_i"]
+        end_j = [s for s in stations if s[1] == "end_confinement_j"]
         mids = [s for s in stations if s[1] == "mid_span"]
         step_m = max(1, len(mids) // 6)
         stations = end_i + mids[::step_m] + end_j
 
-    hook_ext_mm = float(seis.get("hook_tail_min_mm", max(10.0 * tie_d_mm, 75.0)))
     r_cl_tie_m = (
         cp.mandrel.inner_mandrel_diameter_mm(tie_d_mm, is_stirrup_or_tie=True) * 0.5 + tie_d_mm * 0.5
     ) / 1000.0
     # OpenCASCADE fillet tangent at 135 deg bend is r_cl * tan(67.5 deg) = 2.4142 * r_cl.
-    # Guarantee straight hook leg >= tangent + 8 mm while staying inside the stirrup perimeter.
-    min_hook_in_m = (r_cl_tie_m * math.tan(math.radians(67.5)) + 0.008) / math.sqrt(2.0)
+    # Guarantee straight hook leg >= tangent + max(4.5 * tie_d, 45 mm) so both IS 13920 135-deg
+    # seismic tail and IS 2502 / BS 8666 minimum 4d machine pin-grip clearance pass cleanly.
+    tangent_135_m = r_cl_tie_m * math.tan(math.radians(67.5))
+    min_hook_leg_m = max(
+        float(seis.get("hook_tail_min_mm", max(10.0 * tie_d_mm, 75.0))) / 1000.0,
+        tangent_135_m + max(0.045, 4.5 * tie_d_m),
+    )
+    hook_ext_mm = round(min_hook_leg_m * 1000.0, 1)
+    min_hook_in_m = min_hook_leg_m / math.sqrt(2.0)
     hook_in_m = min(
-        link_half_w * 0.85,
-        link_half_d * 0.85,
-        max(min_hook_in_m, (hook_ext_mm * 0.7071) / 1000.0),
+        link_half_w * 0.92,
+        link_half_d * 0.92,
+        min_hook_in_m,
     )
     hook_off_m = tie_d_m * 1.1  # slight axial offset to avoid overlapping adjacent hook leg
     use_135 = bool(include_seismic_hooks and seis.get("seismic_active", True))
@@ -630,11 +649,11 @@ def build_code_profiled_member_cage(
 
         # Add orthogonal crossties in confinement zones when unsupported face spacing requires restraint
         if seis.get("crossties_required") and "confinement" in z_tag:
-            min_hk_c = (r_cl_tie_m * math.tan(math.radians(67.5)) + 0.008) / math.sqrt(2.0)
+            min_hk_c = min_hook_leg_m / math.sqrt(2.0)
             hk_c = min(
-                link_half_w * 0.65,
-                link_half_d * 0.75,
-                max(min_hk_c, min(hook_in_m * 0.85, 0.08)),
+                link_half_w * 0.90,
+                link_half_d * 0.90,
+                max(min_hk_c, hook_in_m),
             )
             ct_pts = [
                 local_from_uab(u_pos + tie_d_m, -link_half_w + hk_c, -hk_c),
@@ -667,8 +686,8 @@ def build_code_profiled_member_cage(
 
             # Add alternating 45-deg Diamond Inner Core Hoop tying mid-face longitudinal bars in columns
             if mtype == "column" and ri % 2 == 0 and min(link_half_w, link_half_d) >= 0.11:
-                min_hk_d = (r_cl_tie_m * math.tan(math.radians(67.5)) + 0.008) / math.sqrt(2.0)
-                hk_d = min(link_half_w * 0.6, link_half_d * 0.6, max(min_hk_d, 0.075))
+                # Diamond hoop hook runs straight along local b-axis (no 45-deg sqrt(2) projection)
+                hk_d = min(link_half_d * 0.90, max(min_hook_leg_m, 0.088))
                 u_dia = u_pos + tie_d_m * 1.15
                 dia_pts = [
                     local_from_uab(u_dia - hook_off_m * 0.45, 0.0, -link_half_d + hk_d),
@@ -702,9 +721,10 @@ def build_code_profiled_member_cage(
                 r_bend_dia = dia_info["bend"].centerline_bend_radius_mm / 1000.0 if dia_info["bend"].bend_events else r_cl_tie_m
                 segments.extend(_polyline_segments([to_world(p) for p in dia_pts], tie_r_vis * 0.92, bend_radius_m=r_bend_dia))
         elif mtype == "beam" and not is_pt_box_web and "confinement" in z_tag and ri % 2 == 1 and link_half_d >= 0.14:
-            # Beam confinement zones get interior vertical crossties restraining top & bottom middle bars
-            min_hk_b = r_cl_tie_m * math.tan(math.radians(67.5)) + 0.008
-            hk_b = min(link_half_w * 0.72, link_half_d * 0.5, max(min_hk_b, 0.072))
+            # Beam confinement zones get interior vertical crossties restraining top & bottom middle bars.
+            # Hook legs project at 45 deg (0.707*hk_b in both a and b), so lateral clearance permits up to 1.25*link_half_w.
+            min_hk_b = min_hook_leg_m
+            hk_b = min(link_half_w * 1.25, link_half_d * 0.85, max(min_hk_b, 0.088))
             ct_b_pts = [
                 local_from_uab(u_pos + tie_d_m, -hk_b * 0.707, link_half_d - hk_b * 0.707),
                 local_from_uab(u_pos + tie_d_m, 0.0, link_half_d),

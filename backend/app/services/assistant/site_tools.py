@@ -7,6 +7,7 @@ from app.api.routes.projects import get_owned_project
 from app.db.models import Project, ModelRevision
 from app.domain.structure_intent import StructureGenerationIntent
 from app.domain.universal_blueprint import PRELIMINARY_ENGINEERING_DISCLAIMER, UniversalStructureBlueprint
+from app.services.assistant.drawing_brief import DrawingInterpretationBrief, audit_blueprint_against_drawing_brief
 from app.services.assistant.engineering_guidance import saved_context
 from app.services.design.opensees_benchmark import digest
 from app.services.design.universal_spec import ArchetypeLiteral, FoundationLiteral, UniversalStructuralSpec
@@ -374,13 +375,35 @@ class PlanComponentMapping(BaseModel):
         }
 
 
+def _truncate_at_boundary(text: str, limit: int) -> str:
+    """Truncate cleanly at the nearest sentence or word boundary with ellipsis, never mid-word."""
+    if len(text) <= limit:
+        return text
+    if limit <= 1:
+        return text[:limit]
+    cutoff = limit - 1
+    head = text[:cutoff]
+    min_keep = cutoff // 2
+    best_sentence = -1
+    for sep in (". ", "! ", "? ", ".\n", "; "):
+        pos = head.rfind(sep)
+        if pos >= min_keep:
+            best_sentence = max(best_sentence, pos + (1 if sep[0] in ".!?" else 0))
+    if best_sentence >= min_keep:
+        return head[:best_sentence].rstrip() + "…"
+    last_space = head.rfind(" ")
+    if last_space >= min_keep:
+        return head[:last_space].rstrip(" ,;:-") + "…"
+    return head.rstrip() + "…"
+
+
 class ProposeEngineeringPlan(BaseModel):
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
     project_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=2, max_length=200)
     project_brief: str = Field(min_length=4, max_length=4000)
     morphology_decomposition: list[str] = Field(min_length=1, max_length=24)
-    structural_system: str = Field(min_length=2, max_length=400)
+    structural_system: str = Field(min_length=2, max_length=1000)
     load_path: list[str] = Field(min_length=1, max_length=16)
     universal_components: list[PlanComponentMapping] = Field(min_length=1, max_length=40)
     design_code: str = Field(default="IS 456 / IS 800", min_length=2, max_length=120)
@@ -427,21 +450,62 @@ class ProposeEngineeringPlan(BaseModel):
             cleaned["load_path"] = [
                 seg.strip() for seg in cleaned["load_path"].replace("->", "→").split("→") if seg.strip()
             ][:16] or [cleaned["load_path"][:200]]
-        for txt_field, lim in (("title", 200), ("project_brief", 4000), ("structural_system", 400), ("design_code", 120), ("approve_prompt", 1200)):
+        for txt_field, lim in (("title", 200), ("project_brief", 4000), ("structural_system", 1000), ("design_code", 120), ("approve_prompt", 1200)):
             if isinstance(cleaned.get(txt_field), str) and len(cleaned[txt_field]) > lim:
-                cleaned[txt_field] = cleaned[txt_field][:lim]
+                cleaned[txt_field] = _truncate_at_boundary(cleaned[txt_field], lim)
         return cleaned
 
 
 _BLUEPRINT_FIELD_DESC = (
-    "UniversalStructureBlueprint JSON object: {title, concept_summary, structural_system, design_code, "
-    "soil_bearing_kpa, wind_speed_ms, live_load_kpa, "
-    "nodes:[{id, xyz_m:[x,y,z], restraint:'none'|'pinned'|'fixed'|'roller_z', nodal_loads_kn?:{Fx,Fy,Fz}}], "
-    "members:[{id, node_i, node_j, role:'column'|'beam'|'arch_rib'|'truss_chord'|'truss_web'|'brace'|'cable'|'cantilever_arm'|'pile'|'strut'|'tie', "
-    "catalog_id, variant_id, geometry_curve?:'straight'|'parabolic'|'catenary'|'bezier', curve_mid_offset_m?:[dx,dy,dz], end_release?:'rigid'|'pinned_both'|'pinned_i'|'pinned_j'}], "
-    "surfaces?:[{id, boundary_node_ids:[...] or grid_xyz_m:[[[x,y,z],...]], role:'floor_slab'|'roof_shell'|'facade_wall'|'canopy_membrane'|'deck_slab', catalog_id, thickness_m, dead_load_kpa, live_load_kpa}], "
-    "subsystems?:{auto_foundations, auto_grade_tie_beams, auto_connections, auto_rebar_cages, foundation_system?:'isolated_pad'|'pile_cap'|'raft'|'auto'}}."
+    "UniversalStructureBlueprint JSON object with EXACT keys: {title, concept_summary, structural_system, "
+    "design_code:'IS 456 / IS 800'|'ACI 318 / AISC 360'|'Eurocode 2 / Eurocode 3'|'Eurocode 5', "
+    "soil_bearing_kpa:200.0, soil_bearing_source:'ASSUMED_GEOTECH_DEFAULT'|'USER_GEOTECH_REPORT', "
+    "wind_speed_m_s:39.0, seismic_zone_factor:0.16, "
+    "parametric_assemblies?:[{id, kind:'ribbed_arch_shell'|'portal_atrium_ring'|'space_frame_skylight'|"
+    "'cantilever_tail_spine'|'battered_pier_foundation'|'mezzanine_deck'|'custom_curved_member', "
+    "label?, origin_m?:[x,y,z], length_m?, width_m?, height_m?, springing_z_m?, elevation_z_m?, "
+    "plan_shape?:'ovoid'|'elliptical'|'rectangular', arch_profile?:'parabolic'|'catenary'|'circular', "
+    "rib_count?, arch_segments?, crown_profile_taper?, ovoid_end_taper?, alternate_glazing_strips?, "
+    "include_lower_glazing?, include_x_bracing?, include_floor_slab?, station_x_m?, radius_m?, mullion_count?, "
+    "mirrored_pair?, offset_y_m?, base_length_m?, base_width_m?, base_z_m?, apex_z_m?, "
+    "root_x_m?, cantilever_length_m?, direction_x?:1|-1, root_z_m?, tip_z_m?, root_width_m?, tip_width_m?, "
+    "top_z_m?, batter_out_m?, foundation_kind?:'auto'|'pad'|'pile_cap', bays_x?, bays_y?, "
+    "start_xyz_m?:[x,y,z], end_xyz_m?:[x,y,z], mid_xyz_m?:[x,y,z], rise_m?, segments?, "
+    "catalog_id?, variant_id?, secondary_catalog_id?, secondary_variant_id?}], "
+    "nodes?:[{id, xyz_m:[x,y,z], restraint:'none'|'fixed'|'pinned'|'roller_x'|'roller_y'|'roller_z', "
+    "point_load_kn?:[Fx,Fy,Fz], live_point_load_kn?:[Fx,Fy,Fz], wind_point_load_kn?:[Fx,Fy,Fz]}], "
+    "members?:[{id, node_i, node_j, role:'column'|'beam'|'arch_rib'|'brace'|'chord'|'diagrid'|'cantilever'|'cable'|'tie_beam'|'strut'|'pile', "
+    "catalog_id, variant_id, curve_type?:'straight'|'parabolic_arch'|'catenary_arch'|'cubic_bezier', "
+    "curve_rise_m?:number, curve_control_pts_m?:[[x,y,z]], end_release_i?:'fixed'|'pinned', end_release_j?:'fixed'|'pinned', "
+    "load_udl_kn_m?:number, live_udl_kn_m?:number}], "
+    "surfaces?:[{id, kind:'thin_shell'|'folded_plate'|'slab'|'glazing_curtain'|'cladding'|'tensile_membrane'|'clt_deck', "
+    "catalog_id?:'arch_roofing_waterproof'|'arch_curtain_wall'|'arch_cladding_louvers'|'str_rcc_slab', "
+    "boundary_node_ids?:[node_id,...], grid_xyz_m?:[[[x,y,z],...]], "
+    "support_node_ids?:[node_id,...], thickness_mm?:120.0, curvature_rise_m?:0.0, dead_load_kn_m2?:0.0, live_load_kn_m2?:1.5, wind_pressure_kn_m2?:0.8}], "
+    "subsystems?:{auto_foundations:true, foundation_system:'auto'|'pad'|'pile_cap'|'raft', "
+    "uplift_mitigation:'tension_piles'|'counterweight_ballast', auto_grade_tie_beams:true, auto_connections:true, auto_rebar_cages:true}}. "
+    "Verified catalog IDs: str_steel_hollow_section, str_steel_i_section, str_steel_purlin_spaceframe, str_steel_peb_tapered, "
+    "str_rcc_column, str_rcc_beam, str_rcc_slab, arch_curtain_wall, arch_roofing_waterproof, arch_cladding_louvers."
 )
+
+
+class RecordDrawingBrief(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    brief: dict[str, Any] = Field(
+        description=(
+            "DrawingInterpretationBrief JSON: {drawing_ref?, project_title, structural_typology, "
+            "footprint_shape:'ovoid'|'elliptical'|'rectangular'|'circular'|'polygonal'|'irregular', "
+            "dimensions_m?:{length_m?, width_m?, ridge_height_m?, eave_height_m?, mezzanine_height_m?, bay_spacing_m?, cantilever_length_m?}, "
+            "architectural_features:[str], structural_system?, foundation_system?:'auto'|'pad'|'pile_cap'|'raft', "
+            "design_codes?:[str], schedule_items?:[{sku_or_label, catalog_id?, quantity?, material_or_grade?}], "
+            "dimension_confidence?:'DRAWING_ANNOTATED'|'MIXED'|'CONCEPT_ASSUMPTION', assumptions?:[str]}."
+        )
+    )
+
+    @field_validator("brief")
+    @classmethod
+    def _validate_brief(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return DrawingInterpretationBrief.model_validate(value).model_dump(mode="json")
 
 
 class SimulateUniversalBlueprint(Strict):
@@ -527,6 +591,7 @@ REGISTRY = {
     'add_local_civil_feature': (AddLocalCivilFeature, 'Surgically insert a detailed multi-component civil/structural assembly (retaining_wall, pedestrian_ramp, box_culvert, pier_bent, canopy_shelter, stair_tower, drainage_channel, or solar_canopy) at a specific ENU position and orientation in the existing 3D model without overwriting existing components.'),
     'verify_and_repair_3d_model': (VerifyAndRepairModel, 'Propose a preliminary check only. Repairs require a separate change proposal.'),
     'generate_site_tradeoffs': (GenerateSiteTradeoffs, 'Synthesize 3 tailored, site-fitted civil/structural design options side-by-side with conceptual Cost (Cr INR & USD), Concrete/Steel BOQ, Embodied Carbon (tCO2e), Construction Timeline (months), Site Fit Score, and 1-click 3D generation prompts ranked by priority (balanced, lowest_cost, lowest_carbon, or fastest_schedule).'),
+    'record_drawing_brief': (RecordDrawingBrief, 'Extract and persist a structured DrawingInterpretationBrief (building typology, labeled elevations/spans, architectural features, foundation type, design codes, and schedule SKUs) from an uploaded architectural/structural drawing so subsequent turns and 3D blueprint synthesis stay faithful to the drawing. Zero DB writes.'),
     'propose_engineering_plan': (ProposeEngineeringPlan, 'Emit a structured Engineering Plan Artifact card (project brief, morphology decomposition, structural system & load path, Universal Component Library catalog mapping, design code & load cases, explicit assumptions/unknowns, verification criteria, and 1-click Approve Plan & Build 3D trigger) BEFORE synthesizing complex or bespoke 3D structures. Zero DB writes.'),
     'simulate_universal_blueprint': (SimulateUniversalBlueprint, 'Compile a 3D UniversalStructureBlueprint from real Universal Component Library elements and run multi-load-case 3D FEA verification + deterministic auto-sizing (up to 4 iterations), returning global equilibrium proof, member DCRs, deflections, lateral drift, footing bearing/uplift checks, rebar audit, Universal BOQ, and auto-sizing diffs. Zero DB writes.'),
     'synthesize_universal_structure': (SynthesizeUniversalStructure, 'Bind a mathematically verified UniversalStructureBlueprint + verification digest to a REVIEW_REQUIRED proposal; upon user approval via /api/assistant/approve-proposal, persists the full editable 3D ModelRevision, ModelPlacement, QuantityEstimate, and verified GLB via UnifiedStructureRouter.'),
@@ -544,7 +609,13 @@ REVIEW_REQUIRED = {
 }
 
 
-def _build_blueprint_verification_report(verification: dict[str, Any], *, project_id: int | None = None, include_optimized_blueprint: bool = True) -> dict[str, Any]:
+def _build_blueprint_verification_report(
+    verification: dict[str, Any],
+    *,
+    project_id: int | None = None,
+    include_optimized_blueprint: bool = True,
+    drawing_brief: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build a structured, deterministic, UI-ready verification report without heavy mesh vertex arrays."""
     compiled = verification.get("compiled") or {}
     comps = list(compiled.get("components") or [])
@@ -571,7 +642,25 @@ def _build_blueprint_verification_report(verification: dict[str, Any], *, projec
         it_num = int(it.get("iteration") or 1)
         for ch in it.get("changes") or []:
             if isinstance(ch, dict):
-                auto_sizing_diff.append({"iteration": it_num, **ch})
+                entry = {"iteration": it_num, **ch}
+                change_str = str(entry.get("change") or "").strip()
+                before_val = entry.get("before") if entry.get("before") is not None else entry.get("from")
+                after_val = entry.get("after") if entry.get("after") is not None else entry.get("to")
+                if (before_val is None or after_val is None) and ("->" in change_str or "→" in change_str):
+                    sep = "->" if "->" in change_str else "→"
+                    parts = [p.strip() for p in change_str.split(sep, 1)]
+                    if len(parts) == 2:
+                        if before_val is None and parts[0]:
+                            before_val = parts[0]
+                        if after_val is None and parts[1]:
+                            after_val = parts[1]
+                if before_val is not None:
+                    entry["before"] = before_val
+                if after_val is not None:
+                    entry["after"] = after_val
+                if not change_str and before_val is not None and after_val is not None:
+                    entry["change"] = f"{before_val} -> {after_val}"
+                auto_sizing_diff.append(entry)
             else:
                 auto_sizing_diff.append({"iteration": it_num, "description": str(ch)})
 
@@ -585,7 +674,15 @@ def _build_blueprint_verification_report(verification: dict[str, Any], *, projec
 
     max_bearing_kpa = 0.0
     for fc in foundation_checks:
-        q_max = float(fc.get("q_max_kpa") or fc.get("max_bearing_kpa") or 0.0)
+        q_max = float(
+            fc.get("bearing_pressure_kpa")
+            or fc.get("q_max_kpa")
+            or fc.get("max_bearing_kpa")
+            or 0.0
+        )
+        if q_max <= 0.0 and fc.get("service_compression_kn") is not None and fc.get("cap_width_m"):
+            cap_w = max(0.5, float(fc.get("cap_width_m") or 0.0))
+            q_max = float(fc.get("service_compression_kn") or 0.0) / (cap_w * cap_w)
         if q_max > max_bearing_kpa:
             max_bearing_kpa = q_max
 
@@ -598,6 +695,16 @@ def _build_blueprint_verification_report(verification: dict[str, Any], *, projec
         warnings.append(str(issue))
 
     optimized_bp = verification.get("optimized_blueprint")
+    fidelity_audit = None
+    if drawing_brief:
+        fidelity_audit = audit_blueprint_against_drawing_brief(
+            optimized_bp if isinstance(optimized_bp, dict) else {},
+            compiled,
+            drawing_brief,
+        )
+        for fwarn in fidelity_audit.get("warnings") or []:
+            warnings.append(str(fwarn))
+
     summary = dict(verification.get("summary") or {})
     summary["max_deflection_mm"] = round(max_defl_mm, 2)
     summary["max_bearing_kpa"] = round(max_bearing_kpa, 2)
@@ -631,6 +738,8 @@ def _build_blueprint_verification_report(verification: dict[str, Any], *, projec
         "disclaimer": verification.get("disclaimer") or PRELIMINARY_ENGINEERING_DISCLAIMER,
         "saved": False,
     }
+    if fidelity_audit is not None:
+        report["drawingFidelityAudit"] = fidelity_audit
     if include_optimized_blueprint and optimized_bp is not None:
         report["optimizedBlueprint"] = optimized_bp
     return report
@@ -816,7 +925,9 @@ def _site_metrics(project):
             lons = [float(c[0]) for c in ring]
             lats = [float(c[1]) for c in ring]
             area_sqm, _ = geod.polygon_area_perimeter(lons, lats)
-            metrics['boundaryAreaSqm'] = round(abs(area_sqm), 1)
+            rounded_area = round(abs(area_sqm), 1)
+            metrics['boundaryAreaSqm'] = rounded_area
+            metrics['boundaryAreaDisplay'] = f"{rounded_area:,.1f} m²"
     return metrics
 
 
@@ -1774,15 +1885,21 @@ def execute(name, arguments, db, owner, request):
             yaw_deg=args.yaw_deg,
             label=args.label,
         )
+    if name == 'record_drawing_brief':
+        target_id = args.project_id or request.project_id
+        if target_id is not None:
+            get_owned_project(target_id, db, owner)
+        return {
+            "kind": "drawing_brief",
+            "projectId": target_id,
+            "brief": dict(args.brief),
+            "saved": False,
+        }
     if name == 'propose_engineering_plan':
         target_id = args.project_id or request.project_id
         if target_id is not None:
             get_owned_project(target_id, db, owner)
         components_list = [c.model_dump(mode="json") for c in args.universal_components]
-        approve_prompt = args.approve_prompt.strip() or (
-            f"Approved engineering plan for '{args.title}'. Proceed to compose the 3D UniversalStructureBlueprint, "
-            f"run simulate_universal_blueprint to mathematically verify and auto-size it, and propose synthesis via synthesize_universal_structure."
-        )
         plan_payload = {
             "kind": "engineering_plan",
             "projectId": target_id,
@@ -1796,11 +1913,19 @@ def execute(name, arguments, db, owner, request):
             "loadCases": list(args.load_cases),
             "assumptionsAndUnknowns": list(args.assumptions_and_unknowns),
             "verificationCriteria": list(args.verification_criteria),
-            "approvePrompt": approve_prompt,
             "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
             "saved": False,
         }
-        plan_payload["planId"] = digest([owner, plan_payload])
+        plan_id = digest([owner, plan_payload])
+        plan_payload["planId"] = plan_id
+        plan_payload["approvePrompt"] = (
+            f"Approved concept plan {plan_id} ({args.title}). Proceed immediately with concept-level 3D synthesis "
+            f"using clearly labeled [CONCEPT_ASSUMPTION] dimensions scaled cleanly inside the project parcel and "
+            f"provisional code/geotechnical defaults: compose the UniversalStructureBlueprint from the resolved "
+            f"Universal Component catalog entries, run simulate_universal_blueprint (12-DOF 3D FEA + up to 4 auto-sizing "
+            f"iterations), and then call synthesize_universal_structure (REVIEW_REQUIRED) so I can inspect the verified "
+            f"3D proposal. Clearly list all assumed dimensions and unverified site/geotechnical inputs in the verification summary."
+        )
         return plan_payload
     if name == 'simulate_universal_blueprint':
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
@@ -1820,6 +1945,7 @@ def execute(name, arguments, db, owner, request):
             verification,
             project_id=target_id,
             include_optimized_blueprint=True,
+            drawing_brief=getattr(request, "_active_drawing_brief", None),
         )
     if name == 'synthesize_universal_structure':
         from app.services.design.unified_router import UnifiedStructureRouter
@@ -1880,7 +2006,7 @@ def execute(name, arguments, db, owner, request):
             "modelRevisionId": rev_id,
             "capabilityId": "compiler.universal_blueprint",
             "generationRequestHash": dispatched.get("generation_request_hash"),
-            "glbUrl": dispatched.get("glb_url"),
+            "glbUrl": dispatched.get("final_glb_url") or dispatched.get("glb_url"),
             "status": "completed",
             "title": bp.title,
             "engineeringEvaluation": compact_eval,

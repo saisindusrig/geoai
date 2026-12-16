@@ -1300,7 +1300,9 @@ def verify_and_optimize_blueprint(
     compile_subsystems: bool = True,
 ) -> dict[str, Any]:
     """Run closed-loop topological audit, multi-load-case FEA, and up to 4 autonomous sizing passes."""
-    working_bp = blueprint.model_copy(deep=True)
+    from app.services.design.parametric_blueprint_expander import expand_parametric_blueprint
+
+    working_bp = expand_parametric_blueprint(blueprint.model_copy(deep=True))
     topo = audit_blueprint_topology(working_bp)
     if not topo["passed"]:
         return {

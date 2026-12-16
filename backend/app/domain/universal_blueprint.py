@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PRELIMINARY_ENGINEERING_DISCLAIMER = (
     "PRELIMINARY AUTOMATED STRUCTURAL ANALYSIS & DETAILING — "
@@ -39,6 +39,8 @@ def _assert_finite_vec3(vec: tuple[float, float, float], label: str) -> tuple[fl
 class BlueprintNode(BaseModel):
     """3D structural joint in local ENU meters (X East, Y North, Z Up)."""
 
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
     id: str = Field(..., min_length=1, max_length=80)
     xyz_m: tuple[float, float, float]
     restraint: Literal["none", "fixed", "pinned", "roller_x", "roller_y", "roller_z"] = "none"
@@ -58,6 +60,8 @@ class BlueprintNode(BaseModel):
 
 class BlueprintMember(BaseModel):
     """Straight or curved 3D structural line member backed by a Universal Catalog ID."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     id: str = Field(..., min_length=1, max_length=80)
     name: str | None = None
@@ -107,6 +111,8 @@ class BlueprintMember(BaseModel):
 class BlueprintSurface(BaseModel):
     """3D curved shell, folded plate, slab, glazing curtain, cladding, or tensile membrane."""
 
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
     id: str = Field(..., min_length=1, max_length=80)
     name: str | None = None
     kind: Literal[
@@ -154,6 +160,8 @@ class BlueprintSurface(BaseModel):
 class BlueprintSubsystems(BaseModel):
     """Automatic engineering subsystems synthesized around the primary 3D frame."""
 
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
     auto_foundations: bool = True
     foundation_system: Literal["auto", "pad", "pile_cap", "raft"] = "auto"
     uplift_mitigation: Literal["tension_piles", "counterweight_ballast"] = "tension_piles"
@@ -165,12 +173,139 @@ class BlueprintSubsystems(BaseModel):
     exposure_class: str = "Moderate"
 
 
+class ParametricAssemblySpec(BaseModel):
+    """High-level parametric architectural/structural assembly expanded deterministically into stitched 3D nodes, members & surfaces."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    id: str = Field(..., min_length=1, max_length=64)
+    kind: Literal[
+        "ribbed_arch_shell",
+        "portal_atrium_ring",
+        "space_frame_skylight",
+        "cantilever_tail_spine",
+        "battered_pier_foundation",
+        "mezzanine_deck",
+        "custom_curved_member",
+    ]
+    label: str | None = Field(default=None, max_length=120)
+    group: str = Field(default="primary", max_length=64)
+
+    # Spatial framing & overall dimensions
+    origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    length_m: float | None = Field(default=None, gt=0.5, le=200.0)
+    width_m: float | None = Field(default=None, gt=0.5, le=120.0)
+    height_m: float | None = Field(default=None, gt=0.3, le=120.0)
+    springing_z_m: float = Field(default=0.0, ge=0.0, le=50.0)
+    elevation_z_m: float | None = Field(default=None, ge=-20.0, le=80.0)
+
+    # Ribbed arch shell & ovoid/vault options
+    plan_shape: Literal["ovoid", "elliptical", "rectangular"] = "ovoid"
+    arch_profile: Literal["parabolic", "catenary", "circular"] = "parabolic"
+    rib_count: int = Field(default=5, ge=2, le=14)
+    arch_segments: int = Field(default=6, ge=4, le=12)
+    crown_profile_taper: float = Field(default=0.18, ge=0.0, le=0.55)
+    ovoid_end_taper: float = Field(default=0.42, ge=0.0, le=0.72)
+    alternate_glazing_strips: bool = True
+    include_lower_glazing: bool = True
+    include_x_bracing: bool = True
+    include_floor_slab: bool = True
+
+    # Portal atrium ring / entrance
+    station_x_m: float | None = Field(default=None, ge=-120.0, le=120.0)
+    radius_m: float | None = Field(default=None, gt=0.4, le=40.0)
+    mullion_count: int = Field(default=4, ge=2, le=10)
+    transom_z_m: float | None = Field(default=None, ge=0.5, le=25.0)
+    connect_to_x_m: float | None = Field(default=None, ge=-120.0, le=120.0)
+
+    # Space-frame skylight / dormer / ear pyramids
+    mirrored_pair: bool = True
+    offset_y_m: float = Field(default=1.45, ge=0.0, le=40.0)
+    base_length_m: float = Field(default=2.2, gt=0.4, le=20.0)
+    base_width_m: float = Field(default=1.5, gt=0.4, le=20.0)
+    base_z_m: float | None = Field(default=None, ge=0.0, le=80.0)
+    apex_z_m: float | None = Field(default=None, gt=0.5, le=100.0)
+    apex_x_offset_m: float = Field(default=-0.25, ge=-10.0, le=10.0)
+    apex_y_offset_m: float = Field(default=0.15, ge=-10.0, le=10.0)
+
+    # Cantilever tail spine
+    root_x_m: float | None = Field(default=None, ge=-120.0, le=120.0)
+    cantilever_length_m: float = Field(default=4.5, gt=0.5, le=30.0)
+    direction_x: Literal[-1, 1] = 1
+    root_z_m: float = Field(default=3.0, ge=0.5, le=60.0)
+    tip_z_m: float = Field(default=3.9, ge=0.5, le=70.0)
+    root_width_m: float = Field(default=2.2, gt=0.3, le=15.0)
+    tip_width_m: float = Field(default=0.55, gt=0.15, le=10.0)
+    root_depth_m: float = Field(default=0.75, gt=0.15, le=6.0)
+    tieback_anchor_xyz_m: tuple[float, float, float] | None = None
+    lower_strut_anchor_xyz_m: tuple[float, float, float] | None = None
+
+    # Battered perimeter piers
+    station_xs_m: list[float] = Field(default_factory=list, max_length=16)
+    half_widths_y_m: list[float] = Field(default_factory=list, max_length=16)
+    top_z_m: float = Field(default=2.6, gt=0.3, le=40.0)
+    batter_out_m: float = Field(default=0.65, ge=0.0, le=5.0)
+    foundation_kind: Literal["auto", "pad", "pile_cap"] = "pile_cap"
+
+    # Mezzanine deck
+    x_min_m: float | None = Field(default=None, ge=-120.0, le=120.0)
+    x_max_m: float | None = Field(default=None, ge=-120.0, le=120.0)
+    bays_x: int = Field(default=2, ge=1, le=8)
+    bays_y: int = Field(default=2, ge=1, le=6)
+
+    # Custom curved member
+    start_xyz_m: tuple[float, float, float] | None = None
+    end_xyz_m: tuple[float, float, float] | None = None
+    mid_xyz_m: tuple[float, float, float] | None = None
+    rise_m: float | None = Field(default=None, ge=-25.0, le=25.0)
+    curve_type: Literal["parabolic_arch", "catenary_arch", "cubic_bezier"] = "parabolic_arch"
+    segments: int = Field(default=6, ge=2, le=16)
+    restraint_start: Literal["none", "fixed", "pinned"] = "none"
+    restraint_end: Literal["none", "fixed", "pinned"] = "none"
+
+    # Catalog & loading overrides (must use verified registered catalog IDs)
+    catalog_id: str | None = Field(default=None, max_length=120)
+    variant_id: str | None = Field(default=None, max_length=80)
+    secondary_catalog_id: str | None = Field(default=None, max_length=120)
+    secondary_variant_id: str | None = Field(default=None, max_length=80)
+    cladding_catalog_id: str = Field(default="arch_roofing_waterproof", max_length=120)
+    cladding_variant_id: str = Field(default="ROOF-SEAM-PPGL", max_length=80)
+    glazing_catalog_id: str = Field(default="arch_curtain_wall", max_length=120)
+    glazing_variant_id: str = Field(default="CW-SPIDER-POINT", max_length=80)
+    dead_load_kn_m2: float = Field(default=0.8, ge=0.0, le=40.0)
+    live_load_kn_m2: float = Field(default=1.5, ge=0.0, le=50.0)
+    wind_pressure_kn_m2: float = Field(default=0.9, ge=0.0, le=20.0)
+
+    @model_validator(mode="after")
+    def _validate_parametric_vectors(self) -> "ParametricAssemblySpec":
+        self.origin_m = _assert_finite_vec3(self.origin_m, f"assembly '{self.id}'.origin_m")
+        if self.tieback_anchor_xyz_m is not None:
+            self.tieback_anchor_xyz_m = _assert_finite_vec3(
+                self.tieback_anchor_xyz_m, f"assembly '{self.id}'.tieback_anchor_xyz_m"
+            )
+        if self.lower_strut_anchor_xyz_m is not None:
+            self.lower_strut_anchor_xyz_m = _assert_finite_vec3(
+                self.lower_strut_anchor_xyz_m, f"assembly '{self.id}'.lower_strut_anchor_xyz_m"
+            )
+        if self.start_xyz_m is not None:
+            self.start_xyz_m = _assert_finite_vec3(self.start_xyz_m, f"assembly '{self.id}'.start_xyz_m")
+        if self.end_xyz_m is not None:
+            self.end_xyz_m = _assert_finite_vec3(self.end_xyz_m, f"assembly '{self.id}'.end_xyz_m")
+        if self.mid_xyz_m is not None:
+            self.mid_xyz_m = _assert_finite_vec3(self.mid_xyz_m, f"assembly '{self.id}'.mid_xyz_m")
+        if self.kind == "custom_curved_member" and (self.start_xyz_m is None or self.end_xyz_m is None):
+            raise ValueError(f"assembly '{self.id}' (custom_curved_member) requires start_xyz_m and end_xyz_m")
+        return self
+
+
 class UniversalStructureBlueprint(BaseModel):
     """Complete mathematical + physical blueprint for any arbitrary 3D civil/architectural structure."""
 
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
     title: str = Field(..., min_length=2, max_length=160)
     concept_summary: str = Field(..., min_length=4, max_length=1200)
-    structural_system: str = Field(default="Hybrid 3D Space Frame & Shell", max_length=160)
+    structural_system: str = Field(default="Hybrid 3D Space Frame & Shell", max_length=1000)
     design_code: Literal[
         "IS 456 / IS 800",
         "ACI 318 / AISC 360",
@@ -183,9 +318,10 @@ class UniversalStructureBlueprint(BaseModel):
     seismic_zone_factor: float = Field(default=0.16, ge=0.0, le=0.50)
     importance_factor: float = Field(default=1.2, ge=0.8, le=2.0)
     response_reduction_factor: float = Field(default=4.0, ge=1.5, le=8.0)
-    nodes: list[BlueprintNode] = Field(..., min_length=2)
-    members: list[BlueprintMember] = Field(..., min_length=1)
-    surfaces: list[BlueprintSurface] = Field(default_factory=list)
+    nodes: list[BlueprintNode] = Field(default_factory=list, max_length=240)
+    members: list[BlueprintMember] = Field(default_factory=list, max_length=420)
+    surfaces: list[BlueprintSurface] = Field(default_factory=list, max_length=160)
+    parametric_assemblies: list[ParametricAssemblySpec] = Field(default_factory=list, max_length=24)
     subsystems: BlueprintSubsystems = Field(default_factory=BlueprintSubsystems)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     disclaimer: str = PRELIMINARY_ENGINEERING_DISCLAIMER
@@ -194,6 +330,10 @@ class UniversalStructureBlueprint(BaseModel):
     @model_validator(mode="after")
     def _validate_topology_ids(self) -> "UniversalStructureBlueprint":
         self.origin_m = _assert_finite_vec3(self.origin_m, "origin_m")
+        if not self.parametric_assemblies and (len(self.nodes) < 2 or len(self.members) < 1):
+            raise ValueError(
+                "UniversalStructureBlueprint requires either parametric_assemblies (>=1) or nodes (>=2) and members (>=1)"
+            )
         node_ids: set[str] = set()
         for n in self.nodes:
             if n.id in node_ids:

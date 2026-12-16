@@ -12,13 +12,42 @@ from app.services.ai.nebius_config import resolve
 from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
 MAX_INPUT_BYTES = 900000
-MAX_OUTPUT = 12288
+MAX_TOTAL_PAYLOAD_BYTES = 3_200_000
+VISION_TOKENS_PER_IMAGE = 3200
+MAX_OUTPUT = 24576
 
 
 class ProviderFailure(ValueError):
     def __init__(self, code, message):
         self.code = code
         super().__init__(message)
+
+
+def _strip_base64_images(messages):
+    """Return (sanitized_messages, image_count) with data:image base64 URLs replaced by a compact token."""
+    sanitized = []
+    image_count = 0
+    for msg in messages:
+        if not isinstance(msg, dict) or not isinstance(msg.get('content'), list):
+            sanitized.append(msg)
+            continue
+        new_parts = []
+        changed = False
+        for part in msg['content']:
+            if (
+                isinstance(part, dict)
+                and part.get('type') == 'image_url'
+                and isinstance(part.get('image_url'), dict)
+                and isinstance(part['image_url'].get('url'), str)
+                and part['image_url']['url'].startswith('data:image/')
+            ):
+                image_count += 1
+                changed = True
+                new_parts.append({'type': 'image_url', 'image_url': {'url': '<image_omitted>'}})
+            else:
+                new_parts.append(part)
+        sanitized.append({**msg, 'content': new_parts} if changed else msg)
+    return sanitized, image_count
 
 
 def request_body(messages, model, tools, reasoning_effort='medium', *, include_reasoning_options=True):
@@ -35,7 +64,14 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
     if tools:
         body.update(tools=tools,tool_choice='auto')
     encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
-    if len(encoded) > (80000 if model=="zai-org/GLM-5.3-Flash" else MAX_INPUT_BYTES):
+    sanitized_messages, image_count = _strip_base64_images(messages)
+    if image_count > 0:
+        text_body = {**body, 'messages': sanitized_messages}
+        text_encoded = json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    else:
+        text_encoded = encoded
+    text_limit = 80000 if model=="zai-org/GLM-5.3-Flash" else MAX_INPUT_BYTES
+    if len(text_encoded) > text_limit or len(encoded) > MAX_TOTAL_PAYLOAD_BYTES:
         raise ValueError('Context exceeds the bounded provider request size')
     return body,encoded
 
@@ -43,10 +79,16 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
 def reservation(messages, model, tools, reasoning_effort='medium'):
     body,encoded=request_body(messages,model,tools,reasoning_effort=reasoning_effort)
     # Byte-level tokenizer ceiling plus explicit chat/tool-format allowance.
-    # Includes system, history, Unicode, schemas, tool arguments/results and output.
-    # Provider tokenization/billing is external: contradictory usage fails closed.
+    # Base64 image data URIs are priced via a realistic per-image vision-token allowance
+    # instead of raw base64 byte length so HD 1600px drawings do not falsely trip token/USD quotas.
+    sanitized_messages, image_count = _strip_base64_images(messages)
+    if image_count > 0:
+        text_body = {**body, 'messages': sanitized_messages}
+        text_bytes = len(json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8'))
+    else:
+        text_bytes = len(encoded)
     overhead=1024+64*len(messages)+256*len(tools)
-    input_bound=len(encoded)+overhead
+    input_bound=text_bytes+overhead+(image_count*VISION_TOKENS_PER_IMAGE)
     return {'request_sha256':hashlib.sha256(encoded).hexdigest(),'input_bytes':len(encoded),
             'input_token_bound':input_bound,'output_token_cap':body['max_tokens'],
             'tokens':input_bound+body['max_tokens'],

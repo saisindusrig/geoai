@@ -520,6 +520,15 @@ class UnifiedStructureRouter:
                         "Universal blueprint verification rejected the structural topology.",
                         details={"issues": list(verification.get("issues") or [])},
                     )
+                _fam_hex = {
+                    "steel": "#475569",
+                    "concrete": "#b6b2a8",
+                    "glass": "#8cc8e8",
+                    "timber": "#9c7248",
+                    "aluminum": "#8c99a6",
+                    "composite": "#7b8794",
+                    "rebar": "#a85432",
+                }
                 norm_components = []
                 for comp in raw_components:
                     c = dict(comp)
@@ -527,9 +536,25 @@ class UnifiedStructureRouter:
                     c.setdefault("locked", False)
                     if not isinstance(c.get("quantity"), dict):
                         c["quantity"] = {"included": bool(c.get("quantity_included", True))}
+                    uni_app = ((c.get("universal") or {}).get("visualization") or {}).get("appearance") or {}
+                    fam = str(c.get("material_family") or (c.get("material") or {}).get("family") if isinstance(c.get("material"), dict) else c.get("material_family") or "steel")
+                    fallback_hex = str(uni_app.get("color") or _fam_hex.get(fam.lower(), "#64748b"))
                     if not isinstance(c.get("material"), dict):
-                        fam = str(c.get("material_family") or c.get("material") or "steel")
-                        c["material"] = {"name": fam, "family": fam}
+                        c["material"] = {
+                            "name": fam.title(),
+                            "family": fam,
+                            "color": fallback_hex,
+                            "opacity": float(uni_app.get("opacity", 0.42 if fam.lower() == "glass" else 1.0)),
+                        }
+                    else:
+                        mat_copy = dict(c["material"])
+                        if not isinstance(mat_copy.get("color"), str) or not mat_copy["color"].strip():
+                            mat_copy["color"] = fallback_hex
+                        mat_copy.setdefault("name", fam.title())
+                        mat_copy.setdefault("family", fam)
+                        if "opacity" not in mat_copy and "opacity" in uni_app:
+                            mat_copy["opacity"] = float(uni_app["opacity"])
+                        c["material"] = mat_copy
                     norm_components.append(c)
                 compact_verification = {
                     "passed": bool(verification.get("passed")),

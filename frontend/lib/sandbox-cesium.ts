@@ -351,21 +351,37 @@ export function buildSandboxMapPrimitives(
   };
   const instancedBuckets = new Map<string, InstancedGroupBucket>();
 
+  const safeCssColor = (raw: unknown, fallback = "#64748b") => {
+    const candidate = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : fallback;
+    try {
+      return Cesium.Color.fromCssColorString(candidate) ?? Cesium.Color.fromCssColorString(fallback);
+    } catch {
+      return Cesium.Color.fromCssColorString(fallback);
+    }
+  };
+
   for (const component of renderComponents) {
-    if (!component.visible || component.geometry.kind === "asset_instance") continue;
+    if (!component.visible || component.geometry?.kind === "asset_instance") continue;
+    let object: THREE.Group | null = null;
+    try {
     const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
     if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
     const isActive4dFront = typeof sim4dPhase === "number" && tierIndex === sim4dPhase;
-    const object = componentObject(component);
+    object = componentObject(component);
     object.updateMatrixWorld(true);
     const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
+    if (!mesh || !mesh.geometry || !mesh.geometry.getAttribute("position")) {
+      releaseComponentObject(object);
+      object = null;
+      continue;
+    }
     const finish = displayMaterial(component);
-    const catLower = component.category.toLowerCase();
+    const catLower = (component.category || "").toLowerCase();
     const visualMetal =
-      /Steel|Connection|Stair/.test(finish.finish) ||
-      /truss|cable|steel|bearing|railing|lighting|gusset|base_plate|bolt|fastener|shear_stud/.test(catLower) ||
+      /Steel|Connection|Stair|zinc/i.test(finish.finish) ||
+      /truss|cable|steel|bearing|railing|lighting|gusset|base_plate|bolt|fastener|shear_stud|cladding|roofing/.test(catLower) ||
       Boolean(component.metadata?.steel_profile);
-    const visualGlazed = /glaz|cladding|curtain|glass/.test(catLower) || component.material_family === "glass";
+    const visualGlazed = /glaz|curtain|glass|skylight|window/.test(catLower) || component.material_family === "glass" || /glazing/i.test(finish.finish);
     const isClashA =
       !!clashFocus &&
       (component.id === clashFocus.componentAId || component.name === clashFocus.componentAId);
@@ -390,19 +406,23 @@ export function buildSandboxMapPrimitives(
             : component.metadata?.source === "assistant_supervised_primitive"
               ? "#E879F9"
               : finish.color;
-    const base = Cesium.Color.fromCssColorString(baseHex);
+    const base = safeCssColor(baseHex, "#64748b");
+    const baseDisplayAlpha = resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity, storeState.groundOpacity);
+    const materialOpacity = !ghost && !clashFocus && !heatmapActive && typeof finish.opacity === "number" && finish.opacity > 0 && finish.opacity < 1
+      ? finish.opacity
+      : 1.0;
     const rawAlpha = clashFocus
       ? isClashA || isClashB
         ? 1.0
         : 0.12
       : heatmapActive && resolvedDcr === null && (ENVELOPE_LAYERS.has(catLower) || component.structural_tier === "outer_envelope_finishes")
         ? 0.18
-        : resolveComponentDisplayAlpha(component, ghost, xrayMode, displayOpacity, storeState.groundOpacity);
+        : Math.min(baseDisplayAlpha, materialOpacity);
     const alpha = isActive4dFront && !clashFocus ? Math.min(rawAlpha, 0.92) : rawAlpha;
     const activeBase = isActive4dFront && !clashFocus
-      ? Cesium.Color.lerp(base, Cesium.Color.fromCssColorString("#f59e0b"), 0.28, new Cesium.Color())
+      ? Cesium.Color.lerp(base, safeCssColor("#f59e0b"), 0.28, new Cesium.Color())
       : base;
-    const color = (selected.includes(component.id) && !ghost && !clashFocus ? Cesium.Color.lerp(activeBase,Cesium.Color.fromCssColorString("#74b7dc"),0.10,new Cesium.Color()) : activeBase).withAlpha(alpha);
+    const color = (selected.includes(component.id) && !ghost && !clashFocus ? Cesium.Color.lerp(activeBase, safeCssColor("#74b7dc"), 0.10, new Cesium.Color()) : activeBase).withAlpha(alpha);
 
     const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB && resolvedDcr === null
       ? componentInstanceSignature(component)
@@ -523,7 +543,7 @@ export function buildSandboxMapPrimitives(
     if (!ghost && !fullyClipped && !skipEdges) {
       const edges = new THREE.EdgesGeometry(mesh.geometry, 30);
       const vertices = edges.getAttribute("position");
-      const edgeColor = Cesium.Color.fromCssColorString(selected.includes(component.id) ? "#6ce8ff" : (visualMetal ? "#20303d" : "#5e605b"));
+      const edgeColor = safeCssColor(selected.includes(component.id) ? "#6ce8ff" : (visualMetal ? "#20303d" : "#5e605b"));
       for (let i = 0; i < vertices.count; i += 2) {
         const worldPoints = [i, i + 1].map(index => {
           const p = new THREE.Vector3().fromBufferAttribute(vertices, index).applyMatrix4(local);
@@ -534,6 +554,18 @@ export function buildSandboxMapPrimitives(
       edges.dispose();
     }
     releaseComponentObject(object);
+    object = null;
+    } catch (compErr) {
+      if (object) {
+        try {
+          releaseComponentObject(object);
+        } catch {
+          // ignore cleanup failure on broken mesh
+        }
+        object = null;
+      }
+      console.warn(`[sandbox-cesium] Skipping malformed component ${component.id}:`, compErr);
+    }
   }
 
   let instancedDrawCalls = 0;

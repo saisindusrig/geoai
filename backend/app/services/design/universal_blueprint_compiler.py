@@ -26,6 +26,7 @@ from app.services.design.arch_catalog import (
     build_arch_component,
 )
 from app.services.design.geotech_catalog import build_geotech_component
+from app.services.design.parametric_blueprint_expander import expand_parametric_blueprint
 from app.services.design.rebar_member_integration import build_code_profiled_member_cage
 from app.services.design.structural_catalog import (
     _catalog_by_id as _structural_catalog_by_id,
@@ -364,6 +365,51 @@ def _build_surface_component(
             area_m2 * (thk_mm / 1000.0) * _surface_density_kg_m3(surface), 2
         )
 
+    # Apply distinct architectural finishes onto surface components so zinc/glazing/slabs render faithfully
+    _surf_material_presets: dict[str, dict[str, Any]] = {
+        "glazing_curtain": {
+            "name": "Architectural Structural Glazing",
+            "family": "glass",
+            "color": "#8cc8e8",
+            "opacity": 0.42,
+            "roughness": 0.12,
+            "metalness": 0.08,
+        },
+        "cladding": {
+            "name": "Standing-Seam Weathered Zinc",
+            "family": "metal",
+            "color": "#7d8894",
+            "opacity": 1.0,
+            "roughness": 0.42,
+            "metalness": 0.55,
+        },
+        "thin_shell": {
+            "name": "Architectural Roof Shell",
+            "family": "composite",
+            "color": "#8c96a2",
+            "opacity": 1.0,
+            "roughness": 0.48,
+            "metalness": 0.35,
+        },
+        "slab": {
+            "name": "Cast-in-Place RCC Slab",
+            "family": "concrete",
+            "color": "#b8b4aa",
+            "opacity": 1.0,
+            "roughness": 0.78,
+            "metalness": 0.02,
+        },
+    }
+    preset = _surf_material_presets.get(surface.kind)
+    if preset:
+        mat_now = dict(comp.get("material") or {})
+        mat_now.update(preset)
+        comp["material"] = mat_now
+        comp["material_family"] = preset["family"]
+        uni_vis = comp.setdefault("universal", {}).setdefault("visualization", {}).setdefault("appearance", {})
+        uni_vis["color"] = preset["color"]
+        uni_vis["opacity"] = preset["opacity"]
+
     meta = comp.setdefault("metadata", {})
     meta.update(
         {
@@ -378,8 +424,83 @@ def _build_surface_component(
     return comp
 
 
+_CATALOG_ALIASES: dict[str, tuple[str, str]] = {
+    "str_steel_column": ("str_steel_i_section", "ISHB-350"),
+    "str_steel_w_col": ("str_steel_i_section", "ISHB-350"),
+    "str_steel_beam": ("str_steel_i_section", "ISMB-300"),
+    "str_steel_i_beam": ("str_steel_i_section", "ISMB-300"),
+    "str_steel_girder": ("str_steel_i_section", "ISMB-400"),
+    "str_steel_bracing": ("str_steel_hollow_section", "CHS-168X6"),
+    "str_steel_brace": ("str_steel_hollow_section", "CHS-168X6"),
+    "str_steel_arch": ("str_steel_hollow_section", "CHS-168X6"),
+    "str_steel_chs": ("str_steel_hollow_section", "CHS-168X6"),
+    "str_steel_rhs": ("str_steel_hollow_section", "RHS-200X100X6"),
+    "str_steel_shs": ("str_steel_hollow_section", "SHS-150X150X6"),
+    "str_steel_truss": ("str_steel_hollow_section", "SHS-150X150X6"),
+    "str_steel_purlin": ("str_steel_purlin_spaceframe", "Z-PURLIN-200X2.5"),
+    "str_steel_spaceframe": ("str_steel_purlin_spaceframe", "MERO-BALL-180"),
+    "str_steel_tapered": ("str_steel_peb_tapered", "PEB-RAF-650-350"),
+    "str_steel_cable": ("str_longspan_tensile_roof", "STAY-CABLE-36MM"),
+    "str_tie_beam": ("str_rcc_beam", "RCC-BM-230X400"),
+}
+
+_FAMILY_FALLBACK_HEX: dict[str, str] = {
+    "steel": "#4b5a68",
+    "metal": "#7d8894",
+    "aluminum": "#8c99a6",
+    "concrete": "#b8b4aa",
+    "glass": "#8cc8e8",
+    "timber": "#9c7248",
+    "composite": "#85919e",
+    "rebar": "#a85432",
+    "soil": "#997653",
+}
+
+
+def _ensure_component_material(comp: dict[str, Any]) -> None:
+    """Guarantee every compiled component has a valid top-level `material` dict with a `#RRGGBB` hex color."""
+    uni = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    uni_app = ((uni.get("visualization") or {}).get("appearance") or {}) if isinstance(uni.get("visualization"), dict) else {}
+    uni_mat = (uni.get("material") or {}) if isinstance(uni.get("material"), dict) else {}
+    cat_low = str(comp.get("category") or "").lower()
+    fam = str(
+        comp.get("material_family")
+        or (comp.get("material") or {}).get("family") if isinstance(comp.get("material"), dict) else ""
+        or uni_mat.get("family")
+        or ("glass" if "glaz" in cat_low or "curtain" in cat_low else "concrete" if "foot" in cat_low or "pile" in cat_low or "slab" in cat_low else "steel")
+    ).strip() or "steel"
+
+    default_hex = (
+        "#8cc8e8" if fam.lower() == "glass" or "glaz" in cat_low or "curtain" in cat_low
+        else "#7d8894" if "cladding" in cat_low or "roof" in cat_low
+        else "#a85432" if "rebar" in cat_low
+        else _FAMILY_FALLBACK_HEX.get(fam.lower(), "#64748b")
+    )
+    app_color = uni_app.get("color")
+    fallback_hex = str(app_color).strip() if isinstance(app_color, str) and app_color.strip().startswith("#") else default_hex
+
+    raw_mat = comp.get("material")
+    mat = dict(raw_mat) if isinstance(raw_mat, dict) else {}
+    raw_color = mat.get("color")
+    if not isinstance(raw_color, str) or not raw_color.strip().startswith("#"):
+        mat["color"] = fallback_hex
+    mat.setdefault("name", str(uni_mat.get("grade") or comp.get("name") or fam.title()))
+    mat.setdefault("family", fam)
+    if "opacity" not in mat:
+        if "opacity" in uni_app:
+            mat["opacity"] = float(uni_app["opacity"])
+        elif fam.lower() == "glass" or "glaz" in cat_low or "curtain" in cat_low:
+            mat["opacity"] = 0.42
+        else:
+            mat["opacity"] = 1.0
+    mat.setdefault("roughness", float(uni_app.get("roughness", 0.5)))
+    mat.setdefault("metalness", float(uni_app.get("metalness", 0.25 if fam.lower() in ("steel", "metal") else 0.05)))
+    comp["material"] = mat
+    comp.setdefault("material_family", fam)
+
+
 def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, str | None]:
-    """Map blueprint member catalog/role onto valid Structural Catalog ID, variant, and profile."""
+    """Map blueprint member catalog/role onto verified Structural Catalog ID, variant, and profile."""
     str_cat = _structural_catalog_by_id()
     cid = member.catalog_id
     vid = member.variant_id
@@ -393,8 +514,12 @@ def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, s
         prof_override = "cable_stay"
         return cid, vid, prof_override
 
+    if cid not in str_cat and cid in _CATALOG_ALIASES:
+        cid, alias_vid = _CATALOG_ALIASES[cid]
+        vid = vid or alias_vid
+
     if cid not in str_cat:
-        # Sensible fallback based on role
+        # Sensible fallback based on role — strictly verified registered catalog IDs
         role_defaults = {
             "column": ("str_rcc_column", "RCC-COL-400X400"),
             "beam": ("str_steel_i_section", "ISMB-300"),
@@ -409,6 +534,13 @@ def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, s
         }
         cid, default_vid = role_defaults.get(member.role, ("str_steel_hollow_section", "SHS-150X150X6"))
         vid = vid or default_vid
+
+    # Ensure variant_id belongs to the resolved catalog entry so we never silently mis-resolve
+    entry = str_cat.get(cid)
+    if entry and vid:
+        valid_vids = {v["variant_id"] for v in entry.get("variants", [])}
+        if vid not in valid_vids and entry.get("variants"):
+            vid = entry["variants"][0]["variant_id"]
     return cid, vid, prof_override
 
 
@@ -452,6 +584,7 @@ def compile_universal_blueprint(
         Set False during fast inner FEA iterations if only frame+surface analysis is needed;
         set True for final compiled output with foundations, connections, tie beams, and rebar.
     """
+    blueprint = expand_parametric_blueprint(blueprint)
     asm = assembly_id or f"ubp_{abs(hash(blueprint.title)) % 100000:05d}"
     ox, oy, oz = blueprint.origin_m
 
@@ -869,6 +1002,7 @@ def compile_universal_blueprint(
                     name=f"{fcomp['id']}_rebar",
                     center=pos,
                     size=(float(sz[0]), float(sz[1]), float(sz[2])),
+                    cover_m=0.075,
                     member_type="footing",
                     code_profile_id=blueprint.subsystems.rebar_code_profile_id,
                     seismic_zone=blueprint.subsystems.seismic_zone,
@@ -881,6 +1015,10 @@ def compile_universal_blueprint(
 
             components.extend(rc_cages)
             subsystem_counts["rebar_cages"] = len(rc_cages)
+
+    # Guarantee every compiled component has a valid hex material.color before leaving the compiler
+    for comp in components:
+        _ensure_component_material(comp)
 
     # Bounding box summary
     all_pts = list(int_node_xyz.values()) or [(0.0, 0.0, 0.0)]
@@ -1018,12 +1156,11 @@ def default_universal_blueprint() -> UniversalStructureBlueprint:
     return UniversalStructureBlueprint.model_validate(
         {
             "title": "Parametric Steel Portal Pavilion",
-            "concept_summary": "Default 6m x 6m braced steel portal pavilion compiled from Universal Component Library members.",
+            "concept_summary": "Default 6m x 6m braced steel portal pavilion compiled from verified Universal Component Library members.",
             "structural_system": "braced_frame",
             "design_code": "IS 456 / IS 800",
             "soil_bearing_kpa": 200.0,
-            "wind_speed_ms": 39.0,
-            "live_load_kpa": 1.5,
+            "wind_speed_m_s": 39.0,
             "nodes": [
                 {"id": "b1", "xyz_m": [-3.0, -3.0, 0.0], "restraint": "fixed"},
                 {"id": "b2", "xyz_m": [3.0, -3.0, 0.0], "restraint": "fixed"},
@@ -1035,26 +1172,27 @@ def default_universal_blueprint() -> UniversalStructureBlueprint:
                 {"id": "t4", "xyz_m": [-3.0, 3.0, 3.8], "restraint": "none"},
             ],
             "members": [
-                {"id": "c1", "node_i": "b1", "node_j": "t1", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
-                {"id": "c2", "node_i": "b2", "node_j": "t2", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
-                {"id": "c3", "node_i": "b3", "node_j": "t3", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
-                {"id": "c4", "node_i": "b4", "node_j": "t4", "role": "column", "catalog_id": "str_steel_column", "variant_id": "ISHB-300"},
-                {"id": "bm1", "node_i": "t1", "node_j": "t2", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
-                {"id": "bm2", "node_i": "t2", "node_j": "t3", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
-                {"id": "bm3", "node_i": "t3", "node_j": "t4", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
-                {"id": "bm4", "node_i": "t4", "node_j": "t1", "role": "beam", "catalog_id": "str_steel_beam", "variant_id": "ISMB-300"},
-                {"id": "br1", "node_i": "b1", "node_j": "t2", "role": "brace", "catalog_id": "str_steel_bracing", "variant_id": "CHS-114X4.5", "end_release": "pinned_both"},
-                {"id": "br2", "node_i": "b4", "node_j": "t3", "role": "brace", "catalog_id": "str_steel_bracing", "variant_id": "CHS-114X4.5", "end_release": "pinned_both"},
+                {"id": "c1", "node_i": "b1", "node_j": "t1", "role": "column", "catalog_id": "str_steel_i_section", "variant_id": "ISHB-350"},
+                {"id": "c2", "node_i": "b2", "node_j": "t2", "role": "column", "catalog_id": "str_steel_i_section", "variant_id": "ISHB-350"},
+                {"id": "c3", "node_i": "b3", "node_j": "t3", "role": "column", "catalog_id": "str_steel_i_section", "variant_id": "ISHB-350"},
+                {"id": "c4", "node_i": "b4", "node_j": "t4", "role": "column", "catalog_id": "str_steel_i_section", "variant_id": "ISHB-350"},
+                {"id": "bm1", "node_i": "t1", "node_j": "t2", "role": "beam", "catalog_id": "str_steel_i_section", "variant_id": "ISMB-300"},
+                {"id": "bm2", "node_i": "t2", "node_j": "t3", "role": "beam", "catalog_id": "str_steel_i_section", "variant_id": "ISMB-300"},
+                {"id": "bm3", "node_i": "t3", "node_j": "t4", "role": "beam", "catalog_id": "str_steel_i_section", "variant_id": "ISMB-300"},
+                {"id": "bm4", "node_i": "t4", "node_j": "t1", "role": "beam", "catalog_id": "str_steel_i_section", "variant_id": "ISMB-300"},
+                {"id": "br1", "node_i": "b1", "node_j": "t2", "role": "brace", "catalog_id": "str_steel_hollow_section", "variant_id": "CHS-168X6", "end_release_i": "pinned", "end_release_j": "pinned"},
+                {"id": "br2", "node_i": "b4", "node_j": "t3", "role": "brace", "catalog_id": "str_steel_hollow_section", "variant_id": "CHS-168X6", "end_release_i": "pinned", "end_release_j": "pinned"},
             ],
             "surfaces": [
                 {
                     "id": "roof_shell",
                     "boundary_node_ids": ["t1", "t2", "t3", "t4"],
-                    "role": "roof_shell",
-                    "catalog_id": "arch_cladding_louvers",
-                    "thickness_m": 0.12,
-                    "dead_load_kpa": 0.8,
-                    "live_load_kpa": 1.5,
+                    "kind": "cladding",
+                    "catalog_id": "arch_roofing_waterproof",
+                    "variant_id": "ROOF-SEAM-PPGL",
+                    "thickness_mm": 120.0,
+                    "dead_load_kn_m2": 0.8,
+                    "live_load_kn_m2": 1.5,
                 }
             ],
             "subsystems": {
