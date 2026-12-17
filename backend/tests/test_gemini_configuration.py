@@ -223,3 +223,69 @@ def test_stream_generate_content_parses_sse_events(monkeypatch):
     assert comp["message"]["content"] == "Hello world"
     assert comp["message"]["tool_calls"][0]["function"] == {"name": "read_context", "arguments": '{"scope":"all"}'}
     assert comp["usage"]["prompt_tokens"] == 10 and comp["usage"]["completion_tokens"] == 5
+
+
+def test_gemini3_thought_signature_and_thoughts_token_accounting(monkeypatch):
+    from app.services.assistant import accounting, site_provider
+
+    sig = "Eo4DCosDAVjVB3vcSignature"
+    body = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"functionCall": {"name": "read_context", "args": {"project_id": 58}}, "thoughtSignature": sig}
+                    ]
+                },
+                "finishReason": "STOP",
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 48,
+            "candidatesTokenCount": 1,
+            "thoughtsTokenCount": 59,
+            "totalTokenCount": 108,
+        },
+    }
+    _text, calls, finish_reason, usage = gemini.extract_gemini_text_and_calls(body)
+    assert finish_reason == "stop"
+    assert calls[0]["thoughtSignature"] == sig
+    assert usage == {
+        "prompt_tokens": 48,
+        "completion_tokens": 60,
+        "total_tokens": 108,
+        "completion_tokens_details": {"reasoning_tokens": 59},
+    }
+    quote = accounting.reported_accounting(
+        {"model": "gemini-3.5-flash-lite", "input_token_bound": 500, "output_token_cap": 1000},
+        usage,
+    )
+    assert quote is not None and quote["tokens"] == 108 and quote["within_bound"] is True
+
+    _, contents = gemini.openai_messages_to_gemini([
+        {"role": "user", "content": "Check project 58"},
+        {"role": "assistant", "content": None, "tool_calls": calls},
+        {"role": "tool", "tool_call_id": calls[0]["id"], "name": "read_context", "content": '{"ok":true}'},
+    ])
+    assert contents[1]["parts"][0]["thoughtSignature"] == sig
+
+    sse_chunk = json.dumps({
+        "modelVersion": "gemini-3.5-flash-lite",
+        "candidates": [{"index": 0, "content": {"parts": [{"functionCall": {"name": "read_context", "args": {}}, "thoughtSignature": sig}]}, "finishReason": "STOP"}],
+        "usageMetadata": body["usageMetadata"],
+    })
+    responses = [
+        httpx.Response(200, text=f"data: {sse_chunk}\n\ndata: [DONE]\n\n"),
+        httpx.Response(404, json={"error": {"message": "models/gemini-2.5-flash is no longer available"}}),
+    ]
+    mock_transport(monkeypatch, lambda _req: responses.pop(0))
+    monkeypatch.setattr(settings, "GEMINI_BASE_URL", site_provider.DEFAULT_BASE_URL)
+
+    async def collect():
+        return [ev async for ev in site_provider.stream([{"role": "user", "content": "hi"}], "gemini-3.5-flash-lite", [])]
+
+    events = asyncio.run(collect())
+    assert events[-1]["message"]["tool_calls"][0]["thoughtSignature"] == sig
+
+    with pytest.raises(site_provider.ProviderFailure, match="Selected Gemini model"):
+        asyncio.run(collect())

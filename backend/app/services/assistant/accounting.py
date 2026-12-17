@@ -1,9 +1,15 @@
 """Pure, bounded assistant price estimation; no provider or settings import."""
 from decimal import Decimal, ROUND_CEILING
 
-DEFAULT_SITE_ASSISTANT_MODEL = "gemini-2.5-flash"
+DEFAULT_SITE_ASSISTANT_MODEL = "gemini-3.5-flash-lite"
 
 MODELS = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3-flash-preview": (0.15, 0.60),
+    "gemini-3.1-flash-lite": (0.10, 0.40),
+    "gemini-3.5-flash": (0.15, 0.60),
+    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-3.1-pro-preview": (1.25, 10.00),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),

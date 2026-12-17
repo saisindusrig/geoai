@@ -267,7 +267,10 @@ def openai_messages_to_gemini(messages: list[dict]) -> tuple[dict | None, list[d
                         parsed_args = loaded if isinstance(loaded, dict) else {"value": loaded}
                     except ValueError:
                         parsed_args = {}
-                parts.append({"functionCall": {"name": fn_name, "args": parsed_args}})
+                part_fc: dict[str, Any] = {"functionCall": {"name": fn_name, "args": parsed_args}}
+                if isinstance(call.get("thoughtSignature"), str) and call["thoughtSignature"]:
+                    part_fc["thoughtSignature"] = call["thoughtSignature"]
+                parts.append(part_fc)
             _append_turn("model", parts or [{"text": ""}])
             continue
 
@@ -312,27 +315,42 @@ def extract_gemini_text_and_calls(body: dict) -> tuple[str, list[dict], str | No
             texts.append(part["text"])
         if isinstance(part.get("functionCall"), dict):
             fc = part["functionCall"]
-            tool_calls.append({
+            call_entry: dict[str, Any] = {
                 "id": f"call_{idx}",
                 "type": "function",
                 "function": {
                     "name": str(fc.get("name") or ""),
                     "arguments": json.dumps(fc.get("args") if isinstance(fc.get("args"), dict) else {}, ensure_ascii=False, separators=(",", ":")),
                 },
-            })
+            }
+            if isinstance(part.get("thoughtSignature"), str) and part["thoughtSignature"]:
+                call_entry["thoughtSignature"] = part["thoughtSignature"]
+            tool_calls.append(call_entry)
 
     usage_meta = body.get("usageMetadata") if isinstance(body.get("usageMetadata"), dict) else {}
     usage: dict[str, Any] = {}
-    if isinstance(usage_meta.get("promptTokenCount"), int):
-        usage["prompt_tokens"] = usage_meta["promptTokenCount"]
-    if isinstance(usage_meta.get("candidatesTokenCount"), int):
-        usage["completion_tokens"] = usage_meta["candidatesTokenCount"]
-    if isinstance(usage_meta.get("totalTokenCount"), int):
-        usage["total_tokens"] = usage_meta["totalTokenCount"]
+    prompt_tok = usage_meta.get("promptTokenCount")
+    cand_tok = usage_meta.get("candidatesTokenCount")
+    total_tok = usage_meta.get("totalTokenCount")
+    thoughts_tok = usage_meta.get("thoughtsTokenCount")
+    if isinstance(prompt_tok, int):
+        usage["prompt_tokens"] = prompt_tok
+    if isinstance(prompt_tok, int) and isinstance(total_tok, int) and isinstance(thoughts_tok, int) and thoughts_tok > 0:
+        c_val = cand_tok if isinstance(cand_tok, int) else 0
+        if total_tok == prompt_tok + c_val + thoughts_tok:
+            usage["completion_tokens"] = c_val + thoughts_tok
+        elif isinstance(cand_tok, int):
+            usage["completion_tokens"] = cand_tok
+    elif isinstance(cand_tok, int):
+        usage["completion_tokens"] = cand_tok
+    elif isinstance(thoughts_tok, int):
+        usage["completion_tokens"] = thoughts_tok
+    if isinstance(total_tok, int):
+        usage["total_tokens"] = total_tok
     elif "prompt_tokens" in usage and "completion_tokens" in usage:
         usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
-    if isinstance(usage_meta.get("thoughtsTokenCount"), int):
-        usage["completion_tokens_details"] = {"reasoning_tokens": usage_meta["thoughtsTokenCount"]}
+    if isinstance(thoughts_tok, int):
+        usage["completion_tokens_details"] = {"reasoning_tokens": thoughts_tok}
     return "".join(texts), tool_calls, finish_reason, usage
 
 
@@ -538,14 +556,17 @@ async def stream_generate_content(
                             yield {"type": "delta", "text": part["text"]}
                         if isinstance(part.get("functionCall"), dict):
                             fc = part["functionCall"]
-                            tool_calls.append({
+                            call_entry: dict[str, Any] = {
                                 "id": f"call_{len(tool_calls)}",
                                 "type": "function",
                                 "function": {
                                     "name": str(fc.get("name") or ""),
                                     "arguments": json.dumps(fc.get("args") if isinstance(fc.get("args"), dict) else {}, ensure_ascii=False, separators=(",", ":")),
                                 },
-                            })
+                            }
+                            if isinstance(part.get("thoughtSignature"), str) and part["thoughtSignature"]:
+                                call_entry["thoughtSignature"] = part["thoughtSignature"]
+                            tool_calls.append(call_entry)
                     if cand.get("finishReason"):
                         finish_map = {"STOP": "stop", "MAX_TOKENS": "length", "SAFETY": "content_filter", "RECITATION": "content_filter"}
                         raw_fr = cand["finishReason"]

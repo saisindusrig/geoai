@@ -34,6 +34,12 @@ const DEFAULT_GEMINI_MODELS = [
 
 function formatGeminiModel(id: string): { label: string; tag: string } {
   const short = id.includes("/") ? id.split("/", 2)[1] : id;
+  if (id === "gemini-3.5-flash-lite") return { label: "Gemini 3.5 Flash Lite", tag: "Fast" };
+  if (id === "gemini-3-flash-preview") return { label: "Gemini 3 Flash Preview", tag: "Fast" };
+  if (id === "gemini-3.1-flash-lite") return { label: "Gemini 3.1 Flash Lite", tag: "Fast" };
+  if (id === "gemini-3.5-flash") return { label: "Gemini 3.5 Flash", tag: "Fast" };
+  if (id === "gemini-3.8-flash") return { label: "Gemini 3.8 Flash", tag: "Fast" };
+  if (id === "gemini-3.1-pro-preview") return { label: "Gemini 3.1 Pro Preview", tag: "Pro" };
   if (id === "gemini-2.5-flash") return { label: "Gemini 2.5 Flash", tag: "Fast" };
   if (id === "gemini-2.5-pro") return { label: "Gemini 2.5 Pro", tag: "Pro" };
   if (id === "gemini-2.0-flash") return { label: "Gemini 2.0 Flash", tag: "Fast" };
@@ -115,6 +121,7 @@ export default function SiteAssistant() {
   const [editorContext, setEditorContext] = useState<AssistantContext>(emptyContext);
   const context = editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
   const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
+  const modelTouchedRef = useRef(false);
   const [reasoningMode, setReasoningMode] = useState<"balanced" | "deep">("deep");
   const [autonomousMode, setAutonomousMode] = useState(false);
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
@@ -363,6 +370,9 @@ export default function SiteAssistant() {
       .then(([s, h, th]) => {
         if (!active) return;
         setStatus(s);
+        if (s?.defaultModel && !modelTouchedRef.current) {
+          setModel(s.defaultModel);
+        }
         if (!sending.current) {
           const nextTasks = h.tasks || [];
           setTasks(nextTasks);
@@ -1292,19 +1302,27 @@ export default function SiteAssistant() {
                         <span>{task.status !== "SUCCEEDED" ? "Retry turn" : "Retry"}</span>
                       </button>
                     )}
-                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && model !== "gemini-2.5-pro" && (
-                      <button
-                        type="button"
-                        className="assistant-turn-btn !border-primary/40 !text-primary"
-                        onClick={() => {
-                          setModel("gemini-2.5-pro");
-                          setInput(task.request.message);
-                          inputRef.current?.focus();
-                        }}
-                      >
-                        <span>Switch to Gemini 2.5 Pro</span>
-                      </button>
-                    )}
+                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && (() => {
+                      const alternateModel =
+                        status?.models?.find((m) => m !== model && !m.includes("lite")) ||
+                        status?.defaultModel ||
+                        "gemini-3-flash-preview";
+                      if (!alternateModel || alternateModel === model) return null;
+                      return (
+                        <button
+                          type="button"
+                          className="assistant-turn-btn !border-primary/40 !text-primary"
+                          onClick={() => {
+                            modelTouchedRef.current = true;
+                            setModel(alternateModel);
+                            setInput(task.request.message);
+                            inputRef.current?.focus();
+                          }}
+                        >
+                          <span>Switch to {formatGeminiModel(alternateModel).label}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -1499,7 +1517,7 @@ export default function SiteAssistant() {
                 )}
               </div>
               <div ref={modelMenuRef} className="relative min-w-0">
-                <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => setModel(e.target.value)} className="sr-only" tabIndex={-1}>
+                <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => { modelTouchedRef.current = true; setModel(e.target.value); }} className="sr-only" tabIndex={-1}>
                   {(status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS).map(m => <option key={m} value={m}>{formatGeminiModel(m).label}</option>)}
                 </select>
                 <button
@@ -1528,6 +1546,7 @@ export default function SiteAssistant() {
                           role="option"
                           aria-selected={active}
                           onClick={() => {
+                            modelTouchedRef.current = true;
                             setModel(m);
                             setModelMenuOpen(false);
                             modelButtonRef.current?.focus();

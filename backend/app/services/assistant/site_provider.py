@@ -56,13 +56,14 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
     if model not in MODELS:
         raise ValueError('Unsupported Gemini model')
     effort = reasoning_effort if reasoning_effort in ('low', 'medium', 'high') else 'medium'
-    max_out = FLASH_MAX_OUTPUT if model in ('gemini-2.5-flash', 'gemini-2.0-flash') else MAX_OUTPUT
+    is_flash_or_lite = ('flash' in model.lower() or 'lite' in model.lower())
+    max_out = FLASH_MAX_OUTPUT if is_flash_or_lite else MAX_OUTPUT
     system_instruction, contents = gemini.openai_messages_to_gemini(messages)
     gen_cfg = {
         'temperature': 0.1,
         'maxOutputTokens': max_out,
     }
-    if include_reasoning_options and model.startswith('gemini-2.5'):
+    if include_reasoning_options and model.startswith(('gemini-2.5', 'gemini-3')):
         budget = 1024 if effort == 'low' else 8192 if effort == 'high' else 2048
         gen_cfg['thinkingConfig'] = {'thinkingBudget': budget}
     body = {
@@ -85,7 +86,7 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
         text_encoded = json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     else:
         text_encoded = encoded
-    text_limit = 160000 if model in ('gemini-2.5-flash', 'gemini-2.0-flash') else MAX_INPUT_BYTES
+    text_limit = 160000 if is_flash_or_lite else MAX_INPUT_BYTES
     if len(text_encoded) > text_limit or len(encoded) > MAX_TOTAL_PAYLOAD_BYTES:
         raise ValueError('Context exceeds the bounded provider request size')
     return body, encoded
@@ -190,7 +191,7 @@ async def _read_gemini_sse(response, model, calls, state):
                     idx = len(calls)
                     if idx > 11:
                         raise ValueError('Tool count limit exceeded')
-                    calls[idx] = {
+                    call_entry = {
                         'id': f'call_{idx}',
                         'type': 'function',
                         'function': {
@@ -198,6 +199,9 @@ async def _read_gemini_sse(response, model, calls, state):
                             'arguments': json.dumps(fc.get('args') if isinstance(fc.get('args'), dict) else {}, ensure_ascii=False, separators=(',', ':')),
                         },
                     }
+                    if isinstance(part.get('thoughtSignature'), str) and part['thoughtSignature']:
+                        call_entry['thoughtSignature'] = part['thoughtSignature']
+                    calls[idx] = call_entry
             raw_finish = cand.get('finishReason')
             if raw_finish:
                 finish_map = {'STOP': 'stop', 'MAX_TOKENS': 'length', 'SAFETY': 'content_filter', 'RECITATION': 'content_filter'}
@@ -234,8 +238,16 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
                         logger.warning('Gemini request returned 400 with thinkingConfig (%s); retrying without thinkingConfig', err_body)
                         continue
                     if response.status_code != 200:
-                        logger.warning('Gemini request failed status=%s', response.status_code)
-                        raise ProviderFailure('PROVIDER_RATE_LIMITED' if response.status_code == 429 else 'PROVIDER_UNAVAILABLE', 'Inference unavailable. Retry manually.')
+                        err_body = gemini.sanitized((await response.aread()).decode('utf-8', 'ignore'), max_length=240)
+                        logger.warning('Gemini request failed status=%s model=%s detail=%s', response.status_code, config.model, err_body)
+                        if response.status_code == 429:
+                            raise ProviderFailure('PROVIDER_RATE_LIMITED', 'Inference unavailable. Retry manually.')
+                        if response.status_code == 404:
+                            raise ProviderFailure(
+                                'PROVIDER_UNAVAILABLE',
+                                f'Selected Gemini model ({config.model}) is unavailable on this API key. Choose another model and retry.',
+                            )
+                        raise ProviderFailure('PROVIDER_UNAVAILABLE', 'Inference unavailable. Retry manually.')
                     async for event in _read_gemini_sse(response, model, calls, state):
                         yield event
                     break
