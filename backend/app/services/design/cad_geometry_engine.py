@@ -510,7 +510,10 @@ def build_cad_universal_mesh(
     """Build exact CAD Trimesh for ANY Universal Component profile across all 9 collections."""
     if "_native_mesh" in obj:
         mesh = obj["_native_mesh"]
-        return trimesh.Trimesh(vertices=mesh["positions"],faces=mesh["triangles"],process=False)
+        built = trimesh.Trimesh(vertices=mesh["positions"], faces=mesh["triangles"], process=True)
+        if built.is_empty or len(built.faces) == 0:
+            built = trimesh.Trimesh(vertices=mesh["positions"], faces=mesh["triangles"], process=False)
+        return built
     univ = obj.get("universal")
     if not isinstance(univ, dict):
         return None

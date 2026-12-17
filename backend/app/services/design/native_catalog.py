@@ -534,9 +534,11 @@ class CatalogSolid:
 
     def architecture(self, w, h, t, length):
         g, p, v = self.g, self.profile, self.variant
-        if p in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel"):
-            if p in ("curtain_wall", "cladding_panel") and g.get("shell_grid"):
+        if p in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel", "roof_assembly"):
+            if p in ("curtain_wall", "cladding_panel", "roof_assembly") and g.get("shell_grid"):
                 return grid_solid(np.array(g["shell_grid"]) * 1000, max(20.0, t))
+            if p == "roof_assembly":
+                return transform(box(w, h, t), rotation=(0, g.get("roof_pitch_deg", 0), 0))
             w = length
             layers = g.get("wall_layers") or [{"thickness_mm": t}]
             total = sum(layer["thickness_mm"] for layer in layers)

@@ -126,6 +126,8 @@ class _BlueprintBuilder:
         max_dist_m: float = 1e6,
         min_z: float | None = None,
         max_z: float | None = None,
+        min_y: float | None = None,
+        max_y: float | None = None,
         exclude: set[str] | None = None,
     ) -> str | None:
         best_id: str | None = None
@@ -136,6 +138,10 @@ class _BlueprintBuilder:
             if min_z is not None and n.xyz_m[2] < min_z:
                 continue
             if max_z is not None and n.xyz_m[2] > max_z:
+                continue
+            if min_y is not None and n.xyz_m[1] < min_y:
+                continue
+            if max_y is not None and n.xyz_m[1] > max_y:
                 continue
             d = math.dist(xyz, n.xyz_m)
             if d < best_d:
@@ -206,6 +212,8 @@ class _BlueprintBuilder:
         live_load_kn_m2: float = 1.5,
         wind_pressure_kn_m2: float = 0.8,
         group: str = "envelope",
+        grid_xyz_m: list[list[tuple[float, float, float]]] | None = None,
+        support_node_ids: list[str] | None = None,
     ) -> str | None:
         # Deduplicate consecutive identical boundary nodes
         clean_ids: list[str] = []
@@ -214,7 +222,7 @@ class _BlueprintBuilder:
                 clean_ids.append(nid)
         if len(clean_ids) >= 2 and clean_ids[0] == clean_ids[-1]:
             clean_ids.pop()
-        if len(set(clean_ids)) < 3:
+        if grid_xyz_m is None and len(set(clean_ids)) < 3:
             return None
         sid = preferred_id
         suffix = 1
@@ -228,7 +236,8 @@ class _BlueprintBuilder:
             catalog_id=catalog_id,
             variant_id=variant_id,
             boundary_node_ids=clean_ids,
-            support_node_ids=list(dict.fromkeys(clean_ids)),
+            grid_xyz_m=grid_xyz_m,
+            support_node_ids=list(dict.fromkeys(support_node_ids if support_node_ids is not None else clean_ids)),
             thickness_mm=thickness_mm,
             curvature_rise_m=curvature_rise_m,
             mesh_subdivisions=mesh_subdivisions,
@@ -420,22 +429,51 @@ def _expand_ribbed_arch_shell(b: _BlueprintBuilder, spec: ParametricAssemblySpec
                 group="envelope",
             )
 
-    # Optional RCC ground floor slab on grade stitched across rib bases (when springing is near grade)
+    # Optional RCC ground floor slab on grade stitched across rib bases (when springing is near grade).
+    # Elevate mid-surface by +thickness/2 so slab soffit sits flush on z = oz (top of footings, zero overlap)
+    # and inset lateral edges clear of perimeter column baseplates (DET-02).
     if spec.include_floor_slab and abs(spring_z - oz) < 0.05:
+        slab_thk_mm = 150.0
+        slab_z_mid = round(oz + 0.5 * (slab_thk_mm / 1000.0), 4)
         for r_i in range(n_ribs - 1):
+            p_a0 = b.node_by_id[rib_nodes[r_i][0]].xyz_m
+            p_a1 = b.node_by_id[rib_nodes[r_i][-1]].xyz_m
+            p_b0 = b.node_by_id[rib_nodes[r_i + 1][0]].xyz_m
+            p_b1 = b.node_by_id[rib_nodes[r_i + 1][-1]].xyz_m
+            inset_a = min(0.38, max(0.0, 0.14 * abs(p_a1[1] - p_a0[1]) * 0.5))
+            inset_b = min(0.38, max(0.0, 0.14 * abs(p_b1[1] - p_b0[1]) * 0.5))
+            ya_lo = p_a0[1] + inset_a if p_a1[1] > p_a0[1] else p_a0[1] - inset_a
+            ya_hi = p_a1[1] - inset_a if p_a1[1] > p_a0[1] else p_a1[1] + inset_a
+            yb_lo = p_b0[1] + inset_b if p_b1[1] > p_b0[1] else p_b0[1] - inset_b
+            yb_hi = p_b1[1] - inset_b if p_b1[1] > p_b0[1] else p_b1[1] + inset_b
+            # Smooth 3x3 bilinear ovoid slab bay
+            slab_grid: list[list[tuple[float, float, float]]] = []
+            for iu in range(3):
+                tu = iu / 2.0
+                sx_u = round(p_a0[0] + tu * (p_b0[0] - p_a0[0]), 4)
+                y_lo_u = ya_lo + tu * (yb_lo - ya_lo)
+                y_hi_u = ya_hi + tu * (yb_hi - ya_hi)
+                row_pts: list[tuple[float, float, float]] = []
+                for iv in range(3):
+                    tv = iv / 2.0
+                    row_pts.append((sx_u, round(y_lo_u + tv * (y_hi_u - y_lo_u), 4), slab_z_mid))
+                slab_grid.append(row_pts)
+            supp_nids = [rib_nodes[r_i][0], rib_nodes[r_i][-1], rib_nodes[r_i + 1][-1], rib_nodes[r_i + 1][0]]
             b.add_surface(
                 f"{spec.id}_slab_{r_i}",
-                [rib_nodes[r_i][0], rib_nodes[r_i][-1], rib_nodes[r_i + 1][-1], rib_nodes[r_i + 1][0]],
+                supp_nids,
                 kind="slab",
                 catalog_id="str_rcc_slab",
                 variant_id="RCC-SLAB-150",
                 name=f"Ground Floor RCC Slab Bay {r_i + 1}",
-                thickness_mm=150.0,
+                thickness_mm=slab_thk_mm,
                 mesh_subdivisions=2,
                 dead_load_kn_m2=1.0,
                 live_load_kn_m2=2.5,
                 wind_pressure_kn_m2=0.0,
                 group="substructure",
+                grid_xyz_m=slab_grid,
+                support_node_ids=supp_nids,
             )
 
 
@@ -498,7 +536,14 @@ def _expand_battered_pier_foundation(b: _BlueprintBuilder, spec: ParametricAssem
                 if b.rib_grid_nodes and idx < len(b.rib_grid_nodes)
                 else abs(actual_top[1] - oy)
             )
-            base_out_y = max(abs(actual_top[1] - oy), edge_y) + float(spec.batter_out_m)
+            ring_grounded_at_grade = (
+                bool(b.rib_grid_nodes)
+                and idx < len(b.rib_grid_nodes)
+                and b.node_by_id[b.rib_grid_nodes[idx][0]].restraint != "none"
+                and abs(b.node_by_id[b.rib_grid_nodes[idx][0]].xyz_m[2] - oz) < 0.5
+            )
+            min_batter = 1.45 if ring_grounded_at_grade else 0.0
+            base_out_y = max(abs(actual_top[1] - oy), edge_y) + max(float(spec.batter_out_m), min_batter)
             base_pt = (
                 actual_top[0],
                 oy + side_sign * base_out_y,
@@ -522,10 +567,12 @@ def _expand_battered_pier_foundation(b: _BlueprintBuilder, spec: ParametricAssem
                 group=spec.group,
             )
             # Connect pier top up into the arch shoulder if a nearby higher rib node exists
+            # without duplicating an already-present steel arch rib segment.
             if b.rib_grid_nodes and idx < len(b.rib_grid_nodes):
                 ring = b.rib_grid_nodes[idx]
                 target_ring_nid = ring[0] if side_sign < 0 else ring[-1]
-                if target_ring_nid != top_nid:
+                pair_arch = tuple(sorted((top_nid, target_ring_nid)))
+                if target_ring_nid != top_nid and pair_arch not in b.edge_pairs and not ring_grounded_at_grade:
                     b.add_member(
                         f"{spec.id}_tie_arch_{side_tag}{idx}",
                         top_nid,
@@ -538,7 +585,8 @@ def _expand_battered_pier_foundation(b: _BlueprintBuilder, spec: ParametricAssem
                     )
                 if len(ring) >= 3:
                     shoulder_nid = ring[1] if side_sign < 0 else ring[-2]
-                    if shoulder_nid != top_nid:
+                    pair_sh = tuple(sorted((top_nid, shoulder_nid)))
+                    if shoulder_nid != top_nid and pair_sh not in b.edge_pairs:
                         b.add_member(
                             f"{spec.id}_buttress_{side_tag}{idx}",
                             top_nid,
@@ -831,13 +879,21 @@ def _expand_space_frame_skylight(b: _BlueprintBuilder, spec: ParametricAssemblyS
         )
         apex_id = b.add_node(f"{spec.id}_{tag}_apex", apex_pt, restraint="none", group=spec.group)
 
-        # Connect collar corners down to distinct existing roof/arch nodes for a clash-free load path
+        # Connect collar corners down to distinct existing upper roof/arch nodes on the SAME side of oy
+        # (never crossing centerline or stabbing down into interior mezzanine columns).
         used_hosts: set[str] = set()
         legs_by_host: dict[str, list[tuple[float, float, float]]] = {}
         grounded_corners = 0
         struct_nodes = {m.node_i for m in b.members} | {m.node_j for m in b.members}
         non_struct = {n.id for n in b.nodes if n.id not in struct_nodes} if struct_nodes else set()
-        excluded_base = set(corner_ids) | {apex_id} | non_struct
+        mezz_nodes = {
+            n.id for n in b.nodes
+            if "mezz" in n.id.lower() or "mezz" in (n.group or "").lower()
+        }
+        excluded_base = set(corner_ids) | {apex_id} | non_struct | mezz_nodes
+        side_min_y = (oy - 0.15) if sign > 0 else None
+        side_max_y = (oy + 0.15) if sign < 0 else None
+        host_min_z = max(oz + 1.8, base_z - 3.2)
 
         def _vec_unit(a: tuple[float, float, float], bv: tuple[float, float, float]) -> tuple[float, float, float]:
             dx, dy, dz = bv[0] - a[0], bv[1] - a[1], bv[2] - a[2]
@@ -868,19 +924,25 @@ def _expand_space_frame_skylight(b: _BlueprintBuilder, spec: ParametricAssemblyS
                 group=spec.group,
             )
             cpt_xyz = b.node_by_id[corner_ids[c_i]].xyz_m
-            # 1) Prefer an unused structural node below/at the skylight collar
+            # 1) Prefer an unused same-side roof/arch node below/at the skylight collar
             host_nid = b.nearest_node_id(
                 cpt_xyz,
-                max_dist_m=10.0,
-                max_z=base_z + 0.5,
+                max_dist_m=4.2,
+                min_z=host_min_z,
+                max_z=base_z + 0.6,
+                min_y=side_min_y,
+                max_y=side_max_y,
                 exclude=excluded_base | used_hosts,
             )
-            # 2) Fallback: allow shared host only if non-collinear (cos <= 0.85) with existing legs at that host
+            # 2) Fallback: allow shared same-side host if non-collinear (cos <= 0.85) with existing legs at that host
             if host_nid is None:
                 cand_nid = b.nearest_node_id(
                     cpt_xyz,
-                    max_dist_m=10.0,
-                    max_z=base_z + 0.5,
+                    max_dist_m=4.8,
+                    min_z=host_min_z,
+                    max_z=base_z + 0.8,
+                    min_y=side_min_y,
+                    max_y=side_max_y,
                     exclude=excluded_base,
                 )
                 if cand_nid is not None and math.dist(cpt_xyz, b.node_by_id[cand_nid].xyz_m) > 0.05:
@@ -892,15 +954,19 @@ def _expand_space_frame_skylight(b: _BlueprintBuilder, spec: ParametricAssemblyS
                     )
                     if not acutely_aligned or grounded_corners < 2:
                         host_nid = cand_nid
-            # 3) Last-resort search without max_z cap so no collar ever floats disconnected
+            # 3) Last-resort same-side search (relaxing min_z slightly) so no collar ever floats disconnected
             if host_nid is None and grounded_corners < 2:
                 host_nid = b.nearest_node_id(
                     cpt_xyz,
-                    max_dist_m=12.0,
+                    max_dist_m=7.5,
+                    min_y=side_min_y,
+                    max_y=side_max_y,
                     exclude=excluded_base | used_hosts,
                 ) or b.nearest_node_id(
                     cpt_xyz,
-                    max_dist_m=12.0,
+                    max_dist_m=7.5,
+                    min_y=side_min_y,
+                    max_y=side_max_y,
                     exclude=excluded_base,
                 )
             if host_nid is not None:
@@ -1012,10 +1078,19 @@ def _expand_cantilever_tail_spine(b: _BlueprintBuilder, spec: ParametricAssembly
             group=spec.group,
         )
 
-    # Anchor root into nearest existing rear rib/pier nodes for moment resistance
+    # Anchor root symmetrically into nearest existing rear rib/pier nodes for moment resistance
     excl = {rt_l, rt_r, rb_c, mt_l, mt_r, mb_c, tt_l, tt_r}
-    for tag, rnid in (("root_l", rt_l), ("root_r", rt_r), ("root_b", rb_c)):
-        host = b.nearest_node_id(b.node_by_id[rnid].xyz_m, max_dist_m=4.5, exclude=excl)
+    for tag, rnid, min_y_f, max_y_f in (
+        ("root_l", rt_l, None, oy + 0.15),
+        ("root_r", rt_r, oy - 0.15, None),
+    ):
+        host = b.nearest_node_id(
+            b.node_by_id[rnid].xyz_m,
+            max_dist_m=4.5,
+            min_y=min_y_f,
+            max_y=max_y_f,
+            exclude=excl,
+        )
         if host is not None:
             b.add_member(
                 f"{spec.id}_anchor_{tag}",
@@ -1027,6 +1102,46 @@ def _expand_cantilever_tail_spine(b: _BlueprintBuilder, spec: ParametricAssembly
                 name=f"Tail Root Moment Anchor {tag}",
                 group=spec.group,
             )
+    # Center bottom root node: anchor to a true centerline host if present, else symmetrically to BOTH ±Y rear rib nodes
+    rb_xyz = b.node_by_id[rb_c].xyz_m
+    center_host = b.nearest_node_id(
+        rb_xyz,
+        max_dist_m=4.5,
+        min_y=oy - 0.2,
+        max_y=oy + 0.2,
+        exclude=excl,
+    )
+    if center_host is not None:
+        b.add_member(
+            f"{spec.id}_anchor_root_b",
+            rb_c,
+            center_host,
+            role="strut",
+            catalog_id=brace_cid,
+            variant_id=brace_vid,
+            name="Tail Root Moment Anchor root_b",
+            group=spec.group,
+        )
+    else:
+        for btag, min_y_f, max_y_f in (("root_bl", None, oy - 0.05), ("root_br", oy + 0.05, None)):
+            shost = b.nearest_node_id(
+                rb_xyz,
+                max_dist_m=4.5,
+                min_y=min_y_f,
+                max_y=max_y_f,
+                exclude=excl,
+            )
+            if shost is not None:
+                b.add_member(
+                    f"{spec.id}_anchor_{btag}",
+                    rb_c,
+                    shost,
+                    role="strut",
+                    catalog_id=brace_cid,
+                    variant_id=brace_vid,
+                    name=f"Tail Root Moment Anchor {btag}",
+                    group=spec.group,
+                )
 
     # Inclined back-span tension tie-back rod from mid/tip spine back to upper rear arch crown
     if spec.tieback_anchor_xyz_m is not None:
@@ -1086,7 +1201,7 @@ def _expand_cantilever_tail_spine(b: _BlueprintBuilder, spec: ParametricAssembly
         group=spec.group,
     )
 
-    # Lower diagonal compression strut to rear pier/grade if available
+    # Lower diagonal compression strut(s) to rear pier/grade — symmetric V-pair when no centerline base exists
     if spec.lower_strut_anchor_xyz_m is not None:
         lo_anc = b.add_node(
             f"{spec.id}_lo_anc",
@@ -1095,20 +1210,84 @@ def _expand_cantilever_tail_spine(b: _BlueprintBuilder, spec: ParametricAssembly
             group="substructure",
             snap_radius_m=1.0,
         )
+        b.add_member(
+            f"{spec.id}_lo_strut",
+            lo_anc,
+            rb_c,
+            role="strut",
+            catalog_id=brace_cid,
+            variant_id=brace_vid,
+            name="Tail Root Lower Thrust Strut",
+            group=spec.group,
+        )
     else:
-        lo_anc = b.nearest_node_id((root_x, oy, oz), max_dist_m=5.0, max_z=oz + 0.5, exclude=excl)
-        if lo_anc is None:
-            lo_anc = b.add_node(f"{spec.id}_lo_anc", (root_x, oy, oz), restraint="fixed", group="substructure")
-    b.add_member(
-        f"{spec.id}_lo_strut",
-        lo_anc,
-        rb_c,
-        role="strut",
-        catalog_id=brace_cid,
-        variant_id=brace_vid,
-        name="Tail Root Lower Thrust Strut",
-        group=spec.group,
-    )
+        lo_center = b.nearest_node_id(
+            (root_x, oy, oz),
+            max_dist_m=5.0,
+            max_z=oz + 0.5,
+            min_y=oy - 0.25,
+            max_y=oy + 0.25,
+            exclude=excl,
+        )
+        if lo_center is not None:
+            b.add_member(
+                f"{spec.id}_lo_strut",
+                lo_center,
+                rb_c,
+                role="strut",
+                catalog_id=brace_cid,
+                variant_id=brace_vid,
+                name="Tail Root Lower Thrust Strut",
+                group=spec.group,
+            )
+        else:
+            lo_l = b.nearest_node_id(
+                (root_x, oy, oz),
+                max_dist_m=5.5,
+                max_z=oz + 0.5,
+                max_y=oy - 0.05,
+                exclude=excl,
+            )
+            lo_r = b.nearest_node_id(
+                (root_x, oy, oz),
+                max_dist_m=5.5,
+                max_z=oz + 0.5,
+                min_y=oy + 0.05,
+                exclude=excl,
+            )
+            if lo_l is not None and lo_r is not None:
+                b.add_member(
+                    f"{spec.id}_lo_strut_l",
+                    lo_l,
+                    rb_c,
+                    role="strut",
+                    catalog_id=brace_cid,
+                    variant_id=brace_vid,
+                    name="Tail Root Lower Thrust Strut L",
+                    group=spec.group,
+                )
+                b.add_member(
+                    f"{spec.id}_lo_strut_r",
+                    lo_r,
+                    rb_c,
+                    role="strut",
+                    catalog_id=brace_cid,
+                    variant_id=brace_vid,
+                    name="Tail Root Lower Thrust Strut R",
+                    group=spec.group,
+                )
+            else:
+                lo_anc = b.add_node(f"{spec.id}_lo_anc", (root_x, oy, oz), restraint="fixed", group="substructure")
+                b.add_member(
+                    f"{spec.id}_lo_strut",
+                    lo_anc,
+                    rb_c,
+                    role="strut",
+                    catalog_id=brace_cid,
+                    variant_id=brace_vid,
+                    name="Tail Root Lower Thrust Strut",
+                    group=spec.group,
+                )
 
     # Cantilevered standing-seam canopy deck panels
     b.add_surface(
@@ -1148,7 +1327,7 @@ def _expand_mezzanine_deck(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -
     x_min = float(spec.x_min_m if spec.x_min_m is not None else (ox - 0.5 * float(spec.length_m or 6.5)))
     x_max = float(spec.x_max_m if spec.x_max_m is not None else (ox + 0.5 * float(spec.length_m or 6.5)))
     width_m = float(spec.width_m or 4.8)
-    # Keep mezzanine columns clear of existing perimeter battered piers / arch ribs
+    # Keep mezzanine columns clear of existing perimeter battered piers / arch ribs AND perimeter footings
     perim_ys = [
         abs(n.xyz_m[1] - oy)
         for n in b.nodes
@@ -1157,11 +1336,23 @@ def _expand_mezzanine_deck(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -
         and abs(n.xyz_m[1] - oy) >= 1.4
     ]
     if perim_ys:
-        max_clear_width = max(2.4, 2.0 * (min(perim_ys) - 0.55))
+        max_clear_width = max(2.2, 2.0 * (min(perim_ys) - 0.65))
         if width_m > max_clear_width:
             width_m = max_clear_width
-    nx = max(1, int(spec.bays_x))
-    ny = max(1, int(spec.bays_y))
+    grounded_perim_ys = [
+        abs(n.xyz_m[1] - oy)
+        for n in b.nodes
+        if n.restraint != "none"
+        and abs(n.xyz_m[2] - oz) <= 0.5
+        and (x_min - 1.5) <= n.xyz_m[0] <= (x_max + 1.5)
+        and abs(n.xyz_m[1] - oy) >= 2.2
+    ]
+    if grounded_perim_ys:
+        max_footing_clear_width = max(2.2, 2.0 * (min(grounded_perim_ys) - 1.45))
+        if width_m > max_footing_clear_width:
+            width_m = max_footing_clear_width
+    nx = max(1, min(int(spec.bays_x), max(1, int((x_max - x_min) / 2.0))))
+    ny = max(1, min(int(spec.bays_y), max(1, int(width_m / 1.8))))
 
     col_cid = spec.catalog_id or "str_steel_i_section"
     col_vid = spec.variant_id or "ISHB-350"

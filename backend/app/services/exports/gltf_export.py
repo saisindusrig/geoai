@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any
 
@@ -149,30 +150,47 @@ def _extrude_polygon_mesh(raw_pts: list[list[float] | tuple[float, float]], heig
     )
 
 
-def _apply_rotation_and_center(mesh: trimesh.Trimesh, obj: dict) -> trimesh.Trimesh:
+def _object_world_matrix_zup(obj: dict) -> np.ndarray:
+    """Return the 4x4 Z-up world transform (Translation @ Rotation) for an object."""
+    rot_mat = np.eye(4, dtype=np.float64)
     rot = obj.get("rotation_z_deg", 0.0)
     if "rotation_deg" in obj:
         axes = "rxyz" if (obj.get("metadata") or {}).get("source") == "assistant_supervised_primitive" else "sxyz"
-        mesh.apply_transform(trimesh.transformations.euler_matrix(*np.radians(obj["rotation_deg"]), axes=axes))
+        rot_mat = trimesh.transformations.euler_matrix(*np.radians(obj["rotation_deg"]), axes=axes)
     elif rot:
-        mesh.apply_transform(trimesh.transformations.rotation_matrix(np.radians(rot), [0, 0, 1]))
-    mesh.apply_translation(obj.get("center", [0.0, 0.0, 0.0]))
+        rot_mat = trimesh.transformations.rotation_matrix(np.radians(rot), [0, 0, 1])
+    center = obj.get("center", [0.0, 0.0, 0.0])
+    trans_mat = trimesh.transformations.translation_matrix(
+        [float(center[0]), float(center[1]), float(center[2])]
+    )
+    return trans_mat @ rot_mat
+
+
+def _apply_rotation_and_center(mesh: trimesh.Trimesh, obj: dict) -> trimesh.Trimesh:
+    mesh.apply_transform(_object_world_matrix_zup(obj))
     return mesh
 
 
+def _make_box_local(obj: dict) -> trimesh.Trimesh:
+    return trimesh.creation.box(extents=obj["size"])
+
+
 def _make_box(obj: dict) -> trimesh.Trimesh:
-    mesh = trimesh.creation.box(extents=obj["size"])
-    return _apply_rotation_and_center(mesh, obj)
+    return _apply_rotation_and_center(_make_box_local(obj), obj)
 
 
-def _make_extrusion(obj: dict) -> trimesh.Trimesh:
+def _make_extrusion_local(obj: dict) -> trimesh.Trimesh:
     pts = obj.get("footprint_xy")
     height = float(obj.get("height_m") or (obj.get("size") or [1, 1, 1])[2])
     if isinstance(pts, list) and len(pts) >= 3:
         mesh = _extrude_polygon_mesh(pts, height)
         if mesh is not None:
-            return _apply_rotation_and_center(mesh, obj)
-    return _make_box(obj)
+            return mesh
+    return _make_box_local(obj)
+
+
+def _make_extrusion(obj: dict) -> trimesh.Trimesh:
+    return _apply_rotation_and_center(_make_extrusion_local(obj), obj)
 
 
 def _make_cylinder(obj: dict, *, sections: int) -> trimesh.Trimesh:
@@ -183,7 +201,7 @@ def _make_cylinder(obj: dict, *, sections: int) -> trimesh.Trimesh:
     return trimesh.creation.cylinder(radius=float(obj.get("radius_m") or 0.5), segment=np.vstack([start, end]), sections=sections)
 
 
-def _make_universal_hardware_mesh(
+def _make_universal_hardware_mesh_local(
     obj: dict,
     *,
     sections: int,
@@ -191,13 +209,19 @@ def _make_universal_hardware_mesh(
     strict: bool = False,
 ) -> trimesh.Trimesh | None:
     """Build (or clone from cache) a detailed local-space hardware mesh for universal components."""
-    if "_native_mesh" in obj:
-        return _apply_rotation_and_center(build_cad_universal_mesh(obj),obj)
     univ = obj.get("universal")
+    geom = (univ.get("geometry") or {}) if isinstance(univ, dict) else {}
+    profile = str(geom.get("profile") or "").lower()
+    if "_native_mesh" in obj:
+        # Avoid 7,800+ triangle NURBS boolean-sphere explosions on tiny 18 cm MERO space-frame balls in GLB
+        # while keeping exact B-Rep solids intact for STEP/analytical metrics.
+        raw_native = obj["_native_mesh"]
+        if profile == "mero_node" and len(raw_native.get("triangles") or ()) > 1000:
+            r_s = max(0.04, float(geom.get("outer_diameter_mm") or geom.get("diameter_mm") or 180.0) / 2000.0)
+            return trimesh.creation.icosphere(subdivisions=2, radius=r_s)
+        return build_cad_universal_mesh(obj)
     if not isinstance(univ, dict):
         return None
-    geom = univ.get("geometry") or {}
-    profile = str(geom.get("profile") or "").lower()
     if not profile:
         return None
 
@@ -248,7 +272,7 @@ def _make_universal_hardware_mesh(
         cad_built = build_cad_universal_mesh(obj, sections=sections, detailed=(sections >= 12), strict=strict)
         if cad_built is not None:
             hw_cache[key] = cad_built
-            return _apply_rotation_and_center(cad_built.copy(), obj)
+            return cad_built.copy()
 
         parts: list[trimesh.Trimesh] = []
         d_m = float(geom.get("diameter_mm") or 20.0) / 1000.0
@@ -616,7 +640,20 @@ def _make_universal_hardware_mesh(
         template = parts[0] if len(parts) == 1 else trimesh.util.concatenate(parts)
         hw_cache[key] = template
 
-    return _apply_rotation_and_center(template.copy(), obj)
+    return template.copy()
+
+
+def _make_universal_hardware_mesh(
+    obj: dict,
+    *,
+    sections: int,
+    hw_cache: dict[tuple[Any, ...], trimesh.Trimesh],
+    strict: bool = False,
+) -> trimesh.Trimesh | None:
+    local = _make_universal_hardware_mesh_local(obj, sections=sections, hw_cache=hw_cache, strict=strict)
+    if local is None:
+        return None
+    return _apply_rotation_and_center(local, obj)
 
 
 def _vectorized_cylinders_mesh(cyl_segs: list[dict], *, sections: int = 8) -> trimesh.Trimesh | None:
@@ -624,7 +661,7 @@ def _vectorized_cylinders_mesh(cyl_segs: list[dict], *, sections: int = 8) -> tr
     n = len(cyl_segs)
     if n == 0:
         return None
-    s = max(6, min(int(sections), 12))
+    s = max(4, min(int(sections), 12))
     starts = np.empty((n, 3), dtype=np.float64)
     ends = np.empty((n, 3), dtype=np.float64)
     radii = np.empty(n, dtype=np.float64)
@@ -687,11 +724,30 @@ def _make_batched_mesh(obj: dict, *, sections: int) -> trimesh.Trimesh | None:
         return None
     parts: list[trimesh.Trimesh] = []
     cyl_segs: list[dict] = []
-    seg_sections = max(6, min(sections, 10))
+    thin_segs: list[dict] = []
+    layer_low = str(obj.get("layer") or "").lower()
+    is_rebar = layer_low in ("rebar_cages", "pt_ducts")
+    seg_sections = 5 if is_rebar else max(6, min(sections, 10))
     for seg in segments:
         try:
             if seg.get("kind") == "box":
                 parts.append(_make_box(seg))
+            elif is_rebar:
+                st = seg.get("start")
+                en = seg.get("end")
+                rad = float(seg.get("radius_m") or 0.01)
+                if st is not None and en is not None and len(st) >= 3 and len(en) >= 3:
+                    dx = float(en[0]) - float(st[0])
+                    dy = float(en[1]) - float(st[1])
+                    dz = float(en[2]) - float(st[2])
+                    slen = math.sqrt(dx * dx + dy * dy + dz * dz)
+                    # Skip microscopic <= 18 mm bend fillet sub-chords in GLB display when cage is dense
+                    if slen < 0.018 and len(segments) > 120:
+                        continue
+                if rad <= 0.0065:
+                    thin_segs.append(seg)
+                else:
+                    cyl_segs.append(seg)
             else:
                 cyl_segs.append(seg)
         except Exception:
@@ -700,6 +756,10 @@ def _make_batched_mesh(obj: dict, *, sections: int) -> trimesh.Trimesh | None:
         cyl_mesh = _vectorized_cylinders_mesh(cyl_segs, sections=seg_sections)
         if cyl_mesh is not None:
             parts.append(cyl_mesh)
+    if thin_segs:
+        thin_mesh = _vectorized_cylinders_mesh(thin_segs, sections=4)
+        if thin_mesh is not None:
+            parts.append(thin_mesh)
     if not parts:
         return None
     if len(parts) == 1:
@@ -736,25 +796,67 @@ def _resolve_color(obj: dict, quality: str) -> tuple[int, int, int, int]:
         color = tuple(int(c) for c in obj["rgba"])
     else:
         layer = str(obj.get("layer", ""))
-        color = LAYER_COLORS.get(layer) or classify_layer(layer).rgba
+        base = LAYER_COLORS.get(layer) or classify_layer(layer).rgba
+        mat_dict = obj.get("material")
+        if isinstance(mat_dict, dict):
+            hex_col = str(mat_dict.get("color") or "").strip()
+            r_c, g_c, b_c = base[0], base[1], base[2]
+            if len(hex_col) == 7 and hex_col.startswith("#"):
+                try:
+                    r_c, g_c, b_c = int(hex_col[1:3], 16), int(hex_col[3:5], 16), int(hex_col[5:7], 16)
+                except ValueError:
+                    pass
+            raw_op = mat_dict.get("opacity")
+            a_c = (
+                max(13, min(255, int(round(float(raw_op) * 255.0))))
+                if isinstance(raw_op, (int, float)) and not isinstance(raw_op, bool)
+                else base[3]
+            )
+            color = (r_c, g_c, b_c, a_c)
+        else:
+            color = base
     if quality == "preview":
         return (color[0], color[1], color[2], min(color[3], 180))
     return color
 
 
 def _pbr_params_for_object(obj: dict, color: tuple[int, int, int, int]) -> tuple[float, float]:
-    """Return (metallicFactor, roughnessFactor) tailored to civil/structural materials."""
+    """Return (metallicFactor, roughnessFactor) honoring component PBR material metadata first."""
+    mat_dict = obj.get("material")
+    if isinstance(mat_dict, dict):
+        raw_m = mat_dict.get("metalness")
+        raw_r = mat_dict.get("roughness")
+        if (
+            isinstance(raw_m, (int, float))
+            and not isinstance(raw_m, bool)
+            and math.isfinite(float(raw_m))
+            and isinstance(raw_r, (int, float))
+            and not isinstance(raw_r, bool)
+            and math.isfinite(float(raw_r))
+        ):
+            return (
+                max(0.0, min(1.0, float(raw_m))),
+                max(0.05, min(1.0, float(raw_r))),
+            )
     layer = str(obj.get("layer") or "").lower()
     mat_fam = str(obj.get("material_family") or "").lower()
     meta = obj.get("metadata") or {}
     if layer in ("bolts_fasteners", "shear_studs"):
         return (0.88, 0.28)
-    if layer in ("steel", "trusses", "bracing", "gusset_plates", "base_plates", "cables", "railings", "lighting") or meta.get("steel_profile") or mat_fam == "steel":
+    if (
+        layer in ("steel", "trusses", "bracing", "gusset_plates", "base_plates", "cables", "railings", "lighting", "steel_beam", "truss_member", "purlin", "steel_connection")
+        or meta.get("steel_profile")
+        or mat_fam == "steel"
+    ):
         return (0.82, 0.34)
+    if layer in ("roofing",) or mat_fam in ("metal", "aluminum"):
+        return (0.55, 0.42)
     if layer in ("rebar_cages", "pt_ducts") or mat_fam == "rebar":
         return (0.72, 0.44)
     if layer in ("glazing", "window") or mat_fam == "glass" or color[3] < 230:
         return (0.15, 0.16)
+    if layer == "cladding":
+        return (0.25, 0.55)
     if layer in ("asphalt", "road", "excavation", "grading", "backfill", "bedding", "riprap") or mat_fam in ("asphalt", "earth"):
         return (0.0, 0.94)
     return (0.04, 0.86)
@@ -846,36 +948,67 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
     pier_meshes: list[trimesh.Trimesh] = []
     mat_cache: dict[tuple[str, tuple[int, int, int, int]], PBRMaterial] = {}
     hw_cache: dict[tuple[Any, ...], trimesh.Trimesh] = {}
+    shared_geom_keys: set[str] = set()
     created_tiers: set[str] = set()
     created_layer_groups: set[str] = set()
+    z2y_inv = _Z_UP_TO_Y_UP.T
 
     for idx, obj in enumerate(objects):
+        world_zup: np.ndarray | None = None
         try:
-            mesh = _make_universal_hardware_mesh(obj, sections=sections, hw_cache=hw_cache, strict=strict)
+            mesh = _make_universal_hardware_mesh_local(obj, sections=sections, hw_cache=hw_cache, strict=strict)
+            if mesh is not None:
+                world_zup = _object_world_matrix_zup(obj)
             if mesh is None:
                 mesh = _make_batched_mesh(obj, sections=sections)
+                if mesh is not None and not mesh.is_empty:
+                    # Transform world-space batched meshes (e.g. rebar cages on inclined piers/beams)
+                    # back into local cage coordinates so identical rotated cages share 1 glTF mesh.
+                    ref_center = obj.get("center")
+                    if isinstance(ref_center, (list, tuple)) and len(ref_center) >= 3:
+                        world_zup = _object_world_matrix_zup(obj)
+                        mesh.apply_transform(np.linalg.inv(world_zup))
+                    else:
+                        origin = np.asarray(mesh.bounds.mean(axis=0), dtype=np.float64)
+                        mesh.apply_translation(-origin)
+                        world_zup = trimesh.transformations.translation_matrix(origin)
             if mesh is None:
                 kind = obj.get("kind", "box")
                 if kind == "extrusion":
-                    mesh = _make_extrusion(obj)
+                    mesh = _make_extrusion_local(obj)
+                    world_zup = _object_world_matrix_zup(obj)
                 elif kind == "box":
-                    mesh = _make_box(obj)
+                    mesh = _make_box_local(obj)
+                    world_zup = _object_world_matrix_zup(obj)
                 elif kind == "cylinder" or not strict:
                     mesh = _make_cylinder(obj, sections=sections)
+                    world_zup = np.eye(4, dtype=np.float64)
                 else:
                     raise ValueError(f"Unsupported geometry kind: {kind}")
         except Exception:
             if strict or "_native_mesh" in obj:
                 raise
             continue
-        mesh.apply_transform(_Z_UP_TO_Y_UP)
+        if mesh is None or mesh.is_empty or len(mesh.faces) == 0:
+            continue
         color = _resolve_color(obj, quality)
         layer = str(obj.get("layer") or "misc")
         tier = str(obj.get("structural_tier") or classify_layer(layer).tier)
 
         if quality == "preview" and layer == "piers":
-            pier_meshes.append(mesh)
+            world_mesh = mesh.copy()
+            if world_zup is not None:
+                world_mesh.apply_transform(world_zup)
+            world_mesh.apply_transform(_Z_UP_TO_Y_UP)
+            pier_meshes.append(world_mesh)
             continue
+
+        mesh.apply_transform(_Z_UP_TO_Y_UP)
+        world_yup = (
+            _Z_UP_TO_Y_UP @ world_zup @ z2y_inv
+            if world_zup is not None
+            else np.eye(4, dtype=np.float64)
+        )
 
         pbr_mat = _get_or_create_pbr_material(mat_cache, obj, color)
         mesh.visual = trimesh.visual.TextureVisuals(material=pbr_mat)
@@ -891,12 +1024,27 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
         part_id = str(obj.get("name") or f"part_{idx + 1}")
         leaf_node = f"{tier}/{layer}/{part_id}"
         extras = _node_bim_extras(obj, tier, layer)
-        mesh.metadata["extras"] = extras
-        scene.add_geometry(
-            mesh,
-            node_name=leaf_node,
-            geom_name=f"{leaf_node}_mesh",
-            parent_node_name=group_node,
+
+        # True glTF 2.0 mesh instancing: deduplicate identical local-space mesh + material buffers
+        q_verts = np.round(mesh.vertices, 4).astype(np.float32)
+        q_faces = np.asarray(mesh.faces, dtype=np.int32)
+        sig = hashlib.sha1()
+        sig.update(
+            f"{pbr_mat.name}|{pbr_mat.metallicFactor:.3f}|{pbr_mat.roughnessFactor:.3f}|{pbr_mat.alphaMode}|"
+            f"{q_verts.shape}|{q_faces.shape}".encode("utf-8")
+        )
+        sig.update(q_verts.tobytes())
+        sig.update(q_faces.tobytes())
+        geom_key = f"inst_{sig.hexdigest()[:16]}"
+
+        if geom_key not in shared_geom_keys:
+            scene.geometry[geom_key] = mesh
+            shared_geom_keys.add(geom_key)
+        scene.graph.update(
+            frame_to=leaf_node,
+            frame_from=group_node,
+            matrix=world_yup,
+            geometry=geom_key,
             metadata=extras,
         )
 

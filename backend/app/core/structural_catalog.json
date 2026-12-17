@@ -820,6 +820,27 @@
           "weld_leg_mm": null,
           "grade": "YSt 310",
           "yield_strength_mpa": 310.0
+        },
+        {
+          "variant_id": "CHS-250X12",
+          "label": "CHS 250x12.0 Heavy Circular Arch Tube",
+          "width_mm": 250.0,
+          "height_mm": 250.0,
+          "thickness_mm": null,
+          "diameter_mm": null,
+          "length_mm": 6000,
+          "outer_diameter_mm": 250.0,
+          "wall_thickness_mm": 12.0,
+          "flange_width_mm": null,
+          "web_thickness_mm": null,
+          "flange_thickness_mm": null,
+          "start_depth_mm": null,
+          "end_depth_mm": null,
+          "leg_width_mm": null,
+          "bolt_count": null,
+          "weld_leg_mm": null,
+          "grade": "YSt 355",
+          "yield_strength_mpa": 355.0
         }
       ]
     },

@@ -207,7 +207,7 @@ class ParametricAssemblySpec(BaseModel):
     plan_shape: Literal["ovoid", "elliptical", "rectangular"] = "ovoid"
     arch_profile: Literal["parabolic", "catenary", "circular"] = "parabolic"
     rib_count: int = Field(default=5, ge=2, le=20)
-    arch_segments: int = Field(default=6, ge=4, le=24)
+    arch_segments: int = Field(default=8, ge=4, le=24)
     crown_profile_taper: float = Field(default=0.18, ge=0.0, le=0.85)
     ovoid_end_taper: float = Field(default=0.42, ge=0.0, le=0.90)
     alternate_glazing_strips: bool = True

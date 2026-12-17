@@ -268,6 +268,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
             _sv("SHS-150X150X6", "SHS 150x150x6 Square Hollow", w=150, h=150, wall=6.0, length=6000, grade="YSt 310", yield_mpa=310.0),
             _sv("RHS-200X100X6", "RHS 200x100x6 Rectangular Hollow", w=100, h=200, wall=6.0, length=6000, grade="YSt 310", yield_mpa=310.0),
             _sv("CHS-168X6", "CHS 168.3x6.3 Circular Pipe Strut", od=168.3, w=168.3, h=168.3, wall=6.3, length=6000, grade="YSt 310", yield_mpa=310.0),
+            _sv("CHS-250X12", "CHS 250x12.0 Heavy Circular Arch Tube", od=250.0, w=250.0, h=250.0, wall=12.0, length=6000, grade="YSt 355", yield_mpa=355.0),
         ],
     },
     {

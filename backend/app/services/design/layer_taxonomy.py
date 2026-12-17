@@ -110,7 +110,7 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "barrier": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "New Jersey crash barrier", "#E2E8F0", roughness=0.72),
     "railings": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Pedestrian & bridge railing", "#64748B", roughness=0.35, metalness=0.72),
     "drainage": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Storm drainage & scuppers", "#38BDF8", roughness=0.48, metalness=0.15),
-    "cladding": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Architectural facade cladding", "#CBD5E1", alpha=165, roughness=0.65, metalness=0.15),
+    "cladding": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Architectural facade cladding", "#CBD5E1", alpha=255, roughness=0.65, metalness=0.15),
     "glazing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "glazing", "Curtain wall glazing", "#78BDCF", alpha=105, roughness=0.15, metalness=0.2),
     "roofing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Metal roof sheeting / parapet", "#94A3B8", roughness=0.5, metalness=0.45),
     "lighting": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Highway / site lighting mast", "#475569", roughness=0.35, metalness=0.75),

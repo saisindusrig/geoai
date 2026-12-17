@@ -916,8 +916,6 @@ def _is_intentional_civil_connection(
             frozenset(("cap", "cap")),
             frozenset(("cap", "wall")),
             frozenset(("cap", "other")),
-            frozenset(("bearing", "slab")),
-            frozenset(("foundation", "slab")),
             frozenset(("foundation", "wall")),
             frozenset(("slab", "wall")),
             frozenset(("slab", "secondary")),
@@ -926,6 +924,26 @@ def _is_intentional_civil_connection(
             frozenset(("secondary", "foundation")),
             frozenset(("wall", "wall")),
         }
+        if roles == frozenset(("foundation", "slab")):
+            f_el = a if a.role == "foundation" else b
+            s_el = b if a.role == "foundation" else a
+            is_pad_vs_floor = (
+                ("pad" in f_el.name.lower() or "pad" in f_el.comp_id.lower())
+                and "ground floor" in s_el.name.lower()
+            )
+            if is_pad_vs_floor and penetration_mm > 30.0:
+                return False
+            return True
+        if roles == frozenset(("bearing", "slab")):
+            br_el = a if a.role == "bearing" else b
+            s_el = b if a.role == "bearing" else a
+            is_bp_in_floor = (
+                ("base plate" in br_el.name.lower() or "_bp_" in br_el.comp_id.lower())
+                and "ground floor" in s_el.name.lower()
+            )
+            if is_bp_in_floor and penetration_mm > 15.0:
+                return False
+            return True
         if roles in connected_role_pairs:
             return True
         # Two structural members sharing an explicit FEA analytical node at an angled joint (excluding collinear overlays)

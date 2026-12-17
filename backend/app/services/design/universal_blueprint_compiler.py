@@ -499,8 +499,12 @@ def _ensure_component_material(comp: dict[str, Any]) -> None:
             mat["opacity"] = 0.42
         else:
             mat["opacity"] = 1.0
-    mat.setdefault("roughness", float(uni_app.get("roughness", 0.5)))
-    mat.setdefault("metalness", float(uni_app.get("metalness", 0.25 if fam.lower() in ("steel", "metal") else 0.05)))
+    if fam.lower() == "rebar" or "rebar" in cat_low:
+        mat.setdefault("roughness", float(uni_app.get("roughness", 0.44)))
+        mat.setdefault("metalness", float(uni_app.get("metalness", 0.72)))
+    else:
+        mat.setdefault("roughness", float(uni_app.get("roughness", 0.5)))
+        mat.setdefault("metalness", float(uni_app.get("metalness", 0.25 if fam.lower() in ("steel", "metal") else 0.05)))
     comp["material"] = mat
     comp.setdefault("material_family", fam)
 
@@ -720,13 +724,20 @@ def compile_universal_blueprint(
             comp_id = f"{asm}_m_{bm.id}" if n_segs == 1 else f"{asm}_m_{bm.id}_s{s_idx + 1}"
             comp_name = (bm.name or f"{bm.role.title()} {bm.id}") + (f" [{s_idx + 1}/{n_segs}]" if n_segs > 1 else "")
 
+            geom_a_pt = a_pt
+            geom_b_pt = b_pt
+            if bm.role == "tie_beam" and abs(a_pt[2] - oz) <= 0.15 and abs(b_pt[2] - oz) <= 0.15:
+                # Place grade/sub-grade tie beams cleanly beneath the ground slab soffit (matching auto tie-beams)
+                geom_a_pt = (a_pt[0], a_pt[1], round(a_pt[2] - 0.22, 4))
+                geom_b_pt = (b_pt[0], b_pt[1], round(b_pt[2] - 0.22, 4))
+
             comp = _line_member(
                 catalog_id=cid,
                 component_id=comp_id,
                 variant_id=vid,
                 name=comp_name,
-                start_pt_m=a_pt,
-                end_pt_m=b_pt,
+                start_pt_m=geom_a_pt,
+                end_pt_m=geom_b_pt,
                 node_i=ni,
                 node_j=nj,
                 assembly_id=asm,
@@ -741,6 +752,7 @@ def compile_universal_blueprint(
                     "blueprint_member_id": bm.id,
                     "blueprint_role": bm.role,
                     "blueprint_group": bm.group,
+                    "section_name": vid or cid,
                     "curve_type": bm.curve_type,
                     "segment_index": s_idx,
                     "segment_count": n_segs,
@@ -1231,6 +1243,7 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
     """Convert a `prim_box` rebar cage geometry object into an EditableModelComponent dict."""
     meta = dict(prim.get("metadata") or {})
     meta["quantity_included"] = False
+    meta.setdefault("assembly_role", "rebar_cage")
     comp_out = {
         "id": str(prim["name"]),
         "name": str(prim["name"]),
@@ -1238,7 +1251,14 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
         "layer_group": "rebar_cages",
         "structural_tier": "internal_structural_detail",
         "material_family": "rebar",
-        "material": {"name": "Fe500D Ribbed Rebar", "family": "rebar", "color": "#a85432"},
+        "material": {
+            "name": "Fe500D Ribbed Rebar",
+            "family": "rebar",
+            "color": "#a85432",
+            "opacity": 1.0,
+            "roughness": 0.44,
+            "metalness": 0.72,
+        },
         "visible": True,
         "locked": False,
         "quantity_included": False,
@@ -1255,7 +1275,11 @@ def _prim_box_to_component(prim: dict[str, Any]) -> dict[str, Any]:
         },
         "metadata": meta,
     }
-    return ensure_component_identity(comp_out, in_place=True)
+    comp_out = ensure_component_identity(comp_out, in_place=True)
+    uni = comp_out.get("universal")
+    if isinstance(uni, dict):
+        uni.setdefault("construction", {})["assembly_role"] = "rebar_cage"
+    return comp_out
 
 
 def compiled_blueprint_to_document(

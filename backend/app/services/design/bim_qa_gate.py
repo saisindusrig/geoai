@@ -830,8 +830,13 @@ def evaluate_pre_save_bim_qa(
     else:
         release_status = "PASS"
 
+    rebar_release_status = (rebar_audit or {}).get("release_status") if isinstance(rebar_audit, dict) else None
     if passed:
-        summary = f"Pre-Save BIM QA Gate passed ({len(components)} components verified, release_status={release_status})."
+        rebar_clause = f", rebar_release={rebar_release_status}" if rebar_release_status else ""
+        summary = (
+            f"Pre-Save BIM QA Gate passed ({len(components)} components verified, "
+            f"project_release={release_status}{rebar_clause})."
+        )
     else:
         non_zero = [f"{k}={v}" for k, v in counts.items() if v > 0]
         first_msg = all_violations[0].get("message") or ""
@@ -847,7 +852,7 @@ def evaluate_pre_save_bim_qa(
         "advisory_findings": ev_advisory,
         "total_violations": len(all_violations),
         "clash_readiness_score": clash_report.get("readiness_score") if isinstance(clash_report, dict) else None,
-        "rebar_release_status": (rebar_audit or {}).get("release_status") if isinstance(rebar_audit, dict) else None,
+        "rebar_release_status": rebar_release_status,
         "sequencing_4d_summary": seq_4d_summary,
         "summary": summary,
     }

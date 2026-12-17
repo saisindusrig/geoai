@@ -255,17 +255,35 @@ def document_to_geometry_spec(document: dict[str, Any]) -> dict[str, Any]:
             common["component_name"] = comp_display_name
         mat_dict = component.get("material")
         if isinstance(mat_dict, dict):
+            layer_rgba = classify_layer(str(common["layer"])).rgba
             hex_col = str(mat_dict.get("color") or "").strip()
+            r_c, g_c, b_c = layer_rgba[0], layer_rgba[1], layer_rgba[2]
+            has_hex = False
             if len(hex_col) == 7 and hex_col.startswith("#"):
                 try:
                     r_c = int(hex_col[1:3], 16)
                     g_c = int(hex_col[3:5], 16)
                     b_c = int(hex_col[5:7], 16)
-                    layer_rgba = classify_layer(str(common["layer"])).rgba
-                    if (r_c, g_c, b_c) != (layer_rgba[0], layer_rgba[1], layer_rgba[2]):
-                        common["rgba"] = [r_c, g_c, b_c, layer_rgba[3]]
+                    has_hex = True
                 except ValueError:
-                    pass
+                    has_hex = False
+            raw_opacity = mat_dict.get("opacity")
+            has_opacity = isinstance(raw_opacity, (int, float)) and not isinstance(raw_opacity, bool)
+            alpha_c = (
+                max(13, min(255, int(round(float(raw_opacity) * 255.0))))
+                if has_opacity
+                else layer_rgba[3]
+            )
+            if has_hex or has_opacity:
+                if (r_c, g_c, b_c, alpha_c) != tuple(layer_rgba):
+                    common["rgba"] = [r_c, g_c, b_c, alpha_c]
+            pbr_pass = {
+                k: mat_dict[k]
+                for k in ("name", "family", "color", "opacity", "roughness", "metalness")
+                if mat_dict.get(k) is not None
+            }
+            if pbr_pass:
+                common["material"] = pbr_pass
         if component.get("structural_tier"):
             common["structural_tier"] = component["structural_tier"]
         if component.get("layer_group"):
