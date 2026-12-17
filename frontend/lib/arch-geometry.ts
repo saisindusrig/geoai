@@ -74,6 +74,105 @@ export function archGeometrySignature(
   ].join("|");
 }
 
+function computeShellGridNormals(
+  grid: [number, number, number][][],
+  posRef: [number, number, number],
+): { local: THREE.Vector3[][]; normals: THREE.Vector3[][] } {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const local: THREE.Vector3[][] = Array.from({ length: rows }, (_, r) =>
+    Array.from({ length: cols }, (_, c) => {
+      const p = grid[r][c];
+      return new THREE.Vector3(p[0] - posRef[0], p[1] - posRef[1], p[2] - posRef[2]);
+    }),
+  );
+  const normals: THREE.Vector3[][] = Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => new THREE.Vector3()),
+  );
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const cr = new THREE.Vector3();
+  const nSum = new THREE.Vector3();
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const p00 = local[r][c];
+      const p01 = local[r][c + 1];
+      const p10 = local[r + 1][c];
+      const p11 = local[r + 1][c + 1];
+      e1.subVectors(p01, p00);
+      e2.subVectors(p11, p00);
+      cr.crossVectors(e1, e2);
+      if (cr.lengthSq() > 1e-14) {
+        normals[r][c].add(cr);
+        normals[r][c + 1].add(cr);
+        normals[r + 1][c + 1].add(cr);
+        nSum.add(cr);
+      }
+      e1.subVectors(p11, p00);
+      e2.subVectors(p10, p00);
+      cr.crossVectors(e1, e2);
+      if (cr.lengthSq() > 1e-14) {
+        normals[r][c].add(cr);
+        normals[r + 1][c + 1].add(cr);
+        normals[r + 1][c].add(cr);
+        nSum.add(cr);
+      }
+    }
+  }
+  const fallback = nSum.lengthSq() > 1e-12 ? nSum.clone().normalize() : new THREE.Vector3(0, 0, 1);
+  const flip = fallback.z < -0.15 ? -1 : 1;
+  if (flip < 0) fallback.negate();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (flip < 0) normals[r][c].negate();
+      if (normals[r][c].lengthSq() > 1e-12) {
+        normals[r][c].normalize();
+      } else {
+        normals[r][c].copy(fallback);
+      }
+    }
+  }
+  return { local, normals };
+}
+
+function buildOrientedSegmentBar(
+  pa: THREE.Vector3,
+  pb: THREE.Vector3,
+  na: THREE.Vector3,
+  nb: THREE.Vector3,
+  widthM: number,
+  depthM: number,
+  offsetM: number,
+  tiltDeg = 0,
+): THREE.BufferGeometry | null {
+  const qa = pa.clone().addScaledVector(na, offsetM);
+  const qb = pb.clone().addScaledVector(nb, offsetM);
+  const seg = qb.clone().sub(qa);
+  const len = seg.length();
+  if (len < 0.035) return null;
+  const geom = new THREE.BoxGeometry(widthM, len, depthM);
+  if (Math.abs(tiltDeg) > 0.1) {
+    geom.rotateY((tiltDeg * Math.PI) / 180);
+  }
+  const dir = seg.clone().divideScalar(len);
+  const nAvg = na.clone().add(nb);
+  if (nAvg.lengthSq() < 1e-10) nAvg.set(0, 0, 1);
+  else nAvg.normalize();
+  // Orthonormal basis: Y along segment, Z along outward normal, X = Y x Z
+  let xAxis = new THREE.Vector3().crossVectors(dir, nAvg);
+  if (xAxis.lengthSq() < 1e-8) {
+    xAxis = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(1, 0, 0));
+    if (xAxis.lengthSq() < 1e-8) xAxis = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0));
+  }
+  xAxis.normalize();
+  const zAxis = new THREE.Vector3().crossVectors(xAxis, dir).normalize();
+  const mid = qa.add(qb).multiplyScalar(0.5);
+  const mat4 = new THREE.Matrix4().makeBasis(xAxis, dir, zAxis);
+  mat4.setPosition(mid);
+  geom.applyMatrix4(mat4);
+  return geom;
+}
+
 function buildArchBufferGeometry(
   component: EditableModelComponent,
   detail: HardwareGeometryDetail,
@@ -89,12 +188,72 @@ function buildArchBufferGeometry(
   const tM = Math.max(0.015, (g.thickness_mm ?? 120) / 1000);
 
   if (
-    (p === "curtain_wall" || p === "cladding_panel" || p === "roof_assembly") &&
+    (p === "curtain_wall" || p === "cladding_panel" || p === "roof_assembly" || p === "louver_screen") &&
     g.shell_grid &&
     g.shell_grid.length >= 2 &&
     g.shell_grid[0].length >= 2
   ) {
-    return buildShellGridGeometry(g.shell_grid, component.transform?.position ?? [0, 0, 0], Math.max(0.02, tM));
+    const posRef: [number, number, number] = component.transform?.position ?? [0, 0, 0];
+    const baseShell = buildShellGridGeometry(g.shell_grid, posRef, Math.max(0.02, tM));
+    if (!detailed) return baseShell;
+
+    const { local, normals } = computeShellGridNormals(g.shell_grid, posRef);
+    const rows = local.length;
+    const cols = local[0].length;
+    const parts: THREE.BufferGeometry[] = [baseShell];
+    const isLouver = p === "louver_screen" || cid === "arch_cladding_louvers" || vid.toUpperCase().includes("LOUVER");
+    const isSeamRoof = p === "roof_assembly" || cid === "arch_roofing_waterproof" || vid.toUpperCase().includes("SEAM");
+
+    if (p === "curtain_wall" || cid === "arch_curtain_wall") {
+      const mW = 0.055;
+      const mD = Math.max(0.09, tM + 0.045);
+      for (let c = 0; c < cols; c++) {
+        for (let r = 0; r < rows - 1; r++) {
+          const bar = buildOrientedSegmentBar(local[r][c], local[r + 1][c], normals[r][c], normals[r + 1][c], mW, mD, 0.012);
+          if (bar) parts.push(bar);
+        }
+      }
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          const bar = buildOrientedSegmentBar(local[r][c], local[r][c + 1], normals[r][c], normals[r][c + 1], 0.048, mD * 0.88, 0.01);
+          if (bar) parts.push(bar);
+        }
+      }
+    } else if (isLouver) {
+      const nBlades = 4;
+      const off = tM * 0.5 + 0.032;
+      for (let b = 1; b <= nBlades; b++) {
+        const rPos = (b / (nBlades + 1)) * (rows - 1);
+        const r0 = Math.min(rows - 2, Math.floor(rPos));
+        const alpha = rPos - r0;
+        for (let c = 0; c < cols - 1; c++) {
+          const pa = local[r0][c].clone().lerp(local[r0 + 1][c], alpha);
+          const pb = local[r0][c + 1].clone().lerp(local[r0 + 1][c + 1], alpha);
+          const na = normals[r0][c].clone().lerp(normals[r0 + 1][c], alpha).normalize();
+          const nb = normals[r0][c + 1].clone().lerp(normals[r0 + 1][c + 1], alpha).normalize();
+          const blade = buildOrientedSegmentBar(pa, pb, na, nb, 0.022, 0.14, off, 35);
+          if (blade) parts.push(blade);
+        }
+      }
+    } else if (isSeamRoof) {
+      const nSeams = Math.max(cols, Math.min(7, cols * 2 - 1));
+      const off = tM * 0.5 + 0.028;
+      for (let s = 0; s < nSeams; s++) {
+        const cPos = (s / Math.max(1, nSeams - 1)) * (cols - 1);
+        const c0 = Math.min(cols - 2, Math.floor(cPos));
+        const beta = cPos - c0;
+        for (let r = 0; r < rows - 1; r++) {
+          const pa = local[r][c0].clone().lerp(local[r][c0 + 1], beta);
+          const pb = local[r + 1][c0].clone().lerp(local[r + 1][c0 + 1], beta);
+          const na = normals[r][c0].clone().lerp(normals[r][c0 + 1], beta).normalize();
+          const nb = normals[r + 1][c0].clone().lerp(normals[r + 1][c0 + 1], beta).normalize();
+          const rib = buildOrientedSegmentBar(pa, pb, na, nb, 0.042, 0.062, off);
+          if (rib) parts.push(rib);
+        }
+      }
+    }
+
+    return parts.length > 1 ? mergeWithCreaseNormals(parts, 36) : baseShell;
   }
 
   if (p === "curtain_wall") {

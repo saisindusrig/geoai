@@ -524,6 +524,7 @@ export function ProposalReview({
     result.requestRevisionId == null &&
     context.revision_id == null &&
     (result.name === "build_master_structure" ||
+      result.name === "compose_mega_project" ||
       result.name === "generate_3d_model" ||
       result.name === "synthesize_universal_structure");
   const changed =
@@ -534,7 +535,8 @@ export function ProposalReview({
 
   const check =
     result.name === "run_structural_check" || result.name === "verify_and_repair_3d_model";
-  const isUniversalSynthesis = result.name === "synthesize_universal_structure";
+  const isUniversalSynthesis =
+    result.name === "synthesize_universal_structure" || result.name === "compose_mega_project";
   const effectiveQaGate = result.qaGate ?? result.verificationReport?.qaGate ?? null;
   const saveBlocked = Boolean(
     isUniversalSynthesis &&
@@ -545,12 +547,15 @@ export function ProposalReview({
   );
   const proposalTitle =
     result.title ||
+    result.megaProjectPreview?.projectTitle ||
     result.verificationReport?.title ||
-    (isUniversalSynthesis
-      ? "Review verified 3D structure proposal"
-      : result.name === "generate_3d_model" || result.name === "build_master_structure"
-        ? "Review 3D model proposal"
-        : `Review · ${result.name?.replaceAll("_", " ")}`);
+    (result.name === "compose_mega_project"
+      ? "Review federated multi-zone mega-project"
+      : isUniversalSynthesis
+        ? "Review verified 3D structure proposal"
+        : result.name === "generate_3d_model" || result.name === "build_master_structure"
+          ? "Review 3D model proposal"
+          : `Review · ${result.name?.replaceAll("_", " ")}`);
   const revBadge =
     result.requestRevisionId != null ? `Rev ${result.requestRevisionId}` : "Draft";
 
@@ -623,6 +628,7 @@ export function ProposalReview({
       if (
         accepted.kind === "model_updated" ||
         accepted.kind === "master_build_0_to_100" ||
+        accepted.kind === "mega_project_composed" ||
         accepted.kind === "universal_structure_synthesized"
       ) {
         window.dispatchEvent(
@@ -631,15 +637,23 @@ export function ProposalReview({
       }
       if (
         accepted.kind === "master_build_0_to_100" ||
+        accepted.kind === "mega_project_composed" ||
         accepted.kind === "universal_structure_synthesized"
       ) {
         window.dispatchEvent(
           new CustomEvent("geoai:concept-built", { detail: { ...accepted, forceRefresh: true } }),
         );
-        if (accepted.kind === "master_build_0_to_100" && accepted.progressiveReveal !== false) {
+        if (
+          (accepted.kind === "master_build_0_to_100" || accepted.kind === "mega_project_composed") &&
+          accepted.progressiveReveal !== false &&
+          Array.isArray(accepted.buildStages)
+        ) {
           useProjectStore
             .getState()
-            .startProgressiveLayerBuild(accepted.buildStages, accepted.structureLabel);
+            .startProgressiveLayerBuild(
+              accepted.buildStages,
+              accepted.structureLabel || accepted.title || "3D Project",
+            );
         }
       }
     } catch (e) {
@@ -709,6 +723,29 @@ export function ProposalReview({
         </div>
 
         <div className="space-y-2.5 px-3 py-2.5">
+          {result.megaProjectPreview && (
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] text-[#334155]">
+              <div className="flex items-center justify-between font-semibold text-[#0F172A]">
+                <span>{result.megaProjectPreview.zoneCount ?? 0} Federated Zones</span>
+                <span className="font-mono text-[#0F766E]">
+                  {result.megaProjectPreview.componentCount ?? 0} UCL parts
+                </span>
+              </div>
+              {Array.isArray(result.megaProjectPreview.zoneSummaries) &&
+                result.megaProjectPreview.zoneSummaries.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {result.megaProjectPreview.zoneSummaries.map((zs) => (
+                      <span
+                        key={zs.zoneId}
+                        className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#475569] ring-1 ring-[#E2E8F0]"
+                      >
+                        {zs.title} ({zs.componentCount ?? 0})
+                      </span>
+                    ))}
+                  </div>
+                )}
+            </div>
+          )}
           {tiers.total > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[10.5px] text-[#64748B]">

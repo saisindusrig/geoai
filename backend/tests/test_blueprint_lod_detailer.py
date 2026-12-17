@@ -190,19 +190,19 @@ def test_blueprint_detailing_spec_strict_validation_and_backward_compatibility()
     assert default_spec.envelope_detail is True
     assert default_spec.mepf_detail is True
     assert default_spec.include_site_furniture is True
-    assert default_spec.max_detailing_components == 180
+    assert default_spec.max_detailing_components == 240
 
     # extra="forbid"
     with pytest.raises(ValidationError):
         BlueprintDetailingSpec.model_validate({"unknown_flag": True})
 
-    # allow_inf_nan=False / bounds [20, 450]
+    # allow_inf_nan=False / bounds [20, 600]
     with pytest.raises(ValidationError):
         BlueprintDetailingSpec.model_validate({"max_detailing_components": float("nan")})
     with pytest.raises(ValidationError):
         BlueprintDetailingSpec.model_validate({"max_detailing_components": 10})
     with pytest.raises(ValidationError):
-        BlueprintDetailingSpec.model_validate({"max_detailing_components": 500})
+        BlueprintDetailingSpec.model_validate({"max_detailing_components": 650})
     with pytest.raises(ValidationError):
         BlueprintDetailingSpec.model_validate({"lod_level": "LOD500"})
 
@@ -275,9 +275,9 @@ def test_include_subsystems_false_skips_detailing_and_preserves_fea_sizing():
 EXPECTED_R3_SPEC_ITEMS: dict[str, tuple[str, set[str], str]] = {
     "blinding": ("geo.earthwork.excavation_fill", {"BLINDING-PCC"}, "subsurface_foundation"),
     "excavation_fill": ("geo.earthwork.excavation_fill", {"EXCAV-PIT-3x3", "BACKFILL-3x3"}, "subsurface_foundation"),
-    "grout_pad": ("str_conn_baseplate", {"BP-450X450X25-4M24"}, "subsurface_foundation"),
+    "grout_pad": ("str_conn_baseplate", {"GROUT-BED-NS40"}, "subsurface_foundation"),
     "catch_basin_manhole": ("arch.site.catch_basin_manhole", {"CATCH-BASIN-900"}, "subsurface_foundation"),
-    "anchor_cast_in": ("hw.bolt.anchor_cast_in", {"M24x450-J"}, "internal_structural_detail"),
+    "anchor_cast_in": ("hw.bolt.anchor_cast_in", {"M20x400-L", "M24x450-J", "M30x600-PLATE"}, "internal_structural_detail"),
     "gusset_splice": ("str_conn_gusset_splice", {"GUSSET-380X320X12"}, "internal_structural_detail"),
     "plate_structural": ("hw.plate.structural", {"300x300x16-2x2"}, "internal_structural_detail"),
     "hsfg_hex": ("hw.bolt.hsfg_hex", {"M20x70-10.9"}, "internal_structural_detail"),
@@ -351,6 +351,20 @@ def test_all_21_r3_items_instantiated_with_registered_catalog_ids(blueprint_kind
                 and c.get("structural_tier") == exp_tier
                 for c in added
             )
+        elif (
+            blueprint_kind == "feline_pavilion"
+            and item_key in ("curtain_wall", "roofing_waterproof", "cladding_louvers")
+        ):
+            # Curved shell buildings host mullions, standing-seam ribs, and skylight louvers directly on curved shell_grid panels
+            found = any(
+                _extract_catalog_variant(c)[0] == exp_cid
+                and c.get("structural_tier") == exp_tier
+                and isinstance(((c.get("universal") or {}).get("geometry") or {}).get("shell_grid"), list)
+                for c in compiled["components"]
+            )
+            assert not any(_extract_catalog_variant(c)[0] == exp_cid for c in added), (
+                f"Curved shell building should not emit floating bbox {exp_cid} in added detailing parts"
+            )
         else:
             found = any(
                 cid == exp_cid and vid in exp_vids and tier == exp_tier
@@ -395,8 +409,14 @@ def test_lod300_omits_micro_fasteners_terminals_and_site_accessories():
     assert "BLINDING-PCC" in added_vids
     assert "GUSSET-380X320X12" in added_vids
     assert "RCC-STAIR-1200" in added_vids
-    assert "CW-UNIT-1.5X3.6" in added_vids
-    assert "ROOF-SEAM-PPGL" in added_vids
+    assert "DOOR-RES-1000X2100" in added_vids
+    assert "FLR-VITRIFIED-600" in added_vids
+    # Curved shell pavilion hosts curtain wall & standing-seam roof on curved shell_grid panels (not duplicate flat bbox parts)
+    all_cids = {_extract_catalog_variant(c)[0] for c in compiled["components"]}
+    assert "arch_curtain_wall" in all_cids
+    assert "arch_roofing_waterproof" in all_cids
+    assert "CW-UNIT-1.5X3.6" not in added_vids
+    assert "ROOF-SEAM-PPGL" not in added_vids
 
 
 def test_max_detailing_components_budget_caps_only_added_detailing_parts():
@@ -833,3 +853,84 @@ def test_site_tools_injects_active_drawing_brief_into_detailing(db_session, monk
     assert synth_res["kind"] == "universal_structure_synthesized"
     assert len(captured_synth_spec) == 1
     assert captured_synth_spec[0]["blueprint"]["detailing"]["lod_level"] == "LOD400"
+
+
+# ---------------------------------------------------------------------------
+# 8. Hybrid Plan B Curved Shell Fidelity, Grout/Anchor Physics & Tier Parity
+# ---------------------------------------------------------------------------
+
+
+def test_feline_pavilion_no_floating_bbox_envelope_and_footprint_snapped_door_and_site():
+    import math
+    from pathlib import Path
+    import re
+
+    bp = expand_parametric_blueprint(_build_full_feline_pavilion_6_assemblies())
+    ver = verify_and_optimize_blueprint(bp, max_iterations=2, compile_subsystems=True)
+    compiled = ver["compiled"]
+    added = _detailing_components_only(compiled)
+    base = [c for c in compiled["components"] if c not in added]
+
+    # Max base crown elevation
+    max_base_z = max(
+        float(((c.get("transform") or {}).get("position") or [0, 0, 0])[2])
+        + 0.5 * float(((c.get("geometry") or {}).get("size") or [0, 0, 0])[2])
+        for c in base
+    )
+
+    # 1. No added Tier 5 envelope part may float above crown + 0.20 m, and 0 flat bbox curtain_wall/roofing/louver boxes added
+    for c in added:
+        cat = c.get("category")
+        pos = ((c.get("transform") or {}).get("position") or [0.0, 0.0, 0.0])
+        assert cat not in ("glazing", "roofing", "cladding"), f"Unexpected flat bbox envelope part on curved shell: {c['id']}"
+        if c.get("structural_tier") == "outer_envelope_finishes":
+            assert float(pos[2]) <= max_base_z + 0.20, f"Floating part {c['id']} at z={pos[2]} > crown {max_base_z}"
+
+    # 2. Door sits near Eye Atrium front boundary (-X face around x ~ -8.2, y ~ 0), and ramp/bollards/luminaires stay within 8.5 m of door
+    doors = [c for c in added if c.get("category") == "doors"]
+    assert len(doors) == 1
+    dx, dy, _ = ((doors[0].get("transform") or {}).get("position") or [0.0, 0.0, 0.0])[:3]
+    assert -9.0 <= dx <= -7.5 and abs(dy) <= 1.5, f"Door not snapped to Eye Atrium front hull: ({dx}, {dy})"
+
+    for c in added:
+        if c.get("category") in ("street_furniture", "lighting") or "ada_ramp" in str(c.get("id")):
+            px, py, _ = ((c.get("transform") or {}).get("position") or [0.0, 0.0, 0.0])[:3]
+            dist = math.hypot(px - dx, py - dy)
+            assert dist <= 8.5, f"Site/approach part {c['id']} placed too far from entrance door ({dist:.2f} m)"
+
+    # 3. Grout pad uses GROUT-BED-NS40 with concrete material & IFCDISCRETEACCESSORY/SHIM
+    grouts = [c for c in added if c.get("category") == "grout_pad"]
+    assert len(grouts) > 0
+    for g in grouts:
+        assert _extract_catalog_variant(g) == ("str_conn_baseplate", "GROUT-BED-NS40")
+        assert g["material"]["family"] == "concrete"
+        assert g["universal"]["ifc"]["entity"] == "IFCDISCRETEACCESSORY"
+        assert g["universal"]["ifc"]["predefined_type"] == "SHIM"
+
+    # 4. Anchor bolts carry IS 800 Cl. 10.3 FEA design_check telemetry
+    bolts = [c for c in added if c.get("category") == "anchor_bolts"]
+    assert len(bolts) > 0
+    assert all("design_check" in (b.get("metadata") or {}) for b in bolts)
+    assert any((b["metadata"]["design_check"].get("source") == "FEA_REACTIONS") for b in bolts)
+
+    # 5. Curved shell_grid CAD mesh enrichment (mullions, standing-seam ribs, louver blades > bare shell vertices)
+    from app.services.design.cad_geometry_engine import build_cad_universal_mesh
+    from app.services.design.native_catalog import grid_solid
+    import numpy as np
+
+    glaz_shell = next(c for c in base if _extract_catalog_variant(c)[0] == "arch_curtain_wall" and c["universal"]["geometry"].get("shell_grid"))
+    roof_shell = next(c for c in base if _extract_catalog_variant(c)[0] == "arch_roofing_waterproof" and c["universal"]["geometry"].get("shell_grid"))
+    louv_shell = next(c for c in base if _extract_catalog_variant(c)[0] == "arch_cladding_louvers" and c["universal"]["geometry"].get("shell_grid"))
+    for sh_comp in (glaz_shell, roof_shell, louv_shell):
+        mesh = build_cad_universal_mesh(sh_comp, sections=12, detailed=True, strict=True)
+        assert mesh is not None and len(mesh.vertices) > 40 and len(mesh.faces) > 60
+
+    # 6. Backend LAYER_SPECS <-> Frontend TIER_BY_LAYER parity
+    fe_ts = (Path(__file__).resolve().parents[2] / "frontend" / "lib" / "component-presentation.ts").read_text(encoding="utf-8")
+    block_m = re.search(r"const TIER_BY_LAYER:\s*Record<string,\s*EngineeringTier>\s*=\s*\{([^}]+)\}", fe_ts)
+    assert block_m is not None
+    fe_map = dict(re.findall(r"([a-zA-Z0-9_]+)\s*:\s*\"([a-z_]+)\"", block_m.group(1)))
+    assert len(fe_map) >= 35
+    for k, fe_tier in fe_map.items():
+        if k in LAYER_SPECS:
+            assert LAYER_SPECS[k].tier == fe_tier, f"Tier mismatch on '{k}': backend={LAYER_SPECS[k].tier} vs frontend={fe_tier}"

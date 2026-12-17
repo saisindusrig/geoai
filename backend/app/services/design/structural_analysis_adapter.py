@@ -347,15 +347,44 @@ def solve_3d_frame_with_releases(
     if free_dofs:
         K_ff = K[np.ix_(free_dofs, free_dofs)]
         F_f = F[free_dofs]
-        try:
-            condition_number = float(np.linalg.cond(K_ff))
-            if not math.isfinite(condition_number) or condition_number > 1e14:
+        if len(free_dofs) > 720:
+            # Large 3D frame (> 120 free nodes): avoid O(N^3) full-SVD np.linalg.cond and use sparse LU
+            diag_ff = np.abs(np.diag(K_ff))
+            if diag_ff.size == 0 or float(diag_ff.min()) < 1e-10:
                 singular = True
+                condition_number = float("inf")
             else:
-                u[free_dofs] = np.linalg.solve(K_ff, F_f)
-        except np.linalg.LinAlgError:
-            singular = True
-            condition_number = float("inf")
+                try:
+                    from scipy.sparse import csc_matrix
+                    from scipy.sparse.linalg import splu
+
+                    lu = splu(csc_matrix(K_ff))
+                    u_diag = np.abs(lu.U.diagonal())
+                    if u_diag.size == 0 or float(u_diag.min()) < 1e-10:
+                        singular = True
+                        condition_number = float("inf")
+                    else:
+                        condition_number = float(u_diag.max() / max(1e-16, float(u_diag.min())))
+                        if not math.isfinite(condition_number) or condition_number > 1e14:
+                            singular = True
+                        else:
+                            u[free_dofs] = lu.solve(F_f)
+                except Exception:
+                    try:
+                        u[free_dofs] = np.linalg.solve(K_ff, F_f)
+                    except np.linalg.LinAlgError:
+                        singular = True
+                        condition_number = float("inf")
+        else:
+            try:
+                condition_number = float(np.linalg.cond(K_ff))
+                if not math.isfinite(condition_number) or condition_number > 1e14:
+                    singular = True
+                else:
+                    u[free_dofs] = np.linalg.solve(K_ff, F_f)
+            except np.linalg.LinAlgError:
+                singular = True
+                condition_number = float("inf")
 
     R_full = K @ u - F
     reactions: dict[int, dict[str, float]] = {}

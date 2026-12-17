@@ -186,7 +186,7 @@ class BlueprintDetailingSpec(BaseModel):
     envelope_detail: bool = True     # Tier 5 Arch/Site: curtain wall, doors, roofing, louvers/cladding, luminaire, bollard
     mepf_detail: bool = True         # Tier 5 MEPF: plumbing riser, cable tray, VAV diffusers, fire sprinklers
     include_site_furniture: bool = True
-    max_detailing_components: int = Field(default=180, ge=20, le=450)
+    max_detailing_components: int = Field(default=240, ge=20, le=600)
 
 
 class ParametricAssemblySpec(BaseModel):
@@ -350,10 +350,10 @@ class UniversalStructureBlueprint(BaseModel):
     seismic_zone_factor: float = Field(default=0.16, ge=0.0, le=0.50)
     importance_factor: float = Field(default=1.2, ge=0.8, le=2.0)
     response_reduction_factor: float = Field(default=4.0, ge=1.5, le=8.0)
-    nodes: list[BlueprintNode] = Field(default_factory=list, max_length=240)
-    members: list[BlueprintMember] = Field(default_factory=list, max_length=420)
-    surfaces: list[BlueprintSurface] = Field(default_factory=list, max_length=160)
-    parametric_assemblies: list[ParametricAssemblySpec] = Field(default_factory=list, max_length=24)
+    nodes: list[BlueprintNode] = Field(default_factory=list, max_length=600)
+    members: list[BlueprintMember] = Field(default_factory=list, max_length=1200)
+    surfaces: list[BlueprintSurface] = Field(default_factory=list, max_length=320)
+    parametric_assemblies: list[ParametricAssemblySpec] = Field(default_factory=list, max_length=40)
     subsystems: BlueprintSubsystems = Field(default_factory=BlueprintSubsystems)
     detailing: BlueprintDetailingSpec = Field(default_factory=BlueprintDetailingSpec)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)

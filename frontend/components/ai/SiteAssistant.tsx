@@ -20,7 +20,12 @@ import DesktopProjectAgent from "./DesktopProjectAgent";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
 import ToolActivityGroup, { AutonomousAgentPanel, PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
-import { EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
+import {
+  EngineeringClarificationCard,
+  EngineeringPlanCard,
+  VerificationSummaryCard,
+} from "./UniversalEngineeringCards";
+import type { EngineeringClarificationArtifact } from "@/lib/site-assistant";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
@@ -567,10 +572,13 @@ export default function SiteAssistant() {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "auto_verify_report" && tr.result.repairJobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
               }
-              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized") && tr.result.projectId) {
+              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized" || tr.result?.kind === "mega_project_composed") && tr.result.projectId) {
                 window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...tr.result, forceRefresh: true } }));
-                if (tr.result.kind === "universal_structure_synthesized") {
+                if (tr.result.kind === "universal_structure_synthesized" || tr.result.kind === "mega_project_composed") {
                   window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { ...tr.result, forceRefresh: true } }));
+                  if (tr.result.kind === "mega_project_composed" && tr.result.progressiveReveal !== false && Array.isArray(tr.result.buildStages)) {
+                    useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.title || "Mega-Project");
+                  }
                 }
               }
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "master_build_0_to_100" && tr.result.projectId) {
@@ -664,7 +672,7 @@ export default function SiteAssistant() {
         />
       );
     }
-    if (event.ok && result?.kind === "universal_structure_synthesized") {
+    if (event.ok && (result?.kind === "universal_structure_synthesized" || result?.kind === "mega_project_composed")) {
       return <StructureAppliedCard key={key} outcome={result} />;
     }
     const dismissed = cancelled.includes(identity);
@@ -776,6 +784,20 @@ export default function SiteAssistant() {
             </div>
           ))}
         </div>
+      )}
+      {event.ok && result?.kind === "engineering_clarification" && (
+        <EngineeringClarificationCard
+          clarification={result as unknown as EngineeringClarificationArtifact}
+          disabled={busy}
+          onSubmitAnswers={(replyPrompt) => {
+            if (!busy && !sending.current && canSendAssistant(status)) {
+              void request(false, replyPrompt);
+            } else {
+              setInput(replyPrompt);
+              inputRef.current?.focus();
+            }
+          }}
+        />
       )}
       {event.ok && result?.kind === "engineering_plan" && (
         <EngineeringPlanCard
@@ -1185,7 +1207,11 @@ export default function SiteAssistant() {
     return tasks.filter((task) => {
       if (chatFilter === "plans") {
         const hasPlan = task.events.some(
-          (e) => e.type === "engineering_plan" || e.result?.kind === "engineering_plan",
+          (e) =>
+            e.type === "engineering_plan" ||
+            e.result?.kind === "engineering_plan" ||
+            e.type === "engineering_clarification" ||
+            e.result?.kind === "engineering_clarification",
         );
         if (!hasPlan && !/plan/i.test(task.request.message)) return false;
       } else if (chatFilter === "fea_qa") {
@@ -1202,7 +1228,8 @@ export default function SiteAssistant() {
         const hasProp = task.events.some(
           (e) =>
             e.result?.kind === "review_proposal" ||
-            e.result?.kind === "universal_structure_synthesized",
+            e.result?.kind === "universal_structure_synthesized" ||
+            e.result?.kind === "mega_project_composed",
         );
         if (!hasProp) return false;
       } else if (chatFilter === "errors") {
@@ -1565,7 +1592,7 @@ export default function SiteAssistant() {
                         ev.ok &&
                         (ev.result?.revisionId === context.revision_id ||
                           ev.result?.modelRevisionId === context.revision_id) &&
-                        ["universal_structure_synthesized", "model_updated", "master_build_0_to_100"].includes(
+                        ["universal_structure_synthesized", "mega_project_composed", "model_updated", "master_build_0_to_100"].includes(
                           ev.result?.kind || "",
                         ),
                     )),

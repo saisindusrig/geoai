@@ -569,14 +569,14 @@ def _evaluate_foundations(
                 uls_mx_max = max(uls_mx_max, mx)
                 uls_my_max = max(uls_my_max, my)
 
+        net_uplift_kn = max(0.0, -rz_uls4)
         support_design_forces[f"support:{bn.id}"] = {
             "N_u_kn": round(uls_p_max, 2),
             "M_ux_knm": round(uls_mx_max, 2),
             "M_uy_knm": round(uls_my_max, 2),
             "V_u_kn": round(uls_v_max, 2),
+            "T_u_kn": round(net_uplift_kn, 2),
         }
-
-        net_uplift_kn = max(0.0, -rz_uls4)
 
         if f_kind == "tension_piles":
             footprint_limit = support_footprint_limits(blueprint).get(bn.id)

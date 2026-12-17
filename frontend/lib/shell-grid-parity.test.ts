@@ -154,9 +154,13 @@ describe("Watertight thickened shell_grid & CesiumJS X-Ray parity", () => {
     expect(archGeometrySignature(glassL, "detailed")).not.toBe(
       archGeometrySignature(glassR, "detailed"),
     );
+    const archGeomSimple = getSharedArchGeometry(glassL, "simplified");
+    expect(archGeomSimple).not.toBeNull();
+    expect(archGeomSimple!.getAttribute("position").count / 3).toBe(32);
+
     const archGeom = getSharedArchGeometry(glassL, "detailed");
     expect(archGeom).not.toBeNull();
-    expect(archGeom!.getAttribute("position").count / 3).toBe(32);
+    expect(archGeom!.getAttribute("position").count / 3).toBeGreaterThan(32);
   });
 
   it("handles CesiumJS X-Ray modes cleanly for outer shells, glazing, concrete, and steel ribs", () => {

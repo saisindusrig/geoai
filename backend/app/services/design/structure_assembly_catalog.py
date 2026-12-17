@@ -1087,9 +1087,9 @@ def generate_master_structure(
     elif cnum == 6:
         form = (
             "transporter" if "transporter" in l_l
-            else "box_girder" if "box" in l_l
             else "cable_stayed" if "cable-stayed" in l_l or "cable stayed" in l_l
             else "suspension" if "suspension" in l_l
+            else "box_girder" if "box" in l_l
             else "arch" if "arch" in l_l
             else "truss" if "truss" in l_l
             else "cantilever" if "cantilever" in l_l

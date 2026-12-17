@@ -25,6 +25,7 @@ MAX_AUTONOMOUS_STEPS = 12
 MAX_SELF_FIX_ITERATIONS = 4
 
 _PLAN_TOOLS = frozenset({
+    "ask_engineering_clarification",
     "propose_engineering_plan",
     "prepare_design_brief",
     "analyze_site_context",
@@ -41,6 +42,7 @@ _SETUP_TOOLS = frozenset({"create_project"})
 _EXECUTE_TOOLS = frozenset({
     "generate_3d_model",
     "build_master_structure",
+    "compose_mega_project",
     "synthesize_universal_structure",
     "edit_3d_model",
     "patch_selected_zone",

@@ -510,20 +510,64 @@ def _ensure_component_material(comp: dict[str, Any]) -> None:
     comp.setdefault("material_family", fam)
 
 
-def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, str | None]:
-    """Map blueprint member catalog/role onto verified Structural Catalog ID, variant, and profile."""
+def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, str | None, dict[str, float]]:
+    """Map blueprint member catalog/role onto verified Structural Catalog ID, variant, profile, and section overrides."""
     str_cat = _structural_catalog_by_id()
     cid = member.catalog_id
     vid = member.variant_id
     prof_override: str | None = None
+    auto_dims: dict[str, float] = {}
 
-    if member.role == "cable":
+    if member.role == "cable" or (vid and "STAY-" in vid.upper() and ("HDPE" in vid.upper() or "CABLE" in vid.upper())):
+        # Never allow unknown cable variant_ids (e.g. STAY-61S-HDPE) to fall back to variant[0] PTFE-CANOPY-14X14 (14m!)
+        if vid and ("61S" in vid.upper() or "D200" in vid.upper()):
+            auto_dims = {"diameter_mm": 200.0, "outer_diameter_mm": 200.0, "width_mm": 200.0, "height_mm": 200.0}
+        elif vid and ("37S" in vid.upper() or "D160" in vid.upper()):
+            auto_dims = {"diameter_mm": 160.0, "outer_diameter_mm": 160.0, "width_mm": 160.0, "height_mm": 160.0}
+        entry_c = str_cat.get(cid) if cid in str_cat else str_cat.get("str_longspan_tensile_roof")
+        valid_cable_vids = {
+            v["variant_id"]
+            for v in (entry_c or {}).get("variants", [])
+            if "CABLE" in v["variant_id"].upper() or "STAY" in v["variant_id"].upper()
+        } or {"STAY-CABLE-36MM"}
         if cid not in str_cat:
             cid = "str_longspan_tensile_roof"
-        if not vid:
+        if not vid or vid not in valid_cable_vids:
             vid = "STAY-CABLE-36MM"
         prof_override = "cable_stay"
-        return cid, vid, prof_override
+        return cid, vid, prof_override, auto_dims
+
+    if cid not in str_cat and cid.startswith("tr.bridge."):
+        from app.services.design.transport_catalog import get_transport_catalog_entry
+
+        tr_entry = get_transport_catalog_entry(cid, vid)
+        tr_var = (tr_entry or {}).get("selected_variant") or {}
+        if cid in ("tr.bridge.box_girder", "tr.bridge.psc_i_girder"):
+            w_mm = float(tr_var.get("width_mm") or (12500.0 if "box" in cid else 2200.0))
+            h_mm = float(tr_var.get("height_mm") or (2600.0 if "box" in cid else 1800.0))
+            t_mm = float(tr_var.get("thickness_mm") or 280.0)
+            auto_dims = {
+                "width_mm": w_mm,
+                "height_mm": h_mm,
+                "start_depth_mm": h_mm,
+                "end_depth_mm": h_mm,
+                "flange_width_mm": w_mm,
+                "flange_thickness_mm": max(36.0, min(120.0, t_mm * 0.25)),
+                "web_thickness_mm": max(24.0, min(90.0, t_mm * 0.20)),
+                "wall_thickness_mm": max(28.0, min(250.0, t_mm)),
+            }
+            return "str_steel_peb_tapered", "PLATE-GIRDER-900", None, auto_dims
+        if cid in ("tr.bridge.cable_stay_pylon", "tr.bridge.pier_hammerhead", "tr.bridge.abutment_approach"):
+            # Pylon / pier leg cross-section (use thickness_mm x length_mm for leg section rather than full 45m tower height)
+            leg_w = float(tr_var.get("thickness_mm") or 2400.0)
+            leg_h = float(tr_var.get("length_mm") or 3000.0)
+            if leg_h > 8000.0:
+                leg_h = leg_w
+            auto_dims = {
+                "width_mm": max(1200.0, min(6000.0, leg_w)),
+                "height_mm": max(1200.0, min(6000.0, leg_h)),
+            }
+            return "str_rcc_column", "RCC-COL-600X600", None, auto_dims
 
     if cid not in str_cat and cid in _CATALOG_ALIASES:
         cid, alias_vid = _CATALOG_ALIASES[cid]
@@ -552,7 +596,7 @@ def _resolve_member_catalog(member: BlueprintMember) -> tuple[str, str | None, s
         valid_vids = {v["variant_id"] for v in entry.get("variants", [])}
         if vid not in valid_vids and entry.get("variants"):
             vid = entry["variants"][0]["variant_id"]
-    return cid, vid, prof_override
+    return cid, vid, prof_override, auto_dims
 
 
 def _is_rcc_member(comp: dict[str, Any]) -> bool:
@@ -691,7 +735,12 @@ def compile_universal_blueprint(
         p_i = node_xyz_world[bm.node_i]
         p_j = node_xyz_world[bm.node_j]
         pts = sample_member_curve_points(p_i, p_j, bm)
-        cid, vid, prof_override = _resolve_member_catalog(bm)
+        cid, vid, prof_override, auto_dims = _resolve_member_catalog(bm)
+        eff_dims: dict[str, float] | None = None
+        if auto_dims or bm.dimension_overrides_mm:
+            eff_dims = dict(auto_dims)
+            if bm.dimension_overrides_mm:
+                eff_dims.update(bm.dimension_overrides_mm)
 
         seg_node_ints: list[int] = [node_id_to_int[bm.node_i]]
         for k in range(1, len(pts) - 1):
@@ -747,7 +796,7 @@ def compile_universal_blueprint(
                 end_release_i=rel_i,
                 end_release_j=rel_j,
                 load_udl_kn_m=float(bm.load_udl_kn_m),
-                dim_overrides=dict(bm.dimension_overrides_mm) if bm.dimension_overrides_mm else None,
+                dim_overrides=dict(eff_dims) if eff_dims else None,
                 profile_override=prof_override,
                 extras={
                     "blueprint_member_id": bm.id,
@@ -1202,6 +1251,7 @@ def compile_universal_blueprint(
     detailing_meta: dict[str, Any] = {
         "enabled": False,
         "lod_level": blueprint.detailing.lod_level,
+        "typology": "building",
         "added_components": 0,
         "counts": {},
         "skipped_reasons": [],
@@ -1218,6 +1268,7 @@ def compile_universal_blueprint(
         detailing_meta = {
             "enabled": True,
             "lod_level": detail_res["lod_level"],
+            "typology": detail_res.get("typology", "building"),
             "added_components": len(added_comps),
             "counts": detail_res["counts"],
             "skipped_reasons": detail_res["skipped_reasons"],

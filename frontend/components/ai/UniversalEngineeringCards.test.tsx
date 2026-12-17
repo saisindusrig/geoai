@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AntigravityStepChecklist,
+  EngineeringClarificationCard,
   EngineeringPlanCard,
   VerificationSummaryCard,
 } from "./UniversalEngineeringCards";
@@ -308,5 +309,77 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fix in Chat" }));
     expect(onRequestFix).toHaveBeenCalledTimes(1);
     expect(onRequestFix.mock.calls[0][0]).toContain("singular/equilibrium failed");
+  });
+
+  it("renders EngineeringClarificationCard options, custom note, and dispatches confirmed choices or recommended defaults", () => {
+    const onSubmit = vi.fn();
+    render(
+      <EngineeringClarificationCard
+        clarification={{
+          kind: "engineering_clarification",
+          title: "Harbor Cable-Stayed Crossing Scope",
+          contextSummary: "Unscaled aerial photo shows main cable-stayed bridge, lower walkway, and approach viaducts.",
+          detectedAmbiguities: ["Unscaled aerial photograph", "Multiple structures in frame"],
+          questions: [
+            {
+              id: "scope",
+              question: "Which structures should be modeled?",
+              options: ["Full Multi-Zone Crossing (Bridge + Viaduct + Walkway)", "Main Cable-Stayed Span Only"],
+              recommendedIndex: 0,
+            },
+          ],
+          nextActionAfterAnswers: "propose_engineering_plan",
+        }}
+        onSubmitAnswers={onSubmit}
+      />,
+    );
+
+    expect(screen.getByText(/Unscaled aerial photograph/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Main Cable-Stayed Span Only"));
+    fireEvent.change(screen.getByLabelText("Additional engineering note"), {
+      target: { value: "Main span 300m, IRC 6 Class A" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Continue/i }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0]).toContain("Main Cable-Stayed Span Only");
+    expect(onSubmit.mock.calls[0][0]).toContain("Main span 300m, IRC 6 Class A");
+  });
+
+  it("renders Multi-Zone EngineeringPlanCard matrix and dispatches compose_mega_project on Approve", () => {
+    const onApprove = vi.fn();
+    render(
+      <EngineeringPlanCard
+        plan={{
+          ...samplePlan,
+          title: "Federated Harbor Crossing",
+          complexityTier: "extreme_mega_project",
+          executionEngine: "federated_mega_project",
+          approvePrompt: "",
+          zones: [
+            {
+              zone_id: "z1",
+              title: "Twin-Pylon Cable-Stayed Bridge",
+              engine: "master_structure",
+              registry_or_assembly_hint: "cable-stayed bridge",
+              dimensions_summary: "320m total, 160m main span",
+            },
+            {
+              zone_id: "z2",
+              title: "Operations Control Pavilion",
+              engine: "universal_blueprint",
+              dimensions_summary: "18m x 14m",
+            },
+          ],
+        }}
+        onApprove={onApprove}
+      />,
+    );
+
+    expect(screen.getByText("MEGA-PROJECT")).toBeInTheDocument();
+    expect(screen.getByText("Multi-Zone Federation")).toBeInTheDocument();
+    expect(screen.getByText(/Twin-Pylon Cable-Stayed Bridge/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Approve Plan & Build 3D/i }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onApprove.mock.calls[0][0]).toContain("compose_mega_project");
   });
 });

@@ -86,6 +86,119 @@ def i_outline(w, h, web, flange, z):
     ]
 
 
+def _grid_vertex_normals(pts: np.ndarray) -> np.ndarray:
+    rows, cols = int(pts.shape[0]), int(pts.shape[1])
+    normals = np.zeros((rows, cols, 3), dtype=float)
+    fallback_n = np.array([0.0, 0.0, 1.0], dtype=float)
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            p00, p01, p10, p11 = pts[r, c], pts[r, c + 1], pts[r + 1, c], pts[r + 1, c + 1]
+            n1 = np.cross(p01 - p00, p11 - p00)
+            n2 = np.cross(p11 - p00, p10 - p00)
+            if float(np.linalg.norm(n1)) > 1e-6:
+                normals[r, c] += n1
+                normals[r, c + 1] += n1
+                normals[r + 1, c + 1] += n1
+            if float(np.linalg.norm(n2)) > 1e-6:
+                normals[r, c] += n2
+                normals[r + 1, c + 1] += n2
+                normals[r + 1, c] += n2
+    n_sum = normals.reshape(-1, 3).sum(axis=0)
+    if float(np.linalg.norm(n_sum)) > 1e-6:
+        fallback_n = n_sum / float(np.linalg.norm(n_sum))
+        if fallback_n[2] < -0.15:
+            normals = -normals
+            fallback_n = -fallback_n
+    for r in range(rows):
+        for c in range(cols):
+            mag = float(np.linalg.norm(normals[r, c]))
+            normals[r, c] = (normals[r, c] / mag) if mag > 1e-6 else fallback_n
+    return normals
+
+
+def _shell_grid_with_detail(grid, thickness_mm, profile: str, cid: str, variant: str, g: dict):
+    """Build watertight curved shell solid plus surface-conforming mullions, standing-seam ribs, or louver blades."""
+    pts = np.asarray(grid, dtype=float)
+    thk = max(20.0, float(thickness_mm))
+    base_shell = grid_solid(pts, thk)
+    if pts.ndim != 3 or pts.shape[0] < 2 or pts.shape[1] < 2:
+        return base_shell
+
+    normals = _grid_vertex_normals(pts)
+    rows, cols = int(pts.shape[0]), int(pts.shape[1])
+    bars = [base_shell]
+
+    def _add_bar(pa: np.ndarray, pb: np.ndarray, na: np.ndarray, nb: np.ndarray, radius_mm: float, offset_mm: float) -> None:
+        qa = pa + na * offset_mm
+        qb = pb + nb * offset_mm
+        seg = qb - qa
+        seg_len = float(np.linalg.norm(seg))
+        if seg_len < 35.0 or radius_mm <= 1.0:
+            return
+        mid = 0.5 * (qa + qb)
+        u_dir = seg / seg_len
+        bars.append(
+            cylinder(
+                radius_mm,
+                seg_len,
+                (float(mid[0]), float(mid[1]), float(mid[2])),
+                (float(u_dir[0]), float(u_dir[1]), float(u_dir[2])),
+            )
+        )
+
+    is_louver = profile == "louver_screen" or cid == "arch_cladding_louvers" or "LOUVER" in (variant or "").upper()
+    is_seam_roof = (
+        profile == "roof_assembly"
+        or cid == "arch_roofing_waterproof"
+        or "SEAM" in (variant or "").upper()
+    )
+
+    if profile == "curtain_wall" or cid == "arch_curtain_wall":
+        # Curved aluminum mullions along grid columns & transoms along grid rows (both outer & inner proud of glass)
+        m_rad = 32.0
+        t_rad = 26.0
+        off = 0.5 * thk + m_rad * 0.55
+        for c in range(cols):
+            for r in range(rows - 1):
+                _add_bar(pts[r, c], pts[r + 1, c], normals[r, c], normals[r + 1, c], m_rad, off)
+        for r in range(rows):
+            for c in range(cols - 1):
+                _add_bar(pts[r, c], pts[r, c + 1], normals[r, c], normals[r, c + 1], t_rad, off * 0.85)
+    elif is_louver:
+        # Interpolated horizontal/sloped louver blades across the skylight/clerestory face
+        n_blades = 4
+        blade_r = 28.0
+        off = 0.5 * thk + 26.0
+        for b_i in range(1, n_blades + 1):
+            frac = b_i / (n_blades + 1)
+            r_pos = frac * (rows - 1)
+            r0 = min(rows - 2, int(r_pos))
+            alpha = r_pos - r0
+            for c in range(cols - 1):
+                pa = (1.0 - alpha) * pts[r0, c] + alpha * pts[r0 + 1, c]
+                pb = (1.0 - alpha) * pts[r0, c + 1] + alpha * pts[r0 + 1, c + 1]
+                na = (1.0 - alpha) * normals[r0, c] + alpha * normals[r0 + 1, c]
+                nb = (1.0 - alpha) * normals[r0, c + 1] + alpha * normals[r0 + 1, c + 1]
+                _add_bar(pa, pb, na, nb, blade_r, off)
+    elif is_seam_roof:
+        # Raised standing-seam zinc battens following arch curvature + intermediate seam subdivisions
+        rib_r = 24.0
+        off = 0.5 * thk + 22.0
+        n_seams = max(cols, min(7, cols * 2 - 1))
+        for s_i in range(n_seams):
+            c_pos = (s_i / max(1, n_seams - 1)) * (cols - 1)
+            c0 = min(cols - 2, int(c_pos))
+            beta = c_pos - c0
+            for r in range(rows - 1):
+                pa = (1.0 - beta) * pts[r, c0] + beta * pts[r, c0 + 1]
+                pb = (1.0 - beta) * pts[r + 1, c0] + beta * pts[r + 1, c0 + 1]
+                na = (1.0 - beta) * normals[r, c0] + beta * normals[r + 1, c0]
+                nb = (1.0 - beta) * normals[r, c0 + 1] + beta * normals[r + 1, c0 + 1]
+                _add_bar(pa, pb, na, nb, rib_r, off)
+
+    return compound(bars) if len(bars) > 1 else base_shell
+
+
 def grid_solid(grid, thickness):
     """Ruled loft between equal-length, closed cross sections of a 3D shell/terrain grid.
 
@@ -534,9 +647,9 @@ class CatalogSolid:
 
     def architecture(self, w, h, t, length):
         g, p, v = self.g, self.profile, self.variant
-        if p in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel", "roof_assembly"):
-            if p in ("curtain_wall", "cladding_panel", "roof_assembly") and g.get("shell_grid"):
-                return grid_solid(np.array(g["shell_grid"]) * 1000, max(20.0, t))
+        if p in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel", "roof_assembly", "louver_screen"):
+            if p in ("curtain_wall", "cladding_panel", "roof_assembly", "louver_screen") and g.get("shell_grid"):
+                return _shell_grid_with_detail(np.array(g["shell_grid"]) * 1000, max(20.0, t), p, self.cid, v, g)
             if p == "roof_assembly":
                 return transform(box(w, h, t), rotation=(0, g.get("roof_pitch_deg", 0), 0))
             w = length
@@ -1285,6 +1398,8 @@ class CatalogSolid:
             shell = cut(box(w, t, h), box(w - 2 * skin, t - 2 * skin, h - 2 * skin))
             vents = [box(w * 0.54, 3 * skin, 0.025 * h, (0, -t / 2, z)) for z in pattern(6, 0.08 * h)]
             return cut(shell, compound(vents))
+        if p == "louver_screen" and self.g.get("shell_grid"):
+            return self.architecture(w, h, t, length)
         if p in (
             "masonry_wall",
             "drywall_partition",

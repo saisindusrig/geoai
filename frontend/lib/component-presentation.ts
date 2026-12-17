@@ -87,7 +87,6 @@ const TIER_BY_LAYER: Record<string, EngineeringTier> = {
   cantilevers: "decks_slabs",
   stairs: "decks_slabs",
   ramps: "decks_slabs",
-  railings: "decks_slabs",
   floor_finish: "decks_slabs",
   ceiling_finish: "decks_slabs",
   expansion_joints: "decks_slabs",
@@ -96,6 +95,7 @@ const TIER_BY_LAYER: Record<string, EngineeringTier> = {
   road: "outer_envelope_finishes",
   barriers: "outer_envelope_finishes",
   barrier: "outer_envelope_finishes",
+  railings: "outer_envelope_finishes",
   drainage: "outer_envelope_finishes",
   cladding: "outer_envelope_finishes",
   glazing: "outer_envelope_finishes",
@@ -150,10 +150,10 @@ export function classifyComponentTier(
   if (/excav|blinding|grout_pad|manhole|catch_basin|pile|footing|raft|plinth|abutment|wingwall|found|backfill|bedding|grading/.test(cat)) {
     return "subsurface_foundation";
   }
-  if (/deck|slab|stair|ramp|railing|floor_finish|ceiling_finish|cantilever|expansion_joint|balcony/.test(cat)) {
+  if (/deck|slab|stair|ramp|floor_finish|ceiling_finish|cantilever|expansion_joint|balcony/.test(cat)) {
     return "decks_slabs";
   }
-  if (/asphalt|road|barrier|drain|cladding|glaz|roof|lighting|street_furniture|bollard|mep_hvac|mep_electrical|mep_plumbing|mep_fire|mep_|marking|facade|shoulder|pipe|wall|door|window|room/.test(cat)) {
+  if (/asphalt|road|barrier|railing|drain|cladding|glaz|roof|lighting|street_furniture|bollard|mep_hvac|mep_electrical|mep_plumbing|mep_fire|mep_|marking|facade|shoulder|pipe|wall|door|window|room/.test(cat)) {
     return "outer_envelope_finishes";
   }
   return "primary_structural_core";

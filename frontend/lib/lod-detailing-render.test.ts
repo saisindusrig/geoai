@@ -409,7 +409,9 @@ describe("LOD 350-400 detailing presentation, BOQ parity, 3D geometry & 5-tier t
     const fixtures = buildAll21R3Fixtures();
     for (const fx of fixtures) {
       expect(classifyComponentTier(fx.component)).toBe(fx.tier);
-      expect(classifyComponentTier(fx.category)).toBe(fx.tier);
+      expect(classifyComponentTier(fx.category)).toBe(
+        fx.category === "railings" ? "outer_envelope_finishes" : fx.tier,
+      );
 
       const withoutTopTier: EditableModelComponent = {
         ...fx.component,
@@ -677,4 +679,42 @@ describe("LOD 350-400 detailing presentation, BOQ parity, 3D geometry & 5-tier t
   },
   15_000,
   );
+
+  it("renders Hybrid Plan B curved shell_grid mullions, standing-seam ribs, and skylight louver blades with higher detail than bare shells", () => {
+    const curvedGrid: [number, number, number][][] = [
+      [[-4, -3, 0], [-4, 0, 4.2], [-4, 3, 0]],
+      [[0, -3.5, 0], [0, 0, 5.0], [0, 3.5, 0]],
+      [[4, -3, 0], [4, 0, 4.2], [4, 3, 0]],
+    ];
+    const makeCurved = (catalogId: string, variantId: string, id: string) => {
+      const c = buildArchComponent({ catalogId, variantId, componentId: id });
+      c.transform.position = [0, 0, 2];
+      c.universal!.geometry.shell_grid = curvedGrid;
+      return c;
+    };
+
+    const cw = makeCurved("arch_curtain_wall", "CW-SPIDER-POINT", "curved-cw-1");
+    const roof = makeCurved("arch_roofing_waterproof", "ROOF-SEAM-PPGL", "curved-roof-1");
+    const louv = makeCurved("arch_cladding_louvers", "LOUVER-BRISE-SOLEIL", "curved-louv-1");
+
+    for (const comp of [cw, roof, louv]) {
+      const detailedObj = componentObject(comp, { detail: "detailed" });
+      const coarseObj = componentObject(comp, { detail: "simplified" });
+      const countVerts = (obj: THREE.Object3D) => {
+        let n = 0;
+        obj.traverse((ch) => {
+          if (ch instanceof THREE.Mesh && ch.geometry?.attributes?.position) {
+            n += ch.geometry.attributes.position.count;
+          }
+        });
+        return n;
+      };
+      const vDet = countVerts(detailedObj);
+      const vCoarse = countVerts(coarseObj);
+      expect(vCoarse).toBeGreaterThan(10);
+      expect(vDet).toBeGreaterThan(vCoarse + 24);
+      releaseComponentObject(detailedObj);
+      releaseComponentObject(coarseObj);
+    }
+  });
 });

@@ -91,12 +91,44 @@ export type PlanComponentMapping = {
   variant_id?: string | null;
   rationale: string;
 };
+export type PlannedProjectZone = {
+  zone_id: string;
+  title: string;
+  engine: "master_structure" | "universal_blueprint";
+  registry_or_assembly_hint?: string;
+  dimensions_summary?: string;
+  origin_offset_m?: [number, number, number] | number[];
+  role_in_project?: string;
+};
+export type ClarificationQuestionItem = {
+  id: string;
+  question: string;
+  whyItMatters?: string | null;
+  options: string[];
+  recommendedIndex?: number;
+  allowMultiple?: boolean;
+};
+export type EngineeringClarificationArtifact = {
+  kind?: "engineering_clarification";
+  clarificationId?: string;
+  projectId?: number | null;
+  title: string;
+  contextSummary: string;
+  detectedAmbiguities?: string[];
+  questions: ClarificationQuestionItem[];
+  nextActionAfterAnswers?: "propose_engineering_plan" | "generate_3d_directly";
+  saved?: boolean;
+};
 export type EngineeringPlanArtifact = {
   kind?: "engineering_plan";
   planId?: string;
   projectId?: number | null;
   title: string;
   projectBrief: string;
+  complexityTier?: "standard" | "complex_bespoke" | "extreme_mega_project";
+  executionEngine?: "master_structure" | "universal_blueprint" | "federated_mega_project";
+  masterRegistryHint?: string | null;
+  zones?: PlannedProjectZone[];
   morphologyDecomposition: string[];
   structuralSystem: string;
   loadPath: string[];
@@ -297,6 +329,30 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
     signoffStatus?: string;
   };
   progressiveReveal?: boolean;
+  zoneCount?: number;
+  zoneSummaries?: Array<{
+    zoneId: string;
+    title: string;
+    kind: string;
+    componentCount?: number;
+    masterRegistryId?: string;
+    structureLabel?: string;
+  }>;
+  megaProjectPreview?: {
+    projectTitle?: string;
+    zoneCount?: number;
+    componentCount?: number;
+    coordinationAdjustments?: string[];
+    zoneSummaries?: Array<{
+      zoneId: string;
+      title: string;
+      kind: string;
+      componentCount?: number;
+      masterRegistryId?: string;
+      structureLabel?: string;
+    }>;
+  };
+  clarificationId?: string;
   // Universal Structural Architect (Engineering Plan + FEA Verification + Synthesis)
   planId?: string;
   title?: string;
@@ -399,6 +455,7 @@ export type AssistantEvent = {
   round?: number;
   maxRounds?: number;
   plan?: EngineeringPlanArtifact | AgentPhasePlanStep[];
+  clarification?: EngineeringClarificationArtifact;
   escalated?: boolean;
   report?: UniversalVerificationReport;
   brief?: Record<string, unknown>;

@@ -42,6 +42,19 @@ class DrawingDimensions(BaseModel):
     cantilever_length_m: float | None = Field(default=None, gt=0.3, le=60.0)
 
 
+class DetectedProjectZone(BaseModel):
+    """Distinct structure or zone detected in a complex/mega-scale drawing or photograph."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    zone_id: str = Field(..., min_length=1, max_length=40)
+    label: str = Field(..., min_length=2, max_length=160)
+    category_hint: str = Field(default="", max_length=80)
+    recommended_engine: Literal["master_structure", "universal_blueprint"] = "master_structure"
+    master_registry_hint: str | None = Field(default=None, max_length=120)
+    estimated_span_or_size_m: float | None = Field(default=None, gt=0.5, le=5000.0)
+
+
 class DrawingInterpretationBrief(BaseModel):
     """Structured architectural + structural summary extracted from an uploaded drawing."""
 
@@ -60,6 +73,169 @@ class DrawingInterpretationBrief(BaseModel):
     dimension_confidence: Literal["DRAWING_ANNOTATED", "MIXED", "CONCEPT_ASSUMPTION"] = "MIXED"
     assumptions: list[str] = Field(default_factory=list, max_length=16)
     detailing_spec: BlueprintDetailingSpec | None = None
+    source_media_type: Literal["dimensioned_drawing", "concept_sketch", "photo_or_render"] = "dimensioned_drawing"
+    project_complexity: Literal["standard_single", "bespoke_architectural", "extreme_mega_project"] = "bespoke_architectural"
+    ambiguity_level: Literal["clear", "moderate_assumptions", "high_ambiguity_needs_clarification"] = "moderate_assumptions"
+    ambiguity_reasons: list[str] = Field(default_factory=list, max_length=12)
+    detected_zones: list[DetectedProjectZone] = Field(default_factory=list, max_length=12)
+    recommended_engine: Literal["master_structure", "universal_blueprint", "federated_mega_project"] | None = None
+    master_structure_hint: str | None = Field(default=None, max_length=120)
+
+
+_MASTER_CATALOG_ROUTING_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("cable-stayed", "cable stayed"), "cable-stayed bridge"),
+    (("suspension bridge",), "suspension bridge"),
+    (("box girder bridge", "box-girder bridge", "segmental bridge"), "box girder bridge"),
+    (("arch bridge", "tied-arch bridge"), "arch bridge"),
+    (("truss bridge", "warren truss bridge"), "truss bridge"),
+    (("viaduct", "flyover", "highway overpass", "elevated corridor"), "highway viaduct"),
+    (("footbridge", "pedestrian bridge"), "pedestrian bridge"),
+    (("gravity dam", "arch dam", "embankment dam", "spillway", "barrage", "weir"), "concrete gravity dam"),
+    (("tbm tunnel", "natm tunnel", "cut-and-cover tunnel", "highway tunnel", "metro tunnel"), "bored tunnel"),
+    (("interchange", "cloverleaf", "roundabout", "expressway", "flexible highway"), "highway corridor"),
+    (("railway station", "metro viaduct", "ballasted railway", "slab track"), "railway corridor"),
+    (("airport runway", "aviation apron", "aircraft hangar"), "aviation facility"),
+    (("water treatment plant", "wastewater treatment", "stp", "wtp", "clarifier"), "water treatment plant"),
+    (("marine jetty", "container berth", "quay wall", "breakwater", "offshore platform"), "marine jetty"),
+    (("transmission tower", "telecom tower", "wind turbine", "solar farm", "substation"), "energy & telecom structure"),
+    (("retaining wall", "cantilever wall", "mechanically stabilized earth"), "retaining wall"),
+    (("peb warehouse", "industrial shed", "portal warehouse", "logistics warehouse"), "PEB industrial shed"),
+)
+
+_BESPOKE_SCULPTURAL_KEYWORDS: tuple[str, ...] = (
+    "biomimetic",
+    "feline",
+    "zoomorphic",
+    "sculptural pavilion",
+    "ovoid",
+    "freeform shell",
+    "ribbed arch shell",
+    "ear clerestory",
+    "eye atrium",
+    "diagrid pavilion",
+)
+
+
+def classify_drawing_engine_and_complexity(
+    brief: dict[str, Any] | DrawingInterpretationBrief,
+    *,
+    parcel_max_span_m: float | None = None,
+) -> dict[str, Any]:
+    """Deterministically triage engine routing, project complexity, and ambiguity level from a drawing brief."""
+    b = brief.model_dump(mode="python") if isinstance(brief, DrawingInterpretationBrief) else dict(brief or {})
+    text = " ".join(
+        [
+            str(b.get("project_title") or ""),
+            str(b.get("structural_typology") or ""),
+            str(b.get("structural_system") or ""),
+            " ".join(str(f) for f in (b.get("architectural_features") or []) if f),
+        ]
+    ).lower()
+    ref_l = str(b.get("drawing_ref") or "").lower()
+    dims = b.get("dimensions_m") or {}
+    has_explicit_dims = any(dims.get(k) is not None for k in ("length_m", "width_m", "ridge_height_m", "bay_spacing_m"))
+    has_schedule = bool(b.get("schedule_items"))
+    zones = list(b.get("detected_zones") or [])
+
+    # Infer media type when default was left untouched on obvious photo filenames or unannotated assumptions
+    media_type = str(b.get("source_media_type") or "dimensioned_drawing")
+    dim_conf = str(b.get("dimension_confidence") or "MIXED")
+    if (
+        media_type == "dimensioned_drawing"
+        and dim_conf == "CONCEPT_ASSUMPTION"
+        and not has_schedule
+        and (any(ext in ref_l for ext in (".jpg", ".jpeg", "photo", "aerial", "render")) or "photo" in text or "aerial" in text)
+    ):
+        media_type = "photo_or_render"
+
+    matched_master_hint: str | None = b.get("master_structure_hint")
+    if not matched_master_hint:
+        for kw_group, hint in _MASTER_CATALOG_ROUTING_KEYWORDS:
+            if any(kw in text for kw in kw_group):
+                matched_master_hint = hint
+                break
+        if not matched_master_hint and "bridge" in text and "skybridge" not in text:
+            matched_master_hint = "cable-stayed bridge" if ("pylon" in text or "cable" in text or "stay" in text) else "box girder bridge"
+
+    is_bespoke = any(kw in text for kw in _BESPOKE_SCULPTURAL_KEYWORDS) or b.get("footprint_shape") in ("ovoid", "elliptical")
+
+    # Multi-zone / mega-project detection
+    multi_system_cues = sum(
+        1
+        for cue_group in (
+            ("bridge", "pylon", "cable-stayed", "cable stayed"),
+            ("promenade", "boardwalk", "pedestrian deck", "lower deck", "walkway"),
+            ("approach viaduct", "interchange", "tunnel portal", "highway approach"),
+            ("pier protection", "dolphin", "jetty", "berth", "fender", "harbor", "shipping channel"),
+            ("campus", "complex", "multi-tower", "treatment plant", "industrial park", "terminal"),
+        )
+        if any(c in text for c in cue_group)
+    )
+    est_span = max(
+        [float(v) for v in (dims.get("length_m"), dims.get("width_m")) if isinstance(v, (int, float))]
+        + [
+            float(z.get("estimated_span_or_size_m"))
+            for z in zones
+            if isinstance(z, dict) and isinstance(z.get("estimated_span_or_size_m"), (int, float))
+        ]
+        + [0.0]
+    )
+
+    is_extreme = (
+        len(zones) >= 2
+        or multi_system_cues >= 2
+        or est_span >= 250.0
+        or b.get("project_complexity") == "extreme_mega_project"
+    )
+
+    if b.get("recommended_engine"):
+        rec_engine = str(b["recommended_engine"])
+    elif len(zones) >= 2 or (is_extreme and multi_system_cues >= 2):
+        rec_engine = "federated_mega_project"
+    elif matched_master_hint and not is_bespoke:
+        rec_engine = "master_structure"
+    else:
+        rec_engine = "universal_blueprint"
+
+    complexity = (
+        "extreme_mega_project"
+        if (is_extreme or rec_engine == "federated_mega_project")
+        else ("standard_single" if rec_engine == "master_structure" else "bespoke_architectural")
+    )
+
+    reasons: list[str] = [str(r) for r in (b.get("ambiguity_reasons") or []) if r]
+    if media_type == "photo_or_render" and dim_conf == "CONCEPT_ASSUMPTION":
+        msg = "Uploaded image is an un-dimensioned photograph/render without survey scale or engineering callouts."
+        if msg not in reasons:
+            reasons.append(msg)
+    if not has_explicit_dims and dim_conf == "CONCEPT_ASSUMPTION":
+        msg = "Primary span, width, and elevation dimensions are unannotated and require user confirmation or explicit concept assumptions."
+        if msg not in reasons:
+            reasons.append(msg)
+    if len(zones) >= 2 or multi_system_cues >= 2:
+        msg = "Scene contains multiple interacting civil/structural systems (e.g. main span, approach/pedestrian decks, or marine/site works) whose modeling scope should be confirmed."
+        if msg not in reasons:
+            reasons.append(msg)
+    if parcel_max_span_m and parcel_max_span_m > 1.0 and est_span > 2.5 * parcel_max_span_m:
+        msg = f"Estimated structure span ({est_span:.0f} m) exceeds 2.5x the active site parcel dimension ({parcel_max_span_m:.0f} m)."
+        if msg not in reasons:
+            reasons.append(msg)
+
+    if dim_conf == "DRAWING_ANNOTATED" and has_explicit_dims and not (parcel_max_span_m and est_span > 2.5 * parcel_max_span_m):
+        ambiguity = "clear"
+    elif reasons and (media_type == "photo_or_render" or is_extreme or not has_explicit_dims):
+        ambiguity = "high_ambiguity_needs_clarification"
+    else:
+        ambiguity = "clear" if (has_explicit_dims and has_schedule) else "moderate_assumptions"
+
+    return {
+        "source_media_type": media_type,
+        "project_complexity": complexity,
+        "ambiguity_level": ambiguity,
+        "ambiguity_reasons": reasons[:12],
+        "recommended_engine": rec_engine,
+        "master_structure_hint": matched_master_hint,
+    }
 
 
 def infer_detailing_spec_from_brief(
@@ -176,11 +352,34 @@ def format_drawing_brief_for_prompt(brief: dict[str, Any]) -> str:
         lines.append(f"- Required Architectural Features: {', '.join(feats)}")
     if sched:
         lines.append(f"- Schedule SKUs: {', '.join(sched)}")
+    triage = classify_drawing_engine_and_complexity(brief)
+    rec_eng = brief.get("recommended_engine") or triage["recommended_engine"]
+    m_hint = brief.get("master_structure_hint") or triage["master_structure_hint"]
+    comp_lvl = brief.get("project_complexity") or triage["project_complexity"]
+    amb_lvl = brief.get("ambiguity_level") or triage["ambiguity_level"]
+    amb_reasons = brief.get("ambiguity_reasons") or triage["ambiguity_reasons"]
     lines.append(
-        "- Synthesis Rule: Reproduce ALL listed architectural features using `parametric_assemblies` "
-        "(e.g. `ribbed_arch_shell`, `portal_atrium_ring`, `space_frame_skylight`, `cantilever_tail_spine`, "
-        "`battered_pier_foundation`, `mezzanine_deck`) rather than a crude rectangular box."
+        f"- Engine Triage: recommended_engine={rec_eng}"
+        + (f" (Master Catalog hint: '{m_hint}')" if m_hint else "")
+        + f" | complexity={comp_lvl} | ambiguity={amb_lvl}"
     )
+    if amb_reasons:
+        lines.append(f"- Detected Ambiguities: {'; '.join(str(r) for r in amb_reasons[:4])}")
+    if rec_eng == "master_structure":
+        lines.append(
+            f"- Synthesis Rule: This is a standard civil/infrastructure typology ('{m_hint or 'Master Catalog'}'). "
+            "Use `build_master_structure` (476 Master Catalog LOD 350-400 generator) — do NOT hand-plot bridges, dams, tunnels, or highways as 10-node stick diagrams in `UniversalStructureBlueprint`."
+        )
+    elif rec_eng == "federated_mega_project":
+        lines.append(
+            "- Synthesis Rule: This is a multi-zone / extreme mega-project. Clarify scope/scale via `ask_engineering_clarification` if unconfirmed, emit a zoned `propose_engineering_plan` (`execution_engine='federated_mega_project'`), and build via `compose_mega_project`."
+        )
+    else:
+        lines.append(
+            "- Synthesis Rule: Reproduce ALL listed architectural features using `parametric_assemblies` "
+            "(e.g. `ribbed_arch_shell`, `portal_atrium_ring`, `space_frame_skylight`, `cantilever_tail_spine`, "
+            "`battered_pier_foundation`, `mezzanine_deck`) rather than a crude rectangular box."
+        )
     return "\n".join(lines)
 
 

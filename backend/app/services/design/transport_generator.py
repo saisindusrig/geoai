@@ -528,8 +528,8 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
             # Cable-stayed / suspension fan stays anchored to intermediate pylons rising cleanly atop deck level
             if spec.bridge_form in ("cable_stayed", "suspension"):
                 pylon_bot_z = fr["z_m"] + 0.12
-                pylon_top_z = fr["z_m"] + max(18.0, spec.span_length_m * 0.55)
-                pylon_h = max(14.0, pylon_top_z - pylon_bot_z)
+                pylon_top_z = fr["z_m"] + max(22.0, spec.span_length_m * 0.55)
+                pylon_h = max(16.0, pylon_top_z - pylon_bot_z)
                 pylon_mid_z = pylon_bot_z + pylon_h * 0.5
                 components.append(
                     _make_transport_component(
@@ -544,16 +544,22 @@ def generate_bridge_assembly(spec: BridgeSpec) -> dict[str, Any]:
                     )
                 )
                 stay_lat = max(1.2, spec.deck_width_m * 0.44)
+                n_stays = min(6, max(4, round(span_step / 12.0)))
+                head_zone_m = min(pylon_h * 0.36, max(4.0, n_stays * 1.35))
+                stay_step_z = head_zone_m / max(1, n_stays)
                 for side_s, side_sign in (("L", 1.0), ("R", -1.0)):
                     for fan_dir in (-1.0, 1.0):
-                        for fan_k in (1, 2):
-                            anch_s = max(0.0, min(total_len, st + fan_dir * span_step * (fan_k * 0.35)))
+                        for fan_k in range(1, n_stays + 1):
+                            reach_frac = (fan_k / (n_stays + 0.65)) * 0.88
+                            anch_s = max(0.0, min(total_len, st + fan_dir * span_step * reach_frac))
+                            if abs(anch_s - st) < 3.0:
+                                continue
                             af = align.sample_frame(anch_s)
                             anx, any_ = af["normal"]
                             pylon_pt = (
                                 fr["x_m"] + side_sign * stay_lat * nx,
                                 fr["y_m"] + side_sign * stay_lat * ny,
-                                pylon_top_z - fan_k * 1.6,
+                                pylon_top_z - (fan_k - 0.5) * stay_step_z,
                             )
                             deck_pt = (
                                 af["x_m"] + side_sign * stay_lat * anx,

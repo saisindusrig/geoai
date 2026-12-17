@@ -11,6 +11,7 @@ from app.services.assistant.drawing_brief import (
     DrawingInterpretationBrief,
     apply_drawing_brief_to_blueprint,
     audit_blueprint_against_drawing_brief,
+    classify_drawing_engine_and_complexity,
 )
 from app.services.assistant.engineering_guidance import saved_context
 from app.services.design.opensees_benchmark import digest
@@ -120,6 +121,26 @@ class GenerateDesign(Strict):
     custom_modules: list[dict[str, Any]] | None = None
     design_spec: dict[str, Any] | None = None
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ComposeMegaProject(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    spec: dict[str, Any] = Field(
+        description=(
+            "MegaProjectSpec JSON: {project_title, project_summary?, jurisdiction?:'IN'|'US'|'EU'|'UK', "
+            "soil_bearing_kpa?:200.0, wind_speed_ms?:39.0, seismic_zone?:'III', auto_separate_overlapping_zones?:true, "
+            "zones:[{zone_id, title, kind:'master_structure'|'universal_blueprint', registry_id?:'STRUC-06-...', "
+            "brief_text?:'', params?:{span_length_m?, length_m?, width_m?, deck_width_m?, floors?, height_m?}, "
+            "blueprint?:UniversalStructureBlueprint, origin_m?:[x,y,z], yaw_deg?:0.0, allow_overlap_with_zone_ids?:[]}]}"
+        )
+    )
+
+    @field_validator("spec")
+    @classmethod
+    def _validate_mega_spec(cls, value: dict[str, Any]) -> dict[str, Any]:
+        from app.services.design.mega_project_composer import MegaProjectSpec
+
+        return MegaProjectSpec.model_validate(value).model_dump(mode="json")
 
 
 class InspectModel(Strict):
@@ -401,11 +422,49 @@ def _truncate_at_boundary(text: str, limit: int) -> str:
     return head.rstrip() + "…"
 
 
+class ClarificationQuestionItem(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    id: str = Field(min_length=1, max_length=40)
+    question: str = Field(min_length=4, max_length=280)
+    why_it_matters: str | None = Field(default=None, max_length=240)
+    options: list[str] = Field(min_length=2, max_length=5)
+    recommended_index: int = Field(default=0, ge=0, le=4)
+    allow_multiple: bool = False
+
+
+class AskEngineeringClarification(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    project_id: int | None = Field(default=None, gt=0)
+    title: str = Field(min_length=3, max_length=160)
+    context_summary: str = Field(min_length=6, max_length=900)
+    detected_ambiguities: list[str] = Field(default_factory=list, max_length=8)
+    questions: list[ClarificationQuestionItem] = Field(min_length=1, max_length=4)
+    next_action_after_answers: Literal["propose_engineering_plan", "generate_3d_directly"] = "propose_engineering_plan"
+
+
+class PlannedProjectZone(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    zone_id: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=2, max_length=160)
+    engine: Literal["master_structure", "universal_blueprint"] = "master_structure"
+    registry_or_assembly_hint: str = Field(default="", max_length=140)
+    dimensions_summary: str = Field(default="", max_length=200)
+    origin_offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    role_in_project: str = Field(default="", max_length=240)
+
+
 class ProposeEngineeringPlan(BaseModel):
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
     project_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=2, max_length=200)
     project_brief: str = Field(min_length=4, max_length=4000)
+    complexity_tier: Literal["standard", "complex_bespoke", "extreme_mega_project"] = "complex_bespoke"
+    execution_engine: Literal["master_structure", "universal_blueprint", "federated_mega_project"] = "universal_blueprint"
+    master_registry_hint: str | None = Field(default=None, max_length=120)
+    zones: list[PlannedProjectZone] = Field(default_factory=list, max_length=12)
     morphology_decomposition: list[str] = Field(min_length=1, max_length=24)
     structural_system: str = Field(min_length=2, max_length=1000)
     load_path: list[str] = Field(min_length=1, max_length=16)
@@ -588,6 +647,26 @@ class BuildMasterStructure(Strict):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class ComposeMegaProject(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    spec: dict[str, Any] = Field(
+        description=(
+            "MegaProjectSpec JSON: {project_title, project_summary?, jurisdiction?:'IN'|'US'|'EU'|'UK', "
+            "soil_bearing_kpa?:200.0, wind_speed_ms?:39.0, seismic_zone?:'III', auto_separate_overlapping_zones?:true, "
+            "zones:[{zone_id, title, kind:'master_structure'|'universal_blueprint', registry_id?:'STRUC-06-...', "
+            "brief_text?:'', params?:{span_length_m?, length_m?, width_m?, deck_width_m?, floors?, height_m?}, "
+            "blueprint?:UniversalStructureBlueprint, origin_m?:[x,y,z], yaw_deg?:0.0, allow_overlap_with_zone_ids?:[]}]}"
+        )
+    )
+
+    @field_validator("spec")
+    @classmethod
+    def _validate_mega_spec(cls, value: dict[str, Any]) -> dict[str, Any]:
+        from app.services.design.mega_project_composer import MegaProjectSpec
+
+        return MegaProjectSpec.model_validate(value).model_dump(mode="json")
+
+
 class CreateProjectTool(Strict):
     name: str = Field(min_length=1, max_length=255)
     project_type: StructureTypeLiteral | Literal["unclassified"] = "building"
@@ -685,11 +764,13 @@ REGISTRY = {
     'add_local_civil_feature': (AddLocalCivilFeature, 'Surgically insert a detailed multi-component civil/structural assembly (retaining_wall, pedestrian_ramp, box_culvert, pier_bent, canopy_shelter, stair_tower, drainage_channel, or solar_canopy) at a specific ENU position and orientation in the existing 3D model without overwriting existing components.'),
     'verify_and_repair_3d_model': (VerifyAndRepairModel, 'Propose a preliminary check only. Repairs require a separate change proposal.'),
     'generate_site_tradeoffs': (GenerateSiteTradeoffs, 'Synthesize 3 tailored, site-fitted civil/structural design options side-by-side with conceptual Cost (Cr INR & USD), Concrete/Steel BOQ, Embodied Carbon (tCO2e), Construction Timeline (months), Site Fit Score, and 1-click 3D generation prompts ranked by priority (balanced, lowest_cost, lowest_carbon, or fastest_schedule).'),
-    'record_drawing_brief': (RecordDrawingBrief, 'Extract and persist a structured DrawingInterpretationBrief (building typology, labeled elevations/spans, architectural features, foundation type, design codes, and schedule SKUs) from an uploaded architectural/structural drawing so subsequent turns and 3D blueprint synthesis stay faithful to the drawing. Zero DB writes.'),
-    'propose_engineering_plan': (ProposeEngineeringPlan, 'Emit a structured Engineering Plan Artifact card (project brief, morphology decomposition, structural system & load path, Universal Component Library catalog mapping, design code & load cases, explicit assumptions/unknowns, verification criteria, and 1-click Approve Plan & Build 3D trigger) BEFORE synthesizing complex or bespoke 3D structures. Zero DB writes.'),
+    'record_drawing_brief': (RecordDrawingBrief, 'Extract and persist a structured DrawingInterpretationBrief (typology, media type, complexity, ambiguity level, detected multi-structure zones, labeled elevations/spans, architectural features, foundation type, design codes, and schedule SKUs) from an uploaded drawing or photograph. Zero DB writes.'),
+    'ask_engineering_clarification': (AskEngineeringClarification, 'Present an interactive Clarification Card (1..4 multiple-choice questions with recommended defaults) when an uploaded photo/drawing, user prompt, or site parcel has genuine ambiguity (unscaled photo, multiple structures with unclear scope, or parcel overflow) BEFORE planning or generating 3D. Zero DB writes.'),
+    'propose_engineering_plan': (ProposeEngineeringPlan, 'Emit a structured Engineering Plan Artifact card (project brief, complexity tier, execution engine, multi-zone breakdown, morphology decomposition, structural system & load path, Universal Component Library mapping, design code & load cases, assumptions/unknowns, verification criteria, and 1-click Approve Plan & Build 3D trigger) BEFORE synthesizing complex, bespoke, or extreme mega-scale 3D projects. Zero DB writes.'),
     'simulate_universal_blueprint': (SimulateUniversalBlueprint, 'Compile a 3D UniversalStructureBlueprint from real Universal Component Library elements and run multi-load-case 3D FEA verification + deterministic auto-sizing (up to 4 iterations), returning global equilibrium proof, member DCRs, deflections, lateral drift, footing bearing/uplift checks, rebar audit, Universal BOQ, and auto-sizing diffs. Zero DB writes.'),
     'synthesize_universal_structure': (SynthesizeUniversalStructure, 'Bind a mathematically verified UniversalStructureBlueprint + verification digest to a REVIEW_REQUIRED proposal; upon user approval via /api/assistant/approve-proposal, persists the full editable 3D ModelRevision, ModelPlacement, QuantityEstimate, and verified GLB via UnifiedStructureRouter.'),
     'build_master_structure': (BuildMasterStructure, 'Orchestrate ANY of the 476 Master List civil engineering structures (bridges, buildings, civic/cultural, stadiums, industrial, roads, railways, tunnels, aviation, dams/hydraulics, water/wastewater, marine/offshore, energy/telecom, geotech, agricultural, emergency) step-by-step from 0% to 100% across the 5 BIM engineering layers (Subsurface -> Core -> Rebar/Hardware -> Slabs/Decks -> Envelope/MEPF) & BIMForum LOD 100-400, saving the editable ModelRevision and BOQ estimate to the workspace for progressive layer-by-layer 3D reveal.'),
+    'compose_mega_project': (ComposeMegaProject, 'Federate 1..12 coordinated civil, infrastructure, and bespoke architectural zones (combining 476 Master Catalog assemblies and FEA-verified UniversalStructureBlueprints with ENU offsets, cross-zone coordination, 6-gate BIM QA, unified 5-tier BOQ, and verified GLB) into one REVIEW_REQUIRED multi-zone 3D project proposal.'),
     'create_project': (CreateProjectTool, 'Create and persist a new engineering project with CRS, vertical datum, code profile (e.g. IN_IS456_2000_IS13920_2016), and ISO 19650 WIP container ID.'),
     'run_bim_qa_gate': (RunBimQaGateTool, 'Run the Pre-Save BIM QA Gate (strict catalog identity, structural connectivity, clashes, rebar, 4D sequencing, and evidence/false-pass check) on the active saved revision.'),
     'validate_ifc_ids': (ValidateIfcIdsTool, 'Export/load IFC4 or IFC4X3 and validate semantic/property compliance against buildingSMART IDS 1.0.'),
@@ -704,9 +785,9 @@ from app.services.assistant.workspace_tools import TOOLS as WORKSPACE_TOOLS
 REGISTRY.update(WORKSPACE_TOOLS)
 
 REVIEW_REQUIRED = {
-    "generate_3d_model", "edit_3d_model", "build_master_structure", "patch_selected_zone",
+    "generate_3d_model", "edit_3d_model", "build_master_structure", "compose_mega_project", "patch_selected_zone",
     "add_local_civil_feature", "insert_universal_component", "explode_rebar_cage",
-    "run_structural_check", "verify_and_repair_3d_model", "synthesize_universal_structure",
+    "verify_and_repair_3d_model", "synthesize_universal_structure",
     "apply_autonomous_self_fix",
 }
 
@@ -947,16 +1028,39 @@ def proposal(name, arguments, db, owner, request):
         result["verificationReport"] = ver_report
         qa_gate = ver_report.get("qaGate") if isinstance(ver_report.get("qaGate"), dict) else None
         eq_ok = bool((ver_report.get("equilibriumProof") or {}).get("verified", True))
+        v_sum = ver_report.get("summary") if isinstance(ver_report.get("summary"), dict) else {}
+        max_dcr = float(v_sum.get("max_member_dcr") or ver_report.get("maxMemberDcr") or 0.0)
+        fs_ot = float(v_sum.get("overturning_fs") or 99.0)
+        fs_sl = float(v_sum.get("sliding_fs") or 99.0)
         blocked_reasons = []
         if qa_gate is not None and not qa_gate.get("passed", True):
             blocked_reasons.append(str(qa_gate.get("summary") or "Pre-Save BIM QA Gate blocked save."))
         if not eq_ok:
             blocked_reasons.append("Global equilibrium is not verified (singular stiffness or mechanism).")
+        if max_dcr > 5.0:
+            blocked_reasons.append(
+                f"Catastrophic member overstress (Max Member DCR = {max_dcr:.2f} > 5.00). Resize primary girders/columns/supports (or use build_master_structure for standard bridges/infrastructure) before saving."
+            )
+        if fs_ot < 1.0 or fs_sl < 1.0:
+            blocked_reasons.append(
+                f"Global stability failure (Overturning FS = {fs_ot:.2f}, Sliding FS = {fs_sl:.2f}; minimum >= 1.00 required)."
+            )
         if blocked_reasons:
             # Saving would be rejected by the pre-save gate: never present a green approval card.
             result["saveBlocked"] = True
             result["saveBlockedReasons"] = blocked_reasons
             result["qaGate"] = qa_gate
+    elif name == "compose_mega_project":
+        from app.services.design.master_build_pipeline import _resolve_project_site_context
+        from app.services.design.mega_project_composer import MegaProjectSpec, preview_mega_project
+
+        m_spec = MegaProjectSpec.model_validate(args["spec"])
+        m_prev = preview_mega_project(m_spec, site_context=_resolve_project_site_context(project, db))
+        result["megaProjectPreview"] = m_prev
+        result["qaGate"] = m_prev.get("qaGate")
+        if m_prev.get("saveBlocked"):
+            result["saveBlocked"] = True
+            result["saveBlockedReasons"] = list(m_prev.get("saveBlockedReasons") or [])
     result["proposalId"] = digest([owner, result])
     return result
 
@@ -2072,24 +2176,88 @@ def execute(name, arguments, db, owner, request):
         )
     if name == 'record_drawing_brief':
         target_id = args.project_id or request.project_id
+        parcel_span_m: float | None = None
         if target_id is not None:
-            get_owned_project(target_id, db, owner)
+            p_obj = get_owned_project(target_id, db, owner)
+            b_geo = getattr(p_obj, "boundary_geojson", None)
+            if isinstance(b_geo, dict) and isinstance(b_geo.get("coordinates"), list) and b_geo["coordinates"]:
+                try:
+                    ring = b_geo["coordinates"][0]
+                    lngs = [float(pt[0]) for pt in ring if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+                    lats = [float(pt[1]) for pt in ring if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+                    if len(lngs) >= 2:
+                        lat_rad = math.radians(sum(lats) / len(lats))
+                        dx_m = (max(lngs) - min(lngs)) * 111320.0 * max(0.2, math.cos(lat_rad))
+                        dy_m = (max(lats) - min(lats)) * 110540.0
+                        parcel_span_m = round(max(dx_m, dy_m), 2)
+                except Exception:
+                    parcel_span_m = None
+        brief_dict = dict(args.brief)
+        triage = classify_drawing_engine_and_complexity(brief_dict, parcel_max_span_m=parcel_span_m)
+        if not brief_dict.get("recommended_engine"):
+            brief_dict["recommended_engine"] = triage["recommended_engine"]
+        if not brief_dict.get("master_structure_hint") and triage["master_structure_hint"]:
+            brief_dict["master_structure_hint"] = triage["master_structure_hint"]
+        brief_dict["source_media_type"] = triage["source_media_type"]
+        brief_dict["project_complexity"] = triage["project_complexity"]
+        brief_dict["ambiguity_level"] = triage["ambiguity_level"]
+        brief_dict["ambiguity_reasons"] = triage["ambiguity_reasons"]
         return {
             "kind": "drawing_brief",
             "projectId": target_id,
-            "brief": dict(args.brief),
+            "brief": brief_dict,
+            "triage": triage,
+            "parcelMaxSpanM": parcel_span_m,
             "saved": False,
         }
+    if name == 'ask_engineering_clarification':
+        target_id = args.project_id or request.project_id
+        if target_id is not None:
+            get_owned_project(target_id, db, owner)
+        questions_out = []
+        for q in args.questions:
+            rec_idx = min(max(0, int(q.recommended_index)), len(q.options) - 1)
+            questions_out.append(
+                {
+                    "id": q.id,
+                    "question": q.question,
+                    "whyItMatters": q.why_it_matters,
+                    "options": list(q.options),
+                    "recommendedIndex": rec_idx,
+                    "allowMultiple": bool(q.allow_multiple),
+                }
+            )
+        clar_payload = {
+            "kind": "engineering_clarification",
+            "projectId": target_id,
+            "title": args.title,
+            "contextSummary": args.context_summary,
+            "detectedAmbiguities": list(args.detected_ambiguities),
+            "questions": questions_out,
+            "nextActionAfterAnswers": args.next_action_after_answers,
+            "saved": False,
+        }
+        clar_payload["clarificationId"] = digest([owner, clar_payload])
+        return clar_payload
     if name == 'propose_engineering_plan':
         target_id = args.project_id or request.project_id
         if target_id is not None:
             get_owned_project(target_id, db, owner)
         components_list = [c.model_dump(mode="json") for c in args.universal_components]
+        zones_list = [z.model_dump(mode="json") for z in args.zones]
+        eff_engine = args.execution_engine
+        if len(zones_list) >= 2 and eff_engine == "universal_blueprint":
+            eff_engine = "federated_mega_project"
+        eff_tier = "extreme_mega_project" if eff_engine == "federated_mega_project" else args.complexity_tier
         plan_payload = {
             "kind": "engineering_plan",
             "projectId": target_id,
             "title": args.title,
             "projectBrief": args.project_brief,
+            "complexityTier": eff_tier,
+            "executionEngine": eff_engine,
+            "masterRegistryHint": args.master_registry_hint,
+            "zones": zones_list,
             "morphologyDecomposition": list(args.morphology_decomposition),
             "structuralSystem": args.structural_system,
             "loadPath": list(args.load_path),
@@ -2103,15 +2271,40 @@ def execute(name, arguments, db, owner, request):
         }
         plan_id = digest([owner, plan_payload])
         plan_payload["planId"] = plan_id
-        plan_payload["approvePrompt"] = (
-            f"Approved concept plan {plan_id} ({args.title}). Proceed immediately with concept-level 3D synthesis "
-            f"using clearly labeled [CONCEPT_ASSUMPTION] dimensions scaled cleanly inside the project parcel and "
-            f"provisional code/geotechnical defaults: compose the UniversalStructureBlueprint from the resolved "
-            f"Universal Component catalog entries, run simulate_universal_blueprint (12-DOF 3D FEA + up to 4 auto-sizing "
-            f"iterations), and then call synthesize_universal_structure (REVIEW_REQUIRED) so I can inspect the verified "
-            f"3D proposal. Clearly list all assumed dimensions and unverified site/geotechnical inputs in the verification summary."
-        )
+        if args.approve_prompt.strip():
+            plan_payload["approvePrompt"] = args.approve_prompt.strip()
+        elif eff_engine == "federated_mega_project":
+            zone_desc = ", ".join(f"{z['zone_id']} ({z['title']} via {z['engine']})" for z in zones_list[:8]) or "planned zones"
+            plan_payload["approvePrompt"] = (
+                f"Approved multi-zone mega-project plan {plan_id} ({args.title}). Immediately execute `compose_mega_project` "
+                f"(REVIEW_REQUIRED) uniting all planned zones [{zone_desc}] with coordinated ENU offsets, verified Universal "
+                f"Component Library catalog entries, 6-gate BIM QA, and unified 5-tier BOQ."
+            )
+        elif eff_engine == "master_structure":
+            hint_txt = f" ({args.master_registry_hint})" if args.master_registry_hint else ""
+            plan_payload["approvePrompt"] = (
+                f"Approved Master Catalog engineering plan {plan_id} ({args.title}{hint_txt}). Immediately call "
+                f"`build_master_structure` (REVIEW_REQUIRED) with the planned spans, dimensions, foundation type, and design basis."
+            )
+        else:
+            plan_payload["approvePrompt"] = (
+                f"Approved concept plan {plan_id} ({args.title}). Proceed immediately with concept-level 3D synthesis "
+                f"using clearly labeled [CONCEPT_ASSUMPTION] dimensions scaled cleanly inside the project parcel and "
+                f"provisional code/geotechnical defaults: compose the UniversalStructureBlueprint from the resolved "
+                f"Universal Component catalog entries, run simulate_universal_blueprint (12-DOF 3D FEA + up to 4 auto-sizing "
+                f"iterations), and then call synthesize_universal_structure (REVIEW_REQUIRED) so I can inspect the verified "
+                f"3D proposal. Clearly list all assumed dimensions and unverified site/geotechnical inputs in the verification summary."
+            )
         return plan_payload
+    if name == 'compose_mega_project':
+        from app.services.design.mega_project_composer import MegaProjectSpec, persist_mega_project
+
+        target_id = args.project_id or request.project_id
+        if target_id is None:
+            raise ValueError('Open a project first')
+        p = get_owned_project(target_id, db, owner)
+        m_spec = MegaProjectSpec.model_validate(args.spec)
+        return persist_mega_project(db, p, owner, m_spec)
     if name == 'simulate_universal_blueprint':
         from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint

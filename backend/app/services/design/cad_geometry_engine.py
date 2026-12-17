@@ -500,6 +500,108 @@ def _build_thickened_shell_grid_mesh(
     return mesh
 
 
+def _build_detailed_shell_grid_mesh(
+    shell_grid: list[Any],
+    pos_ref: list[float] | tuple[float, ...],
+    thickness_m: float,
+    *,
+    profile: str = "",
+    catalog_id: str = "",
+    variant_id: str = "",
+    detailed: bool = True,
+) -> trimesh.Trimesh:
+    base_mesh = _build_thickened_shell_grid_mesh(shell_grid, pos_ref, thickness_m)
+    if not detailed:
+        return base_mesh
+    pts = np.asarray(shell_grid, dtype=float)
+    if pts.ndim != 3 or pts.shape[0] < 2 or pts.shape[1] < 2 or pts.shape[2] < 3:
+        return base_mesh
+    rows, cols = int(pts.shape[0]), int(pts.shape[1])
+    ref = np.asarray(pos_ref[:3], dtype=float)
+    local = pts[:, :, :3] - ref[None, None, :]
+    thk = max(0.015, float(thickness_m))
+
+    normals = np.zeros((rows, cols, 3), dtype=float)
+    fallback_n = np.array([0.0, 0.0, 1.0], dtype=float)
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            p00, p01, p10, p11 = local[r, c], local[r, c + 1], local[r + 1, c], local[r + 1, c + 1]
+            n1 = np.cross(p01 - p00, p11 - p00)
+            n2 = np.cross(p11 - p00, p10 - p00)
+            if float(np.linalg.norm(n1)) > 1e-10:
+                normals[r, c] += n1
+                normals[r, c + 1] += n1
+                normals[r + 1, c + 1] += n1
+            if float(np.linalg.norm(n2)) > 1e-10:
+                normals[r, c] += n2
+                normals[r + 1, c + 1] += n2
+                normals[r + 1, c] += n2
+    n_sum = normals.reshape(-1, 3).sum(axis=0)
+    if float(np.linalg.norm(n_sum)) > 1e-9:
+        fallback_n = n_sum / float(np.linalg.norm(n_sum))
+    for r in range(rows):
+        for c in range(cols):
+            mag = float(np.linalg.norm(normals[r, c]))
+            normals[r, c] = (normals[r, c] / mag) if mag > 1e-9 else fallback_n
+
+    bars: list[trimesh.Trimesh] = [base_mesh]
+
+    def _add_bar(a: np.ndarray, b: np.ndarray, na: np.ndarray, nb: np.ndarray, radius_m: float, offset_m: float) -> None:
+        pa = a + na * offset_m
+        pb = b + nb * offset_m
+        if float(np.linalg.norm(pb - pa)) <= 0.015:
+            return
+        bars.append(
+            trimesh.creation.cylinder(
+                radius=max(0.008, radius_m),
+                segment=np.array([pa, pb], dtype=float),
+                sections=4,
+            )
+        )
+
+    vid_u = (variant_id or "").upper()
+    is_louver = profile == "louver_screen" or catalog_id == "arch_cladding_louvers" or "LOUVER" in vid_u
+    is_seam_roof = profile == "roof_assembly" or catalog_id == "arch_roofing_waterproof" or "SEAM" in vid_u
+
+    if profile == "curtain_wall" or catalog_id == "arch_curtain_wall":
+        off = 0.5 * thk + 0.018
+        for c in range(cols):
+            for r in range(rows - 1):
+                _add_bar(local[r, c], local[r + 1, c], normals[r, c], normals[r + 1, c], 0.030, off)
+        for r in range(rows):
+            for c in range(cols - 1):
+                _add_bar(local[r, c], local[r, c + 1], normals[r, c], normals[r, c + 1], 0.024, off * 0.85)
+    elif is_louver:
+        n_blades = 4
+        off = 0.5 * thk + 0.025
+        for b_i in range(1, n_blades + 1):
+            frac = b_i / (n_blades + 1)
+            r_pos = frac * (rows - 1)
+            r0 = min(rows - 2, int(r_pos))
+            alpha = r_pos - r0
+            for c in range(cols - 1):
+                pa = (1.0 - alpha) * local[r0, c] + alpha * local[r0 + 1, c]
+                pb = (1.0 - alpha) * local[r0, c + 1] + alpha * local[r0 + 1, c + 1]
+                na = (1.0 - alpha) * normals[r0, c] + alpha * normals[r0 + 1, c]
+                nb = (1.0 - alpha) * normals[r0, c + 1] + alpha * normals[r0 + 1, c + 1]
+                _add_bar(pa, pb, na, nb, 0.028, off)
+    elif is_seam_roof:
+        off = 0.5 * thk + 0.020
+        n_seams = max(cols, min(7, cols * 2 - 1))
+        for s_i in range(n_seams):
+            c_pos = (s_i / max(1, n_seams - 1)) * (cols - 1)
+            c0 = min(cols - 2, int(c_pos))
+            beta = c_pos - c0
+            for r in range(rows - 1):
+                pa = (1.0 - beta) * local[r, c0] + beta * local[r, c0 + 1]
+                pb = (1.0 - beta) * local[r + 1, c0] + beta * local[r + 1, c0 + 1]
+                na = (1.0 - beta) * normals[r, c0] + beta * normals[r + 1, c0]
+                nb = (1.0 - beta) * normals[r, c0 + 1] + beta * normals[r + 1, c0 + 1]
+                _add_bar(pa, pb, na, nb, 0.022, off)
+
+    return bars[0] if len(bars) == 1 else trimesh.util.concatenate(bars)
+
+
 def build_cad_universal_mesh(
     obj: dict[str, Any],
     *,
@@ -1171,16 +1273,26 @@ def build_cad_universal_mesh(
 
     elif profile in (
         "cladding_panel", "curtain_wall", "door_assembly", "drywall_partition",
-        "elevator_system", "fitout_module", "floor_finish", "masonry_wall",
+        "elevator_system", "fitout_module", "floor_finish", "louver_screen", "masonry_wall",
         "railing_guard", "roof_assembly", "window_assembly",
     ):
         if (
-            profile in ("curtain_wall", "cladding_panel", "roof_assembly")
+            profile in ("curtain_wall", "cladding_panel", "roof_assembly", "louver_screen")
             and isinstance(geom.get("shell_grid"), list)
             and len(geom["shell_grid"]) >= 2
         ):
-            pos_ref = obj.get("center") or (univ.get("placement") or {}).get("position_m") or [0.0, 0.0, 0.0]
-            parts.append(_build_thickened_shell_grid_mesh(geom["shell_grid"], pos_ref, max(0.02, t_m)))
+            pos_ref = obj.get("center") or obj.get("position") or ((obj.get("transform") or {}).get("position")) or (univ.get("placement") or {}).get("position_m") or [0.0, 0.0, 0.0]
+            parts.append(
+                _build_detailed_shell_grid_mesh(
+                    geom["shell_grid"],
+                    pos_ref,
+                    max(0.02, t_m),
+                    profile=profile,
+                    catalog_id=catalog_id,
+                    variant_id=variant_id,
+                    detailed=detailed,
+                )
+            )
         elif profile in ("window_assembly", "curtain_wall", "door_assembly"):
             fw = 0.075
             outer = [(-0.5 * w_m, -0.5 * h_m), (0.5 * w_m, -0.5 * h_m), (0.5 * w_m, 0.5 * h_m), (-0.5 * w_m, 0.5 * h_m)]

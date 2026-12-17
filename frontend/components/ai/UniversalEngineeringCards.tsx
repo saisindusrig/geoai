@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import {
   openUniversalCatalogItem,
+  type EngineeringClarificationArtifact,
   type EngineeringPlanArtifact,
   type StepPlanItem,
   type UniversalVerificationReport,
@@ -140,6 +141,176 @@ export function AntigravityStepChecklist({
   );
 }
 
+export function EngineeringClarificationCard({
+  clarification,
+  disabled,
+  onSubmitAnswers,
+}: {
+  clarification: EngineeringClarificationArtifact;
+  disabled?: boolean;
+  onSubmitAnswers?: (prompt: string) => void;
+}) {
+  const [selections, setSelections] = useState<Record<string, number[]>>(() => {
+    const init: Record<string, number[]> = {};
+    for (const q of clarification.questions || []) {
+      const rec = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
+      init[q.id] = [rec];
+    }
+    return init;
+  });
+  const [customNote, setCustomNote] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  const toggleOption = (qId: string, idx: number, allowMultiple?: boolean) => {
+    if (disabled || submitted) return;
+    setSelections((prev) => {
+      const cur = prev[qId] || [];
+      if (allowMultiple) {
+        if (cur.includes(idx)) {
+          const next = cur.filter((v) => v !== idx);
+          return { ...prev, [qId]: next.length ? next : [idx] };
+        }
+        return { ...prev, [qId]: [...cur, idx] };
+      }
+      return { ...prev, [qId]: [idx] };
+    });
+  };
+
+  const buildReplyPrompt = (useDefaultsOnly: boolean) => {
+    const nextStep =
+      clarification.nextActionAfterAnswers === "generate_3d_directly"
+        ? "Now generate the verified 3D proposal using the selected engineering engine."
+        : "Now draft the structured Engineering Plan (`propose_engineering_plan`) using these confirmed decisions.";
+    const lines = (clarification.questions || []).map((q, idx) => {
+      const rec = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
+      const chosenIndices = useDefaultsOnly ? [rec] : selections[q.id] || [rec];
+      const labels = chosenIndices.map((i) => q.options[i] ?? q.options[0]).filter(Boolean);
+      return `${idx + 1}. ${q.question} -> ${labels.join("; ")}`;
+    });
+    const notePart = !useDefaultsOnly && customNote.trim() ? `\nAdditional engineer notes: ${customNote.trim()}` : "";
+    return `Confirmed engineering scope & parameters for "${clarification.title}":\n${lines.join("\n")}${notePart}\n\n${nextStep}`;
+  };
+
+  const handleConfirm = (useDefaultsOnly = false) => {
+    if (!onSubmitAnswers || disabled) return;
+    setSubmitted(true);
+    onSubmitAnswers(buildReplyPrompt(useDefaultsOnly));
+  };
+
+  return (
+    <div
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      aria-label={`Engineering Clarification: ${clarification.title}`}
+    >
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+            <Sliders className="h-3.5 w-3.5" />
+            <span>Scope &amp; Scale Clarification</span>
+          </div>
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800 ring-1 ring-amber-200">
+            {clarification.questions?.length || 0} decisions
+          </span>
+        </div>
+        <h4 className="mt-1 text-sm font-semibold text-[#0F172A]">{clarification.title}</h4>
+        <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">{clarification.contextSummary}</p>
+      </div>
+
+      <div className="space-y-3 px-3.5 py-3 text-xs text-[#334155]">
+        {clarification.detectedAmbiguities && clarification.detectedAmbiguities.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2">
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-900">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+              <span>Why we are confirming before modeling</span>
+            </div>
+            <ul className="space-y-0.5 text-[11px] text-amber-950/90">
+              {clarification.detectedAmbiguities.map((amb, i) => (
+                <li key={i} className="leading-snug">
+                  • {amb}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {(clarification.questions || []).map((q, qIdx) => {
+          const recIdx = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
+          const selected = selections[q.id] || [recIdx];
+          return (
+            <div key={q.id || qIdx} className="space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+              <div className="font-semibold text-[#0F172A]">
+                {qIdx + 1}. {q.question}
+              </div>
+              {q.whyItMatters && <p className="text-[11px] text-[#64748B]">{q.whyItMatters}</p>}
+              <div className="space-y-1 pt-0.5">
+                {(q.options || []).map((opt, oIdx) => {
+                  const isChosen = selected.includes(oIdx);
+                  const isRec = oIdx === recIdx;
+                  return (
+                    <button
+                      key={`${q.id}-${oIdx}`}
+                      type="button"
+                      disabled={disabled || submitted}
+                      aria-pressed={isChosen}
+                      onClick={() => toggleOption(q.id, oIdx, q.allowMultiple)}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                        isChosen
+                          ? "border-[#0F766E] bg-[#F0FDFA] font-medium text-[#0F172A]"
+                          : "border-[#E2E8F0] bg-white text-[#334155] hover:border-[#94A3B8]"
+                      }`}
+                    >
+                      <span className="leading-snug">{opt}</span>
+                      {isRec && (
+                        <span className="shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#0F766E] ring-1 ring-[#CCFBF1]">
+                          Recommended
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+
+        <div>
+          <input
+            type="text"
+            value={customNote}
+            disabled={disabled || submitted}
+            onChange={(e) => setCustomNote(e.target.value)}
+            placeholder="Optional engineering note (e.g. main span 280m, 4 lanes + lower walkway)..."
+            aria-label="Additional engineering note"
+            className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+          />
+        </div>
+
+        {onSubmitAnswers && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={disabled || submitted}
+              onClick={() => handleConfirm(false)}
+              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{submitted ? "Submitted choices" : "Confirm & Continue"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={disabled || submitted}
+              onClick={() => handleConfirm(true)}
+              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              Use Recommended Defaults
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function EngineeringPlanCard({
   plan,
   disabled,
@@ -161,15 +332,30 @@ export function EngineeringPlanCard({
     { label: "Check Seismic Zone IV", prompt: `Refine plan ${plan.planId || ""}: update lateral design to Seismic Zone IV with higher ductility.` },
   ];
 
+  const effectiveEngine =
+    plan.executionEngine ||
+    (plan.zones && plan.zones.length >= 2 ? "federated_mega_project" : "universal_blueprint");
+
   const handleApprove = () => {
     if (!onApprove) return;
     const raw = (plan.approvePrompt || "").trim();
     const looksNonExecutable =
       !raw ||
       /concept plan only|next,\s*confirm|confirm native dimensions|before composing/i.test(raw);
-    const buildPrompt = looksNonExecutable
-      ? `Approved engineering plan "${plan.title}" (${plan.planId || "concept"}). Proceeding with stated [CONCEPT_ASSUMPTION] values — immediately compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint (FEA + auto-sizing + rebar + BOQ), and call synthesize_universal_structure so I can approve and save the 3D model.`
-      : `Approved plan "${plan.title}" (${plan.planId || "concept"}): ${raw}\n\nProceed immediately with stated [CONCEPT_ASSUMPTION] values: compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint, and call synthesize_universal_structure.`;
+    let buildPrompt: string;
+    if (effectiveEngine === "federated_mega_project") {
+      buildPrompt = !looksNonExecutable
+        ? raw
+        : `Approved multi-zone mega-project plan "${plan.title}" (${plan.planId || "mega"}). Immediately call compose_mega_project (REVIEW_REQUIRED) uniting all planned zones with coordinated ENU offsets, verified Universal Component Library entries, 6-gate BIM QA, and unified 5-tier BOQ.`;
+    } else if (effectiveEngine === "master_structure") {
+      buildPrompt = !looksNonExecutable
+        ? raw
+        : `Approved Master Catalog engineering plan "${plan.title}" (${plan.planId || "master"}). Immediately call build_master_structure (REVIEW_REQUIRED) using the planned spans, dimensions, foundation type, and design basis.`;
+    } else {
+      buildPrompt = looksNonExecutable
+        ? `Approved engineering plan "${plan.title}" (${plan.planId || "concept"}). Proceeding with stated [CONCEPT_ASSUMPTION] values — immediately compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint (FEA + auto-sizing + rebar + BOQ), and call synthesize_universal_structure so I can approve and save the 3D model.`
+        : `Approved plan "${plan.title}" (${plan.planId || "concept"}): ${raw}\n\nProceed immediately with stated [CONCEPT_ASSUMPTION] values: compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint, and call synthesize_universal_structure.`;
+    }
     onApprove(buildPrompt);
   };
 
@@ -184,10 +370,24 @@ export function EngineeringPlanCard({
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
             <Sparkles className="h-3.5 w-3.5" />
             <span>Engineering Plan Artifact</span>
+            {plan.complexityTier === "extreme_mega_project" && (
+              <span className="rounded bg-[#0F766E]/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#0F766E]">
+                MEGA-PROJECT
+              </span>
+            )}
           </div>
-          <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
-            {plan.designCode || "IS 456 / IS 800"}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1]">
+              {effectiveEngine === "federated_mega_project"
+                ? "Multi-Zone Federation"
+                : effectiveEngine === "master_structure"
+                  ? "Master Catalog LOD 350+"
+                  : "Universal Blueprint FEA"}
+            </span>
+            <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
+              {plan.designCode || "IS 456 / IS 800"}
+            </span>
+          </div>
         </div>
         <h4 className="mt-1 text-sm font-semibold text-[#0F172A]">{plan.title}</h4>
         <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">{plan.projectBrief}</p>
@@ -207,6 +407,38 @@ export function EngineeringPlanCard({
             </p>
           )}
         </div>
+
+        {/* Multi-Zone Execution Matrix (Extreme / Federated Projects) */}
+        {plan.zones && plan.zones.length > 0 && (
+          <div>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+              Coordinated Project Zones ({plan.zones.length})
+            </div>
+            <div className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
+              {plan.zones.map((z, idx) => (
+                <div
+                  key={`${z.zone_id}-${idx}`}
+                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-[#0F172A]">
+                      {idx + 1}. {z.title}
+                    </span>
+                    <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#0F766E] ring-1 ring-[#E2E8F0]">
+                      {z.engine === "master_structure" ? "Master Catalog" : "FEA Blueprint"}
+                      {z.registry_or_assembly_hint ? ` · ${z.registry_or_assembly_hint}` : ""}
+                    </span>
+                  </div>
+                  {(z.dimensions_summary || z.role_in_project) && (
+                    <div className="mt-0.5 text-[11px] text-[#475569]">
+                      {[z.dimensions_summary, z.role_in_project].filter(Boolean).join(" — ")}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Morphology decomposition */}
         {plan.morphologyDecomposition?.length > 0 && (

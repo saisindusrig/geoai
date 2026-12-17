@@ -345,6 +345,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _sv("BP-450X450X25-4M24", "450x450x25 Base Plate + 4xM24 Anchors", w=450, h=450, thk=25, bolt_count=4, weld_leg=8.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
             _sv("BP-600X600X32-6M27", "600x600x32 Moment Base Plate + 6xM27 Anchors", w=600, h=600, thk=32, bolt_count=6, weld_leg=10.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
+            _sv("GROUT-BED-NS40", "Non-Shrink Cementitious Grout Bed (40 mm)", w=480, h=480, thk=40, grade="M50 Non-Shrink Grout", yield_mpa=50.0),
         ],
     },
     {

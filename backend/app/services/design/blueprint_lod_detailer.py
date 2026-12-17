@@ -107,6 +107,151 @@ class _StructureContext:
     eave_soffit_z: float
     max_roof_member_top_z: float
     primary_columns_xy: list[tuple[float, float, float]] = field(default_factory=list)
+    structure_typology: str = "building"
+    has_envelope_shells: bool = False
+    footprint_hull_xy: list[tuple[float, float]] = field(default_factory=list)
+    entrance_anchor_xy: tuple[float, float, float, float] | None = None
+    support_forces: dict[str, dict[str, float]] = field(default_factory=dict)
+
+
+def _convex_hull_2d(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Monotone-chain 2D convex hull in CCW order."""
+    uniq = sorted({(round(float(x), 4), round(float(y), 4)) for x, y in pts})
+    if len(uniq) <= 2:
+        return uniq
+
+    def _cross(o: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower: list[tuple[float, float]] = []
+    for p in uniq:
+        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 0.0:
+            lower.pop()
+        lower.append(p)
+    upper: list[tuple[float, float]] = []
+    for p in reversed(uniq):
+        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 0.0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _detect_structure_typology(blueprint: UniversalStructureBlueprint, components: list[dict[str, Any]]) -> str:
+    """Classify blueprint typology so bridges/towers/dams never receive indoor office doors, ceiling tiles, or VAVs."""
+    text = " ".join(
+        [
+            str(blueprint.title or ""),
+            str(blueprint.concept_summary or ""),
+            str(blueprint.structural_system or ""),
+        ]
+    ).lower()
+    member_cids = {str(m.catalog_id or "").lower() for m in blueprint.members}
+    has_cables = any(m.role == "cable" for m in blueprint.members)
+    if (
+        any(cid.startswith("tr.bridge.") for cid in member_cids)
+        or any(
+            kw in text
+            for kw in (
+                "cable-stayed",
+                "cable stayed",
+                "suspension bridge",
+                "box girder bridge",
+                "box-girder bridge",
+                "arch bridge",
+                "truss bridge",
+                "viaduct",
+                "flyover",
+                "overpass",
+                "footbridge",
+                "pylon bridge",
+                "highway bridge",
+            )
+        )
+        or ("bridge" in text and "skybridge" not in text and (has_cables or "pylon" in text or "girder" in text or "span" in text))
+    ):
+        return "bridge"
+    if any(kw in text for kw in ("transmission tower", "telecom tower", "lattice mast", "wind turbine", "chimney", "flare stack")):
+        return "tower"
+    if any(kw in text for kw in ("gravity dam", "arch dam", "spillway", "weir", "barrage", "jetty", "quay wall", "breakwater", "dolphin")):
+        return "hydraulic_marine"
+    return "building"
+
+
+def _select_anchor_bolt_cluster(
+    t_u_kn: float,
+    v_u_kn: float,
+    *,
+    has_fea_forces: bool,
+    is_fixed_bp: bool,
+) -> tuple[str, int, dict[str, Any]]:
+    """Size cast-in anchor bolts from solved FEA uplift T and base shear V per IS 800:2007 Cl. 10.3."""
+    if not has_fea_forces:
+        default_n = 6 if is_fixed_bp else 4
+        return (
+            "M24x450-J",
+            default_n,
+            {
+                "T_kN": 0.0,
+                "V_kN": 0.0,
+                "n_bolts": default_n,
+                "diameter_mm": 24,
+                "variant_id": "M24x450-J",
+                "utilization": 0.0,
+                "code": "IS 800:2007 Cl. 10.3",
+                "source": "ASSUMED",
+            },
+        )
+    gamma_mb = 1.25
+    # (variant_id, d_mm, fub_mpa, anb_mm2, counts_to_try)
+    options = [
+        ("M20x400-L", 20, 517.0, 245.0, (4,)),
+        ("M24x450-J", 24, 517.0, 353.0, (4, 6)),
+        ("M30x600-PLATE", 30, 860.0, 561.0, (6, 8)),
+    ]
+    t_abs = max(0.0, float(t_u_kn))
+    v_abs = max(0.0, float(v_u_kn))
+    min_bolts = 6 if is_fixed_bp else 4
+    chosen_vid = "M30x600-PLATE"
+    chosen_d = 30
+    chosen_n = 8
+    chosen_util = 0.0
+    for vid, d_mm, fub, anb, counts in options:
+        t_db_kn = (0.9 * fub * anb) / (gamma_mb * 1000.0)
+        v_db_kn = (fub * anb) / (math.sqrt(3.0) * gamma_mb * 1000.0)
+        for n_b in counts:
+            if n_b < min_bolts:
+                continue
+            u_comb = (v_abs / max(1e-3, n_b * v_db_kn)) ** 2 + (t_abs / max(1e-3, n_b * t_db_kn)) ** 2
+            chosen_vid, chosen_d, chosen_n, chosen_util = vid, d_mm, n_b, round(u_comb, 4)
+            if u_comb <= 1.0:
+                return (
+                    chosen_vid,
+                    chosen_n,
+                    {
+                        "T_kN": round(t_abs, 2),
+                        "V_kN": round(v_abs, 2),
+                        "n_bolts": chosen_n,
+                        "diameter_mm": chosen_d,
+                        "variant_id": chosen_vid,
+                        "utilization": chosen_util,
+                        "code": "IS 800:2007 Cl. 10.3",
+                        "source": "FEA_REACTIONS",
+                    },
+                )
+    return (
+        chosen_vid,
+        chosen_n,
+        {
+            "T_kN": round(t_abs, 2),
+            "V_kN": round(v_abs, 2),
+            "n_bolts": chosen_n,
+            "diameter_mm": chosen_d,
+            "variant_id": chosen_vid,
+            "utilization": chosen_util,
+            "code": "IS 800:2007 Cl. 10.3",
+            "source": "FEA_REACTIONS",
+        },
+    )
 
 
 def _v_dist(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
@@ -268,7 +413,27 @@ def _normalize_detailed_component(
 def _extract_structural_context(
     blueprint: UniversalStructureBlueprint,
     components: list[dict[str, Any]],
+    *,
+    member_design_forces: dict[str, dict[str, float]] | None = None,
+    foundation_specs: dict[str, dict[str, Any]] | None = None,
 ) -> _StructureContext:
+    typology = _detect_structure_typology(blueprint, components)
+    support_forces: dict[str, dict[str, float]] = {}
+    if isinstance(member_design_forces, dict):
+        for k, fdict in member_design_forces.items():
+            if isinstance(k, str) and k.startswith("support:") and isinstance(fdict, dict):
+                nid = k.split("support:", 1)[1]
+                support_forces[nid] = {
+                    "T_u_kn": float(fdict.get("T_u_kn") or 0.0),
+                    "V_u_kn": float(fdict.get("V_u_kn") or 0.0),
+                    "N_u_kn": float(fdict.get("N_u_kn") or 0.0),
+                }
+    if isinstance(foundation_specs, dict):
+        for nid, fsp in foundation_specs.items():
+            if isinstance(fsp, dict) and ("net_uplift_kn" in fsp or "max_shear_kn" in fsp):
+                cur = support_forces.setdefault(str(nid), {"T_u_kn": 0.0, "V_u_kn": 0.0, "N_u_kn": 0.0})
+                cur["T_u_kn"] = max(cur["T_u_kn"], float(fsp.get("net_uplift_kn") or 0.0))
+                cur["V_u_kn"] = max(cur["V_u_kn"], float(fsp.get("max_shear_kn") or 0.0))
     asm = f"ubp_{abs(hash(blueprint.title)) % 100000:05d}"
     for c in components:
         u_con = ((c.get("universal") or {}).get("construction") or {}) if isinstance(c.get("universal"), dict) else {}
@@ -303,6 +468,13 @@ def _extract_structural_context(
     foot_ys: list[float] = []
     horiz_beam_bottoms: list[float] = []
     roof_tops: list[float] = []
+    hull_seed_xy: list[tuple[float, float]] = [
+        (float(blueprint.origin_m[0] + n.xyz_m[0]), float(blueprint.origin_m[1] + n.xyz_m[1]))
+        for n in blueprint.nodes
+        if n.restraint != "none"
+    ]
+    envelope_shell_count = 0
+    ground_glazing_pts: list[tuple[float, float]] = []
 
     for idx, comp in enumerate(components):
         if not isinstance(comp, dict):
@@ -411,6 +583,39 @@ def _extract_structural_context(
                 )
             )
 
+        # Detect curved / lofted shell_grid envelope panels so Tier 5 does not drop floating flat bbox rectangles
+        shell_grid = u_geom.get("shell_grid")
+        if (
+            isinstance(shell_grid, list)
+            and len(shell_grid) >= 2
+            and isinstance(shell_grid[0], list)
+            and (
+                cat_id in ("arch_curtain_wall", "arch_roofing_waterproof", "arch_cladding_louvers")
+                or comp_cat_l in ("glazing", "glazing_curtain", "cladding", "roofing")
+                or role in ("glazing_curtain", "cladding")
+            )
+        ):
+            envelope_shell_count += 1
+            comp["structural_tier"] = "outer_envelope_finishes"
+            comp.setdefault("layer_group", TIER_LABELS["outer_envelope_finishes"])
+            vis_sh = univ.setdefault("visualization", {})
+            vis_sh.setdefault("xray_layer", {})["structural_tier"] = "outer_envelope_finishes"
+            if cat_id == "arch_curtain_wall" or comp_cat_l in ("glazing", "glazing_curtain"):
+                u_geom.setdefault("mullion_spacing_m", 1.4)
+                u_geom.setdefault("transom_spacing_m", 1.2)
+            min_shell_z = float("inf")
+            shell_ground_xy: list[tuple[float, float]] = []
+            for row in shell_grid:
+                for pt in row:
+                    if isinstance(pt, (list, tuple)) and len(pt) >= 3:
+                        px, py, pz = float(pt[0]), float(pt[1]), float(pt[2])
+                        min_shell_z = min(min_shell_z, pz)
+                        if pz <= ground_z + 1.2:
+                            hull_seed_xy.append((px, py))
+                            shell_ground_xy.append((px, py))
+            if (cat_id == "arch_curtain_wall" or comp_cat_l in ("glazing", "glazing_curtain")) and min_shell_z <= ground_z + 0.65:
+                ground_glazing_pts.extend(shell_ground_xy)
+
         # Slabs
         if (comp.get("category") or "").lower() in ("slab", "slabs") or role == "slab":
             if proxy is not None:
@@ -477,6 +682,46 @@ def _extract_structural_context(
     baseplates.sort(key=lambda b: (b.wx, b.wy, b.comp_id))
     steel_members.sort(key=lambda m: (-m.length_m, m.comp_id))
 
+    footprint_hull_xy = _convex_hull_2d(hull_seed_xy)
+    entrance_anchor_xy: tuple[float, float, float, float] | None = None
+    if footprint_hull_xy:
+        cx_h = sum(p[0] for p in footprint_hull_xy) / len(footprint_hull_xy)
+        cy_h = sum(p[1] for p in footprint_hull_xy) / len(footprint_hull_xy)
+        if ground_glazing_pts:
+            # Snap entrance to the centroid of the primary front (-X) ground-touching glazing shell (e.g. Eye Atrium)
+            min_gx = min(p[0] for p in ground_glazing_pts)
+            front_glaz = [p for p in ground_glazing_pts if p[0] <= min_gx + 2.2]
+            ex = sum(p[0] for p in front_glaz) / len(front_glaz)
+            ey = sum(p[1] for p in front_glaz) / len(front_glaz)
+        else:
+            # Default front entrance at minimum-X hull vertex
+            front_v = min(footprint_hull_xy, key=lambda p: (p[0], abs(p[1] - cy_h)))
+            ex, ey = front_v
+        vx, vy = ex - cx_h, ey - cy_h
+        vmag = math.hypot(vx, vy)
+        nx_e, ny_e = ((vx / vmag), (vy / vmag)) if vmag > 1e-4 else (-1.0, 0.0)
+        # Project onto nearest hull segment so door sits cleanly on the footprint_hull boundary
+        if len(footprint_hull_xy) >= 3:
+            best_pt = (ex, ey)
+            best_d = float("inf")
+            for i_h in range(len(footprint_hull_xy)):
+                a_h = footprint_hull_xy[i_h]
+                b_h = footprint_hull_xy[(i_h + 1) % len(footprint_hull_xy)]
+                dx_h, dy_h = b_h[0] - a_h[0], b_h[1] - a_h[1]
+                l2_h = dx_h * dx_h + dy_h * dy_h
+                t_h = 0.0 if l2_h < 1e-8 else max(0.0, min(1.0, ((ex - a_h[0]) * dx_h + (ey - a_h[1]) * dy_h) / l2_h))
+                proj = (a_h[0] + t_h * dx_h, a_h[1] + t_h * dy_h)
+                d_h = math.hypot(proj[0] - ex, proj[1] - ey)
+                if d_h < best_d:
+                    best_d = d_h
+                    best_pt = proj
+            ex, ey = best_pt
+            vx, vy = ex - cx_h, ey - cy_h
+            vmag = math.hypot(vx, vy)
+            if vmag > 1e-4:
+                nx_e, ny_e = vx / vmag, vy / vmag
+        entrance_anchor_xy = (round(ex, 4), round(ey, 4), round(nx_e, 4), round(ny_e, 4))
+
     return _StructureContext(
         assembly_id=asm,
         ground_z=ground_z,
@@ -497,6 +742,17 @@ def _extract_structural_context(
         eave_soffit_z=eave_soffit_z,
         max_roof_member_top_z=max_roof_member_top_z,
         primary_columns_xy=primary_columns_xy,
+        structure_typology=typology,
+        has_envelope_shells=(
+            envelope_shell_count >= 4
+            or any(
+                a.kind in ("ribbed_arch_shell", "portal_atrium_ring", "space_frame_skylight")
+                for a in blueprint.parametric_assemblies
+            )
+        ),
+        footprint_hull_xy=footprint_hull_xy,
+        entrance_anchor_xy=entrance_anchor_xy,
+        support_forces=support_forces,
     )
 
 
@@ -519,9 +775,9 @@ def _build_tier1_subsurface(
     skipped: list[str] = []
     lod = spec.lod_level
 
-    # Cap per-pad subsurface items on dense multi-assembly foundations so downstream tiers fit within 180
-    pad_cap = len(ctx.pads) if spec.max_detailing_components >= 240 else min(len(ctx.pads), max(4, min(14, spec.max_detailing_components // 12)))
-    bp_cap = len(ctx.baseplates) if spec.max_detailing_components >= 240 else min(len(ctx.baseplates), max(4, min(14, spec.max_detailing_components // 12)))
+    # Cap per-pad subsurface items on dense multi-assembly foundations so downstream tiers fit within hidden_cap
+    pad_cap = min(len(ctx.pads), max(4, min(14, spec.max_detailing_components // 12)))
+    bp_cap = min(len(ctx.baseplates), max(4, min(14, spec.max_detailing_components // 12)))
 
     # 1. Blinding PCC M15 beds beneath pads/pile caps (LOD300/350/400)
     for idx, pad in enumerate(ctx.pads[:pad_cap], start=1):
@@ -668,8 +924,8 @@ def _build_tier1_subsurface(
         comp = build_structural_component(
             catalog_id="str_conn_baseplate",
             component_id=cid,
-            variant_id="BP-450X450X25-4M24",
-            name=f"Non-Shrink M50 Grout Pad @ {bp.support_node_id}",
+            variant_id="GROUT-BED-NS40",
+            name=f"Non-Shrink Cementitious Grout @ {bp.support_node_id}",
             layer="grout_pad",
             category="grout_pad",
             position_m=(bp.wx, bp.wy, round(bp.wz_pad_top + 0.0025, 4)),
@@ -685,7 +941,7 @@ def _build_tier1_subsurface(
         )
         comp["geometry"] = {"kind": "box", "size": [gw, gh, thk]}
         comp["material"] = {
-            "name": "grout-m50",
+            "name": "Non-Shrink Cementitious Grout",
             "family": "concrete",
             "color": "#9CA3AF",
             "roughness": 0.90,
@@ -694,6 +950,14 @@ def _build_tier1_subsurface(
         comp["material_family"] = "concrete"
         comp["universal"]["material"]["family"] = "concrete"
         comp["universal"]["material"]["grade"] = "M50 Non-Shrink Grout"
+        comp["universal"].setdefault("ifc", {}).update(
+            {
+                "entity": "IFCDISCRETEACCESSORY",
+                "predefined_type": "SHIM",
+            }
+        )
+        comp.setdefault("metadata", {})["ifc_entity"] = "IFCDISCRETEACCESSORY"
+        comp["metadata"]["ifc_predefined_type"] = "SHIM"
         _normalize_detailed_component(
             comp,
             tier="subsurface_foundation",
@@ -777,16 +1041,38 @@ def _build_tier2_3_connections(
 
     plate_anchors: list[tuple[str, tuple[float, float, float], tuple[float, float, float]]] = list(ctx.moment_endplates)
 
-    # 5. Cast-in foundation anchor bolt clusters (LOD350/400)
+    # 5. Cast-in foundation anchor bolt clusters (LOD350/400) — IS 800 Cl. 10.3 physics-sized when FEA forces exist
     if lod in ("LOD350", "LOD400") and ctx.baseplates:
-        anchor_cap = min(24 if spec.max_detailing_components <= 200 else 32, max(0, remaining_budget - len(out)))
+        anchor_cap = min(24 if spec.max_detailing_components <= 200 else 28, max(0, remaining_budget - len(out)))
         n_bps = len(ctx.baseplates)
-        per_bp = 2 if (n_bps > 6 or anchor_cap < n_bps * 4) else 4
+        offsets_8 = [
+            (-0.18, -0.18), (0.0, -0.18), (0.18, -0.18), (0.18, 0.0),
+            (0.18, 0.18), (0.0, 0.18), (-0.18, 0.18), (-0.18, 0.0),
+        ]
+        offsets_6 = [(-0.18, -0.16), (0.0, -0.16), (0.18, -0.16), (0.18, 0.16), (0.0, 0.16), (-0.18, 0.16)]
         offsets_4 = [(-0.16, -0.16), (0.16, -0.16), (0.16, 0.16), (-0.16, 0.16)]
         offsets_2 = [(-0.16, -0.16), (0.16, 0.16)]
         bolt_idx = 0
         for bp in ctx.baseplates:
-            offs = offsets_4 if per_bp == 4 else offsets_2
+            s_forces = ctx.support_forces.get(bp.support_node_id)
+            has_f = s_forces is not None
+            b_vid, req_n, d_check = _select_anchor_bolt_cluster(
+                (s_forces or {}).get("T_u_kn", 0.0),
+                (s_forces or {}).get("V_u_kn", 0.0),
+                has_fea_forces=has_f,
+                is_fixed_bp=bp.is_fixed,
+            )
+            if n_bps > 8 and anchor_cap < n_bps * 4 and not has_f:
+                offs = offsets_2
+            elif req_n >= 8 and anchor_cap >= n_bps * 6:
+                offs = offsets_8
+            elif req_n >= 6 and anchor_cap >= n_bps * 4:
+                offs = offsets_6
+            elif anchor_cap >= n_bps * 4:
+                offs = offsets_4
+            else:
+                offs = offsets_2
+            embed_z = -0.26 if "M30" in b_vid else (-0.18 if "M20" in b_vid else -0.20)
             for dx, dy in offs:
                 if bolt_idx >= anchor_cap or len(out) >= remaining_budget:
                     break
@@ -797,12 +1083,12 @@ def _build_tier2_3_connections(
                 comp = build_hardware_component(
                     "hw.bolt.anchor_cast_in",
                     component_id=cid,
-                    variant_id="M24x450-J",
-                    position_m=(round(bp.wx + dx, 4), round(bp.wy + dy, 4), round(bp.wz_pad_top - 0.20, 4)),
+                    variant_id=b_vid,
+                    position_m=(round(bp.wx + dx, 4), round(bp.wy + dy, 4), round(bp.wz_pad_top + embed_z, 4)),
                     host_component_id=bp.comp_id,
                     assembly_id=ctx.assembly_id,
                     assembly_role="anchor_bolt",
-                    name_override=f"Cast-In Anchor Bolt M24 @ {bp.support_node_id}",
+                    name_override=f"Cast-In Anchor Bolt {b_vid.split('x')[0]} @ {bp.support_node_id}",
                 )
                 _normalize_detailed_component(
                     comp,
@@ -813,6 +1099,7 @@ def _build_tier2_3_connections(
                     quantity_included=False,
                     installation_stage="foundation_embed",
                 )
+                comp.setdefault("metadata", {})["design_check"] = dict(d_check)
                 comp["universal"]["geometry"]["thread_length_mm"] = 12.0
                 out.append(comp)
                 _register_proxy(ctx, comp)
@@ -1158,12 +1445,21 @@ def _build_tier4_decks_interior(
 
     # 11. Accessible 1:12 ADA Ramp + Glass/SS Guardrails (LOD350/400)
     if lod in ("LOD350", "LOD400") and len(out) < remaining_budget:
-        ramp_cands = [
-            (outer_x_lo - 2.0, cy_frame + 1.8),
-            (outer_x_lo - 2.4, cy_frame - 1.8),
-            (outer_x_lo - 3.2, cy_frame),
-            (cx_frame, outer_y_lo - 2.2),
-        ]
+        if ctx.has_envelope_shells and ctx.entrance_anchor_xy is not None:
+            ex_a, ey_a, nx_a, ny_a = ctx.entrance_anchor_xy
+            tx_a, ty_a = -ny_a, nx_a
+            ramp_cands = [
+                (ex_a + nx_a * 2.4 + tx_a * 1.6, ey_a + ny_a * 2.4 + ty_a * 1.6),
+                (ex_a + nx_a * 2.4 - tx_a * 1.6, ey_a + ny_a * 2.4 - ty_a * 1.6),
+                (ex_a + nx_a * 3.1, ey_a + ny_a * 3.1),
+            ]
+        else:
+            ramp_cands = [
+                (outer_x_lo - 2.0, cy_frame + 1.8),
+                (outer_x_lo - 2.4, cy_frame - 1.8),
+                (outer_x_lo - 3.2, cy_frame),
+                (cx_frame, outer_y_lo - 2.2),
+            ]
         ramp_placed = False
         for rx, ry in ramp_cands:
             cid_r = _next_id(ctx, "t4", "ada_ramp", 1)
@@ -1426,15 +1722,25 @@ def _build_tier5_envelope(
     door_h = min(2.10, max(1.85, ctx.eave_soffit_z - door_z_bot - 0.18))
     door_z = round(door_z_bot + 0.5 * door_h, 4)
 
-    door_cands = [
-        # Primary front entrance (-X facade) with slight outward vestibule offset options
-        (bx0, cy_frame, (0.0, 0.0, 90.0), 0.90),
-        (bx0 - 0.28, cy_frame, (0.0, 0.0, 90.0), 1.00),
-        (bx0 + 0.25, cy_frame, (0.0, 0.0, 90.0), 0.90),
-        (cx_frame, by0, (0.0, 0.0, 0.0), 1.00),
-        (cx_frame, by0 - 0.28, (0.0, 0.0, 0.0), 1.00),
-        (bx0 - 0.55, cy_frame, (0.0, 0.0, 90.0), 1.00),
-    ]
+    if ctx.has_envelope_shells and ctx.entrance_anchor_xy is not None:
+        ex_d, ey_d, nx_d, ny_d = ctx.entrance_anchor_xy
+        yaw_d = round(math.degrees(math.atan2(ny_d, nx_d)) + 90.0, 2)
+        door_cands = [
+            (ex_d + nx_d * 0.14, ey_d + ny_d * 0.14, (0.0, 0.0, yaw_d), 0.95),
+            (ex_d + nx_d * 0.30, ey_d + ny_d * 0.30, (0.0, 0.0, yaw_d), 1.00),
+            (ex_d - nx_d * 0.14, ey_d - ny_d * 0.14, (0.0, 0.0, yaw_d), 0.90),
+            (ex_d + nx_d * 0.45, ey_d + ny_d * 0.45, (0.0, 0.0, yaw_d), 1.00),
+        ]
+    else:
+        door_cands = [
+            # Primary front entrance (-X facade) with slight outward vestibule offset options
+            (bx0, cy_frame, (0.0, 0.0, 90.0), 0.90),
+            (bx0 - 0.28, cy_frame, (0.0, 0.0, 90.0), 1.00),
+            (bx0 + 0.25, cy_frame, (0.0, 0.0, 90.0), 0.90),
+            (cx_frame, by0, (0.0, 0.0, 0.0), 1.00),
+            (cx_frame, by0 - 0.28, (0.0, 0.0, 0.0), 1.00),
+            (bx0 - 0.55, cy_frame, (0.0, 0.0, 90.0), 1.00),
+        ]
     door_placed = False
     for dx, dy, drot, dw in door_cands:
         if len(out) >= remaining_budget:
@@ -1482,7 +1788,7 @@ def _build_tier5_envelope(
             break
         ctx.existing_ids.discard(cid_d)
 
-    if lod == "LOD400" and len(out) < remaining_budget:
+    if lod == "LOD400" and len(out) < remaining_budget and not ctx.has_envelope_shells:
         sec_cands = [
             (cx_frame, by1 + 0.28, (0.0, 0.0, 0.0), 1.10),
             (bx1 + 0.28, cy_frame, (0.0, 0.0, 90.0), 1.10),
@@ -1534,17 +1840,21 @@ def _build_tier5_envelope(
     if not door_placed:
         skipped.append("arch_door_assembly: no clash-free perimeter bay found")
 
-    # 13. Curtain Wall Mullions & Glazed Envelope Bays (LOD300/350/400)
+    # 13. Curtain Wall Mullions & Glazed Envelope Bays (skipped when curved shell_grid panels already carry mullions)
     cw_z_bot = ctx.ground_slab_top_z + 0.25
     cw_h = round(min(2.6, max(1.6, ctx.eave_soffit_z - cw_z_bot - 0.22)), 3)
     cw_z = round(cw_z_bot + 0.5 * cw_h, 4)
-    cw_cands = [
-        (cx_frame, by0, (0.0, 0.0, 0.0), min(3.2, max(1.6, span_x * 0.35))),
-        (cx_frame, by1, (0.0, 0.0, 0.0), min(3.2, max(1.6, span_x * 0.35))),
-        (bx1, cy_frame, (0.0, 0.0, 90.0), min(2.8, max(1.6, span_y * 0.32))),
-        (bx0, cy_frame - 0.28 * span_y, (0.0, 0.0, 90.0), min(2.0, max(1.2, span_y * 0.22))),
-        (bx0, cy_frame + 0.28 * span_y, (0.0, 0.0, 90.0), min(2.0, max(1.2, span_y * 0.22))),
-    ]
+    cw_cands = (
+        []
+        if ctx.has_envelope_shells
+        else [
+            (cx_frame, by0, (0.0, 0.0, 0.0), min(3.2, max(1.6, span_x * 0.35))),
+            (cx_frame, by1, (0.0, 0.0, 0.0), min(3.2, max(1.6, span_x * 0.35))),
+            (bx1, cy_frame, (0.0, 0.0, 90.0), min(2.8, max(1.6, span_y * 0.32))),
+            (bx0, cy_frame - 0.28 * span_y, (0.0, 0.0, 90.0), min(2.0, max(1.2, span_y * 0.22))),
+            (bx0, cy_frame + 0.28 * span_y, (0.0, 0.0, 90.0), min(2.0, max(1.2, span_y * 0.22))),
+        ]
+    )
     cw_limit = 4 if lod == "LOD400" else (3 if lod == "LOD350" else 2)
     cw_idx = 0
     for gx, gy, grot, gw in cw_cands:
@@ -1604,8 +1914,8 @@ def _build_tier5_envelope(
         else:
             ctx.existing_ids.discard(cid_cw)
 
-    # 15. Standing-Seam Roof Panel seated cleanly above highest horizontal roof chord (LOD300/350/400)
-    if len(out) < remaining_budget:
+    # 15. Standing-Seam Roof Panel (skipped when curved shell_grid roof panels already carry standing-seam ribs)
+    if len(out) < remaining_budget and not ctx.has_envelope_shells:
         roof_w = round(min(span_x * 0.72, 6.0), 3)
         roof_l = round(min(span_y * 0.72, 6.0), 3)
         roof_cands = [
@@ -1670,8 +1980,8 @@ def _build_tier5_envelope(
         if not roof_placed:
             skipped.append("arch_roofing_waterproof: no clash-free roof bay found")
 
-    # 16. Exterior Shading Louver Bands offset 0.32m outward (LOD350/400)
-    if lod in ("LOD350", "LOD400") and len(out) < remaining_budget:
+    # 16. Exterior Shading Louver Bands (skipped when curved shell_grid skylight panels already carry louver blades)
+    if lod in ("LOD350", "LOD400") and len(out) < remaining_budget and not ctx.has_envelope_shells:
         louv_z = round(min(ctx.eave_soffit_z - 0.55, door_z_bot + door_h + 0.35), 4)
         if louv_z < ctx.ground_z + 1.8:
             louv_z = round(ctx.ground_z + 2.2, 4)
@@ -1726,12 +2036,22 @@ def _build_tier5_envelope(
 
     # 21b. Exterior Hydraulic Security Bollards (LOD350/400, include_site_furniture=True)
     if spec.include_site_furniture and lod in ("LOD350", "LOD400") and len(out) < remaining_budget:
-        plaza_x = min(bx0, fx0) - 1.85
         bol_z = round(ctx.ground_z + 0.455, 4)
-        bol_ys = [cy_frame - 2.4, cy_frame + 2.4, cy_frame - 3.6, cy_frame + 3.6]
+        if ctx.has_envelope_shells and ctx.entrance_anchor_xy is not None:
+            ex_b, ey_b, nx_b, ny_b = ctx.entrance_anchor_xy
+            tx_b, ty_b = -ny_b, nx_b
+            bol_cands = [
+                (ex_b + nx_b * 1.85 - tx_b * 2.2, ey_b + ny_b * 1.85 - ty_b * 2.2),
+                (ex_b + nx_b * 1.85 + tx_b * 2.2, ey_b + ny_b * 1.85 + ty_b * 2.2),
+                (ex_b + nx_b * 1.85 - tx_b * 3.3, ey_b + ny_b * 1.85 - ty_b * 3.3),
+                (ex_b + nx_b * 1.85 + tx_b * 3.3, ey_b + ny_b * 1.85 + ty_b * 3.3),
+            ]
+        else:
+            plaza_x = min(bx0, fx0) - 1.85
+            bol_cands = [(plaza_x, by) for by in (cy_frame - 2.4, cy_frame + 2.4, cy_frame - 3.6, cy_frame + 3.6)]
         bol_limit = 4 if lod == "LOD400" else 2
         b_idx = 0
-        for by in bol_ys:
+        for bx_p, by in bol_cands:
             if b_idx >= bol_limit or len(out) >= remaining_budget:
                 break
             cid_b = _next_id(ctx, "t5", "bollard", b_idx + 1)
@@ -1744,7 +2064,7 @@ def _build_tier5_envelope(
                 name=f"Security Hydraulic Bollard #{b_idx + 1}",
                 layer="street_furniture",
                 category="street_furniture",
-                position_m=(round(plaza_x, 3), round(by, 3), bol_z),
+                position_m=(round(bx_p, 3), round(by, 3), bol_z),
                 assembly_id=ctx.assembly_id,
                 assembly_role="security_bollard",
                 installation_stage="envelope_and_fitout",
@@ -2101,14 +2421,24 @@ def _build_tier5_mepf(
         ly_lo = min(by0, fy0) - 4.4
         ly_hi = max(by1, fy1) + 4.4
         lum_z = round(ctx.ground_z + 4.005, 4)
-        lum_cands = [
-            (lx_lo, ly_lo),
-            (lx_hi, ly_hi),
-            (lx_lo, ly_hi),
-            (lx_hi, ly_lo),
-            (cx_frame, ly_lo - 1.5),
-            (cx_frame, ly_hi + 1.5),
-        ]
+        if ctx.has_envelope_shells and ctx.entrance_anchor_xy is not None:
+            ex_l, ey_l, nx_l, ny_l = ctx.entrance_anchor_xy
+            tx_l, ty_l = -ny_l, nx_l
+            lum_cands = [
+                (ex_l + nx_l * 3.8 - tx_l * 3.6, ey_l + ny_l * 3.8 - ty_l * 3.6),
+                (ex_l + nx_l * 3.8 + tx_l * 3.6, ey_l + ny_l * 3.8 + ty_l * 3.6),
+                (ex_l + nx_l * 5.2 - tx_l * 4.8, ey_l + ny_l * 5.2 - ty_l * 4.8),
+                (ex_l + nx_l * 5.2 + tx_l * 4.8, ey_l + ny_l * 5.2 + ty_l * 4.8),
+            ]
+        else:
+            lum_cands = [
+                (lx_lo, ly_lo),
+                (lx_hi, ly_hi),
+                (lx_lo, ly_hi),
+                (lx_hi, ly_lo),
+                (cx_frame, ly_lo - 1.5),
+                (cx_frame, ly_hi + 1.5),
+            ]
         lum_limit = 4 if lod == "LOD400" else 2
         l_idx = 0
         for lx, ly in lum_cands:
@@ -2158,10 +2488,13 @@ def detail_compiled_blueprint(
     foundation_specs: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Deterministically generate LOD 300-400 UCL subsystem & architectural components post-FEA."""
-    _ = member_design_forces
-    _ = foundation_specs
     spec = blueprint.detailing
-    ctx = _extract_structural_context(blueprint, components)
+    ctx = _extract_structural_context(
+        blueprint,
+        components,
+        member_design_forces=member_design_forces,
+        foundation_specs=foundation_specs,
+    )
     budget = int(spec.max_detailing_components)
 
     added: list[dict[str, Any]] = []
@@ -2179,6 +2512,7 @@ def detail_compiled_blueprint(
             "components": [],
             "counts": counts,
             "lod_level": spec.lod_level,
+            "typology": ctx.structure_typology,
             "skipped_reasons": ["detailing disabled"],
             "envelope_bounds_m": {
                 "min_x": ctx.frame_bounds[0],
@@ -2190,28 +2524,68 @@ def detail_compiled_blueprint(
             },
         }
 
-    # Strict priority order: Tier 1 -> Tier 2/3 -> Tier 4 -> Tier 5 Arch -> Tier 5 MEPF & Site
-    t1, sk1 = _build_tier1_subsurface(ctx, spec, max(0, budget - len(added)))
+    # Strict idempotency: if this assembly already contains post-FEA :lod: detailing components, do not append a second pass
+    if any(isinstance(c, dict) and ":lod:" in str(c.get("id") or "") for c in components):
+        return {
+            "components": [],
+            "counts": counts,
+            "lod_level": spec.lod_level,
+            "typology": ctx.structure_typology,
+            "skipped_reasons": ["already detailed"],
+            "envelope_bounds_m": {
+                "min_x": ctx.frame_bounds[0],
+                "max_x": ctx.frame_bounds[1],
+                "min_y": ctx.frame_bounds[2],
+                "max_y": ctx.frame_bounds[3],
+                "min_z": ctx.frame_bounds[4],
+                "max_z": ctx.frame_bounds[5],
+            },
+        }
+
+    # Typology gating: non-building civil structures (bridges, towers, dams/marine) never receive indoor office parts
+    is_non_building_civil = ctx.structure_typology in ("bridge", "tower", "hydraulic_marine")
+    eff_spec = (
+        spec.model_copy(
+            update={
+                "interior_detail": False,
+                "envelope_detail": False,
+                "mepf_detail": False,
+            }
+        )
+        if is_non_building_civil
+        else spec
+    )
+    if is_non_building_civil:
+        skipped_reasons.append(
+            f"typology={ctx.structure_typology}: suppressed building-only interior/envelope/indoor-MEPF detailing"
+        )
+
+    # Reserve at least 32% of budget for visible Tier 4/5 detailing on buildings when budget >= 40
+    has_visible_tiers = eff_spec.interior_detail or eff_spec.envelope_detail or eff_spec.mepf_detail
+    hidden_cap = int(max(18, round(budget * 0.68))) if (has_visible_tiers and budget >= 40) else budget
+
+    # Strict priority order: Tier 1 -> Tier 2/3 (within hidden_cap) -> Tier 4 -> Tier 5 Arch -> Tier 5 MEPF & Site
+    t1, sk1 = _build_tier1_subsurface(ctx, eff_spec, max(0, hidden_cap - len(added)))
     added.extend(t1)
     skipped_reasons.extend(sk1)
     counts["subsurface_foundation"] += len(t1)
 
-    t23, sk23 = _build_tier2_3_connections(ctx, spec, max(0, budget - len(added)))
+    t23, sk23 = _build_tier2_3_connections(ctx, eff_spec, max(0, hidden_cap - len(added)))
     added.extend(t23)
     skipped_reasons.extend(sk23)
     counts["internal_structural_detail"] += len(t23)
 
-    t4, sk4 = _build_tier4_decks_interior(ctx, spec, max(0, budget - len(added)))
+    t4, sk4 = _build_tier4_decks_interior(ctx, eff_spec, max(0, budget - len(added)))
     added.extend(t4)
     skipped_reasons.extend(sk4)
     counts["decks_slabs"] += len(t4)
 
-    t5_arch, sk5a = _build_tier5_envelope(ctx, spec, max(0, budget - len(added)))
+    t5_arch, sk5a = _build_tier5_envelope(ctx, eff_spec, max(0, budget - len(added)))
     added.extend(t5_arch)
     skipped_reasons.extend(sk5a)
     counts["outer_envelope_finishes"] += len(t5_arch)
 
-    t5_mep, sk5m = _build_tier5_mepf(ctx, spec, max(0, budget - len(added)))
+    t5_mep, sk5m = _build_tier5_mepf(ctx, eff_spec, max(0, budget - len(added)))
     added.extend(t5_mep)
     skipped_reasons.extend(sk5m)
     counts["outer_envelope_finishes"] += len(t5_mep)
@@ -2225,6 +2599,7 @@ def detail_compiled_blueprint(
         "components": added,
         "counts": counts,
         "lod_level": spec.lod_level,
+        "typology": ctx.structure_typology,
         "skipped_reasons": skipped_reasons,
         "envelope_bounds_m": {
             "min_x": ctx.frame_bounds[0],

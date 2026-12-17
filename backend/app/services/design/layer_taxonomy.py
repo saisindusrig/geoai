@@ -139,7 +139,7 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "mep_electrical": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Electrical cable tray & busbar", "#F59E0B", roughness=0.38, metalness=0.7, quantity_included=False),
     "mep_plumbing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Domestic water & drainage piping", "#10B981", roughness=0.4, metalness=0.45, quantity_included=False),
     "mep_fire": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Fire protection sprinkler main", "#EF4444", roughness=0.38, metalness=0.55, quantity_included=False),
-    "mep_equipment": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "MEPF plant equipment (AHU/MDB/Pumps)", "#6366F1", roughness=0.42, metalness=0.55, quantity_included=False),
+    "mep_equipment": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "MEPF plant equipment (AHU/MDB/Pumps)", "#6366F1", roughness=0.42, metalness=0.55, quantity_included=False),
 }
 
 
