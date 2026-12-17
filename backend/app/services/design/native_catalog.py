@@ -415,7 +415,12 @@ class CatalogSolid:
         count = g.get("bolt_count", 0)
         rows = g.get("hole_rows", math.ceil(count / 2))
         cols = g.get("hole_cols", 2)
+        vent_dia = float(g.get("vent_hole_dia_mm") or 0.0)
+        has_vent = 0.0 < vent_dia < min(w, h) * 0.5
         if not rows:
+            if has_vent:
+                self.analytic = (w * h - math.pi * (vent_dia / 2) ** 2) * t
+                return cut(box(w, h, t), cylinder(vent_dia / 2, t + 2, (0, 0, 0)))
             return box(w, h, t)
         bolt = re.search(r"M(\d+)$", self.variant)
         diameter = self.default("hole_dia_mm", float(bolt[1]) + 2 if bolt else min(22, w * 0.18))
@@ -437,14 +442,20 @@ class CatalogSolid:
         ):
             raise ValueError("Holes overlap or break the plate edge")
         tools = []
+        min_center_dist = float("inf")
         for i, y in enumerate(pattern(rows, py), 1):
             for j, x in enumerate(pattern(cols, px), 1):
                 if count and len(tools) >= count and "hole_rows" not in g:
                     break
+                min_center_dist = min(min_center_dist, math.hypot(x, y))
                 tools.append(cylinder(diameter / 2, t + 2, (x, y, 0)))
                 for side, z in (("top", t / 2), ("bot", -t / 2)):
                     self.anchors[f"hole-r{i}c{j}-{side}"] = [x / 1000, y / 1000, z / 1000]
-        self.analytic = (w * h - len(tools) * math.pi * (diameter / 2) ** 2) * t
+        hole_area = len(tools) * math.pi * (diameter / 2) ** 2
+        if has_vent and min_center_dist > (vent_dia + diameter) * 0.5 + 1.0:
+            tools.append(cylinder(vent_dia / 2, t + 2, (0, 0, 0)))
+            hole_area += math.pi * (vent_dia / 2) ** 2
+        self.analytic = (w * h - hole_area) * t
         return cut(box(w, h, t), compound(tools))
 
     def section_member(self, w, h, length, t):
@@ -482,20 +493,22 @@ class CatalogSolid:
                 ]
                 corners = {3, 6}
             elif p == "z_purlin":
-                lip = self.default("lip_mm", 20)
+                lip = min(h * 0.4, max(2 * web, self.default("lip_mm", 20)))
                 points = [
+                    (-w, -b + lip),
                     (-w, -b),
                     (web / 2, -b),
                     (web / 2, b - web),
-                    (w, b - web),
+                    (w - web, b - web),
+                    (w - web, b - lip),
+                    (w, b - lip),
                     (w, b),
                     (-web / 2, b),
                     (-web / 2, -b + web),
                     (-w + web, -b + web),
                     (-w + web, -b + lip),
-                    (-w, -b + lip),
                 ]
-                corners = {2, 6}
+                corners = {2, 8}
             else:
                 points = [
                     (-a, -b),

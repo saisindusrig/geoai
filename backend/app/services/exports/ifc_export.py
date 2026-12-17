@@ -20,11 +20,16 @@ from app.services.exports.ifc_semantics import (
     MATERIAL_DENSITY_KG_M3,
     MATERIAL_DISPLAY_NAMES,
     TIER_LABELS,
+    build_struvo_is800_pset_dict,
     classify_ifc_entity as _ifc_entity_for_component,
     classify_tier as _classify_tier,
+    is_steel_is800_component,
     resolve_crs_metadata,
     resolve_facility_spec,
     resolve_ifc_schema,
+    resolve_mechanical_fastener_type,
+    resolve_plate_role,
+    resolve_weld_type,
 )
 
 
@@ -198,13 +203,37 @@ def _assign_storey_index(comp: dict[str, Any], tier: str, storeys: list[tuple[st
     return best_idx
 
 
+def _lookup_steel_section(section_label: str) -> Any:
+    """Look up exact rolled section properties (root_radius_mm, toe_radius_mm, flange_taper_deg)."""
+    if not section_label:
+        return None
+    try:
+        from app.services.design.steel_sections_catalog import get_section
+        try:
+            return get_section(section_label)
+        except KeyError:
+            import re
+            compact = re.sub(r"\s+", "", section_label.upper())
+            m = re.match(r"^(ISMB|ISHB|ISWB|ISMC)(\d+)", compact)
+            if m:
+                try:
+                    return get_section(f"{m.group(1)} {m.group(2)}")
+                except KeyError:
+                    return None
+    except Exception:
+        return None
+    return None
+
+
 def _enrich_logeoref_bytes(
     ifc_bytes: bytes,
     crs_meta: dict[str, Any],
     eff_schema: str,
     project_name: str,
+    document: dict[str, Any] | None = None,
+    components: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Ensure LoGeoRef 10-50 entities on universal ifcopenshell-generated IFC4 / IFC4X3_ADD2 bytes."""
+    """Ensure LoGeoRef 10-50 and IFC4X3 steel/IS800 semantics on universal ifcopenshell bytes."""
     try:
         import ifcopenshell
     except Exception:
@@ -274,7 +303,258 @@ def _enrich_logeoref_bytes(
                     XAxisOrdinate=float(crs_meta["x_axis_ordinate"]),
                     Scale=1.0,
                 )
+
+    if components and (eff_schema == "IFC4X3" or any(is_steel_is800_component(c, document) for c in components)):
+        _enrich_ifcopenshell_steel(model, context, document or {}, components, eff_schema)
+
     return model.to_string().encode("utf-8")
+
+
+def _enrich_ifcopenshell_steel(
+    model: Any,
+    context: Any,
+    document: dict[str, Any],
+    components: list[dict[str, Any]],
+    eff_schema: str,
+) -> None:
+    """Attach IFC4X3 steel features (FilletRadius, Voiding, Clipping, Fasteners, Assemblies, Pset_StruvoIS800)."""
+    import ifcopenshell
+
+    new = model.create_entity
+    comp_by_id = {str(c.get("id")): c for c in components if c.get("id")}
+    elem_by_cid: dict[str, Any] = {}
+    for ent in model.by_type("IfcElement"):
+        tag = getattr(ent, "Tag", None)
+        if tag and str(tag) in comp_by_id:
+            elem_by_cid[str(tag)] = ent
+
+    # Ensure rolled I-shape profiles carry FilletRadius
+    for prof in model.by_type("IfcIShapeProfileDef"):
+        if getattr(prof, "FilletRadius", None) in (None, 0.0):
+            sec = _lookup_steel_section(str(getattr(prof, "ProfileName", "") or ""))
+            if sec is not None and sec.root_radius_mm > 0:
+                prof.FilletRadius = round(sec.root_radius_mm / 1000.0, 4)
+            else:
+                tw = float(getattr(prof, "WebThickness", 0.008) or 0.008)
+                tf = float(getattr(prof, "FlangeThickness", 0.012) or 0.012)
+                prof.FilletRadius = round(min(tw, tf) * 0.8, 4)
+
+    sub_contexts = model.by_type("IfcGeometricRepresentationSubContext")
+    body_ctx = sub_contexts[0] if sub_contexts else context
+
+    def _add_is800_pset(ifc_obj: Any, comp_dict: dict[str, Any], entity_cls: str) -> None:
+        pset_map = build_struvo_is800_pset_dict(comp_dict, document, ifc_entity=entity_cls)
+        prop_list = []
+        for k, v in pset_map.items():
+            if isinstance(v, bool):
+                val_ent = new("IfcBoolean", v)
+            elif isinstance(v, float):
+                val_ent = new("IfcReal", float(v))
+            elif isinstance(v, int):
+                val_ent = new("IfcInteger", int(v))
+            else:
+                val_ent = new("IfcText", str(v))
+            prop_list.append(new("IfcPropertySingleValue", k, None, val_ent, None))
+        pset = new(
+            "IfcPropertySet",
+            GlobalId=ifcopenshell.guid.new(),
+            Name="Pset_StruvoIS800",
+            HasProperties=prop_list,
+        )
+        new(
+            "IfcRelDefinesByProperties",
+            GlobalId=ifcopenshell.guid.new(),
+            RelatedObjects=[ifc_obj],
+            RelatingPropertyDefinition=pset,
+        )
+
+    for cid, ent in list(elem_by_cid.items()):
+        comp = comp_by_id[cid]
+        meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+        ecls = ent.is_a().upper()
+        if ecls == "IFCPLATE":
+            ent.ObjectType = resolve_plate_role(comp)
+            if hasattr(ent, "PredefinedType"):
+                ent.PredefinedType = "USERDEFINED"
+        elif ecls == "IFCMECHANICALFASTENER":
+            mf_t = resolve_mechanical_fastener_type(comp)
+            if hasattr(ent, "PredefinedType"):
+                ent.PredefinedType = mf_t
+            ent.NominalDiameter = round(max(0.006, float(meta.get("bolt_dia_mm") or meta.get("stud_dia_mm") or 20.0) / 1000.0), 4)
+            ent.NominalLength = round(max(0.02, float(meta.get("bolt_length_mm") or 90.0) / 1000.0), 4)
+        elif ecls == "IFCFASTENER":
+            ent.ObjectType = resolve_weld_type(comp)
+            if hasattr(ent, "PredefinedType"):
+                ent.PredefinedType = "WELD"
+
+        if eff_schema == "IFC4X3" or is_steel_is800_component(comp, document):
+            _add_is800_pset(ent, comp, ecls)
+
+        # Voiding features (copes, scallops, bolt holes, grout vent holes)
+        void_specs: list[dict[str, Any]] = []
+        for cp in meta.get("copes") or []:
+            if isinstance(cp, dict):
+                void_specs.append({"kind": "NOTCH", "label": "COPE", **cp})
+        for sc in meta.get("scallops") or []:
+            if isinstance(sc, dict):
+                void_specs.append({"kind": "CUTOUT", "label": "SCALLOP", **sc})
+        for bh in meta.get("bolt_holes") or meta.get("holes") or []:
+            if isinstance(bh, dict):
+                void_specs.append({"kind": "HOLE", "label": "HOLE", **bh})
+        if meta.get("grout_vent_hole_mm") and float(meta["grout_vent_hole_mm"]) >= 10.0:
+            void_specs.append({"kind": "HOLE", "label": "GROUT_VENT_HOLE", "diameter_mm": float(meta["grout_vent_hole_mm"])})
+        for idx_v, vs in enumerate(void_specs):
+            v_kind = str(vs.get("kind") or "HOLE").upper()
+            v_lbl = str(vs.get("label") or v_kind)
+            p2 = new("IfcCartesianPoint", [0.0, 0.0])
+            ax2 = new("IfcAxis2Placement2D", p2, None)
+            if v_kind == "HOLE" or vs.get("diameter_mm"):
+                rad_m = max(0.005, float(vs.get("diameter_mm") or vs.get("radius_mm", 12.0) * 2.0) / 2000.0)
+                v_prof = new("IfcCircleProfileDef", "AREA", v_lbl, ax2, rad_m)
+                v_depth = max(0.01, float(vs.get("depth_mm") or 40.0) / 1000.0)
+            else:
+                vx = max(0.01, float(vs.get("length_mm") or 50.0) / 1000.0)
+                vy = max(0.01, float(vs.get("depth_mm") or 30.0) / 1000.0)
+                v_prof = new("IfcRectangleProfileDef", "AREA", v_lbl, ax2, vx, vy)
+                v_depth = max(0.01, float(vs.get("thickness_mm") or 40.0) / 1000.0)
+            v_pt = new("IfcCartesianPoint", [0.0, 0.0, 0.0])
+            v_ax = new("IfcAxis2Placement3D", v_pt, new("IfcDirection", [0.0, 0.0, 1.0]), new("IfcDirection", [1.0, 0.0, 0.0]))
+            v_solid = new("IfcExtrudedAreaSolid", v_prof, v_ax, new("IfcDirection", [0.0, 0.0, 1.0]), v_depth)
+            v_rep = new("IfcShapeRepresentation", body_ctx, "Body", "SweptSolid", [v_solid])
+            v_ps = new("IfcProductDefinitionShape", None, None, [v_rep])
+            v_pl = new("IfcLocalPlacement", ent.ObjectPlacement, v_ax)
+            if eff_schema == "IFC4X3":
+                v_ent = new("IfcVoidingFeature", GlobalId=ifcopenshell.guid.new(), Name=f"{cid}_{v_lbl}_{idx_v+1}", ObjectType=v_lbl, ObjectPlacement=v_pl, Representation=v_ps, PredefinedType=v_kind)
+            else:
+                o_pre = "RECESS" if v_kind in ("NOTCH", "CUTOUT") else "OPENING"
+                v_ent = new("IfcOpeningElement", GlobalId=ifcopenshell.guid.new(), Name=f"{cid}_{v_lbl}_{idx_v+1}", ObjectType=v_lbl, ObjectPlacement=v_pl, Representation=v_ps, PredefinedType=o_pre)
+            new("IfcRelVoidsElement", GlobalId=ifcopenshell.guid.new(), RelatingBuildingElement=ent, RelatedOpeningElement=v_ent)
+
+        # Miter / cut-back clipping
+        if any(meta.get(k) for k in ("miter_start_deg", "miter_end_deg", "cut_back_start_mm", "cut_back_end_mm", "miter_cuts")):
+            rep_obj = getattr(ent, "Representation", None)
+            if rep_obj and rep_obj.Representations:
+                for sr in rep_obj.Representations:
+                    if sr.Items:
+                        base_item = sr.Items[0]
+                        miter_deg = float(meta.get("miter_end_deg") or meta.get("miter_start_deg") or 15.0)
+                        rad_m = math.radians(max(-60.0, min(60.0, miter_deg)))
+                        cut_pt = new("IfcCartesianPoint", [0.0, 0.0, max(0.05, float(meta.get("length_m") or 1.0) * 0.5)])
+                        cut_dir = new("IfcDirection", [math.sin(rad_m), 0.0, math.cos(rad_m)])
+                        cut_ax = new("IfcAxis2Placement3D", cut_pt, cut_dir, new("IfcDirection", [1.0, 0.0, 0.0]))
+                        half_sp = new("IfcHalfSpaceSolid", new("IfcPlane", cut_ax), False)
+                        sr.Items = [new("IfcBooleanClippingResult", "DIFFERENCE", base_item, half_sp)]
+                        sr.RepresentationType = "Clipping"
+                        break
+
+        # Synthesize explicit IfcFastener (WELD) entities if welds metadata is present
+        for w_idx, w_spec in enumerate(meta.get("welds") or []):
+            if not isinstance(w_spec, dict):
+                continue
+            w_type = str(w_spec.get("weld_type") or w_spec.get("type") or "SHOP_WELD").strip().upper()
+            if w_type not in ("SHOP_WELD", "SITE_WELD"):
+                w_type = "SITE_WELD" if "SITE" in w_type or "FIELD" in w_type else "SHOP_WELD"
+            w_ax = new("IfcAxis2Placement3D", new("IfcCartesianPoint", [0.0, 0.0, 0.0]), new("IfcDirection", [0.0, 0.0, 1.0]), new("IfcDirection", [1.0, 0.0, 0.0]))
+            w_pl = new("IfcLocalPlacement", ent.ObjectPlacement, w_ax)
+            w_ent = new(
+                "IfcFastener",
+                GlobalId=ifcopenshell.guid.new(),
+                Name=f"{cid}_{w_type}_{w_idx+1}",
+                ObjectType=w_type,
+                ObjectPlacement=w_pl,
+                PredefinedType="WELD",
+            )
+            _add_is800_pset(w_ent, {**comp, "metadata": {**meta, "weld_type": w_type}}, "IFCFASTENER")
+            for rel in list(getattr(ent, "Decomposes", None) or []):
+                asm_obj = getattr(rel, "RelatingObject", None)
+                if asm_obj and asm_obj.is_a("IfcElementAssembly") and w_type == "SHOP_WELD":
+                    rel.RelatedObjects = list(rel.RelatedObjects) + [w_ent]
+                    break
+            else:
+                for rel in list(getattr(ent, "ContainedInStructure", None) or []):
+                    rel.RelatedElements = list(rel.RelatedElements) + [w_ent]
+                    break
+
+    # Group unassembled steel parts sharing piece_mark into IfcElementAssembly & attach Pset_StruvoIS800
+    existing_asms = {asm.Name: asm for asm in model.by_type("IfcElementAssembly") if getattr(asm, "Name", None)}
+    for asm in existing_asms.values():
+        _add_is800_pset(asm, {"id": asm.Name, "name": asm.Name, "material_family": "steel", "metadata": {"piece_mark": asm.Name}}, "IFCELEMENTASSEMBLY")
+
+    unassembled_by_pm: dict[tuple[Any, str], list[tuple[Any, dict[str, Any]]]] = {}
+    for cid, ent in elem_by_cid.items():
+        if ent.is_a().upper() == "IFCMECHANICALFASTENER":
+            continue
+        if getattr(ent, "Decomposes", None):
+            continue
+        comp = comp_by_id[cid]
+        meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+        pm = str(meta.get("piece_mark") or meta.get("PieceMark") or "").strip()
+        if not pm:
+            continue
+        cont_rels = list(getattr(ent, "ContainedInStructure", None) or [])
+        st_obj = cont_rels[0].RelatingStructure if cont_rels else None
+        if st_obj is not None:
+            unassembled_by_pm.setdefault((st_obj, pm), []).append((ent, comp))
+
+    for (st_obj, pm), items_pm in unassembled_by_pm.items():
+        members = [it[0] for it in items_pm]
+        asm = new(
+            "IfcElementAssembly",
+            GlobalId=ifcopenshell.guid.new(),
+            Name=pm,
+            ObjectType=pm,
+            AssemblyPlace="FACTORY",
+            PredefinedType="GIRDER",
+        )
+        new("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=asm, RelatedObjects=members)
+        for rel in model.by_type("IfcRelContainedInSpatialStructure"):
+            if rel.RelatingStructure == st_obj:
+                kept = [el for el in rel.RelatedElements if el not in members]
+                kept.append(asm)
+                rel.RelatedElements = kept
+                break
+        _add_is800_pset(asm, items_pm[0][1], "IFCELEMENTASSEMBLY")
+
+    # Link mechanical fasteners via IfcRelConnectsWithRealizingElements
+    fasteners = [
+        (cid, ent)
+        for cid, ent in elem_by_cid.items()
+        if ent.is_a().upper() == "IFCMECHANICALFASTENER"
+    ]
+    structural_hosts = [
+        (cid, ent)
+        for cid, ent in elem_by_cid.items()
+        if ent.is_a().upper() in ("IFCBEAM", "IFCCOLUMN", "IFCMEMBER", "IFCPLATE", "IFCFOOTING", "IFCSLAB")
+    ]
+    for f_cid, f_ent in fasteners:
+        f_comp = comp_by_id[f_cid]
+        f_meta = f_comp.get("metadata") if isinstance(f_comp.get("metadata"), dict) else {}
+        conn_ids = f_meta.get("connected_element_ids")
+        paired: list[Any] = []
+        if isinstance(conn_ids, (list, tuple)) and len(conn_ids) >= 2:
+            for c_ref in conn_ids:
+                if str(c_ref) in elem_by_cid and elem_by_cid[str(c_ref)] not in paired:
+                    paired.append(elem_by_cid[str(c_ref)])
+        if len(paired) < 2 and len(structural_hosts) >= 2:
+            f_pos = (f_comp.get("transform") or {}).get("position") or [0.0, 0.0, 0.0]
+            ranked = sorted(
+                structural_hosts,
+                key=lambda item: sum(
+                    (float(((comp_by_id[item[0]].get("transform") or {}).get("position") or [0, 0, 0])[i]) - float(f_pos[i])) ** 2
+                    for i in range(3)
+                ),
+            )
+            paired = [ranked[0][1], ranked[1][1]]
+        if len(paired) >= 2:
+            new(
+                "IfcRelConnectsWithRealizingElements",
+                GlobalId=ifcopenshell.guid.new(),
+                Name=f"{f_cid}_connection",
+                RelatingElement=paired[0],
+                RelatedElement=paired[1],
+                RealizingElements=[f_ent],
+                ConnectionType="BOLTED",
+            )
 
 
 def generate_ifc(
@@ -417,7 +697,14 @@ def generate_ifc(
             "schema":eff_schema,"crs":crs_meta,"facility":fac_for_native,"alignment":align_payload,
             "origin":{"lat":lat,"lng":lng,"elevation_m":absolute_elevation,"heading_deg":float(origin.get("heading_deg") or 0)},
             "map_conversion": can_map_convert})
-        return _enrich_logeoref_bytes(raw_ifc, crs_meta, eff_schema, project_name)
+        return _enrich_logeoref_bytes(
+            raw_ifc,
+            crs_meta,
+            eff_schema,
+            project_name,
+            document=document,
+            components=components,
+        )
 
     lines: list[str] = []
     next_id = 1
@@ -617,6 +904,28 @@ def generate_ifc(
 
     # 5 canonical tier spatial zones
     tier_elements: dict[str, list[int]] = {k: [] for k in TIER_LABELS}
+    elem_records: list[dict[str, Any]] = []
+    elem_id_by_comp_id: dict[str, int] = {}
+    steel_assemblies: dict[tuple[int, str], dict[str, Any]] = {}
+
+    def _emit_pset_struvo_is800(target_ids: list[int], comp_dict: dict[str, Any], entity_cls: str) -> None:
+        pset_map = build_struvo_is800_pset_dict(comp_dict, document, ifc_entity=entity_cls)
+        is800_props: list[int] = []
+        for k, v in pset_map.items():
+            if isinstance(v, bool):
+                val_tok = f"IFCBOOLEAN({'.T.' if v else '.F.'})"
+            elif isinstance(v, float):
+                val_tok = f"IFCREAL({float(v):.4f})"
+            elif isinstance(v, int):
+                val_tok = f"IFCINTEGER({int(v)})"
+            else:
+                val_tok = f"IFCTEXT('{_escape_step(str(v))}')"
+            is800_props.append(add(f"IFCPROPERTYSINGLEVALUE('{_escape_step(k)}',$,{val_tok},$)"))
+        is800_pset = add(
+            f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoIS800',$,({','.join(f'#{ip}' for ip in is800_props)}))"
+        )
+        refs = ",".join(f"#{tid}" for tid in target_ids)
+        add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,({refs}),#{is800_pset})")
 
     for comp in components:
         tier = _classify_tier(comp)
@@ -761,13 +1070,28 @@ def generate_ifc(
                     and (meta.get("flange_w_m") is not None or u_g.get("flange_width_mm") is not None or u_g.get("width_mm") is not None)
                 ):
                     shape_kind = "i_shape"
+                    cat_sec = _lookup_steel_section(section_label)
                     ow = max(0.04, float(meta.get("flange_w_m") or ((u_g.get("flange_width_mm") or u_g.get("width_mm") or 150.0) / 1000.0)) * scx)
                     od = max(0.06, float(meta.get("depth_m") or ((u_g.get("height_mm") or 300.0) / 1000.0)) * scy)
                     tw = max(0.005, min(ow * 0.45, float(meta.get("web_thk_m") or ((u_g.get("web_thickness_mm") or (od * 45.0)) / 1000.0)) * scx))
                     tf = max(0.006, min(od * 0.40, float(meta.get("flange_thk_m") or ((u_g.get("flange_thickness_mm") or (od * 75.0)) / 1000.0)) * scy))
-                    fillet_r = round(float(u_g.get("root_radius_mm") or (min(tw, tf) * 500.0)) / 1000.0, 4)
+                    raw_r1 = (
+                        meta.get("root_radius_mm")
+                        or u_g.get("root_radius_mm")
+                        or (cat_sec.root_radius_mm if cat_sec is not None and cat_sec.root_radius_mm > 0 else None)
+                        or (min(tw, tf) * 800.0)
+                    )
+                    fillet_r = round(max(0.002, float(raw_r1) / 1000.0), 4)
+                    raw_r2 = meta.get("toe_radius_mm") or u_g.get("toe_radius_mm") or (cat_sec.toe_radius_mm if cat_sec is not None else 0.0)
+                    toe_tok = f"{round(float(raw_r2) / 1000.0, 4):.4f}" if raw_r2 and float(raw_r2) > 0 else "$"
+                    taper_deg = meta.get("flange_taper_deg") or (cat_sec.flange_taper_deg if cat_sec is not None else None)
+                    slope_tok = (
+                        f"{math.radians(abs(float(taper_deg) - 90.0)):.4f}"
+                        if taper_deg is not None and abs(float(taper_deg) - 90.0) > 0.1
+                        else "$"
+                    )
                     profile = add(
-                        f"IFCISHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{ow:.4f},{od:.4f},{tw:.4f},{tf:.4f},{fillet_r:.4f},$,$)"
+                        f"IFCISHAPEPROFILEDEF(.AREA.,'{section_label}',#{prof_axis_2d},{ow:.4f},{od:.4f},{tw:.4f},{tf:.4f},{fillet_r:.4f},{toe_tok},{slope_tok})"
                     )
                     area_m2 = (
                         float(meta["steel_area_m2"]) * scx * scy
@@ -823,17 +1147,70 @@ def generate_ifc(
                         poly_area = polygon_area_xy(scaled_fp)
                         vol_m3 = (poly_area if poly_area > 1e-6 else (sx * sy)) * sz
                 else:
-                    shape_kind = "rect"
-                    profile = get_rect_prof(section_label, sx, sy)
-                    vol_m3 = sx * sy * sz
+                    snipe_m = float(meta.get("corner_snipe_mm") or meta.get("snipe_mm") or 0.0) / 1000.0
+                    if snipe_m > 0.002 and snipe_m < min(sx, sy) * 0.4:
+                        shape_kind = "polygon"
+                        hx, hy = sx * 0.5, sy * 0.5
+                        snipe_pts = [
+                            (-hx + snipe_m, -hy),
+                            (hx - snipe_m, -hy),
+                            (hx, -hy + snipe_m),
+                            (hx, hy - snipe_m),
+                            (hx - snipe_m, hy),
+                            (-hx + snipe_m, hy),
+                            (-hx, hy - snipe_m),
+                            (-hx, -hy + snipe_m),
+                            (-hx + snipe_m, -hy),
+                        ]
+                        pt_ids = [add(f"IFCCARTESIANPOINT(({p2[0]:.4f},{p2[1]:.4f}))") for p2 in snipe_pts]
+                        poly_id = add(f"IFCPOLYLINE(({','.join(f'#{pid}' for pid in pt_ids)}))")
+                        profile = add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,'{section_label}',#{poly_id})")
+                        vol_m3 = max(1e-6, (sx * sy - 2.0 * snipe_m * snipe_m)) * sz
+                    else:
+                        shape_kind = "rect"
+                        profile = get_rect_prof(section_label, sx, sy)
+                        vol_m3 = sx * sy * sz
 
                 solid_pt = add(f"IFCCARTESIANPOINT((0.,0.,{-sz * 0.5:.4f}))")
                 solid_axis = add(f"IFCAXIS2PLACEMENT3D(#{solid_pt},#{dir_z},#{dir_x})")
-                solid_ids.append(add(f"IFCEXTRUDEDAREASOLID(#{profile},#{solid_axis},#{dir_z},{sz:.4f})"))
+                ext_solid = add(f"IFCEXTRUDEDAREASOLID(#{profile},#{solid_axis},#{dir_z},{sz:.4f})")
+                solid_ids.append(ext_solid)
 
         rgb, alpha = _resolve_hex_and_alpha(comp, category)
         style_id = get_surface_style(rgb, alpha)
         add(f"IFCSTYLEDITEM(#{solid_ids[0]},(#{style_id}),$)")
+
+        rep_type = "SweptSolid"
+        rep_items = list(solid_ids)
+        has_miter = any(
+            meta.get(k) not in (None, 0, 0.0, False, [])
+            for k in ("miter_start_deg", "miter_end_deg", "cut_back_start_mm", "cut_back_end_mm", "miter_cuts")
+        )
+        if has_miter and len(solid_ids) == 1:
+            rep_type = "Clipping"
+            curr_op = solid_ids[0]
+            miter_specs: list[tuple[str, float, float]] = []
+            if meta.get("miter_end_deg") or meta.get("cut_back_end_mm"):
+                miter_specs.append(("end", float(meta.get("miter_end_deg") or 0.0), float(meta.get("cut_back_end_mm") or 0.0) / 1000.0))
+            if meta.get("miter_start_deg") or meta.get("cut_back_start_mm"):
+                miter_specs.append(("start", float(meta.get("miter_start_deg") or 0.0), float(meta.get("cut_back_start_mm") or 0.0) / 1000.0))
+            if not miter_specs:
+                miter_specs.append(("end", 15.0, 0.0))
+            half_len_m = max(0.05, float(meta.get("length_m") or 1.0) * 0.5)
+            for end_side, m_deg, cb_m in miter_specs:
+                rad_m = math.radians(max(-60.0, min(60.0, m_deg)))
+                if end_side == "end":
+                    z_cut = max(0.01, half_len_m - cb_m)
+                    n_dir = (math.sin(rad_m), 0.0, math.cos(rad_m))
+                else:
+                    z_cut = min(-0.01, -half_len_m + cb_m)
+                    n_dir = (-math.sin(rad_m), 0.0, -math.cos(rad_m))
+                c_pt = add(f"IFCCARTESIANPOINT((0.,0.,{z_cut:.4f}))")
+                c_ax = add(f"IFCAXIS2PLACEMENT3D(#{c_pt},#{get_dir(n_dir)},#{dir_x})")
+                c_pl = add(f"IFCPLANE(#{c_ax})")
+                c_hs = add(f"IFCHALFSPACESOLID(#{c_pl},.F.)")
+                curr_op = add(f"IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#{curr_op},#{c_hs})")
+            rep_items = [curr_op]
 
         density = MATERIAL_DENSITY_KG_M3.get(mat_family, 2400.0)
         weight_kg = vol_m3 * density
@@ -845,19 +1222,177 @@ def generate_ifc(
             if isinstance(uq.get("mass_kg"), (int, float)) and float(uq["mass_kg"]) > 0:
                 weight_kg = float(uq["mass_kg"])
 
-        solid_refs = ",".join(f"#{sid}" for sid in solid_ids)
+        solid_refs = ",".join(f"#{sid}" for sid in rep_items)
         shape_rep = add(
-            f"IFCSHAPEREPRESENTATION(#{sub_context},'Body','SweptSolid',({solid_refs}))"
+            f"IFCSHAPEREPRESENTATION(#{sub_context},'Body','{rep_type}',({solid_refs}))"
         )
         prod_shape = add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{shape_rep}))")
 
         ifc_cls = _ifc_entity_for_component(tier, category, comp, schema=eff_schema)
-        elem_id = add(
-            f"{ifc_cls}('{_ifc_guid()}',#{owner_hist},'{name}','{_escape_step(category)}',$,#{local_pl},#{prod_shape},'{_escape_step(str(comp.get('id') or name))}')"
-        )
-        storey_elements[st_idx].append(elem_id)
+        tag_esc = _escape_step(str(comp.get("id") or name))
+        desc_esc = _escape_step(category)
+        if ifc_cls == "IFCPLATE":
+            plate_role = resolve_plate_role(comp)
+            elem_id = add(
+                f"IFCPLATE('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}','{plate_role}',#{local_pl},#{prod_shape},'{tag_esc}',.USERDEFINED.)"
+            )
+        elif ifc_cls == "IFCMECHANICALFASTENER":
+            mf_type = resolve_mechanical_fastener_type(comp)
+            nom_dia_m = max(0.006, float(meta.get("bolt_dia_mm") or meta.get("stud_dia_mm") or 20.0) / 1000.0)
+            nom_len_m = max(0.02, float(meta.get("bolt_length_mm") or (140.0 if mf_type == "STUDSHEARCONNECTOR" else 90.0)) / 1000.0)
+            elem_id = add(
+                f"IFCMECHANICALFASTENER('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}','{mf_type}',#{local_pl},#{prod_shape},'{tag_esc}',{nom_dia_m:.4f},{nom_len_m:.4f},.{mf_type}.)"
+            )
+        elif ifc_cls == "IFCFASTENER":
+            wtype = resolve_weld_type(comp)
+            elem_id = add(
+                f"IFCFASTENER('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}','{wtype}',#{local_pl},#{prod_shape},'{tag_esc}',.WELD.)"
+            )
+        elif ifc_cls == "IFCPILE":
+            elem_id = add(
+                f"IFCPILE('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}',$,#{local_pl},#{prod_shape},'{tag_esc}',.NOTDEFINED.,$)"
+            )
+        elif ifc_cls == "IFCREINFORCINGBAR":
+            elem_id = add(
+                f"IFCREINFORCINGBAR('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}',$,#{local_pl},#{prod_shape},'{tag_esc}',$,$,$,$,.NOTDEFINED.,$)"
+            )
+        elif ifc_cls == "IFCTENDON":
+            elem_id = add(
+                f"IFCTENDON('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}',$,#{local_pl},#{prod_shape},'{tag_esc}',$,.NOTDEFINED.,$,$,$,$,$,$,$)"
+            )
+        else:
+            elem_id = add(
+                f"{ifc_cls}('{_ifc_guid()}',#{owner_hist},'{name}','{desc_esc}',$,#{local_pl},#{prod_shape},'{tag_esc}',.NOTDEFINED.)"
+            )
+
+        piece_mark_val = str(
+            meta.get("piece_mark")
+            or meta.get("PieceMark")
+            or ((univ or {}).get("construction") or {}).get("piece_mark")
+            or ((univ or {}).get("construction") or {}).get("assembly_id")
+            or ""
+        ).strip()
+        is_site_weld = ifc_cls == "IFCFASTENER" and resolve_weld_type(comp) == "SITE_WELD"
+        if piece_mark_val and (eff_schema == "IFC4X3" or is_steel_is800_component(comp, document)) and ifc_cls != "IFCMECHANICALFASTENER" and not is_site_weld:
+            asm_rec = steel_assemblies.setdefault(
+                (st_idx, piece_mark_val),
+                {
+                    "st_idx": st_idx,
+                    "st_pl": st_pl,
+                    "piece_mark": piece_mark_val,
+                    "member_ids": [],
+                    "comp": comp,
+                    "mat_family": mat_family,
+                },
+            )
+            asm_rec["member_ids"].append(elem_id)
+        else:
+            storey_elements[st_idx].append(elem_id)
+
         tier_elements[tier].append(elem_id)
         material_elements.setdefault(mat_family, []).append(elem_id)
+        if comp.get("id"):
+            elem_id_by_comp_id[str(comp["id"])] = elem_id
+        elem_records.append(
+            {
+                "elem_id": elem_id,
+                "comp": comp,
+                "ifc_cls": ifc_cls,
+                "st_idx": st_idx,
+                "st_pl": st_pl,
+                "local_pl": local_pl,
+                "pos_m": [px, py, pz],
+                "piece_mark": piece_mark_val,
+                "mat_family": mat_family,
+            }
+        )
+
+        # Voiding features (copes, scallops, bolt holes, grout vent holes)
+        void_specs: list[dict[str, Any]] = []
+        for cp in meta.get("copes") or []:
+            if isinstance(cp, dict):
+                void_specs.append({"kind": "NOTCH", "label": "COPE", **cp})
+        for sc in meta.get("scallops") or []:
+            if isinstance(sc, dict):
+                void_specs.append({"kind": "CUTOUT", "label": "SCALLOP", **sc})
+        for bh in meta.get("bolt_holes") or meta.get("holes") or []:
+            if isinstance(bh, dict):
+                void_specs.append({"kind": "HOLE", "label": "HOLE", **bh})
+        if meta.get("grout_vent_hole_mm") and float(meta["grout_vent_hole_mm"]) >= 10.0:
+            void_specs.append({"kind": "HOLE", "label": "GROUT_VENT_HOLE", "diameter_mm": float(meta["grout_vent_hole_mm"])})
+        for idx_v, vs in enumerate(void_specs):
+            v_kind = str(vs.get("kind") or "HOLE").upper()
+            v_lbl = _escape_step(str(vs.get("label") or v_kind))
+            if v_kind == "HOLE" or vs.get("diameter_mm"):
+                rad_m = max(0.005, float(vs.get("diameter_mm") or float(vs.get("radius_mm") or 12.0) * 2.0) / 2000.0)
+                v_prof = get_circle_prof(v_lbl, rad_m)
+                v_depth = max(0.01, float(vs.get("depth_mm") or 40.0) / 1000.0)
+            else:
+                vx = max(0.01, float(vs.get("length_mm") or 50.0) / 1000.0)
+                vy = max(0.01, float(vs.get("depth_mm") or 30.0) / 1000.0)
+                v_prof = get_rect_prof(v_lbl, vx, vy)
+                v_depth = max(0.01, float(vs.get("thickness_mm") or 40.0) / 1000.0)
+            v_ax = add(f"IFCAXIS2PLACEMENT3D(#{origin_pt},#{dir_z},#{dir_x})")
+            v_solid = add(f"IFCEXTRUDEDAREASOLID(#{v_prof},#{v_ax},#{dir_z},{v_depth:.4f})")
+            v_srep = add(f"IFCSHAPEREPRESENTATION(#{sub_context},'Body','SweptSolid',(#{v_solid}))")
+            v_ps = add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{v_srep}))")
+            v_pl = add(f"IFCLOCALPLACEMENT(#{local_pl},#{v_ax})")
+            v_name = _escape_step(f"{name}_{v_lbl}_{idx_v + 1}")
+            if eff_schema == "IFC4X3":
+                v_ent_id = add(
+                    f"IFCVOIDINGFEATURE('{_ifc_guid()}',#{owner_hist},'{v_name}','{v_lbl}','{v_lbl}',#{v_pl},#{v_ps},'{v_name}',.{v_kind}.)"
+                )
+            else:
+                o_pre = "RECESS" if v_kind in ("NOTCH", "CUTOUT") else "OPENING"
+                v_ent_id = add(
+                    f"IFCOPENINGELEMENT('{_ifc_guid()}',#{owner_hist},'{v_name}','{v_lbl}','{v_lbl}',#{v_pl},#{v_ps},'{v_name}',.{o_pre}.)"
+                )
+            add(f"IFCRELVOIDSELEMENT('{_ifc_guid()}',#{owner_hist},$,$,#{elem_id},#{v_ent_id})")
+
+        # Synthesize explicit IfcFastener (WELD) entities when welds metadata is present
+        for w_idx, w_spec in enumerate(meta.get("welds") or []):
+            if not isinstance(w_spec, dict):
+                continue
+            w_type = str(w_spec.get("weld_type") or w_spec.get("type") or "SHOP_WELD").strip().upper()
+            if w_type not in ("SHOP_WELD", "SITE_WELD"):
+                w_type = "SITE_WELD" if "SITE" in w_type or "FIELD" in w_type else "SHOP_WELD"
+            w_len_m = max(0.02, float(w_spec.get("length_mm") or 120.0) / 1000.0)
+            w_leg_m = max(0.004, float(w_spec.get("leg_mm") or 6.0) / 1000.0)
+            w_prof = get_rect_prof("WELD", w_leg_m, w_leg_m)
+            w_ax = add(f"IFCAXIS2PLACEMENT3D(#{origin_pt},#{dir_z},#{dir_x})")
+            w_solid = add(f"IFCEXTRUDEDAREASOLID(#{w_prof},#{w_ax},#{dir_z},{w_len_m:.4f})")
+            w_srep = add(f"IFCSHAPEREPRESENTATION(#{sub_context},'Body','SweptSolid',(#{w_solid}))")
+            w_ps = add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{w_srep}))")
+            w_pl = add(f"IFCLOCALPLACEMENT(#{local_pl},#{w_ax})")
+            w_name = _escape_step(f"{name}_{w_type}_{w_idx + 1}")
+            w_id = add(
+                f"IFCFASTENER('{_ifc_guid()}',#{owner_hist},'{w_name}','{w_type}','{w_type}',#{w_pl},#{w_ps},'{w_name}',.WELD.)"
+            )
+            material_elements.setdefault("steel", []).append(w_id)
+            tier_elements["internal_structural_detail"].append(w_id)
+            w_comp_stub = {
+                "id": f"{comp.get('id') or name}_weld_{w_idx+1}",
+                "name": w_name,
+                "material_family": "steel",
+                "metadata": {**meta, "weld_type": w_type},
+            }
+            if eff_schema == "IFC4X3" or is_steel_is800_component(comp, document):
+                _emit_pset_struvo_is800([w_id], w_comp_stub, "IFCFASTENER")
+            if w_type == "SHOP_WELD" and piece_mark_val:
+                asm_rec = steel_assemblies.setdefault(
+                    (st_idx, piece_mark_val),
+                    {
+                        "st_idx": st_idx,
+                        "st_pl": st_pl,
+                        "piece_mark": piece_mark_val,
+                        "member_ids": [],
+                        "comp": comp,
+                        "mat_family": "steel",
+                    },
+                )
+                asm_rec["member_ids"].append(w_id)
+            else:
+                storey_elements[st_idx].append(w_id)
 
         p_tier = add(f"IFCPROPERTYSINGLEVALUE('structural_tier',$,IFCTEXT('{_escape_step(tier)}'),$)")
         p_layer = add(f"IFCPROPERTYSINGLEVALUE('layer_group',$,IFCTEXT('{_escape_step(layer_group)}'),$)")
@@ -900,6 +1435,9 @@ def generate_ifc(
             f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_Engineering',$,({','.join(f'#{ep}' for ep in eng_props)}))"
         )
         add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{eng_pset})")
+
+        if (eff_schema == "IFC4X3" and is_steel_is800_component(comp, document)) or meta.get("math_to_bim") is not None:
+            _emit_pset_struvo_is800([elem_id], comp, ifc_cls)
 
         if univ:
             u_id = univ.get("identity") or {}
@@ -1044,6 +1582,51 @@ def generate_ifc(
                 f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_UniversalComponent',$,({','.join(f'#{up}' for up in u_props)}))"
             )
             add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{u_pset})")
+
+    # Emit IfcElementAssembly (PieceMark) groups
+    for (_st_i, _pm), asm in steel_assemblies.items():
+        if not asm["member_ids"]:
+            continue
+        pm_esc = _escape_step(asm["piece_mark"])
+        asm_ax = add(f"IFCAXIS2PLACEMENT3D(#{origin_pt},#{dir_z},#{dir_x})")
+        asm_pl = add(f"IFCLOCALPLACEMENT(#{asm['st_pl']},#{asm_ax})")
+        asm_id = add(
+            f"IFCELEMENTASSEMBLY('{_ifc_guid()}',#{owner_hist},'{pm_esc}','Steel Fabrication Assembly','{pm_esc}',#{asm_pl},$,'{pm_esc}',.FACTORY.,.GIRDER.)"
+        )
+        m_refs = ",".join(f"#{mid}" for mid in asm["member_ids"])
+        add(f"IFCRELAGGREGATES('{_ifc_guid()}',#{owner_hist},$,$,#{asm_id},({m_refs}))")
+        storey_elements[asm["st_idx"]].append(asm_id)
+        material_elements.setdefault(asm["mat_family"], []).append(asm_id)
+        _emit_pset_struvo_is800([asm_id], asm["comp"], "IFCELEMENTASSEMBLY")
+
+    # Emit IfcRelConnectsWithRealizingElements for mechanical fasteners (bolts, studs, anchors)
+    structural_hosts = [
+        r for r in elem_records
+        if r["ifc_cls"] in ("IFCBEAM", "IFCCOLUMN", "IFCMEMBER", "IFCPLATE", "IFCFOOTING", "IFCSLAB")
+    ]
+    for rec in elem_records:
+        if rec["ifc_cls"] != "IFCMECHANICALFASTENER":
+            continue
+        f_meta = rec["comp"].get("metadata") if isinstance(rec["comp"].get("metadata"), dict) else {}
+        conn_ids = f_meta.get("connected_element_ids")
+        paired_ids: list[int] = []
+        if isinstance(conn_ids, (list, tuple)) and len(conn_ids) >= 2:
+            for c_ref in conn_ids:
+                eid_ref = elem_id_by_comp_id.get(str(c_ref))
+                if eid_ref is not None and eid_ref not in paired_ids:
+                    paired_ids.append(eid_ref)
+        if len(paired_ids) < 2 and len(structural_hosts) >= 2:
+            f_pos = rec["pos_m"]
+            ranked = sorted(
+                structural_hosts,
+                key=lambda h: sum((h["pos_m"][k] - f_pos[k]) ** 2 for k in range(3)),
+            )
+            paired_ids = [ranked[0]["elem_id"], ranked[1]["elem_id"]]
+        if len(paired_ids) >= 2:
+            conn_type = "STUDSHEAR" if resolve_mechanical_fastener_type(rec["comp"]) == "STUDSHEARCONNECTOR" else "BOLTED"
+            add(
+                f"IFCRELCONNECTSWITHREALIZINGELEMENTS('{_ifc_guid()}',#{owner_hist},'FastenerConnection',$,$,#{paired_ids[0]},#{paired_ids[1]},(#{rec['elem_id']}),'{conn_type}')"
+            )
 
     for st_idx, elem_list in enumerate(storey_elements):
         if elem_list:

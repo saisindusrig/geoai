@@ -151,18 +151,24 @@ def _extrude_polygon_mesh(raw_pts: list[list[float] | tuple[float, float]], heig
 
 
 def _object_world_matrix_zup(obj: dict) -> np.ndarray:
-    """Return the 4x4 Z-up world transform (Translation @ Rotation) for an object."""
+    """Return the 4x4 Z-up world transform (Translation @ Rotation @ Scale) for an object or component."""
+    tf = obj.get("transform") if isinstance(obj.get("transform"), dict) else {}
     rot_mat = np.eye(4, dtype=np.float64)
+    rot_deg = obj.get("rotation_deg") if "rotation_deg" in obj else tf.get("rotation_deg")
     rot = obj.get("rotation_z_deg", 0.0)
-    if "rotation_deg" in obj:
+    if rot_deg is not None:
         axes = "rxyz" if (obj.get("metadata") or {}).get("source") == "assistant_supervised_primitive" else "sxyz"
-        rot_mat = trimesh.transformations.euler_matrix(*np.radians(obj["rotation_deg"]), axes=axes)
+        rot_mat = trimesh.transformations.euler_matrix(*np.radians(rot_deg), axes=axes)
     elif rot:
         rot_mat = trimesh.transformations.rotation_matrix(np.radians(rot), [0, 0, 1])
-    center = obj.get("center", [0.0, 0.0, 0.0])
+    center = obj.get("center") or tf.get("position") or [0.0, 0.0, 0.0]
     trans_mat = trimesh.transformations.translation_matrix(
         [float(center[0]), float(center[1]), float(center[2])]
     )
+    scale = tf.get("scale") or obj.get("scale")
+    if isinstance(scale, (list, tuple)) and len(scale) >= 3 and any(abs(float(s) - 1.0) > 1e-6 for s in scale[:3]):
+        scale_mat = np.diag([float(scale[0]), float(scale[1]), float(scale[2]), 1.0])
+        return trans_mat @ rot_mat @ scale_mat
     return trans_mat @ rot_mat
 
 
@@ -172,7 +178,8 @@ def _apply_rotation_and_center(mesh: trimesh.Trimesh, obj: dict) -> trimesh.Trim
 
 
 def _make_box_local(obj: dict) -> trimesh.Trimesh:
-    return trimesh.creation.box(extents=obj["size"])
+    ext = obj.get("size") or (obj.get("geometry") or {}).get("size") or [1.0, 1.0, 1.0]
+    return trimesh.creation.box(extents=ext)
 
 
 def _make_box(obj: dict) -> trimesh.Trimesh:
@@ -259,6 +266,12 @@ def _make_universal_hardware_mesh_local(
         geom.get("start_depth_mm"),
         geom.get("end_depth_mm"),
         geom.get("root_radius_mm"),
+        geom.get("toe_radius_mm"),
+        geom.get("flange_taper_deg"),
+        geom.get("filleted"),
+        geom.get("vent_hole_dia_mm"),
+        geom.get("snipe_mm"),
+        geom.get("rbs_cut_depth_mm"),
         geom.get("opening_pitch_mm"),
         geom.get("web_hole_dia_mm"),
         geom.get("thread_pitch_mm"),
@@ -943,7 +956,10 @@ def _node_bim_extras(obj: dict, tier: str, layer: str) -> dict[str, Any]:
 def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = False) -> bytes:
     """Export multi-layer GLB with true extruded profiles, glTF PBR materials, nested 5-tier graph, and BIM extras."""
     sections = 12 if quality == "preview" else 28
-    objects = _filter_objects(list(geometry_spec.get("objects", [])), quality)
+    raw_items = geometry_spec.get("objects")
+    if not raw_items and isinstance(geometry_spec.get("components"), list):
+        raw_items = geometry_spec.get("components")
+    objects = _filter_objects(list(raw_items or []), quality)
     scene = trimesh.Scene()
     pier_meshes: list[trimesh.Trimesh] = []
     mat_cache: dict[tuple[str, tuple[int, int, int, int]], PBRMaterial] = {}

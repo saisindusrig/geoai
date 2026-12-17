@@ -198,6 +198,8 @@ def audit_ids_template(ids_path: str | Path | None = None) -> dict[str, Any]:
     prohibited_count = 0
     geometry_facets = 0
     spec_count = 0
+    pset_names: set[str] = set()
+    entity_names: set[str] = set()
     for elem in root.iter():
         ltag = _local_tag(elem.tag)
         if ltag == "specification":
@@ -206,12 +208,28 @@ def audit_ids_template(ids_path: str | Path | None = None) -> dict[str, Any]:
             prohibited_count += 1
         if ltag in ("geometry", "boundingBox", "mesh", "coordinates"):
             geometry_facets += 1
+        if ltag == "propertySet":
+            sv = _find_child(elem, "simpleValue")
+            if sv is not None and (sv.text or "").strip():
+                pset_names.add((sv.text or "").strip())
+        if ltag == "specification":
+            app_node = _find_child(elem, "applicability")
+            if app_node is not None:
+                for ent_node in _find_children(app_node, "entity"):
+                    nc = _parse_value_constraint(_find_child(ent_node, "name"))
+                    if nc:
+                        if nc.get("kind") == "simple" and nc.get("value"):
+                            entity_names.add(str(nc["value"]).upper())
+                        for ev in nc.get("enumerations") or []:
+                            entity_names.add(str(ev).upper())
     return {
         "ids_path": str(path),
         "specification_count": spec_count,
         "uses_prohibited_cardinality": prohibited_count > 0,
         "prohibited_count": prohibited_count,
         "uses_geometry_facets": geometry_facets > 0,
+        "property_sets": sorted(pset_names),
+        "applicable_entity_types": sorted(entity_names),
         "compliant_with_authoring_rules": prohibited_count == 0 and geometry_facets == 0 and spec_count > 0,
     }
 

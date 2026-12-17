@@ -58,6 +58,142 @@ def _c_channel_2d(depth_m: float, flange_w_m: float, thk: float) -> list[tuple[f
     ]
 
 
+def _i_profile_filleted_2d(
+    depth_m: float,
+    flange_w_m: float,
+    web_thk: float,
+    flange_thk: float,
+    root_radius_m: float = 0.012,
+    toe_radius_m: float = 0.0,
+    flange_taper_deg: float = 0.0,
+    arc_segs: int = 4,
+) -> list[tuple[float, float]]:
+    """High-detail Wide-Flange I/H-section polygon with R1 root fillets, R2 toe fillets, and flange taper."""
+    hd = max(0.06, depth_m * 0.5)
+    hf = max(0.04, flange_w_m * 0.5)
+    hw = max(0.008, min(hf * 0.45, web_thk * 0.5))
+    tf = max(0.010, min(hd * 0.40, flange_thk))
+    rr = max(0.0, min(root_radius_m, hf - hw - 0.002, hd - tf - 0.002))
+    r2 = max(0.0, min(toe_radius_m, tf * 0.45, hf - hw - rr - 0.001))
+    tan_t = math.tan(math.radians(max(0.0, min(15.0, flange_taper_deg))))
+    x_mid = 0.5 * (hf + hw)
+    dy_tip = (hf - x_mid) * tan_t
+    dy_root = (hw - x_mid) * tan_t
+    tf_tip = max(0.004, tf - dy_tip)
+    tf_root = min(hd * 0.45, tf - dy_root)
+
+    if rr < 0.002 and r2 < 0.001 and tan_t <= 1e-5:
+        return _i_profile_2d(depth_m, flange_w_m, web_thk, flange_thk)
+
+    def _arc(cx: float, cy: float, rad: float, a0: float, a1: float) -> list[tuple[float, float]]:
+        return [
+            (round(cx + rad * math.cos(a0 + (a1 - a0) * (k / max(1, arc_segs - 1))), 6),
+             round(cy + rad * math.sin(a0 + (a1 - a0) * (k / max(1, arc_segs - 1))), 6))
+            for k in range(max(2, arc_segs))
+        ]
+
+    pts: list[tuple[float, float]] = [(-hf, -hd), (hf, -hd)]
+    if r2 >= 0.001:
+        pts.extend(_arc(hf - r2, -hd + tf_tip - r2, r2, 0.0, math.pi * 0.5))
+    else:
+        pts.append((hf, -hd + tf_tip))
+    if rr >= 0.002:
+        pts.extend(_arc(hw + rr, -hd + tf_root + rr, rr, -math.pi * 0.5, -math.pi))
+        pts.extend(_arc(hw + rr, hd - tf_root - rr, rr, math.pi, math.pi * 0.5))
+    else:
+        pts.extend([(hw, -hd + tf_root), (hw, hd - tf_root)])
+    if r2 >= 0.001:
+        pts.extend(_arc(hf - r2, hd - tf_tip + r2, r2, -math.pi * 0.5, 0.0))
+    else:
+        pts.append((hf, hd - tf_tip))
+    pts.extend([(hf, hd), (-hf, hd)])
+    if r2 >= 0.001:
+        pts.extend(_arc(-hf + r2, hd - tf_tip + r2, r2, math.pi, math.pi * 1.5))
+    else:
+        pts.append((-hf, hd - tf_tip))
+    if rr >= 0.002:
+        pts.extend(_arc(-hw - rr, hd - tf_root - rr, rr, math.pi * 0.5, 0.0))
+        pts.extend(_arc(-hw - rr, -hd + tf_root + rr, rr, 0.0, -math.pi * 0.5))
+    else:
+        pts.extend([(-hw, hd - tf_root), (-hw, -hd + tf_root)])
+    if r2 >= 0.001:
+        pts.extend(_arc(-hf + r2, -hd + tf_tip - r2, r2, math.pi * 0.5, math.pi))
+    else:
+        pts.append((-hf, -hd + tf_tip))
+    return pts
+
+
+def _c_channel_filleted_2d(
+    depth_m: float,
+    flange_w_m: float,
+    thk: float,
+    flange_thk: float | None = None,
+    root_radius_m: float = 0.008,
+    toe_radius_m: float = 0.0,
+    flange_taper_deg: float = 0.0,
+    arc_segs: int = 4,
+) -> list[tuple[float, float]]:
+    """High-detail rolled/cold-formed C-channel 2D polygon with R1/R2 fillets and taper."""
+    hd = max(0.04, depth_m * 0.5)
+    hf = max(0.025, flange_w_m * 0.5)
+    tw = max(0.005, min(hf * 0.45, thk))
+    tf = max(0.005, min(hd * 0.35, flange_thk if flange_thk is not None else tw))
+    rr = max(0.0, min(root_radius_m, hf * 2.0 - tw - 0.002, hd - tf - 0.002))
+    r2 = max(0.0, min(toe_radius_m, tf * 0.45))
+    tan_t = math.tan(math.radians(max(0.0, min(15.0, flange_taper_deg))))
+    x_mid = 0.0
+    tf_tip = max(0.004, tf - (hf - x_mid) * tan_t)
+    tf_root = min(hd * 0.42, tf - (-hf + tw - x_mid) * tan_t)
+    if rr < 0.002 and r2 < 0.001 and tan_t <= 1e-5:
+        return _c_channel_2d(depth_m, flange_w_m, tf)
+
+    def _arc(cx: float, cy: float, rad: float, a0: float, a1: float) -> list[tuple[float, float]]:
+        return [
+            (round(cx + rad * math.cos(a0 + (a1 - a0) * (k / max(1, arc_segs - 1))), 6),
+             round(cy + rad * math.sin(a0 + (a1 - a0) * (k / max(1, arc_segs - 1))), 6))
+            for k in range(max(2, arc_segs))
+        ]
+
+    pts: list[tuple[float, float]] = [(-hf, -hd), (hf, -hd)]
+    if r2 >= 0.001:
+        pts.extend(_arc(hf - r2, -hd + tf_tip - r2, r2, 0.0, math.pi * 0.5))
+    else:
+        pts.append((hf, -hd + tf_tip))
+    if rr >= 0.002:
+        pts.extend(_arc(-hf + tw + rr, -hd + tf_root + rr, rr, -math.pi * 0.5, -math.pi))
+        pts.extend(_arc(-hf + tw + rr, hd - tf_root - rr, rr, math.pi, math.pi * 0.5))
+    else:
+        pts.extend([(-hf + tw, -hd + tf_root), (-hf + tw, hd - tf_root)])
+    if r2 >= 0.001:
+        pts.extend(_arc(hf - r2, hd - tf_tip + r2, r2, -math.pi * 0.5, 0.0))
+    else:
+        pts.append((hf, hd - tf_tip))
+    pts.extend([(hf, hd), (-hf, hd)])
+    return pts
+
+
+def _z_purlin_2d(depth_m: float, flange_w_m: float, thk: float, lip_m: float = 0.025) -> list[tuple[float, float]]:
+    """Return 12-point cold-formed lipped Z-purlin 2D polygon centered at (0, 0)."""
+    hd = max(0.04, depth_m * 0.5)
+    hf = max(0.025, flange_w_m)
+    t = max(0.0018, min(hd * 0.15, hf * 0.25, thk))
+    lip = max(t * 2.5, min(hd * 0.45, lip_m))
+    return [
+        (-hf, -hd + lip),
+        (-hf, -hd),
+        (t * 0.5, -hd),
+        (t * 0.5, hd - t),
+        (hf - t, hd - t),
+        (hf - t, hd - lip),
+        (hf, hd - lip),
+        (hf, hd),
+        (-t * 0.5, hd),
+        (-t * 0.5, -hd + t),
+        (-hf + t, -hd + t),
+        (-hf + t, -hd + lip),
+    ]
+
+
 def build_i_section_member(
     name: str,
     layer: str,
@@ -72,12 +208,31 @@ def build_i_section_member(
     rotation_z_deg: float = 0.0,
     pitch_deg: float = 0.0,
     section_label: str = "ISMB 400",
+    root_radius_mm: float = 12.0,
+    toe_radius_mm: float = 0.0,
+    flange_taper_deg: float = 0.0,
+    filleted: bool = False,
+    rbs_cut_depth_mm: float = 0.0,
+    rat_hole_radius_mm: float = 0.0,
+    piece_mark: str | None = None,
+    coating_spec: str | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """True 12-point extruded Wide-Flange I/H-section along Z (column), X (longitudinal beam/girder), or Y (transverse beam)."""
+    """Extruded Wide-Flange I/H-section along Z/X/Y (12-pt default or opt-in filleted R1/R2/taper)."""
     tw = web_thk if web_thk is not None else max(0.012, round(depth_m * 0.045, 4))
     tf = flange_thk if flange_thk is not None else max(0.018, round(depth_m * 0.075, 4))
-    poly = _i_profile_2d(depth_m, flange_w_m, tw, tf)
+    if filleted:
+        poly = _i_profile_filleted_2d(
+            depth_m,
+            flange_w_m,
+            tw,
+            tf,
+            root_radius_m=max(0.0, root_radius_mm) / 1000.0,
+            toe_radius_m=max(0.0, toe_radius_mm) / 1000.0,
+            flange_taper_deg=flange_taper_deg,
+        )
+    else:
+        poly = _i_profile_2d(depth_m, flange_w_m, tw, tf)
 
     axis_u = axis.upper()
     if axis_u == "Z":
@@ -90,9 +245,11 @@ def build_i_section_member(
         # Horizontal beam along world Y (u -> X flange width, v -> Z web depth, z -> -Y span)
         rot_deg = (90.0 + pitch_deg, 0.0, rotation_z_deg)
 
-    # Exact cross-sectional steel area (m2) for realistic tonnage schedule
-    steel_area_m2 = round(2.0 * flange_w_m * tf + max(0.01, depth_m - 2.0 * tf) * tw, 5)
-    m = {
+    # Exact cross-sectional steel area (m2) including root fillet contribution
+    r1_m = max(0.0, float(root_radius_mm)) / 1000.0
+    a_fillet = 4.0 * (1.0 - math.pi * 0.25) * (r1_m**2)
+    steel_area_m2 = round(2.0 * flange_w_m * tf + max(0.01, depth_m - 2.0 * tf) * tw + a_fillet, 5)
+    m: dict[str, Any] = {
         "steel_profile": "I_SECTION",
         "section_label": section_label,
         "member_axis": axis_u,
@@ -100,9 +257,21 @@ def build_i_section_member(
         "flange_w_m": round(flange_w_m, 4),
         "web_thk_m": round(tw, 4),
         "flange_thk_m": round(tf, 4),
+        "root_radius_mm": round(float(root_radius_mm), 2),
+        "toe_radius_mm": round(float(toe_radius_mm), 2),
+        "flange_taper_deg": round(float(flange_taper_deg), 2),
+        "filleted": bool(filleted),
         "length_m": round(length_m, 3),
         "steel_area_m2": steel_area_m2,
     }
+    if rbs_cut_depth_mm > 0.0:
+        m["rbs_cut_depth_mm"] = round(float(rbs_cut_depth_mm), 2)
+    if rat_hole_radius_mm > 0.0:
+        m["rat_hole_radius_mm"] = round(float(rat_hole_radius_mm), 2)
+    if piece_mark:
+        m["piece_mark"] = piece_mark
+    if coating_spec:
+        m["coating_spec"] = coating_spec
     if meta:
         m.update(meta)
     return prim_extrusion(
@@ -131,11 +300,26 @@ def build_channel_section(
     rotation_z_deg: float = 0.0,
     pitch_deg: float = 0.0,
     section_label: str = "ISMC 200",
+    root_radius_mm: float = 8.0,
+    toe_radius_mm: float = 0.0,
+    flange_taper_deg: float = 0.0,
+    filleted: bool = False,
+    piece_mark: str | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """True 8-point extruded C-channel cold-formed steel profile for purlins, girts, and struts."""
+    """Extruded C-channel profile for purlins, girts, cap channels, and struts (8-pt default or filleted)."""
     t = thk if thk is not None else max(0.008, round(depth_m * 0.055, 4))
-    poly = _c_channel_2d(depth_m, flange_w_m, t)
+    if filleted:
+        poly = _c_channel_filleted_2d(
+            depth_m,
+            flange_w_m,
+            t,
+            root_radius_m=max(0.0, root_radius_mm) / 1000.0,
+            toe_radius_m=max(0.0, toe_radius_mm) / 1000.0,
+            flange_taper_deg=flange_taper_deg,
+        )
+    else:
+        poly = _c_channel_2d(depth_m, flange_w_m, t)
     axis_u = axis.upper()
     if axis_u == "X":
         rot_deg = (90.0 + pitch_deg, 0.0, 90.0 + rotation_z_deg)
@@ -145,13 +329,19 @@ def build_channel_section(
         rot_deg = (0.0, 0.0, rotation_z_deg)
 
     steel_area_m2 = round((depth_m + 2.0 * max(0.01, flange_w_m - t)) * t, 5)
-    m = {
+    m: dict[str, Any] = {
         "steel_profile": "C_CHANNEL",
         "section_label": section_label,
         "member_axis": axis_u,
+        "root_radius_mm": round(float(root_radius_mm), 2),
+        "toe_radius_mm": round(float(toe_radius_mm), 2),
+        "flange_taper_deg": round(float(flange_taper_deg), 2),
+        "filleted": bool(filleted),
         "length_m": round(length_m, 3),
         "steel_area_m2": steel_area_m2,
     }
+    if piece_mark:
+        m["piece_mark"] = piece_mark
     if meta:
         m.update(meta)
     return prim_extrusion(
@@ -1092,3 +1282,55 @@ def build_pylon_cable_saddle_box(
         )
     )
     return objs
+
+
+def build_z_purlin_section(
+    name: str,
+    layer: str,
+    center: tuple[float, float, float],
+    length_m: float,
+    depth_m: float = 0.15,
+    flange_w_m: float = 0.05,
+    *,
+    thk: float = 0.002,
+    lip_m: float = 0.025,
+    axis: str = "Y",
+    rotation_z_deg: float = 0.0,
+    pitch_deg: float = 0.0,
+    section_label: str = "Z-PURLIN 150x50x25x2.0",
+    piece_mark: str | None = None,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Cold-formed lipped Z-purlin section (default 150x50x25x2.0) for PEB roofs."""
+    poly = _z_purlin_2d(depth_m, flange_w_m, thk, lip_m=lip_m)
+    axis_u = axis.upper()
+    if axis_u == "X":
+        rot_deg = (90.0 + pitch_deg, 0.0, 90.0 + rotation_z_deg)
+    elif axis_u == "Y":
+        rot_deg = (90.0 + pitch_deg, 0.0, rotation_z_deg)
+    else:
+        rot_deg = (0.0, 0.0, rotation_z_deg)
+    steel_area_m2 = round((max(0.02, depth_m - 2 * thk) + 2 * max(0.01, flange_w_m - thk) + 2 * lip_m) * thk, 6)
+    m: dict[str, Any] = {
+        "steel_profile": "Z_PURLIN",
+        "section_label": section_label,
+        "member_axis": axis_u,
+        "lip_mm": round(lip_m * 1000.0, 1),
+        "length_m": round(length_m, 3),
+        "steel_area_m2": steel_area_m2,
+    }
+    if piece_mark:
+        m["piece_mark"] = piece_mark
+    if meta:
+        m.update(meta)
+    return prim_extrusion(
+        name,
+        layer,
+        poly,
+        max(0.08, length_m),
+        center=center,
+        rotation_z_deg=rotation_z_deg,
+        rotation_deg=rot_deg,
+        volume_factor=round(steel_area_m2 / max(1e-4, depth_m * flange_w_m * 2.0), 4),
+        meta=m,
+    )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from typing import Any
@@ -71,8 +73,13 @@ def resolve_ifc_schema(document: dict[str, Any], schema: str = "auto") -> str:
         return "IFC4X3"
     if raw == "IFC4":
         return "IFC4"
-    meta_schema = str((document.get("metadata") or {}).get("ifc_schema") or "").strip().upper()
+    doc_meta = document.get("metadata") or {}
+    meta_schema = str(doc_meta.get("ifc_schema") or "").strip().upper()
     if meta_schema in ("IFC4X3", "IFC4X3_ADD2", "4.3"):
+        return "IFC4X3"
+    if meta_schema == "IFC4":
+        return "IFC4"
+    if bool(doc_meta.get("steel_governance")) or bool(doc_meta.get("is800_governance")):
         return "IFC4X3"
     return "IFC4"
 
@@ -301,8 +308,31 @@ def classify_tier(comp: dict[str, Any]) -> str:
     tier = comp.get("structural_tier")
     if tier in TIER_LABELS:
         return str(tier)
-    cat = str(comp.get("category", "")).lower()
-    if any(k in cat for k in ("rebar", "pt_duct", "gusset", "bolt", "fastener", "shear_stud", "stiffener", "base_plate", "grout")):
+    cat = str(comp.get("category") or comp.get("layer") or "").lower()
+    if any(
+        k in cat
+        for k in (
+            "rebar",
+            "pt_duct",
+            "gusset",
+            "bolt",
+            "fastener",
+            "shear_stud",
+            "stiffener",
+            "base_plate",
+            "baseplate",
+            "end_plate",
+            "endplate",
+            "continuity_plate",
+            "doubler_plate",
+            "splice_plate",
+            "shear_lug",
+            "shear_key",
+            "weld",
+            "anchor_bolt",
+            "grout",
+        )
+    ):
         return "internal_structural_detail"
     if any(k in cat for k in ("pile", "footing", "raft", "plinth", "abutment", "wingwall", "blinding", "excav", "found", "grading")):
         return "subsurface_foundation"
@@ -369,9 +399,28 @@ def classify_ifc_entity(
     if tier == "internal_structural_detail":
         if "pt_duct" in cat or "tendon" in cat:
             return "IFCTENDON"
-        if "plate" in cat or "gusset" in cat or "stiffener" in cat:
+        meta = comp.get("metadata") if isinstance(comp, dict) and isinstance(comp.get("metadata"), dict) else {}
+        cname = str(comp.get("name") or "").lower() if isinstance(comp, dict) else ""
+        if "weld" in cat or "weld" in cname or meta.get("weld_type") or meta.get("is_weld"):
+            return "IFCFASTENER"
+        if any(
+            tok in cat or tok in cname
+            for tok in (
+                "plate",
+                "gusset",
+                "stiffener",
+                "shear_lug",
+                "shear_key",
+                "fin_plate",
+                "cleat",
+                "haunch",
+            )
+        ) or meta.get("column_baseplate") or meta.get("plate_role"):
             return "IFCPLATE"
-        if "bolt" in cat or "fastener" in cat or "shear_stud" in cat:
+        if any(
+            tok in cat or tok in cname
+            for tok in ("bolt", "fastener", "shear_stud", "stud", "anchor", "hsfg", "screw")
+        ) or meta.get("hsfg_bolt_group") or meta.get("anchor_bolt_group") or meta.get("composite_shear_studs"):
             return "IFCMECHANICALFASTENER"
         if "grout" in cat:
             return "IFCFOOTING"
@@ -497,5 +546,271 @@ def build_universal_pset_dict(c: dict[str, Any]) -> dict[str, Any]:
         props["ThreadPitchMm"] = metrics["pitch_mm"]
         props["TensileStressAreaMm2"] = metrics["tensile_stress_area_mm2"]
         props["MinorDiameterMm"] = metrics["core_diameter_d3_mm"]
+
+    return props
+
+
+def resolve_plate_role(comp: dict[str, Any]) -> str:
+    """Resolve steel plate semantic role: END_PLATE | GUSSET_PLATE | BASE_PLATE | STIFFENER_PLATE."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    explicit = str(meta.get("plate_role") or meta.get("plate_type") or "").strip().upper()
+    if explicit in ("END_PLATE", "GUSSET_PLATE", "BASE_PLATE", "STIFFENER_PLATE"):
+        return explicit
+    cat = str(comp.get("category") or comp.get("layer") or "").lower()
+    name = str(comp.get("name") or comp.get("id") or "").lower()
+    hay = f"{cat} {name}"
+    if meta.get("column_baseplate") or meta.get("bearing_masonry_plate") or "baseplate" in hay or "base_plate" in hay:
+        return "BASE_PLATE"
+    if "end_plate" in hay or "endplate" in hay or meta.get("moment_end_plate"):
+        return "END_PLATE"
+    if (
+        meta.get("baseplate_stiffener")
+        or meta.get("plate_girder_stiffener")
+        or meta.get("continuity_plate")
+        or meta.get("doubler_plate")
+        or meta.get("kink_stiffener")
+        or "stiffener" in hay
+        or "continuity" in hay
+        or "doubler" in hay
+    ):
+        return "STIFFENER_PLATE"
+    return "GUSSET_PLATE"
+
+
+def resolve_mechanical_fastener_type(comp: dict[str, Any]) -> str:
+    """Resolve IFC4/IFC4X3 IfcMechanicalFastenerTypeEnum: BOLT | STUDSHEARCONNECTOR | ANCHORBOLT."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    explicit = str(meta.get("fastener_predefined_type") or meta.get("ifc_predefined_type") or "").strip().upper()
+    if explicit in ("BOLT", "STUDSHEARCONNECTOR", "ANCHORBOLT"):
+        return explicit
+    u_bim = (comp.get("universal") or {}).get("bim") or {}
+    u_pre = str(u_bim.get("ifc_predefined_type") or "").strip().upper()
+    if u_pre in ("BOLT", "STUDSHEARCONNECTOR", "ANCHORBOLT"):
+        return u_pre
+    cat = str(comp.get("category") or comp.get("layer") or "").lower()
+    name = str(comp.get("name") or comp.get("id") or "").lower()
+    hay = f"{cat} {name}"
+    if meta.get("composite_shear_studs") or "shear_stud" in hay or "stud" in hay:
+        return "STUDSHEARCONNECTOR"
+    if meta.get("anchor_bolt_group") or "anchor" in hay:
+        return "ANCHORBOLT"
+    return "BOLT"
+
+
+def resolve_weld_type(comp: dict[str, Any]) -> str:
+    """Resolve steel weld category: SHOP_WELD | SITE_WELD."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    raw = str(meta.get("weld_type") or meta.get("weld_category") or "").strip().upper()
+    if raw in ("SHOP_WELD", "SITE_WELD"):
+        return raw
+    if raw in ("FIELD", "SITE", "FIELD_WELD"):
+        return "SITE_WELD"
+    hay = f"{comp.get('name', '')} {comp.get('category', '')}".lower()
+    if "site" in hay or "field" in hay:
+        return "SITE_WELD"
+    return "SHOP_WELD"
+
+
+def is_steel_is800_component(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> bool:
+    """Return True when component should carry Pset_StruvoIS800 metadata."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    mat_fam = str(comp.get("material_family") or "").lower()
+    cat = str(comp.get("category") or comp.get("layer") or "").lower()
+    if any(
+        meta.get(k) is not None
+        for k in (
+            "math_to_bim",
+            "steel_profile",
+            "steel_grade",
+            "piece_mark",
+            "PieceMark",
+            "column_baseplate",
+            "hsfg_bolt_group",
+            "anchor_bolt_group",
+            "composite_shear_studs",
+            "weld_type",
+        )
+    ):
+        return True
+    if mat_fam == "steel":
+        return True
+    if cat in ("steel", "base_plates", "gusset_plates", "bolts_fasteners", "shear_studs", "stiffeners"):
+        return True
+    u_mat = ((comp.get("universal") or {}).get("material") or {}).get("family", "")
+    if str(u_mat).lower() == "steel":
+        return True
+    doc_meta = (document or {}).get("metadata") or {}
+    return bool(doc_meta.get("steel_governance")) and mat_fam in ("", "steel")
+
+
+def _parse_grade_and_subgrade(raw_grade: str) -> tuple[str, str]:
+    txt = str(raw_grade or "E250BR").strip()
+    cleaned = txt.replace("IS2062_", "").replace("IS 2062 ", "").strip()
+    upper = cleaned.upper()
+    for z in ("_Z35", "_Z25", "_Z15", "Z35", "Z25", "Z15"):
+        if upper.endswith(z):
+            upper = upper[: -len(z)].strip("_ ")
+            cleaned = cleaned[: len(upper)]
+            break
+    if upper.startswith("YST"):
+        return f"YSt{''.join(c for c in upper if c.isdigit()) or '310'}", "STANDARD"
+    if upper in ("SS304L", "SS316L", "DUPLEX2205"):
+        return cleaned, "STANDARD"
+    for base in ("E450", "E410", "E350W", "E350", "E300", "E275", "E250"):
+        if upper.startswith(base):
+            sub = upper[len(base) :].lstrip("_- ") or "BR"
+            return base, sub
+    return cleaned or "E250", "BR"
+
+
+def _infer_plate_thickness_mm(comp: dict[str, Any], meta: dict[str, Any]) -> float:
+    if meta.get("thickness_mm") is not None:
+        return float(meta["thickness_mm"])
+    u_g = (comp.get("universal") or {}).get("geometry") or {}
+    if u_g.get("thickness_mm") is not None:
+        return float(u_g["thickness_mm"])
+    sz = (comp.get("geometry") or {}).get("size")
+    if isinstance(sz, (list, tuple)) and len(sz) >= 3:
+        return min(float(sz[0]), float(sz[1]), float(sz[2])) * 1000.0
+    return 12.0
+
+
+def build_struvo_is800_pset_dict(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+    *,
+    ifc_entity: str | None = None,
+) -> dict[str, Any]:
+    """Build Pset_StruvoIS800 property map for IFC4X3 steel members, plates, fasteners & assemblies."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") or {}
+    gov = doc_meta.get("governance") if isinstance(doc_meta.get("governance"), dict) else {}
+    mtb = meta.get("math_to_bim") if isinstance(meta.get("math_to_bim"), dict) else {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_mat = u.get("material") or {}
+    u_bim_props = (u.get("bim") or {}).get("properties") or {}
+    u_con = u.get("construction") or {}
+
+    section_lbl = str(meta.get("section_label") or comp.get("name") or "").upper()
+    default_ed = "SP6_1964"
+    if "CHS" in section_lbl:
+        default_ed = "IS1161_2014"
+    elif "RHS" in section_lbl or "SHS" in section_lbl:
+        default_ed = "IS4923_1997"
+    elif "PURLIN" in section_lbl or "Z_" in section_lbl:
+        default_ed = "IS801_COLD"
+    catalog_edition = str(meta.get("catalog_edition") or doc_meta.get("catalog_edition") or default_ed)
+
+    raw_grade = str(meta.get("steel_grade") or u_mat.get("grade") or doc_meta.get("steel_grade") or "E250BR")
+    steel_grade, parsed_sub = _parse_grade_and_subgrade(raw_grade)
+    sub_grade = str(meta.get("sub_grade") or doc_meta.get("sub_grade") or parsed_sub or "BR")
+
+    z_qual = meta.get("z_quality_grade") or meta.get("z_quality") or doc_meta.get("z_quality_grade")
+    if not z_qual:
+        eff_cls = (ifc_entity or "").upper()
+        if eff_cls == "IFCPLATE":
+            t_mm = _infer_plate_thickness_mm(comp, meta)
+            if t_mm >= 40.0:
+                z_qual = "Z35"
+            elif t_mm >= 25.0:
+                z_qual = "Z25"
+            else:
+                z_qual = "STANDARD"
+        else:
+            z_qual = "STANDARD"
+    z_quality_grade = str(z_qual).upper()
+    if z_quality_grade in ("NONE", "N/A", "UNKNOWN", ""):
+        z_quality_grade = "STANDARD"
+
+    gov_limit_state = str(
+        mtb.get("governing_limit_state")
+        or meta.get("governing_limit_state")
+        or meta.get("code_clause")
+        or "IS 800:2007 Cl. 8.2 / Sec. 7"
+    )
+
+    ur_raw = (
+        mtb.get("UR_max")
+        if mtb.get("UR_max") is not None
+        else (
+            meta.get("utilization_ratio")
+            if meta.get("utilization_ratio") is not None
+            else (
+                meta.get("utilization")
+                if meta.get("utilization") is not None
+                else u_bim_props.get("CodeUtilizationRatio")
+            )
+        )
+    )
+    utilization_ratio = float(ur_raw) if ur_raw is not None else 0.0
+    if not math.isfinite(utilization_ratio) or utilization_ratio < 0.0:
+        utilization_ratio = 0.0
+
+    allowed_readiness = {
+        "CONCEPTUAL",
+        "PRELIMINARY",
+        "DETAILED",
+        "COMPUTATIONALLY_VERIFIED",
+        "PROFESSIONALLY_APPROVED",
+    }
+    raw_ready = str(
+        meta.get("readiness_state")
+        or gov.get("readiness_state")
+        or doc_meta.get("readiness_state")
+        or ("DETAILED" if (mtb or doc_meta.get("steel_governance")) else "PRELIMINARY")
+    ).strip().upper()
+    readiness_state = raw_ready if raw_ready in allowed_readiness else "DETAILED"
+
+    raw_hash = str(meta.get("audit_hash") or doc_meta.get("audit_hash") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", raw_hash):
+        hash_payload = {
+            "id": comp.get("id") or comp.get("name"),
+            "catalog_edition": catalog_edition,
+            "steel_grade": steel_grade,
+            "sub_grade": sub_grade,
+            "z_quality_grade": z_quality_grade,
+            "governing_limit_state": gov_limit_state,
+            "utilization_ratio": round(utilization_ratio, 6),
+            "readiness_state": readiness_state,
+            "solver_version": gov.get("solver_version") or "struvocivil-steel-is800-v2.0.0",
+        }
+        raw_hash = hashlib.sha256(
+            json.dumps(hash_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+    props: dict[str, Any] = {
+        "CatalogEdition": catalog_edition,
+        "SteelGrade": steel_grade,
+        "SubGrade": sub_grade,
+        "ZQualityGrade": z_quality_grade,
+        "GoverningLimitState": gov_limit_state,
+        "UtilizationRatio": round(utilization_ratio, 4),
+        "ReadinessState": readiness_state,
+        "AuditHash": raw_hash,
+    }
+
+    pm = meta.get("piece_mark") or meta.get("PieceMark") or u_con.get("piece_mark")
+    if pm:
+        props["PieceMark"] = str(pm)
+
+    eff_cls = (ifc_entity or "").upper()
+    if eff_cls == "IFCPLATE":
+        props["PlateRole"] = resolve_plate_role(comp)
+    elif eff_cls == "IFCMECHANICALFASTENER":
+        dia_mm = float(meta.get("bolt_dia_mm") or meta.get("stud_dia_mm") or ((u.get("geometry") or {}).get("diameter_mm")) or 20.0)
+        len_mm = float(meta.get("bolt_length_mm") or ((u.get("geometry") or {}).get("length_mm")) or (140.0 if meta.get("composite_shear_studs") else 90.0))
+        props["NominalDiameterMm"] = round(dia_mm, 2)
+        props["NominalLengthMm"] = round(len_mm, 2)
+        props["PropertyClass"] = str(meta.get("bolt_grade") or ("ISO 13918 SD1" if meta.get("composite_shear_studs") else "8.8S"))
+        if meta.get("pretension_kn") is not None:
+            props["PreloadF0kN"] = round(float(meta["pretension_kn"]), 2)
+        props["WasherStack"] = str(meta.get("washer_stack") or ("IS5374_BEVEL" if "ismb" in section_lbl.lower() else "IS6649_FLAT"))
+    elif eff_cls == "IFCFASTENER":
+        wtype = resolve_weld_type(comp)
+        props["WeldCategory"] = wtype
+        props["GammaMw"] = 1.25 if wtype == "SHOP_WELD" else 1.50
 
     return props

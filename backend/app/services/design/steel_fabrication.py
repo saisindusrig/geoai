@@ -91,9 +91,29 @@ def _item_cylinder_params(item: dict[str, Any]) -> tuple[list[float], list[float
     )
 
 
+_STEEL_PROFILES_ALL = frozenset(
+    {
+        "I_SECTION",
+        "H_SECTION",
+        "C_CHANNEL",
+        "Z_PURLIN",
+        "L_ANGLE",
+        "T_SECTION",
+        "SHS_TUBE",
+        "RHS_TUBE",
+        "CHS_TUBE",
+        "TAPERED_PEB",
+        "PLATE_GIRDER",
+        "CASTELLATED_BEAM",
+    }
+)
+
+
 def _is_steel_item(item: dict[str, Any]) -> bool:
     layer = _item_layer(item)
     meta = _item_meta(item)
+    if layer in ("rebar_cages", "blinding", "grout_bed", "pedestals", "footings", "slabs"):
+        return False
     if layer in (
         "steel",
         "trusses",
@@ -105,11 +125,16 @@ def _is_steel_item(item: dict[str, Any]) -> bool:
         "shear_studs",
         "grout_pad",
         "expansion_joints",
+        "crane_girders",
+        "purlins",
+        "girts",
     ):
         return True
     if layer == "diaphragms" and _item_kind(item) == "cylinder":
         return True
-    if meta.get("steel_profile") in ("I_SECTION", "C_CHANNEL"):
+    if str(meta.get("steel_profile") or "").upper() in _STEEL_PROFILES_ALL:
+        return True
+    if str(item.get("material_family") or "").lower() == "steel" and layer in ("columns", "beams", "rafters", "connections", "stairs"):
         return True
     return False
 
@@ -119,11 +144,46 @@ def has_structural_steel(items: list[dict[str, Any]]) -> bool:
     for it in items:
         layer = _item_layer(it)
         meta = _item_meta(it)
-        if meta.get("steel_profile") in ("I_SECTION", "C_CHANNEL"):
+        if str(meta.get("steel_profile") or "").upper() in _STEEL_PROFILES_ALL:
             return True
-        if layer in ("steel", "trusses", "cables", "base_plates", "gusset_plates", "bolts_fasteners", "shear_studs"):
+        if layer in ("steel", "trusses", "cables", "base_plates", "gusset_plates", "bolts_fasteners", "shear_studs", "crane_girders"):
+            return True
+        if str(it.get("material_family") or "").lower() == "steel" and layer in ("columns", "beams", "rafters"):
             return True
     return False
+
+
+def _infer_piece_mark(item: dict[str, Any], meta: dict[str, Any], layer: str) -> str:
+    explicit = meta.get("piece_mark")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    name_l = _item_name(item).lower()
+    role_l = str(meta.get("assembly_role") or "").lower()
+    if "baseplate" in name_l or "base_plate" in name_l or layer == "base_plates":
+        return "BP-1"
+    if "end_plate" in name_l or "end-plate" in name_l or "endplate" in name_l or "splice" in name_l:
+        return "EP-1"
+    if "crane" in name_l or layer == "crane_girders" or "runway" in name_l:
+        return "CG-1"
+    if "purlin" in name_l or layer == "purlins":
+        return "P-1"
+    if "girt" in name_l or layer == "girts":
+        return "GT-1"
+    if "brace" in name_l or "brac" in layer or "tie_rod" in name_l or "fly_brace" in name_l:
+        return "BR-1"
+    if "truss" in name_l or "arch" in name_l or layer == "trusses":
+        return "TR-1"
+    if "rafter" in name_l or "rafter" in role_l:
+        return "R-1"
+    if "secondary" in name_l or "joist" in name_l:
+        return "SB-1"
+    if layer == "columns" or "column" in name_l or "mast" in name_l:
+        return "C-1"
+    if layer in ("beams", "steel") or "beam" in name_l or "girder" in name_l:
+        return "B-1"
+    if layer in ("gusset_plates", "connections"):
+        return "GP-1"
+    return "ST-1"
 
 
 def _bolt_unit_mass_kg(dia_mm: int, *, is_cable_wedge: bool = False, is_stud: bool = False) -> float:
@@ -167,6 +227,10 @@ def generate_steel_fabrication_schedule(
     baseplate_count = 0
     haunch_count = 0
     weld_length_m = 0.0
+    piece_marks_map: dict[str, dict[str, Any]] = {}
+    net_vol_total_mm3 = 0.0
+    net_mass_total_kg = 0.0
+    weighted_cg = [0.0, 0.0, 0.0]
 
     def _add_sku(
         spec_label: str,
@@ -212,11 +276,18 @@ def generate_steel_fabrication_schedule(
         kind = _item_kind(it)
         profile = meta.get("steel_profile")
 
-        if profile in ("I_SECTION", "C_CHANNEL"):
-            label = str(meta.get("section_label") or ("ISMB 400" if profile == "I_SECTION" else "ISMC 150"))
+        if profile in ("I_SECTION", "C_CHANNEL", "Z_PURLIN", "L_ANGLE", "T_SECTION", "CHS_TUBE", "RHS_TUBE", "SHS_TUBE", "TAPERED_PEB", "H_SECTION"):
+            label = str(meta.get("section_label") or ("ISMB 400" if profile in ("I_SECTION", "H_SECTION") else "ISMC 150"))
             area_m2 = float(meta.get("steel_area_m2") or 0.0)
             length_m = float(meta.get("length_m") or _item_height(it) or 0.0)
-            mass_kg = area_m2 * length_m * STEEL_DENSITY_KG_M3
+            if area_m2 <= 0.0:
+                u_qty = (it.get("universal") or {}).get("quantities") if isinstance(it.get("universal"), dict) else {}
+                v_m3 = float(u_qty.get("volume_m3") or 0.0)
+                if meta.get("net_volume_mm3"):
+                    v_m3 = float(meta["net_volume_mm3"]) * 1e-9
+                mass_kg = v_m3 * float(STEEL_DENSITY_KG_M3)
+            else:
+                mass_kg = area_m2 * length_m * float(STEEL_DENSITY_KG_M3)
             row = by_section.setdefault(
                 label,
                 {"section": label, "profile": profile, "memberCount": 0, "totalLengthM": 0.0, "totalMassKg": 0.0},
@@ -257,7 +328,57 @@ def generate_steel_fabrication_schedule(
             row["totalLengthM"] += length_m
             row["totalMassKg"] += mass_kg
 
-        if "steel_plate_kg" in meta:
+        # Piece-mark BOM & float64 7850 kg/m3 net volume + CG accumulation (excluding fastener clusters)
+        if layer not in ("bolts_fasteners", "shear_studs", "grout_pad"):
+            pmark = _infer_piece_mark(it, meta, layer)
+            v_mm3_item = 0.0
+            if meta.get("net_volume_mm3") is not None:
+                v_mm3_item = float(meta["net_volume_mm3"])
+            elif meta.get("steel_area_m2") is not None and (meta.get("length_m") or _item_height(it)):
+                v_mm3_item = float(meta["steel_area_m2"]) * float(meta.get("length_m") or _item_height(it)) * 1e9
+            elif meta.get("steel_plate_kg") is not None and float(meta["steel_plate_kg"]) > 0:
+                v_mm3_item = float(meta["steel_plate_kg"]) / 7.85e-6
+            elif kind == "cylinder" and layer in ("trusses", "bracing", "diaphragms", "steel"):
+                s_p, e_p, r_p = _item_cylinder_params(it)
+                ln_p = math.sqrt(sum((e_p[k] - s_p[k]) ** 2 for k in range(3)))
+                tw_p = max(0.006, r_p * 0.14)
+                v_mm3_item = math.pi * max(0.0005, r_p * r_p - max(0.0, r_p - tw_p) ** 2) * ln_p * 1e9
+            item_mass_kg = v_mm3_item * 7.85e-6 if v_mm3_item > 0.0 else float(meta.get("mass_kg") or 0.0)
+            if item_mass_kg > 0.0:
+                if v_mm3_item <= 0.0:
+                    v_mm3_item = item_mass_kg / 7.85e-6
+                ctr_pt = meta.get("cg_xyz_m") if isinstance(meta.get("cg_xyz_m"), (list, tuple)) and len(meta["cg_xyz_m"]) >= 3 else _item_center(it)
+                net_vol_total_mm3 += v_mm3_item
+                net_mass_total_kg += item_mass_kg
+                weighted_cg[0] += item_mass_kg * float(ctr_pt[0])
+                weighted_cg[1] += item_mass_kg * float(ctr_pt[1])
+                weighted_cg[2] += item_mass_kg * float(ctr_pt[2])
+                pm_row = piece_marks_map.setdefault(
+                    pmark,
+                    {
+                        "pieceMark": pmark,
+                        "section": str(meta.get("section_label") or meta.get("variant_id") or pmark),
+                        "steelGrade": str(meta.get("steel_grade") or steel_grade),
+                        "quantity": 0,
+                        "totalLengthM": 0.0,
+                        "netVolumeMm3": 0.0,
+                        "netMassKg": 0.0,
+                        "coatingSpec": str(
+                            meta.get("coating_spec")
+                            or "Sa 2.5 Blast Clean + 80um Zinc Phosphate Primer + 120um Epoxy MIO (ISO 12944 C3); HSFG faying faces masked"
+                        ),
+                        "_wcg": [0.0, 0.0, 0.0],
+                    },
+                )
+                pm_row["quantity"] += 1
+                pm_row["totalLengthM"] += float(meta.get("length_m") or _item_height(it) or 0.0)
+                pm_row["netVolumeMm3"] += v_mm3_item
+                pm_row["netMassKg"] += item_mass_kg
+                pm_row["_wcg"][0] += item_mass_kg * float(ctr_pt[0])
+                pm_row["_wcg"][1] += item_mass_kg * float(ctr_pt[1])
+                pm_row["_wcg"][2] += item_mass_kg * float(ctr_pt[2])
+
+        if meta.get("steel_plate_kg") is not None:
             plate_kg += float(meta["steel_plate_kg"])
             plate_count += 1
             weld_length_m += 1.45
@@ -390,11 +511,39 @@ def generate_steel_fabrication_schedule(
         )
 
     total_kg = member_kg + plate_kg + fastener_mass_kg
+    overall_cg = (
+        [round(weighted_cg[k] / net_mass_total_kg, 4) for k in range(3)]
+        if net_mass_total_kg > 0.0
+        else [0.0, 0.0, 0.0]
+    )
+    piece_mark_bom = []
+    for pmark_key in sorted(piece_marks_map.keys()):
+        pm = piece_marks_map[pmark_key]
+        m_pm = pm["netMassKg"]
+        cg_pm = [round(pm["_wcg"][k] / m_pm, 4) for k in range(3)] if m_pm > 0 else [0.0, 0.0, 0.0]
+        piece_mark_bom.append(
+            {
+                "pieceMark": pm["pieceMark"],
+                "section": pm["section"],
+                "steelGrade": pm["steelGrade"],
+                "quantity": pm["quantity"],
+                "totalLengthM": round(pm["totalLengthM"], 3),
+                "netVolumeMm3": round(pm["netVolumeMm3"], 2),
+                "netMassKg": round(m_pm, 3),
+                "cgXyzM": cg_pm,
+                "coatingSpec": pm["coatingSpec"],
+            }
+        )
+
     return {
         "standard": "IS 800:2007 / AISC 360-22 / EN 10138",
         "steelGrade": steel_grade,
         "totalSteelMassKg": round(total_kg, 1),
         "totalSteelMassT": round(total_kg / 1000.0, 3),
+        "netSteelMassKg": round(net_mass_total_kg, 3),
+        "netVolumeMm3": round(net_vol_total_mm3, 2),
+        "cgXyzM": overall_cg,
+        "coatingSpec": "Sa 2.5 Blast Clean + 80um Zinc Phosphate Primer + 120um Epoxy MIO (ISO 12944 C3); HSFG faying faces masked",
         "primaryMemberMassKg": round(member_kg, 1),
         "connectionPlateMassKg": round(plate_kg, 1),
         "fastenerHardwareMassKg": round(fastener_mass_kg, 1),
@@ -414,6 +563,8 @@ def generate_steel_fabrication_schedule(
         },
         "itemizedFasteners": itemized_fasteners,
         "sections": sections,
+        "pieceMarkBom": piece_mark_bom,
+        "piece_mark_bom": piece_mark_bom,
     }
 
 

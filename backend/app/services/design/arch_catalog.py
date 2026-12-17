@@ -298,6 +298,8 @@ ARCH_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _av("ROOF-TERRACE-WP", "Terrace SBS Waterproofing + 75mm XPS + Protection Screed", w=6000, h=6000, thk=135, length=6000, pitch_deg=1.5, grade="SBS + XPS + M20 Screed"),
             _av("ROOF-SEAM-PPGL", "Standing-Seam PPGL 0.6mm Insulated Roof Panel (10°)", w=6000, h=6000, thk=80, length=6000, pitch_deg=10.0, grade="AZ150 PPGL + PIR Core"),
+            _av("STANDING-SEAM-ROOF", "0.6mm AZ150 PPGL Standing-Seam Roof Panel + 75mm Rockwool", w=6000, h=6000, thk=80, length=6000, pitch_deg=10.0, grade="AZ150 PPGL + Rockwool"),
+            _av("BOX-GUTTER-SS", "2.0mm SS304 Eave Box Gutter (450x300x6000 mm)", w=450, h=6000, thk=250, length=6000, pitch_deg=0.0, grade="SS304 2mm Folded Gutter"),
         ],
     },
     {

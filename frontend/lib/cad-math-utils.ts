@@ -241,7 +241,6 @@ export function buildMandrelSweptTube(
       const rEff = trim / Math.max(1e-4, tanHalf);
       if (trim > 1e-4 && rEff > 1e-4) {
         const pBefore = pCurr.clone().addScaledVector(uIn, -trim);
-        const pAfter = pCurr.clone().addScaledVector(uOut, trim);
         if (cursor.distanceTo(pBefore) > 1e-4) path.add(new THREE.LineCurve3(cursor, pBefore));
 
         // Radial inward normal in bend plane pointing from pBefore toward circular arc center C
@@ -324,6 +323,8 @@ export function buildFilletedSteelShape(
     tfM?: number;
     lengthM: number;
     rootRadiusM?: number;
+    toeRadiusM?: number;
+    flangeTaperDeg?: number;
     lipM?: number;
     holeDiaM?: number;
     openingPitchM?: number;
@@ -334,9 +335,16 @@ export function buildFilletedSteelShape(
   const tw = Math.max(0.004, params.twM ?? Math.min(bfM * 0.25, dM * 0.04));
   const tf = Math.max(0.005, params.tfM ?? Math.min(dM * 0.25, dM * 0.07));
   const r1 = Math.max(0.002, Math.min(params.rootRadiusM ?? Math.min(tw, tf) * 0.9, (dM - 2 * tf) * 0.3, (bfM - tw) * 0.3));
+  const r2 = Math.max(0, Math.min(params.toeRadiusM ?? 0, tf * 0.45, (bfM - tw) * 0.25));
+  const tanTaper = Math.tan((Math.max(0, Math.min(15, params.flangeTaperDeg ?? 0)) * Math.PI) / 180);
   const hw = tw * 0.5;
   const hf = bfM * 0.5;
   const hd = dM * 0.5;
+  const xMidI = 0.5 * (hf + hw);
+  const tfTipI = Math.max(0.003, tf - (hf - xMidI) * tanTaper);
+  const tfRootI = Math.min(hd * 0.45, tf - (hw - xMidI) * tanTaper);
+  const tfTipC = Math.max(0.003, tf - hf * tanTaper);
+  const tfRootC = Math.min(hd * 0.45, tf - (-hf + tw) * tanTaper);
 
   if (kind === "CASTELLATED") {
     const topFl = new THREE.BoxGeometry(bfM, tf, lengthM);
@@ -379,30 +387,60 @@ export function buildFilletedSteelShape(
   if (kind === "I" || kind === "H") {
     shp.moveTo(-hf, -hd);
     shp.lineTo(hf, -hd);
-    shp.lineTo(hf, -hd + tf);
-    shp.lineTo(hw + r1, -hd + tf);
-    shp.quadraticCurveTo(hw, -hd + tf, hw, -hd + tf + r1);
-    shp.lineTo(hw, hd - tf - r1);
-    shp.quadraticCurveTo(hw, hd - tf, hw + r1, hd - tf);
-    shp.lineTo(hf, hd - tf);
+    if (r2 > 0.0008) {
+      shp.lineTo(hf, -hd + tfTipI - r2);
+      shp.quadraticCurveTo(hf, -hd + tfTipI, hf - r2, -hd + tfTipI);
+    } else {
+      shp.lineTo(hf, -hd + tfTipI);
+    }
+    shp.lineTo(hw + r1, -hd + tfRootI);
+    shp.quadraticCurveTo(hw, -hd + tfRootI, hw, -hd + tfRootI + r1);
+    shp.lineTo(hw, hd - tfRootI - r1);
+    shp.quadraticCurveTo(hw, hd - tfRootI, hw + r1, hd - tfRootI);
+    if (r2 > 0.0008) {
+      shp.lineTo(hf - r2, hd - tfTipI);
+      shp.quadraticCurveTo(hf, hd - tfTipI, hf, hd - tfTipI + r2);
+    } else {
+      shp.lineTo(hf, hd - tfTipI);
+    }
     shp.lineTo(hf, hd);
     shp.lineTo(-hf, hd);
-    shp.lineTo(-hf, hd - tf);
-    shp.lineTo(-hw - r1, hd - tf);
-    shp.quadraticCurveTo(-hw, hd - tf, -hw, hd - tf - r1);
-    shp.lineTo(-hw, -hd + tf + r1);
-    shp.quadraticCurveTo(-hw, -hd + tf, -hw - r1, -hd + tf);
-    shp.lineTo(-hf, -hd + tf);
+    if (r2 > 0.0008) {
+      shp.lineTo(-hf, hd - tfTipI + r2);
+      shp.quadraticCurveTo(-hf, hd - tfTipI, -hf + r2, hd - tfTipI);
+    } else {
+      shp.lineTo(-hf, hd - tfTipI);
+    }
+    shp.lineTo(-hw - r1, hd - tfRootI);
+    shp.quadraticCurveTo(-hw, hd - tfRootI, -hw, hd - tfRootI - r1);
+    shp.lineTo(-hw, -hd + tfRootI + r1);
+    shp.quadraticCurveTo(-hw, -hd + tfRootI, -hw - r1, -hd + tfRootI);
+    if (r2 > 0.0008) {
+      shp.lineTo(-hf + r2, -hd + tfTipI);
+      shp.quadraticCurveTo(-hf, -hd + tfTipI, -hf, -hd + tfTipI - r2);
+    } else {
+      shp.lineTo(-hf, -hd + tfTipI);
+    }
     shp.closePath();
   } else if (kind === "C") {
     shp.moveTo(-hf, -hd);
     shp.lineTo(hf, -hd);
-    shp.lineTo(hf, -hd + tf);
-    shp.lineTo(-hf + tw + r1, -hd + tf);
-    shp.quadraticCurveTo(-hf + tw, -hd + tf, -hf + tw, -hd + tf + r1);
-    shp.lineTo(-hf + tw, hd - tf - r1);
-    shp.quadraticCurveTo(-hf + tw, hd - tf, -hf + tw + r1, hd - tf);
-    shp.lineTo(hf, hd - tf);
+    if (r2 > 0.0008) {
+      shp.lineTo(hf, -hd + tfTipC - r2);
+      shp.quadraticCurveTo(hf, -hd + tfTipC, hf - r2, -hd + tfTipC);
+    } else {
+      shp.lineTo(hf, -hd + tfTipC);
+    }
+    shp.lineTo(-hf + tw + r1, -hd + tfRootC);
+    shp.quadraticCurveTo(-hf + tw, -hd + tfRootC, -hf + tw, -hd + tfRootC + r1);
+    shp.lineTo(-hf + tw, hd - tfRootC - r1);
+    shp.quadraticCurveTo(-hf + tw, hd - tfRootC, -hf + tw + r1, hd - tfRootC);
+    if (r2 > 0.0008) {
+      shp.lineTo(hf - r2, hd - tfTipC);
+      shp.quadraticCurveTo(hf, hd - tfTipC, hf, hd - tfTipC + r2);
+    } else {
+      shp.lineTo(hf, hd - tfTipC);
+    }
     shp.lineTo(hf, hd);
     shp.lineTo(-hf, hd);
     shp.closePath();

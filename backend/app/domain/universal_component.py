@@ -219,6 +219,11 @@ class UniversalGeometryMeta(BaseModel):
     # High-Detail CAD & Closed-Form Engineering Precision fields
     root_radius_mm: float | None = Field(default=None, ge=0)
     toe_radius_mm: float | None = Field(default=None, ge=0)
+    flange_taper_deg: float | None = Field(default=None, ge=0, le=30)
+    filleted: bool | None = None
+    vent_hole_dia_mm: float | None = Field(default=None, gt=0)
+    snipe_mm: float | None = Field(default=None, ge=0)
+    rbs_cut_depth_mm: float | None = Field(default=None, ge=0)
     thread_length_mm: float | None = Field(default=None, gt=0)
     mandrel_factor: float | None = Field(default=None, gt=0)
     stiffener_spacing_mm: float | None = Field(default=None, gt=0)
@@ -862,6 +867,9 @@ def compute_hardware_volume_and_mass(
         if geom.hole_dia_mm and geom.hole_rows and geom.hole_cols:
             hd_m = geom.hole_dia_mm / 1000.0
             hole_area = geom.hole_rows * geom.hole_cols * math.pi * (hd_m * 0.5) ** 2
+        if geom.vent_hole_dia_mm:
+            vd_m = geom.vent_hole_dia_mm / 1000.0
+            hole_area += math.pi * (vd_m * 0.5) ** 2
         net_area = max(plate_area * 0.2, plate_area - hole_area)
         vol = net_area * t_m
         area = 2.0 * net_area

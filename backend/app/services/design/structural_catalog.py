@@ -49,10 +49,15 @@ def _sv(
     leg_w: float | None = None,
     bolt_count: int | None = None,
     weld_leg: float | None = None,
+    r1: float | None = None,
+    r2: float | None = None,
+    taper_deg: float | None = None,
+    lip: float | None = None,
+    vent_dia: float | None = None,
     grade: str = "Fe 500 / M30",
     yield_mpa: float | None = 250.0,
 ) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "variant_id": variant_id,
         "label": label,
         "width_mm": w,
@@ -73,6 +78,17 @@ def _sv(
         "grade": grade,
         "yield_strength_mpa": yield_mpa,
     }
+    if r1 is not None:
+        out["root_radius_mm"] = r1
+    if r2 is not None:
+        out["toe_radius_mm"] = r2
+    if taper_deg is not None:
+        out["flange_taper_deg"] = taper_deg
+    if lip is not None:
+        out["lip_mm"] = lip
+    if vent_dia is not None:
+        out["vent_hole_dia_mm"] = vent_dia
+    return out
 
 
 def _mat(mat_id: str, family: str, standard: str, density: float, finish: str) -> dict[str, Any]:
@@ -215,8 +231,13 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "appearance": _app("#4f6d8a", roughness=0.38, metalness=0.82, finish="painted_steel"),
         "variants": [
             _sv("ISMB-300", "ISMB 300 (300x140x7.7x13.1)", w=140, h=300, bf=140, tw=7.7, tf=13.1, length=6000, grade="E250", yield_mpa=250.0),
+            _sv("ISMB-350", "ISMB 350 (350x140x8.1x14.2)", w=140, h=350, bf=140, tw=8.1, tf=14.2, length=6000, r1=14.0, grade="E250", yield_mpa=250.0),
             _sv("ISMB-400", "ISMB 400 (400x140x8.9x16.0)", w=140, h=400, bf=140, tw=8.9, tf=16.0, length=8000, grade="E350", yield_mpa=350.0),
+            _sv("ISMB-500", "ISMB 500 (500x180x10.2x17.2)", w=180, h=500, bf=180, tw=10.2, tf=17.2, length=9000, r1=17.0, grade="E350", yield_mpa=350.0),
+            _sv("ISMB-600", "ISMB 600 (600x210x12.0x20.8)", w=210, h=600, bf=210, tw=12.0, tf=20.8, length=10000, r1=20.0, grade="E350", yield_mpa=350.0),
+            _sv("ISHB-300", "ISHB 300 Heavy H-Column (300x250x9.4x10.6)", w=250, h=300, bf=250, tw=9.4, tf=10.6, length=6000, r1=14.0, grade="E350", yield_mpa=350.0),
             _sv("ISHB-350", "ISHB 350 Heavy H-Column (350x250x10.1x11.6)", w=250, h=350, bf=250, tw=10.1, tf=11.6, length=6000, grade="E350", yield_mpa=350.0),
+            _sv("ISHB-400", "ISHB 400 Heavy H-Column (400x250x9.1x12.7)", w=250, h=400, bf=250, tw=9.1, tf=12.7, length=7500, r1=14.0, grade="E350", yield_mpa=350.0),
             _sv("W18X50", "AISC W18x50 (457x190x9.0x14.5)", w=190, h=457, bf=190, tw=9.0, tf=14.5, length=9000, grade="ASTM A992", yield_mpa=345.0),
         ],
     },
@@ -241,6 +262,8 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "appearance": _app("#5d7b98", roughness=0.40, metalness=0.80, finish="galvanized_steel"),
         "variants": [
             _sv("ISMC-200", "ISMC 200 C-Channel (200x75x6.1)", w=75, h=200, bf=75, tw=6.1, tf=11.4, length=6000, grade="E250", yield_mpa=250.0),
+            _sv("ISMC-250", "ISMC 250 C-Channel (250x80x7.1)", w=80, h=250, bf=80, tw=7.1, tf=14.1, length=6000, r1=12.0, grade="E250", yield_mpa=250.0),
+            _sv("ISMC-300", "ISMC 300 C-Channel (300x90x7.6)", w=90, h=300, bf=90, tw=7.6, tf=13.6, length=6000, r1=13.0, grade="E250", yield_mpa=250.0),
             _sv("ISA-100X100X10", "ISA 100x100x10 Equal Angle", w=100, h=100, leg_w=100, tw=10.0, length=4500, grade="E250", yield_mpa=250.0),
             _sv("ISHT-150", "ISHT 150 Split Tee Section", w=200, h=150, bf=200, tw=8.4, tf=10.6, length=6000, grade="E250", yield_mpa=250.0),
         ],
@@ -267,6 +290,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _sv("SHS-150X150X6", "SHS 150x150x6 Square Hollow", w=150, h=150, wall=6.0, length=6000, grade="YSt 310", yield_mpa=310.0),
             _sv("RHS-200X100X6", "RHS 200x100x6 Rectangular Hollow", w=100, h=200, wall=6.0, length=6000, grade="YSt 310", yield_mpa=310.0),
+            _sv("CHS-114.3X4.5", "CHS 114.3x4.5 Circular Pipe Strut", od=114.3, w=114.3, h=114.3, wall=4.5, length=6000, grade="YSt 310", yield_mpa=310.0),
             _sv("CHS-168X6", "CHS 168.3x6.3 Circular Pipe Strut", od=168.3, w=168.3, h=168.3, wall=6.3, length=6000, grade="YSt 310", yield_mpa=310.0),
             _sv("CHS-250X12", "CHS 250x12.0 Heavy Circular Arch Tube", od=250.0, w=250.0, h=250.0, wall=12.0, length=6000, grade="YSt 355", yield_mpa=355.0),
         ],
@@ -317,6 +341,7 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "material": _mat("steel-z275", "steel", "IS 277 Z275 / S350GD", STEEL_DENSITY_KG_M3, "Cold-formed galvanized"),
         "appearance": _app("#9cb0c4", roughness=0.32, metalness=0.88, finish="galvanized_zinc"),
         "variants": [
+            _sv("Z-PURLIN-150X2.0", "150Z50x25x2.0 Cold-Formed Roof Purlin", w=50, h=150, bf=50, tw=2.0, tf=2.0, lip=25.0, length=6000, grade="S350GD", yield_mpa=350.0),
             _sv("Z-PURLIN-200X2.5", "200Z65x2.5 Cold-Formed Roof Purlin", w=65, h=200, bf=65, tw=2.5, tf=2.5, length=6000, grade="S350GD", yield_mpa=350.0),
             _sv("C-GIRT-175X2.0", "175C60x2.0 Wall Girt / Eave Strut", w=60, h=175, bf=60, tw=2.0, tf=2.0, length=6000, grade="S350GD", yield_mpa=350.0),
             _sv("MERO-BALL-180", "180 mm Dia Forged Steel Space-Frame MERO Node", od=180, d=180, w=180, h=180, length=180, grade="C45 Forged", yield_mpa=450.0),
@@ -345,6 +370,8 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _sv("BP-450X450X25-4M24", "450x450x25 Base Plate + 4xM24 Anchors", w=450, h=450, thk=25, bolt_count=4, weld_leg=8.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
             _sv("BP-600X600X32-6M27", "600x600x32 Moment Base Plate + 6xM27 Anchors", w=600, h=600, thk=32, bolt_count=6, weld_leg=10.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
+            _sv("BP-650X450X40-4M24", "650x450x40 Base Plate w/ 50mm Vent + 4xM24 Anchors", w=650, h=450, thk=40, bolt_count=4, weld_leg=10.0, vent_dia=50.0, grade="E350 + Gr.8.8", yield_mpa=350.0),
+            _sv("SHEAR-LUG-PL32X250", "PL32x250 Welded Shear Key Lug (E250BR)", w=250, h=90, thk=32, weld_leg=12.0, grade="E250BR", yield_mpa=250.0),
             _sv("GROUT-BED-NS40", "Non-Shrink Cementitious Grout Bed (40 mm)", w=480, h=480, thk=40, grade="M50 Non-Shrink Grout", yield_mpa=50.0),
         ],
     },
@@ -593,6 +620,10 @@ def build_structural_component(
         "end_depth_mm": ov.get("end_depth_mm", variant.get("end_depth_mm")),
         "leg_width_mm": ov.get("leg_width_mm", variant.get("leg_width_mm")),
         "root_radius_mm": ov.get("root_radius_mm", variant.get("root_radius_mm", 12.0 if profile in ("i_section", "h_section", "c_channel", "l_angle", "t_section") else None)),
+        "toe_radius_mm": ov.get("toe_radius_mm", variant.get("toe_radius_mm")),
+        "flange_taper_deg": ov.get("flange_taper_deg", variant.get("flange_taper_deg")),
+        "lip_mm": ov.get("lip_mm", variant.get("lip_mm")),
+        "vent_hole_dia_mm": ov.get("vent_hole_dia_mm", variant.get("vent_hole_dia_mm")),
         "opening_pitch_mm": ov.get("opening_pitch_mm", variant.get("opening_pitch_mm")),
         "web_hole_dia_mm": ov.get("web_hole_dia_mm", variant.get("web_hole_dia_mm")),
         "stiffener_spacing_mm": ov.get("stiffener_spacing_mm", variant.get("stiffener_spacing_mm")),

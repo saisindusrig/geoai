@@ -265,5 +265,143 @@
       </ids:requirements>
     </ids:specification>
 
+    <ids:specification name="S05_Steel_IS800_Assemblies_Fasteners_And_Pset" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IFCBEAM" />
+              <xs:enumeration value="IFCCOLUMN" />
+              <xs:enumeration value="IFCMEMBER" />
+              <xs:enumeration value="IFCPLATE" />
+              <xs:enumeration value="IFCMECHANICALFASTENER" />
+              <xs:enumeration value="IFCFASTENER" />
+              <xs:enumeration value="IFCELEMENTASSEMBLY" />
+            </xs:restriction>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="Steel member, plate, fastener, weld, or assembly Name must be non-empty and free of placeholders.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|UNNAMED)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="CatalogEdition (when Pset_StruvoIS800 is attached) must identify the rolling edition.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CatalogEdition</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="SteelGrade (when Pset_StruvoIS800 is attached) must specify IS 2062 / IS 1161 / IS 4923 grade.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>SteelGrade</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="SubGrade (when Pset_StruvoIS800 is attached) must be non-placeholder.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>SubGrade</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="ZQualityGrade (when Pset_StruvoIS800 is attached) must be Z15/Z25/Z35 or STANDARD.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>ZQualityGrade</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="GoverningLimitState (when Pset_StruvoIS800 is attached) must name the IS 800 clause.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>GoverningLimitState</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="optional" instructions="UtilizationRatio (when Pset_StruvoIS800 is attached) must be non-negative.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>UtilizationRatio</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="0.0" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="ReadinessState (when Pset_StruvoIS800 is attached) must match governance readiness states.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>ReadinessState</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="CONCEPTUAL" />
+              <xs:enumeration value="PRELIMINARY" />
+              <xs:enumeration value="DETAILED" />
+              <xs:enumeration value="COMPUTATIONALLY_VERIFIED" />
+              <xs:enumeration value="PROFESSIONALLY_APPROVED" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="AuditHash (when Pset_StruvoIS800 is attached) must be a 64-char hex SHA-256 digest.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoIS800</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>AuditHash</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="^[0-9a-fA-F]{64}$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
   </ids:specifications>
 </ids:ids>

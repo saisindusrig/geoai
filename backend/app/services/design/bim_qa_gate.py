@@ -753,6 +753,7 @@ def evaluate_pre_save_bim_qa(
     check_rebar: bool = True,
     check_4d: bool = True,
     require_verified_evidence: bool = False,
+    require_math_to_bim_gates: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
 ) -> dict[str, Any]:
@@ -771,6 +772,7 @@ def evaluate_pre_save_bim_qa(
                 "rebar_validation": 0,
                 "4d_sequencing": 0,
                 "evidence_and_false_pass": 0,
+                "math_to_bim_gates": 0,
             },
             "summary": "Pre-Save BIM QA Gate blocked empty model.",
         }
@@ -805,6 +807,12 @@ def evaluate_pre_save_bim_qa(
         rebar_audit,
         require_verified_evidence=require_verified_evidence,
     )
+    from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
+
+    doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    strict_steel_gates = bool(require_math_to_bim_gates or doc_meta.get("steel_governance") is True)
+    mtb_report = evaluate_math_to_bim_gates(document, require_completeness=strict_steel_gates)
+    mtb_violations = list(mtb_report.get("violations") or [])
 
     all_violations = [
         *identity_violations,
@@ -813,6 +821,7 @@ def evaluate_pre_save_bim_qa(
         *rebar_violations,
         *seq_4d_violations,
         *ev_blocking,
+        *mtb_violations,
     ]
     counts = {
         "identity_and_catalog": len(identity_violations),
@@ -821,6 +830,7 @@ def evaluate_pre_save_bim_qa(
         "rebar_validation": len(rebar_violations),
         "4d_sequencing": len(seq_4d_violations),
         "evidence_and_false_pass": len(ev_blocking),
+        "math_to_bim_gates": len(mtb_violations),
     }
     passed = len(all_violations) == 0
     if not passed:
@@ -854,6 +864,7 @@ def evaluate_pre_save_bim_qa(
         "clash_readiness_score": clash_report.get("readiness_score") if isinstance(clash_report, dict) else None,
         "rebar_release_status": rebar_release_status,
         "sequencing_4d_summary": seq_4d_summary,
+        "math_to_bim_report": mtb_report,
         "summary": summary,
     }
 
@@ -867,6 +878,7 @@ def enforce_pre_save_bim_qa(
     check_rebar: bool = True,
     check_4d: bool = True,
     require_verified_evidence: bool = False,
+    require_math_to_bim_gates: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
 ) -> dict[str, Any]:
@@ -879,6 +891,7 @@ def enforce_pre_save_bim_qa(
         check_rebar=check_rebar,
         check_4d=check_4d,
         require_verified_evidence=require_verified_evidence,
+        require_math_to_bim_gates=require_math_to_bim_gates,
         exempt_cad_mesh=exempt_cad_mesh,
         exempt_conceptual_platform=exempt_conceptual_platform,
     )
@@ -892,12 +905,14 @@ def run_bim_qa_gate(
     *,
     check_4d: bool = True,
     require_verified_evidence: bool = False,
+    require_math_to_bim_gates: bool = False,
 ) -> dict[str, Any]:
     """Run all 6 BIM QA gates and return structured status for autonomous agents and API callers."""
     report = evaluate_pre_save_bim_qa(
         doc,
         check_4d=check_4d,
         require_verified_evidence=require_verified_evidence,
+        require_math_to_bim_gates=require_math_to_bim_gates,
     )
     counts = report.get("counts") or {}
     violations = [

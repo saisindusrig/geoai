@@ -482,6 +482,10 @@ def build_rebar_mat(
     bar_radius_m: float = 0.018,
     max_bars_per_dir: int = 8,
     double_layer: bool = True,
+    z_layer_select: str | None = None,
+    bar_dia_mm: float = 12.0,
+    spacing_mm: float | None = None,
+    extra_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Mathematically accurate 2-way orthogonal rebar mesh (top+bottom for slabs/caps/rafts, or front+back for walls/abutments)."""
     sx, sy, sz = (max(0.16, float(v)) for v in size)
@@ -519,18 +523,23 @@ def build_rebar_mat(
     if sz <= sx and sz <= sy:
         nx = max(3, min(max_bars_per_dir, int(round(sy / 1.1)) + 1))
         ny = max(3, min(max_bars_per_dir, int(round(sx / 1.1)) + 1))
-        z_layers = (-hz, hz) if (double_layer and sz >= 0.14) else (0.0,)
+        if z_layer_select == "top":
+            z_layers: tuple[float, ...] = (hz,)
+        elif z_layer_select == "bottom":
+            z_layers = (-hz,)
+        else:
+            z_layers = (-hz, hz) if (double_layer and sz >= 0.14) else (0.0,)
         for lz in z_layers:
             base_role = "slab_bottom" if lz <= 0 else "slab_top"
             for i in range(nx):
                 ly = -hy + (2.0 * hy) * (i / max(1, nx - 1))
                 segments.append({"kind": "cylinder", "start": xform(-hx, ly, lz), "end": xform(hx, ly, lz), "radius_m": main_r_vis})
-                local_polylines.append(([(-hx, ly, lz), (hx, ly, lz)], f"{base_role}_x", 12.0))
+                local_polylines.append(([(-hx, ly, lz), (hx, ly, lz)], f"{base_role}_x", float(bar_dia_mm)))
             for j in range(ny):
                 lx = -hx + (2.0 * hx) * (j / max(1, ny - 1))
                 lz2 = lz + (0.014 if lz < 0 else -0.014)
                 segments.append({"kind": "cylinder", "start": xform(lx, -hy, lz2), "end": xform(lx, hy, lz2), "radius_m": dist_r_vis})
-                local_polylines.append(([(lx, -hy, lz2), (lx, hy, lz2)], f"{base_role}_y", 10.0))
+                local_polylines.append(([(lx, -hy, lz2), (lx, hy, lz2)], f"{base_role}_y", max(10.0, float(bar_dia_mm) - 2.0)))
         # Perimeter U-hairpin edge closures + internal bar-chair supports on 2-layer slabs
         if len(z_layers) == 2 and (hx >= 0.45 and hy >= 0.45):
             bar_chairs_included = True
@@ -589,10 +598,25 @@ def build_rebar_mat(
         size_m=(sx, sy, sz),
         rotation_deg=rot_eff,
         cover_m=cover_m,
-        bar_dia_mm=12.0,
-        double_layer=double_layer,
+        bar_dia_mm=float(bar_dia_mm),
+        double_layer=double_layer and z_layer_select is None,
         local_bar_polylines_m=local_polylines,
     )
+
+    meta_out = {
+        "batched_segments": segments,
+        "internal_detail": True,
+        "rebar_mat": True,
+        "double_layer": double_layer,
+        "u_hairpin_edge_closures": u_edge_count,
+        "bar_chairs_included": bar_chairs_included,
+        "universal_catalog_refs": ["det.rebar.wwf_mesh", "det.rebar.u_hairpin", "det.cover.chair_spacer"] if u_edge_count else ["det.rebar.wwf_mesh"],
+        "cover_m": cover_m,
+        "bar_dia_mm": float(bar_dia_mm),
+        **({"spacing_mm": float(spacing_mm)} if spacing_mm is not None else {}),
+        "reinforcement_model": rmodel,
+        **(extra_meta or {}),
+    }
 
     return prim_box(
         name,
@@ -602,17 +626,7 @@ def build_rebar_mat(
         rotation_z_deg=rotation_z_deg,
         rotation_deg=rotation_deg,
         quantity_included=False,
-        meta={
-            "batched_segments": segments,
-            "internal_detail": True,
-            "rebar_mat": True,
-            "double_layer": double_layer,
-            "u_hairpin_edge_closures": u_edge_count,
-            "bar_chairs_included": bar_chairs_included,
-            "universal_catalog_refs": ["det.rebar.wwf_mesh", "det.rebar.u_hairpin", "det.cover.chair_spacer"] if u_edge_count else ["det.rebar.wwf_mesh"],
-            "cover_m": cover_m,
-            "reinforcement_model": rmodel,
-        },
+        meta=meta_out,
     )
 
 
@@ -2066,6 +2080,342 @@ def build_bridge_light_pole_assembly(
             meta={"led_luminaire": True},
         ),
     ]
+
+
+def build_steel_column_pedestal_and_stepped_footing(
+    name_prefix: str = "col_A1",
+    xy: tuple[float, float] = (0.0, 0.0),
+    base_z_m: float = 0.0,
+    *,
+    col_depth_m: float = 0.35,
+    col_flange_m: float = 0.25,
+    baseplate_size_m: tuple[float, float, float] = (0.65, 0.45, 0.040),
+    grout_thickness_m: float = 0.040,
+    pedestal_size_m: tuple[float, float, float] = (0.85, 0.65, 0.70),
+    footing_step_size_m: tuple[float, float, float] = (1.60, 1.40, 0.30),
+    footing_base_size_m: tuple[float, float, float] = (2.40, 2.20, 0.45),
+    pcc_thickness_m: float = 0.10,
+    shear_lug_size_m: tuple[float, float, float] = (0.25, 0.032, 0.090),
+    anchor_bolt_dia_mm: int = 24,
+    anchor_bolt_count: int = 4,
+    embedment_m: float = 0.45,
+    cover_footing_m: float = 0.075,
+    cover_pedestal_m: float = 0.040,
+    top_mat_dia_mm: int = 12,
+    bottom_mat_dia_mm: int = 16,
+    mat_spacing_mm: int = 150,
+    rotation_z_deg: float = 0.0,
+    assembly_id: str | None = None,
+    design_forces: dict[str, float] | None = None,
+    math_to_bim: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """LOD 350-400 zero-gap steel column foundation stack:
+    Baseplate (with >=50mm vent hole when Bp>600mm) + Cast-in Anchor Bolts & Template Plate +
+    Welded Shear Key Lug in Grouted Pocket + Non-Shrink Grout Bed (25-50mm) + RCC Pedestal w/ Cage & Ties +
+    Stepped RCC Footing + PCC Blinding + Separate Top Rebar Mat (12Ø @ 150 c/c) & Bottom Rebar Mat (16Ø @ 150 c/c).
+    """
+    from app.services.design.catalog_identity import ensure_component_identity
+
+    cx, cy = float(xy[0]), float(xy[1])
+    bp_w = max(float(baseplate_size_m[0]), float(col_flange_m) + 0.22)
+    bp_d = max(float(baseplate_size_m[1]), float(col_depth_m) + 0.22)
+    bp_t = float(baseplate_size_m[2])
+    t_grout = max(0.025, min(0.050, float(grout_thickness_m)))
+    ped_w = max(float(pedestal_size_m[0]), bp_w + 0.20)
+    ped_d = max(float(pedestal_size_m[1]), bp_d + 0.20)
+    ped_h = max(0.35, float(pedestal_size_m[2]))
+    step_w, step_d, step_h = float(footing_step_size_m[0]), float(footing_step_size_m[1]), max(0.20, float(footing_step_size_m[2]))
+    pad_w, pad_d, pad_h = float(footing_base_size_m[0]), float(footing_base_size_m[1]), max(0.35, float(footing_base_size_m[2]))
+    pcc_t = max(0.075, float(pcc_thickness_m))
+    lug_w, lug_t, lug_d = float(shear_lug_size_m[0]), float(shear_lug_size_m[1]), float(shear_lug_size_m[2])
+
+    z_bp_top = float(base_z_m)
+    z_bp_bot = z_bp_top - bp_t
+    z_grout_bot = z_bp_bot - t_grout
+    z_ped_top = z_grout_bot
+    z_ped_bot = z_ped_top - ped_h
+    z_step_bot = z_ped_bot - step_h
+    z_pad_bot = z_step_bot - pad_h
+    z_pcc_bot = z_pad_bot - pcc_t
+
+    rad = math.radians(rotation_z_deg)
+    ca, sa = math.cos(rad), math.sin(rad)
+
+    def _wxy(lx: float, ly: float) -> tuple[float, float]:
+        return (round(cx + lx * ca - ly * sa, 4), round(cy + lx * sa + ly * ca, 4))
+
+    vent_dia_mm = 50.0 if max(bp_w, bp_d) > 0.60 else 0.0
+    bp_area_net = max(0.01, bp_w * bp_d - (math.pi * (vent_dia_mm / 2000.0) ** 2 if vent_dia_mm else 0.0))
+    bp_vol_mm3 = bp_area_net * bp_t * 1e9
+    bp_mass_kg = round(bp_vol_mm3 * 7.85e-6, 3)
+
+    lug_vol_mm3 = lug_w * lug_t * lug_d * 1e9
+    lug_mass_kg = round(lug_vol_mm3 * 7.85e-6, 3)
+
+    bp_meta: dict[str, Any] = {
+        "baseplate": True,
+        "piece_mark": "BP-1",
+        "catalog_id": "str_conn_baseplate",
+        "variant_id": "BP-650X450X40-4M24" if max(bp_w, bp_d) >= 0.60 else "BP-450X450X25-4M24",
+        "z_bottom": round(z_bp_bot, 4),
+        "z_top": round(z_bp_top, 4),
+        "net_volume_mm3": round(bp_vol_mm3, 2),
+        "mass_kg": bp_mass_kg,
+        "steel_plate_kg": bp_mass_kg,
+        "cg_xyz_m": [round(cx, 4), round(cy, 4), round(z_bp_bot + bp_t * 0.5, 4)],
+        "erection_shim_mm": 6.0,
+        "coating_spec": "Blast Sa 2.5 + 80um Zinc Phosphate Primer (ISO 12944 C3); contact faces masked",
+    }
+    if vent_dia_mm > 0:
+        bp_meta["vent_hole_dia_mm"] = vent_dia_mm
+    if assembly_id:
+        bp_meta["assembly_id"] = assembly_id
+    if math_to_bim:
+        bp_meta["math_to_bim"] = dict(math_to_bim)
+
+    bp_obj = prim_box(
+        f"{name_prefix}_baseplate",
+        "base_plates",
+        (cx, cy, round(z_bp_bot + bp_t * 0.5, 4)),
+        (bp_w, bp_d, bp_t),
+        rotation_z_deg=rotation_z_deg,
+        quantity_included=False,
+        meta=bp_meta,
+    )
+
+    grout_obj = prim_box(
+        f"{name_prefix}_grout_bed",
+        "grout_bed",
+        (cx, cy, round(z_grout_bot + t_grout * 0.5, 4)),
+        (bp_w + 0.04, bp_d + 0.04, t_grout),
+        rotation_z_deg=rotation_z_deg,
+        quantity_included=False,
+        meta={
+            "grout_bed": True,
+            "grout_thickness_mm": round(t_grout * 1000.0, 1),
+            "grout_grade": "M50 Non-Shrink Cementitious Grout",
+            "catalog_id": "str_conn_baseplate",
+            "variant_id": "GROUT-BED-NS40",
+            "z_bottom": round(z_grout_bot, 4),
+            "z_top": round(z_bp_bot, 4),
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+        },
+    )
+    grout_obj["material_family"] = "concrete"
+
+    lug_obj = prim_box(
+        f"{name_prefix}_shear_lug",
+        "gusset_plates",
+        (cx, cy, round(z_bp_bot - lug_d * 0.5, 4)),
+        (lug_w, lug_t, lug_d),
+        rotation_z_deg=rotation_z_deg,
+        quantity_included=False,
+        meta={
+            "shear_lug": True,
+            "stiffener": True,
+            "piece_mark": "SL-1",
+            "catalog_id": "str_conn_baseplate",
+            "variant_id": "SHEAR-LUG-PL32X250",
+            "grouted_shear_pocket_mm": [round((lug_w + 0.08) * 1000, 1), round((lug_t + 0.08) * 1000, 1), round((lug_d + 0.03) * 1000, 1)],
+            "net_volume_mm3": round(lug_vol_mm3, 2),
+            "mass_kg": lug_mass_kg,
+            "steel_plate_kg": lug_mass_kg,
+            "cg_xyz_m": [round(cx, 4), round(cy, 4), round(z_bp_bot - lug_d * 0.5, 4)],
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+        },
+    )
+
+    # Cast-in anchor bolts + steel setting template plate (inside pedestal concrete)
+    cols_ab = 2
+    rows_ab = max(2, math.ceil(anchor_bolt_count / 2))
+    bx_off = min(bp_w * 0.5 - 0.050, max(col_flange_m * 0.5 + 0.055, bp_w * 0.34))
+    by_off = min(bp_d * 0.5 - 0.050, max(col_depth_m * 0.5 + 0.055, bp_d * 0.32))
+    x_coords = [-bx_off, bx_off]
+    y_coords = [(-by_off + (2.0 * by_off) * (r / max(1, rows_ab - 1))) for r in range(rows_ab)]
+    bolt_segs: list[dict[str, Any]] = []
+    bolt_r_m = max(0.010, (anchor_bolt_dia_mm / 2000.0))
+    z_anch_bot = z_ped_top - embedment_m
+    z_anch_top = z_bp_top + 0.055
+    for lx in x_coords:
+        for ly in y_coords:
+            wx, wy = _wxy(lx, ly)
+            bolt_segs.append({"kind": "cylinder", "start": [wx, wy, round(z_anch_bot, 4)], "end": [wx, wy, round(z_anch_top, 4)], "radius_m": bolt_r_m})
+    # Thin anchor setting template plate embedded near pedestal top
+    bolt_segs.append({
+        "kind": "box",
+        "center": [round(cx, 4), round(cy, 4), round(z_ped_top - 0.04, 4)],
+        "size": [round(bp_w * 0.92, 4), round(bp_d * 0.92, 4), 0.006],
+        "rotation_z_deg": rotation_z_deg,
+    })
+
+    anchor_obj = prim_box(
+        f"{name_prefix}_anchor_bolts",
+        "bolts_fasteners",
+        (cx, cy, round(0.5 * (z_anch_bot + z_anch_top), 4)),
+        (bp_w, bp_d, round(z_anch_top - z_anch_bot, 4)),
+        rotation_z_deg=rotation_z_deg,
+        quantity_included=False,
+        meta={
+            "batched_segments": bolt_segs,
+            "anchor_bolt_group": True,
+            "template_plate_included": True,
+            "bolt_count": len(x_coords) * len(y_coords),
+            "bolt_dia_mm": int(anchor_bolt_dia_mm),
+            "bolt_grade": "ASTM F1554 Gr.55 / IS 5624",
+            "fastener_spec": f"M{anchor_bolt_dia_mm}x{int((z_anch_top - z_anch_bot) * 1000)} Cast-In Anchor Bolt + Setting Template Plate + Heavy Hex Nuts/Washers",
+            "catalog_id": "hw.bolt.anchor_cast_in",
+            "variant_id": "M24x450-J" if anchor_bolt_dia_mm == 24 else "M20x400-L",
+            "connection_clearance": {
+                "bolt_diameter_mm": float(anchor_bolt_dia_mm),
+                "hole_diameter_mm": float(anchor_bolt_dia_mm + 4),
+                "pitch_mm": round(min(2.0 * bx_off, 2.0 * by_off) * 1000.0, 1),
+                "edge_distance_mm": round(min(bp_w * 0.5 - bx_off, bp_d * 0.5 - by_off) * 1000.0, 1),
+                "wrench_clearance_mm": 125.0,
+                "grip_length_mm": round((bp_t + t_grout) * 1000.0, 1),
+                "shank_grip_ok": True,
+                "erection_shim_mm": round(max(5.0, t_grout * 1000.0 * 0.15), 1),
+            },
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+        },
+    )
+
+    ped_obj = prim_box(
+        f"{name_prefix}_pedestal",
+        "pedestals",
+        (cx, cy, round(z_ped_bot + ped_h * 0.5, 4)),
+        (ped_w, ped_d, ped_h),
+        rotation_z_deg=rotation_z_deg,
+        meta={
+            "rcc_pedestal": True,
+            "catalog_id": "str_rcc_column",
+            "variant_id": "RCC-PED-700X700",
+            "z_bottom": round(z_ped_bot, 4),
+            "z_top": round(z_ped_top, 4),
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+        },
+    )
+    ped_obj["material_family"] = "concrete"
+
+    ped_cage = build_batched_rebar_cage(
+        f"{name_prefix}_pedestal_rebar_cage",
+        (cx, cy, round(z_ped_bot + ped_h * 0.5, 4)),
+        (ped_w, ped_d, ped_h),
+        rotation_z_deg=rotation_z_deg,
+        cover_m=cover_pedestal_m,
+        member_type="column",
+        has_structural_analysis_forces=bool(design_forces),
+        design_forces=design_forces,
+    )
+    ped_cage["meta"] = ped_cage.get("meta") or {}
+    ped_cage.setdefault("metadata", {})["pedestal_rebar_cage"] = True
+
+    step_obj = prim_box(
+        f"{name_prefix}_footing_step",
+        "footings",
+        (cx, cy, round(z_step_bot + step_h * 0.5, 4)),
+        (step_w, step_d, step_h),
+        rotation_z_deg=rotation_z_deg,
+        meta={
+            "stepped_footing": True,
+            "footing_step": True,
+            "catalog_id": "geo.shallow.pad_footing",
+            "z_bottom": round(z_step_bot, 4),
+            "z_top": round(z_ped_bot, 4),
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+            **({"footing_design_forces": dict(design_forces)} if design_forces else {}),
+        },
+    )
+    step_obj["material_family"] = "concrete"
+
+    pad_obj = prim_box(
+        f"{name_prefix}_footing_pad",
+        "footings",
+        (cx, cy, round(z_pad_bot + pad_h * 0.5, 4)),
+        (pad_w, pad_d, pad_h),
+        rotation_z_deg=rotation_z_deg,
+        meta={
+            "stepped_footing": True,
+            "footing_base_pad": True,
+            "catalog_id": "geo.shallow.pad_footing",
+            "z_bottom": round(z_pad_bot, 4),
+            "z_top": round(z_step_bot, 4),
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+            **({"footing_design_forces": dict(design_forces)} if design_forces else {}),
+        },
+    )
+    pad_obj["material_family"] = "concrete"
+
+    top_mat_obj = build_rebar_mat(
+        f"{name_prefix}_footing_top_mat",
+        (cx, cy, round(z_pad_bot + pad_h * 0.5, 4)),
+        (pad_w, pad_d, pad_h),
+        rotation_z_deg=rotation_z_deg,
+        cover_m=cover_footing_m,
+        bar_radius_m=float(top_mat_dia_mm) / 2000.0,
+        max_bars_per_dir=max(4, min(10, int(round(max(pad_w, pad_d) / (mat_spacing_mm / 1000.0))))),
+        double_layer=True,
+        z_layer_select="top",
+        bar_dia_mm=float(top_mat_dia_mm),
+        spacing_mm=float(mat_spacing_mm),
+        extra_meta={
+            "mat_position": "top_mat",
+            "rebar_spec": f"{int(top_mat_dia_mm)}Ø @ {int(mat_spacing_mm)} c/c (Top Mat)",
+            "host_component_id": f"{name_prefix}_footing_pad",
+        },
+    )
+
+    bot_mat_obj = build_rebar_mat(
+        f"{name_prefix}_footing_bottom_mat",
+        (cx, cy, round(z_pad_bot + pad_h * 0.5, 4)),
+        (pad_w, pad_d, pad_h),
+        rotation_z_deg=rotation_z_deg,
+        cover_m=cover_footing_m,
+        bar_radius_m=float(bottom_mat_dia_mm) / 2000.0,
+        max_bars_per_dir=max(4, min(10, int(round(max(pad_w, pad_d) / (mat_spacing_mm / 1000.0))))),
+        double_layer=True,
+        z_layer_select="bottom",
+        bar_dia_mm=float(bottom_mat_dia_mm),
+        spacing_mm=float(mat_spacing_mm),
+        extra_meta={
+            "mat_position": "bottom_mat",
+            "rebar_spec": f"{int(bottom_mat_dia_mm)}Ø @ {int(mat_spacing_mm)} c/c (Bottom Mat)",
+            "host_component_id": f"{name_prefix}_footing_pad",
+        },
+    )
+
+    pcc_obj = prim_box(
+        f"{name_prefix}_pcc_blinding",
+        "blinding",
+        (cx, cy, round(z_pcc_bot + pcc_t * 0.5, 4)),
+        (pad_w + 0.30, pad_d + 0.30, pcc_t),
+        rotation_z_deg=rotation_z_deg,
+        meta={
+            "pcc_blinding": True,
+            "concrete_grade": "M15 PCC Blinding",
+            "catalog_id": "geo.shallow.pad_footing",
+            "z_bottom": round(z_pcc_bot, 4),
+            "z_top": round(z_pad_bot, 4),
+            **({"assembly_id": assembly_id} if assembly_id else {}),
+        },
+    )
+    pcc_obj["material_family"] = "concrete"
+
+    parts = [
+        bp_obj,
+        grout_obj,
+        lug_obj,
+        anchor_obj,
+        ped_obj,
+        ped_cage,
+        step_obj,
+        pad_obj,
+        top_mat_obj,
+        bot_mat_obj,
+        pcc_obj,
+    ]
+    for p in parts:
+        ensure_component_identity(p, in_place=True)
+    return parts
 
 
 # Re-export LOD 400 structural steel primitives & connection assemblies

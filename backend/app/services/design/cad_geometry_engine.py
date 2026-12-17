@@ -357,35 +357,122 @@ def _swept_tube_path(
     return trimesh.Trimesh(vertices=np.asarray(verts, dtype=float), faces=np.asarray(faces, dtype=int), process=True)
 
 
-def _rolled_i_shape_pts(bf: float, d: float, tw: float, tf: float, r1: float) -> list[tuple[float, float]]:
+def _rolled_i_shape_pts(
+    bf: float,
+    d: float,
+    tw: float,
+    tf: float,
+    r1: float,
+    r2: float = 0.0,
+    taper_deg: float = 0.0,
+) -> list[tuple[float, float]]:
     hf, hd, hw = 0.5 * bf, 0.5 * d, 0.5 * tw
     rr = min(r1, max(0.0, hf - hw - 0.002), max(0.0, hd - tf - 0.002))
-    if rr < 0.002:
+    rt = max(0.0, min(r2, tf * 0.45, max(0.0, hf - hw - rr - 0.001)))
+    tan_t = math.tan(math.radians(max(0.0, min(15.0, taper_deg))))
+    x_mid = 0.5 * (hf + hw)
+    tf_tip = max(0.004, tf - (hf - x_mid) * tan_t)
+    tf_root = min(hd * 0.45, tf - (hw - x_mid) * tan_t)
+    if rr < 0.002 and rt < 0.001 and tan_t <= 1e-5:
         return [
             (-hf, -hd), (hf, -hd), (hf, -hd + tf), (hw, -hd + tf),
             (hw, hd - tf), (hf, hd - tf), (hf, hd), (-hf, hd),
             (-hf, hd - tf), (-hw, hd - tf), (-hw, -hd + tf), (-hf, -hd + tf),
         ]
-    pts: list[tuple[float, float]] = [
-        (-hf, -hd), (hf, -hd), (hf, -hd + tf),
-        (hw + rr, -hd + tf),
-    ]
-    for cx, cy, a0, a1 in [
-        (hw + rr, -hd + tf + rr, -math.pi * 0.5, -math.pi),
-        (hw + rr, hd - tf - rr, math.pi, math.pi * 0.5),
-    ]:
-        for k in range(4):
-            a = a0 + (a1 - a0) * (k / 3.0)
-            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
-    pts.extend([(hf, hd - tf), (hf, hd), (-hf, hd), (-hf, hd - tf)])
-    for cx, cy, a0, a1 in [
-        (-hw - rr, hd - tf - rr, math.pi * 0.5, 0.0),
-        (-hw - rr, -hd + tf + rr, 0.0, -math.pi * 0.5),
-    ]:
-        for k in range(4):
-            a = a0 + (a1 - a0) * (k / 3.0)
-            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
-    pts.append((-hf, -hd + tf))
+    pts: list[tuple[float, float]] = [(-hf, -hd), (hf, -hd)]
+    if rt >= 0.001:
+        for k in range(3):
+            a = 0.0 + (math.pi * 0.5) * (k / 2.0)
+            pts.append((hf - rt + rt * math.cos(a), -hd + tf_tip - rt + rt * math.sin(a)))
+    else:
+        pts.append((hf, -hd + tf_tip))
+    if rr >= 0.002:
+        pts.append((hw + rr, -hd + tf_root))
+        for cx, cy, a0, a1 in [
+            (hw + rr, -hd + tf_root + rr, -math.pi * 0.5, -math.pi),
+            (hw + rr, hd - tf_root - rr, math.pi, math.pi * 0.5),
+        ]:
+            for k in range(4):
+                a = a0 + (a1 - a0) * (k / 3.0)
+                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    else:
+        pts.extend([(hw, -hd + tf_root), (hw, hd - tf_root)])
+    if rt >= 0.001:
+        for k in range(3):
+            a = -math.pi * 0.5 + (math.pi * 0.5) * (k / 2.0)
+            pts.append((hf - rt + rt * math.cos(a), hd - tf_tip + rt + rt * math.sin(a)))
+    else:
+        pts.append((hf, hd - tf_tip))
+    pts.extend([(hf, hd), (-hf, hd)])
+    if rt >= 0.001:
+        for k in range(3):
+            a = math.pi + (math.pi * 0.5) * (k / 2.0)
+            pts.append((-hf + rt + rt * math.cos(a), hd - tf_tip + rt + rt * math.sin(a)))
+    else:
+        pts.append((-hf, hd - tf_tip))
+    if rr >= 0.002:
+        for cx, cy, a0, a1 in [
+            (-hw - rr, hd - tf_root - rr, math.pi * 0.5, 0.0),
+            (-hw - rr, -hd + tf_root + rr, 0.0, -math.pi * 0.5),
+        ]:
+            for k in range(4):
+                a = a0 + (a1 - a0) * (k / 3.0)
+                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    else:
+        pts.extend([(-hw, hd - tf_root), (-hw, -hd + tf_root)])
+    if rt >= 0.001:
+        for k in range(3):
+            a = math.pi * 0.5 + (math.pi * 0.5) * (k / 2.0)
+            pts.append((-hf + rt + rt * math.cos(a), -hd + tf_tip - rt + rt * math.sin(a)))
+    else:
+        pts.append((-hf, -hd + tf_tip))
+    return pts
+
+
+def _rolled_c_channel_pts(
+    bf: float,
+    d: float,
+    tw: float,
+    tf: float,
+    r1: float,
+    r2: float = 0.0,
+    taper_deg: float = 0.0,
+) -> list[tuple[float, float]]:
+    hf, hd = 0.5 * bf, 0.5 * d
+    rr = min(r1, max(0.0, bf - tw - 0.002), max(0.0, hd - tf - 0.002))
+    rt = max(0.0, min(r2, tf * 0.45, max(0.0, bf - tw - rr - 0.001)))
+    tan_t = math.tan(math.radians(max(0.0, min(15.0, taper_deg))))
+    tf_tip = max(0.004, tf - hf * tan_t)
+    tf_root = min(hd * 0.42, tf - (-hf + tw) * tan_t)
+    if rr < 0.002 and rt < 0.001 and tan_t <= 1e-5:
+        return [
+            (-hf, -hd), (hf, -hd), (hf, -hd + tf), (-hf + tw, -hd + tf),
+            (-hf + tw, hd - tf), (hf, hd - tf), (hf, hd), (-hf, hd),
+        ]
+    pts: list[tuple[float, float]] = [(-hf, -hd), (hf, -hd)]
+    if rt >= 0.001:
+        for k in range(3):
+            a = 0.0 + (math.pi * 0.5) * (k / 2.0)
+            pts.append((hf - rt + rt * math.cos(a), -hd + tf_tip - rt + rt * math.sin(a)))
+    else:
+        pts.append((hf, -hd + tf_tip))
+    if rr >= 0.002:
+        for cx, cy, a0, a1 in [
+            (-hf + tw + rr, -hd + tf_root + rr, -math.pi * 0.5, -math.pi),
+            (-hf + tw + rr, hd - tf_root - rr, math.pi, math.pi * 0.5),
+        ]:
+            for k in range(4):
+                a = a0 + (a1 - a0) * (k / 3.0)
+                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    else:
+        pts.extend([(-hf + tw, -hd + tf_root), (-hf + tw, hd - tf_root)])
+    if rt >= 0.001:
+        for k in range(3):
+            a = -math.pi * 0.5 + (math.pi * 0.5) * (k / 2.0)
+            pts.append((hf - rt + rt * math.cos(a), hd - tf_tip + rt + rt * math.sin(a)))
+    else:
+        pts.append((hf, hd - tf_tip))
+    pts.extend([(hf, hd), (-hf, hd)])
     return pts
 
 
@@ -632,7 +719,7 @@ def build_cad_universal_mesh(
             )
         return None
 
-    size = obj.get("size") or [1.0, 1.0, 1.0]
+    size = obj.get("size") or (obj.get("geometry") or {}).get("size") or [1.0, 1.0, 1.0]
     w_m = max(0.01, float(geom.get("width_mm") or float(size[0]) * 1000.0) / 1000.0)
     h_m = max(0.01, float(geom.get("height_mm") or float(size[1]) * 1000.0) / 1000.0)
     l_m = max(0.01, float(geom.get("length_mm") or float(size[2]) * 1000.0) / 1000.0)
@@ -751,22 +838,33 @@ def build_cad_universal_mesh(
                     oy = (ri - (rows - 1) * 0.5) * py
                     if abs(ox) + hr < 0.48 * w_m and abs(oy) + hr < 0.48 * h_m:
                         holes_xy.append([(ox + hr * math.cos(k * math.pi / 6.0), oy + hr * math.sin(k * math.pi / 6.0)) for k in range(12)])
+        if detailed:
+            vent_dia = float(geom.get("vent_hole_dia_mm") or 0.0)
+            if vent_dia > 0.0:
+                vr = max(0.010, vent_dia / 2000.0)
+                if vr * 2.2 < min(w_m, h_m):
+                    holes_xy.append([(vr * math.cos(k * math.pi / 6.0), vr * math.sin(k * math.pi / 6.0)) for k in range(12)])
         if profile == "gusset_plate":
             outer = [(-0.5 * w_m, -0.5 * h_m), (0.5 * w_m, -0.5 * h_m), (0.5 * w_m, 0.0), (-0.15 * w_m, 0.5 * h_m), (-0.5 * w_m, 0.5 * h_m)]
         else:
-            outer = _chamfered_fillet_rect_pts(w_m, h_m, min(0.015, 0.06 * min(w_m, h_m)), arc_segs=2)
+            snipe = float(geom.get("snipe_mm") or 0.0) / 1000.0
+            ch_r = snipe if snipe > 0.002 else min(0.015, 0.06 * min(w_m, h_m))
+            outer = _chamfered_fillet_rect_pts(w_m, h_m, ch_r, arc_segs=2)
         parts.append(extrude_profile_z(outer, t_m, holes_xy, centered=True))
     elif profile in ("unistrut_channel", "z_purlin"):
-        wt = min(0.008, max(0.002, t_m))
-        hw, hh = 0.5 * w_m, 0.5 * h_m
-        lip = min(0.014, w_m * 0.28)
+        wt = min(0.008, max(0.0018, float(geom.get("web_thickness_mm") or geom.get("thickness_mm") or t_m * 1000.0) / 1000.0))
+        hh = 0.5 * h_m
         if profile == "z_purlin":
+            bf = max(0.025, float(geom.get("flange_width_mm") or w_m * 1000.0) / 1000.0)
+            lip = max(wt * 2.5, min(0.45 * h_m, float(geom.get("lip_mm") or 20.0) / 1000.0))
             pts2 = [
-                (-hw, -hh + lip), (-hw, -hh), (wt * 0.5, -hh), (wt * 0.5, hh - wt),
-                (hw - wt, hh - wt), (hw - wt, hh - lip), (hw, hh - lip), (hw, hh),
-                (-wt * 0.5, hh), (-wt * 0.5, -hh + wt), (-hw + wt, -hh + wt), (-hw + wt, -hh + lip),
+                (-bf, -hh + lip), (-bf, -hh), (wt * 0.5, -hh), (wt * 0.5, hh - wt),
+                (bf - wt, hh - wt), (bf - wt, hh - lip), (bf, hh - lip), (bf, hh),
+                (-wt * 0.5, hh), (-wt * 0.5, -hh + wt), (-bf + wt, -hh + wt), (-bf + wt, -hh + lip),
             ]
         else:
+            hw = 0.5 * w_m
+            lip = min(0.014, w_m * 0.28)
             pts2 = [
                 (-hw, -hh), (hw, -hh), (hw, hh), (hw - lip, hh), (hw - lip, hh - wt),
                 (hw - wt, hh - wt), (hw - wt, -hh + wt), (-hw + wt, -hh + wt),
@@ -879,6 +977,8 @@ def build_cad_universal_mesh(
         tw = max(0.004, float(geom.get("web_thickness_mm") or 9.0) / 1000.0)
         tf = max(0.006, float(geom.get("flange_thickness_mm") or 14.0) / 1000.0)
         r1 = float(geom.get("root_radius_mm") or 12.0) / 1000.0
+        r2 = float(geom.get("toe_radius_mm") or 0.0) / 1000.0
+        taper_deg = float(geom.get("flange_taper_deg") or 0.0)
         if profile == "castellated_beam":
             # Build top fl + bot fl + perforated web extruded along flange-normal (X axis)
             top_f = trimesh.creation.box(extents=[bf, tf, l_m]); top_f.apply_translation([0.0, 0.5 * (d_s - tf), 0.0])
@@ -897,7 +997,7 @@ def build_cad_universal_mesh(
             web_m.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
             parts.append(web_m)
         else:
-            parts.append(extrude_profile_z(_rolled_i_shape_pts(bf, d_s, tw, tf, r1), l_m, centered=True))
+            parts.append(extrude_profile_z(_rolled_i_shape_pts(bf, d_s, tw, tf, r1, r2=r2, taper_deg=taper_deg), l_m, centered=True))
             if profile == "plate_girder":
                 n_stiff = max(3, min(12, int(l_m / 1.5) + 1))
                 for si in range(n_stiff):
@@ -927,7 +1027,10 @@ def build_cad_universal_mesh(
         tw = max(0.004, float(geom.get("web_thickness_mm") or geom.get("wall_thickness_mm") or 8.0) / 1000.0)
         tf = max(0.005, float(geom.get("flange_thickness_mm") or tw * 1000.0) / 1000.0)
         if profile == "c_channel":
-            pts2 = [(-0.5 * bf, -0.5 * h_m), (0.5 * bf, -0.5 * h_m), (0.5 * bf, -0.5 * h_m + tf), (-0.5 * bf + tw, -0.5 * h_m + tf), (-0.5 * bf + tw, 0.5 * h_m - tf), (0.5 * bf, 0.5 * h_m - tf), (0.5 * bf, 0.5 * h_m), (-0.5 * bf, 0.5 * h_m)]
+            r1_c = float(geom.get("root_radius_mm") or 8.0) / 1000.0
+            r2_c = float(geom.get("toe_radius_mm") or 0.0) / 1000.0
+            taper_c = float(geom.get("flange_taper_deg") or 0.0)
+            pts2 = _rolled_c_channel_pts(bf, h_m, tw, tf, r1_c if detailed else 0.0, r2=r2_c if detailed else 0.0, taper_deg=taper_c if detailed else 0.0)
             parts.append(extrude_profile_z(pts2, l_m, centered=True))
         elif profile == "l_angle":
             pts2 = [(-0.5 * bf, -0.5 * h_m), (0.5 * bf, -0.5 * h_m), (0.5 * bf, -0.5 * h_m + tw), (-0.5 * bf + tw, -0.5 * h_m + tw), (-0.5 * bf + tw, 0.5 * h_m), (-0.5 * bf, 0.5 * h_m)]

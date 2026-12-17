@@ -14,6 +14,11 @@ from app.core.security import get_current_user, get_current_user_id
 from app.db.models import DesignScenario, GeneratedFile, ModelRevision, SiteAnalysis, User
 from app.db.session import get_db
 from app.services.exports.csv_export import build_boq_csv
+from app.services.exports.dstv_export import (
+    DstvExportLockedError,
+    DstvPieceMarkNotFoundError,
+    generate_dstv_bundle,
+)
 from app.services.exports.dxf_export import generate_dxf
 from app.services.exports.geojson_export import build_geojson
 from app.services.exports.pdf_report import build_pdf, build_revision_pdf, revision_report_snapshot
@@ -189,6 +194,59 @@ def export_model_ifc(
             "Content-Disposition": (
                 f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.ifc"
             ),
+        },
+    )
+
+
+@router.get("/model.nc1")
+def export_model_nc1(
+    project_id: int,
+    request: Request,
+    piece_mark: str | None = None,
+    revision_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export deterministic ASCII CNC DSTV (.nc1) single part or .zip bundle gated by Gate 1."""
+    project = get_owned_project(project_id, db, user.id)
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    if revision_id is not None:
+        revision = query.filter(ModelRevision.id == revision_id).first()
+    else:
+        revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404, "No editable model revision is available")
+    from app.services.private_publication import document_digest
+
+    digest = document_digest(revision)
+    captured = deepcopy(revision.document_json)
+    try:
+        data, media_type, filename = generate_dstv_bundle(
+            captured,
+            piece_mark=piece_mark,
+            project_name=project.name or f"Project {project_id}",
+            revision_number=revision.revision_number,
+        )
+    except DstvExportLockedError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except DstvPieceMarkNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    return Response(
+        data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Struvo-Document-SHA256": digest,
+            "X-Struvo-Revision-Id": str(revision.id),
+            "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
+            "X-Struvo-Project-Id": str(project_id),
+            "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
+            "Content-Disposition": f"attachment; filename={filename}",
         },
     )
 
