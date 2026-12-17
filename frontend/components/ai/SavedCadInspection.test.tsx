@@ -5,7 +5,10 @@ import { api } from "@/lib/api";
 import { useProjectStore } from "@/stores/projectStore";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
 
-vi.mock("@/lib/api", () => ({ api: { post: vi.fn() } }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { post: vi.fn() },
+}));
 const context = { project_id: 4, revision_id: 17, selected_ids: ["beam"], dirty: false };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -169,4 +172,56 @@ it("renders StructureAppliedCard standalone with collapsed technical metadata", 
   expect(screen.getByText("Revision #63")).toBeInTheDocument();
   expect(screen.getByText("74 Universal Components")).toBeInTheDocument();
   expect(screen.getByText("GLB Ready")).toBeInTheDocument();
+});
+
+it("keeps approve button retryable after a failure and supports Ask Assistant to Fix", async () => {
+  const onRequestFix = vi.fn();
+  const refreshSpy = vi.fn();
+  window.addEventListener("geoai:model-updated", refreshSpy);
+
+  const result = {
+    name: "synthesize_universal_structure",
+    title: "Pavilion",
+    projectId: 58,
+    requestRevisionId: null,
+    taskId: "t-58",
+    proposalId: "p-58",
+    selectedIds: [],
+  };
+
+  vi.mocked(api.post)
+    .mockRejectedValueOnce(new Error("Pre-Save BIM QA Gate blocked save (bim_clashes=1)"))
+    .mockResolvedValueOnce({
+      kind: "universal_structure_synthesized",
+      title: "Pavilion",
+      revisionId: 12,
+      universalComponentCount: 80,
+      glbUrl: "/storage/rev12.glb",
+    });
+
+  render(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 58, revision_id: null, selected_ids: [], dirty: true }}
+      busy={false}
+      onRequestFix={onRequestFix}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Approve & Save 3D Model/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Pre-Save BIM QA Gate blocked save/);
+
+  // Main button remains enabled and Retry Save + Ask Assistant to Fix are available
+  const mainApproveBtn = screen.getByRole("button", { name: /Approve & Save 3D Model/i });
+  expect(mainApproveBtn).toBeEnabled();
+
+  fireEvent.click(screen.getByRole("button", { name: /Ask Assistant to Fix/i }));
+  expect(onRequestFix).toHaveBeenCalledTimes(1);
+  expect(onRequestFix.mock.calls[0][0]).toContain("Pre-Save BIM QA Gate blocked save");
+
+  fireEvent.click(screen.getByRole("button", { name: /Retry Save/i }));
+  expect(await screen.findByText("Revision #12")).toBeInTheDocument();
+  expect(refreshSpy).toHaveBeenCalledTimes(1);
+  expect((refreshSpy.mock.calls[0][0] as CustomEvent).detail.forceRefresh).toBe(true);
+  window.removeEventListener("geoai:model-updated", refreshSpy);
 });

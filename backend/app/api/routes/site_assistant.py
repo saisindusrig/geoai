@@ -972,6 +972,7 @@ class ApproveProposal(Context):
 def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
     from app.db.models import AuditLog
     from app.services.assistant.storage import lock_project
+    from app.services.design.bim_qa_gate import BimQaGateError
     if not payload.approve or not payload.project_id:
         raise HTTPException(409, "Review the proposal against a saved project first.")
     task = next((t for t in accessible_history(db,user,payload.project_id)
@@ -997,15 +998,30 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
         current = site_tools.proposal(saved["name"], saved["arguments"], db, user, request)
         if current != saved:
             raise HTTPException(409, "Proposal source changed.")
-        # The existing execution paths commit their writes. Flush the one-shot approval in that transaction.
+        # Execute first so a failing BIM QA gate or generator error never poisons AuditLog as "already accepted".
+        result = site_tools.execute(saved["name"],saved["arguments"],db,user,request)
+        rev_id = result.get("revisionId") or result.get("modelRevisionId") if isinstance(result, dict) else None
         db.add(AuditLog(user_id=user, project_id=payload.project_id, action="assistant.proposal_approved",
                         entity_id=payload.proposal_id, entity_type=saved["name"],
-                        metadata_json={"source_hash":saved["sourceHash"],"task_id":payload.task_id}))
-        db.flush()
-        result = site_tools.execute(saved["name"],saved["arguments"],db,user,request)
+                        metadata_json={"source_hash":saved["sourceHash"],"task_id":payload.task_id,"revision_id":rev_id}))
         db.commit()
         return bounded(result, 60000)
+    except BimQaGateError as exc:
+        db.rollback()
+        qa_report = exc.report if isinstance(getattr(exc, "report", None), dict) else {}
+        raise HTTPException(
+            422,
+            detail={
+                "error_code": "BIM_QA_GATE_BLOCKED",
+                "message": str(exc),
+                "violations": list(qa_report.get("violations") or [])[:8],
+                "recoverable": True,
+            },
+        ) from exc
     except UnifiedRoutingError:
+        db.rollback()
+        raise
+    except HTTPException:
         db.rollback()
         raise
     except (KeyError, TypeError, ValueError) as exc:

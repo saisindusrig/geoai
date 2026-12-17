@@ -2038,6 +2038,7 @@ def execute(name, arguments, db, owner, request):
         )
         return plan_payload
     if name == 'simulate_universal_blueprint':
+        from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
 
         target_id = args.project_id or request.project_id
@@ -2051,12 +2052,24 @@ def execute(name, arguments, db, owner, request):
             include_environmental_loads=args.include_environmental_loads,
             compile_subsystems=args.compile_subsystems,
         )
-        return _build_blueprint_verification_report(
+        report = _build_blueprint_verification_report(
             verification,
             project_id=target_id,
             include_optimized_blueprint=False,
             drawing_brief=getattr(request, "_active_drawing_brief", None),
         )
+        sim_doc = verification.get("document") or (verification.get("compiled") or {}).get("document")
+        if isinstance(sim_doc, dict) and sim_doc.get("components"):
+            qa_res = evaluate_pre_save_bim_qa(sim_doc)
+            if not qa_res.get("passed", True):
+                qa_summary = str(qa_res.get("summary") or "Pre-Save BIM QA Gate found coordination issues.")
+                report.setdefault("warnings", []).append(qa_summary)
+                report["qaGate"] = {
+                    "passed": False,
+                    "counts": qa_res.get("counts"),
+                    "summary": qa_summary,
+                }
+        return report
     if name == 'synthesize_universal_structure':
         from app.services.design.unified_router import UnifiedStructureRouter
 

@@ -694,6 +694,11 @@ def compile_universal_blueprint(
                     "tension_only": bm.role == "cable",
                 },
             )
+            seg_len = _v_dist(a_pt, b_pt)
+            geom = comp.get("geometry")
+            if isinstance(geom, dict) and isinstance(geom.get("size"), list) and len(geom["size"]) >= 3:
+                if float(geom["size"][2] or 0.0) < 0.85 * seg_len:
+                    geom["size"] = [geom["size"][0], geom["size"][1], round(seg_len, 4)]
             seg_comps.append(comp)
             components.append(comp)
             frame_components.append(comp)
@@ -896,9 +901,13 @@ def compile_universal_blueprint(
                 qa: tuple[float, float, float],
                 qb: tuple[float, float, float],
             ) -> bool:
-                mid = ((pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5)
-                if _seg2d_dist(mid, (qa[0], qa[1]), (qb[0], qb[1])) <= 0.45:
-                    return True
+                for frac in (0.20, 0.50, 0.80):
+                    pt_p = (pa[0] + frac * (pb[0] - pa[0]), pa[1] + frac * (pb[1] - pa[1]))
+                    if _seg2d_dist(pt_p, (qa[0], qa[1]), (qb[0], qb[1])) <= 0.45:
+                        return True
+                    pt_q = (qa[0] + frac * (qb[0] - qa[0]), qa[1] + frac * (qb[1] - qa[1]))
+                    if _seg2d_dist(pt_q, (pa[0], pa[1]), (pb[0], pb[1])) <= 0.45:
+                        return True
                 # 2D proper segment crossing check
                 ax, ay, bx, by = pa[0], pa[1], pb[0], pb[1]
                 cx, cy, dx, dy = qa[0], qa[1], qb[0], qb[1]
@@ -934,6 +943,7 @@ def compile_universal_blueprint(
                         ):
                             continue
                         tie_pairs.add(pair)
+                        existing_tie_segs.append((pa, pb, a.id, b.id))
             for idx_tb, (na_id, nb_id) in enumerate(sorted(tie_pairs), start=1):
                 pa = node_xyz_world[na_id]
                 pb = node_xyz_world[nb_id]

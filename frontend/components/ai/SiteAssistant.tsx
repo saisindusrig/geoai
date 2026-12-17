@@ -7,7 +7,7 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
@@ -154,6 +154,11 @@ export default function SiteAssistant() {
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
   const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [chatFilter, setChatFilter] = useState<"all" | "plans" | "fea_qa" | "proposals" | "errors">("all");
+  const [threadSearchQuery, setThreadSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [inspectorView, setInspectorView] = useState<string | null>(null);
@@ -549,6 +554,11 @@ export default function SiteAssistant() {
           superseded={opts?.superseded}
           hideVerificationCard={opts?.hideVerificationCard}
           onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+          onRequestFix={(fixPrompt) => {
+            setAutonomousMode(true);
+            setInput(fixPrompt);
+            inputRef.current?.focus();
+          }}
           onApproved={(accepted) => {
             const rev = accepted.revisionId ?? accepted.modelRevisionId;
             if (opts?.taskId && typeof rev === "number") {
@@ -926,6 +936,11 @@ export default function SiteAssistant() {
           <AutonomousAgentPanel
             trace={autonomousTrace}
             onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
+            onFixFindings={(fixPrompt) => {
+              setAutonomousMode(true);
+              setInput(fixPrompt);
+              inputRef.current?.focus();
+            }}
           />
           <WorkflowTracePanel
             steps={mergedSteps}
@@ -980,6 +995,11 @@ export default function SiteAssistant() {
       <AutonomousAgentPanel
         trace={autonomousTrace}
         onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
+        onFixFindings={(fixPrompt) => {
+          setAutonomousMode(true);
+          setInput(fixPrompt);
+          inputRef.current?.focus();
+        }}
       />
       {text && <AssistantMarkdown text={text} />}
       {segmentToolEvents(toolResults).map((seg) =>
@@ -1053,6 +1073,12 @@ export default function SiteAssistant() {
       const st = useProjectStore.getState();
       st.setUtilizationHeatmapEnabled(!st.utilizationHeatmapEnabled);
       setActionStatus(!st.utilizationHeatmapEnabled ? "Enabled 3D FEA DCR Heatmap (display only)." : "Disabled 3D FEA DCR Heatmap.");
+    } else if (cmd.command === "/autonomous") {
+      setAutonomousMode((prev) => {
+        const next = !prev;
+        setActionStatus(next ? "Enabled Autonomous multi-step & self-fix mode." : "Switched to standard assisted mode.");
+        return next;
+      });
     } else if (cmd.command === "/export") {
       downloadEngineeringDossier({ projectId, tasks });
       setActionStatus("Downloaded Engineering Dossier (.md).");
@@ -1063,6 +1089,67 @@ export default function SiteAssistant() {
     }
     inputRef.current?.focus();
   };
+  const normalizedChatQuery = chatSearchQuery.trim().toLowerCase();
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      if (chatFilter === "plans") {
+        const hasPlan = task.events.some(
+          (e) => e.type === "engineering_plan" || e.result?.kind === "engineering_plan",
+        );
+        if (!hasPlan && !/plan/i.test(task.request.message)) return false;
+      } else if (chatFilter === "fea_qa") {
+        const hasFea = task.events.some(
+          (e) =>
+            e.type === "verification_report" ||
+            e.type === "validation_finding" ||
+            ["simulate_universal_blueprint", "run_bim_qa_gate", "audit_bim_coordination", "evaluate_cde_status", "validate_ifc_ids"].includes(
+              e.name || "",
+            ),
+        );
+        if (!hasFea) return false;
+      } else if (chatFilter === "proposals") {
+        const hasProp = task.events.some(
+          (e) =>
+            e.result?.kind === "review_proposal" ||
+            e.result?.kind === "universal_structure_synthesized",
+        );
+        if (!hasProp) return false;
+      } else if (chatFilter === "errors") {
+        const hasErr = task.status !== "SUCCEEDED" || task.events.some((e) => e.type === "tool_result" && e.ok === false);
+        if (!hasErr) return false;
+      }
+
+      if (!normalizedChatQuery) return true;
+      const haystackParts: string[] = [
+        task.request.message || "",
+        task.reply || "",
+        task.error || "",
+        task.model || "",
+      ];
+      for (const ev of task.events) {
+        if (ev.name) haystackParts.push(ev.name);
+        if (ev.text) haystackParts.push(ev.text);
+        if (ev.error) haystackParts.push(ev.error);
+        if (ev.message) haystackParts.push(ev.message);
+        if (ev.result?.title) haystackParts.push(ev.result.title);
+        if (ev.result?.structureLabel) haystackParts.push(ev.result.structureLabel);
+      }
+      return haystackParts.join(" ").toLowerCase().includes(normalizedChatQuery);
+    });
+  }, [tasks, chatFilter, normalizedChatQuery]);
+  const isSearchFiltering = Boolean(normalizedChatQuery || chatFilter !== "all");
+  const filteredThreads = useMemo(() => {
+    const q = threadSearchQuery.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter((t) => (t.title || "").toLowerCase().includes(q));
+  }, [threads, threadSearchQuery]);
+  const modelGroups = useMemo(() => {
+    const all = status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS;
+    const recommended = all.filter((m) => m.startsWith("gemini-3"));
+    const legacy = all.filter((m) => !m.startsWith("gemini-3"));
+    return { all, recommended, legacy };
+  }, [status?.models]);
+
   const latest = tasks.at(-1);
   const blocked = !canSendAssistant(status);
   const latestActionFailed=!!latest&&Object.entries(workspaceOutcomes).some(([key,value])=>key.startsWith(latest.id+':')&&!value.ok);
@@ -1092,6 +1179,12 @@ export default function SiteAssistant() {
       </WorkspaceControlHint>, triggerSlot
     ) : !docked && !open && inspectorView !== "copilot" && <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" className="assistant-launcher fixed bottom-6 right-6 z-[95] inline-flex items-center gap-2 rounded-full border border-border bg-background/95 py-2 pl-2.5 pr-3.5 text-xs font-medium shadow-lg backdrop-blur-xl transition-colors hover:border-primary/50 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" onClick={() => setOpen(true)}><BrandLogo variant="icon" className="w-6 shrink-0 rounded-full" decorative />StruvoCivil Assistant</button>}
     {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={`site-assistant${docked ? " site-assistant-docked" : ""}${desktopProject ? "" : " assistant-chat"}`} data-busy={busy} style={{width}} onKeyDown={event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !desktopProject) {
+        event.preventDefault();
+        setChatSearchOpen(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 0);
+        return;
+      }
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       if (lightboxImage) {
@@ -1104,6 +1197,11 @@ export default function SiteAssistant() {
       } else if (modelMenuOpen) {
         setModelMenuOpen(false);
         modelButtonRef.current?.focus();
+      } else if (chatSearchOpen) {
+        setChatSearchOpen(false);
+        setChatSearchQuery("");
+        setChatFilter("all");
+        inputRef.current?.focus();
       } else {
         setOpen(false);
       }
@@ -1134,6 +1232,22 @@ export default function SiteAssistant() {
           {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
           {!desktopProject && (
             <>
+              <button
+                type="button"
+                aria-label="Search conversation"
+                aria-expanded={chatSearchOpen}
+                title="Search & filter chat (Ctrl+F)"
+                className={chatSearchOpen ? "bg-primary/10 text-primary" : undefined}
+                onClick={() => {
+                  setChatSearchOpen((prev) => {
+                    const next = !prev;
+                    if (next) window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                    return next;
+                  });
+                }}
+              >
+                <Search size={15} />
+              </button>
               <button type="button" aria-label="New chat thread" title="New chat thread (/new)" disabled={busy} onClick={startNewThread}>
                 <MessageSquarePlus size={15} />
               </button>
@@ -1144,15 +1258,32 @@ export default function SiteAssistant() {
                   </button>
                   {threadsMenuOpen && (
                     <div className="assistant-threads-menu" role="menu" aria-label="Project conversation threads">
-                      <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="mb-1.5 flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                         <span>Threads ({threads.length})</span>
                         <button type="button" className="!w-auto !h-auto !min-h-0 text-primary hover:underline" onClick={startNewThread}>+ New</button>
                       </div>
+                      {threads.length > 0 && (
+                        <div className="mb-1.5 px-1">
+                          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2 py-1">
+                            <Search size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <input
+                              type="search"
+                              aria-label="Search conversation threads"
+                              placeholder="Filter threads…"
+                              value={threadSearchQuery}
+                              onChange={(e) => setThreadSearchQuery(e.target.value)}
+                              className="w-full bg-transparent text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      )}
                       {threads.length === 0 ? (
                         <p className="px-2 py-2 text-[11px] text-muted-foreground">No saved threads yet on this project.</p>
+                      ) : filteredThreads.length === 0 ? (
+                        <p className="px-2 py-2 text-[11px] text-muted-foreground">No threads match &ldquo;{threadSearchQuery}&rdquo;.</p>
                       ) : (
                         <div className="space-y-1">
-                          {threads.map((th) => {
+                          {filteredThreads.map((th) => {
                             const isCurrent = (threadId && th.thread_id === threadId) || (!threadId && threads[0]?.thread_id === th.thread_id);
                             return (
                               <div key={th.thread_id} className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-[11px] ${isCurrent ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}>
@@ -1162,6 +1293,7 @@ export default function SiteAssistant() {
                                   onClick={() => {
                                     setThreadId(th.thread_id);
                                     setThreadsMenuOpen(false);
+                                    setThreadSearchQuery("");
                                   }}
                                 >
                                   <span className="block truncate">{th.title}</span>
@@ -1202,6 +1334,60 @@ export default function SiteAssistant() {
           workspace={path === `/projects/${desktopProject}/workspace`} onPreviewOpened={() => setOpen(false)} />
       ) : <>
       {detail && <div id="assistant-notice" className="assistant-notice flex items-center justify-between gap-2" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p>{detail}</p><button type="button" className="assistant-link shrink-0" disabled={busy} onClick={() => void refreshAvailability()}>Refresh</button></div>}
+      {chatSearchOpen && (
+        <div role="search" aria-label="Search and filter chat" className="assistant-search-bar">
+          <div className="assistant-search-input-wrap">
+            <Search size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              aria-label="Search chat messages"
+              value={chatSearchQuery}
+              onChange={(e) => setChatSearchQuery(e.target.value)}
+              placeholder="Search messages, tools, plans, or revisions…"
+              className="assistant-search-input"
+            />
+            {isSearchFiltering && (
+              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                {filteredTasks.length}/{tasks.length}
+              </span>
+            )}
+            {(chatSearchQuery || chatFilter !== "all") && (
+              <button
+                type="button"
+                aria-label="Clear chat search"
+                onClick={() => {
+                  setChatSearchQuery("");
+                  setChatFilter("all");
+                  searchInputRef.current?.focus();
+                }}
+                className="!min-h-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          <div className="assistant-filter-chips" role="group" aria-label="Filter conversation turns">
+            {([
+              ["all", "All"],
+              ["plans", "Plans"],
+              ["fea_qa", "FEA & QA"],
+              ["proposals", "Proposals"],
+              ["errors", "Errors"],
+            ] as const).map(([key, chipLabel]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={chatFilter === key}
+                onClick={() => setChatFilter(key)}
+                className={`assistant-filter-chip${chatFilter === key ? " is-active" : ""}`}
+              >
+                {chipLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="assistant-transcript">
         <div ref={historyRef} role="region" tabIndex={0} aria-label="Assistant task history" aria-busy={historyLoading} className="assistant-conversation" onScroll={event => {
           const pane = event.currentTarget;
@@ -1214,10 +1400,29 @@ export default function SiteAssistant() {
             {!historyLoading && !tasks.length && !outgoing && <div className="assistant-empty">
               <BrandLogo variant="icon" className="assistant-empty-logo" decorative />
               <h3>What are you working on?</h3>
-              <div className="assistant-prompts">{["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar", "Analyze site & plan architecture", "Inspect saved model"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
-              <p className="assistant-empty-note">Review engineering changes in the workspace before applying them.</p>
+              <p className="mt-1 text-[11.5px] text-muted-foreground">
+                {projectId ? `Project #${projectId}` : "Workspace"} · Civil, BIM, MEPF &amp; LOD 100–500 Engineering
+              </p>
+              <div className="assistant-prompts">{["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar", "Run BIM QA Gate & CDE Check", "Analyze site & plan architecture", "Inspect saved model"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
+              <p className="assistant-empty-note">Type <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">/</code> for commands or <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">Ctrl+F</code> to search chat.</p>
             </div>}
-            {tasks.map(task => {
+            {!historyLoading && tasks.length > 0 && isSearchFiltering && filteredTasks.length === 0 && (
+              <div className="my-4 rounded-xl border border-border bg-muted/40 p-4 text-center text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">No matching messages or tool cards</p>
+                <p className="mt-1">Try another keyword or clear the active filter.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChatSearchQuery("");
+                    setChatFilter("all");
+                  }}
+                  className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-primary hover:border-primary"
+                >
+                  Reset search
+                </button>
+              </div>
+            )}
+            {filteredTasks.map(task => {
               const userThumb = task.request.attached_image_thumb || task.request.attached_image;
               const userImgName = task.request.attached_image_name || "Attached drawing";
               const taskCreatedActiveRevision = Boolean(
@@ -1536,7 +1741,39 @@ export default function SiteAssistant() {
                 </button>
                 {modelMenuOpen && (
                   <div id="assistant-model-options" role="listbox" aria-label="Model options" className="assistant-compose-menu assistant-model-menu">
-                    {(status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS).map((m) => {
+                    {modelGroups.recommended.length > 0 && (
+                      <div className="px-2 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Recommended · Gemini 3.x
+                      </div>
+                    )}
+                    {modelGroups.recommended.map((m) => {
+                      const { label, tag } = formatGeminiModel(m);
+                      const active = model === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            modelTouchedRef.current = true;
+                            setModel(m);
+                            setModelMenuOpen(false);
+                            modelButtonRef.current?.focus();
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
+                        >
+                          <span className="truncate">{label}</span>
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
+                        </button>
+                      );
+                    })}
+                    {modelGroups.legacy.length > 0 && (
+                      <div className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Legacy / Compatibility
+                      </div>
+                    )}
+                    {modelGroups.legacy.map((m) => {
                       const { label, tag } = formatGeminiModel(m);
                       const active = model === m;
                       return (
@@ -1582,6 +1819,7 @@ export default function SiteAssistant() {
                 onClick={() => setAutonomousMode((a) => !a)}
                 className="assistant-compose-control assistant-reasoning-trigger"
               >
+                <Bot size={11} aria-hidden="true" />
                 <span>Autonomous</span>
               </button>
             </div>

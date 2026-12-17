@@ -527,3 +527,15 @@ def test_record_drawing_brief_and_parametric_assembly_accept_long_descriptive_in
     assert pa.arch_segments == 16
     assert pa.crown_profile_taper == pytest.approx(0.70)
     assert pa.base_z_m == pytest.approx(-1.5)
+
+
+def test_space_frame_skylight_passes_pre_save_bim_qa_with_zero_clashes_and_zero_disconnects():
+    from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+
+    bp = _feline_pavilion_blueprint(include_custom_curve=False)
+    verification = verify_and_optimize_blueprint(bp, max_iterations=2)
+    doc = verification.get("document") or compile_universal_blueprint(verification.get("optimized_blueprint") or bp)
+    qa = enforce_pre_save_bim_qa(doc)
+    assert qa["passed"] is True
+    assert qa["counts"]["bim_clashes"] == 0
+    assert qa["counts"]["structural_connectivity"] == 0

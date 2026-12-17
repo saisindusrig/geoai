@@ -267,3 +267,82 @@ def test_gemini_sse_tool_calls_with_stop_finish_and_http_400_reasoning_fallback(
     tool_calls = events[-1]['message']['tool_calls']
     assert len(tool_calls) == 1 and tool_calls[0]['function']['name'] == 'generate_3d_model'
     assert len(bodies) == (2 if gemini_case == 'http_400_reasoning_fallback' else 1)
+
+
+def test_failed_approve_proposal_does_not_poison_audit_log_and_allows_retry(assistant):
+    from app.db.models import AuditLog
+    from app.services.design.bim_qa_gate import BimQaGateError
+
+    c, db, m, app = assistant
+    tid = str(uuid4())
+
+    async def propose_master(messages, model, tools):
+        if tools:
+            yield {
+                'type': 'completion',
+                'message': {
+                    'role': 'assistant',
+                    'content': 'Prepared structure.',
+                    'tool_calls': [{
+                        'id': 'call-m1',
+                        'type': 'function',
+                        'function': {
+                            'name': 'build_master_structure',
+                            'arguments': json.dumps({'project_id': 1, 'registry_id': 'STRUC-01-001'}),
+                        },
+                    }],
+                },
+                'usage': {'prompt_tokens': 20, 'completion_tokens': 12},
+            }
+        else:
+            yield {'type': 'delta', 'text': 'Review proposal card.'}
+            yield {
+                'type': 'completion',
+                'message': {'role': 'assistant', 'content': 'Review proposal card.'},
+                'usage': {'prompt_tokens': 30, 'completion_tokens': 8},
+            }
+
+    m.setattr(site_provider, 'stream', propose_master)
+    turn_events = frames(c.post('/api/assistant/turn', json=payload(request_id=tid, revision_id=None, message='Build a structure')))
+    proposal_ev = next(e for e in turn_events if e.get('type') == 'tool_result' and e.get('ok'))
+    prop_id = proposal_ev['result']['proposalId']
+
+    calls = {'n': 0}
+
+    def execute_then_succeed(name, arguments, db_sess, owner_id, req):
+        calls['n'] += 1
+        if calls['n'] == 1:
+            raise BimQaGateError({
+                'summary': 'Pre-Save BIM QA Gate blocked save (bim_clashes=1): Transfer Post clash',
+                'violations': [{'gate': 'bim_clashes', 'code': 'BIM_HARD_CRITICAL', 'message': 'Transfer Post clash'}],
+            })
+        return {'kind': 'model_updated', 'projectId': 1, 'revisionId': 9, 'saved': True}
+
+    m.setattr(site_tools, 'execute', execute_then_succeed)
+    fail_resp = c.post('/api/assistant/approve-proposal', json={
+        'page': '/projects/1/workspace',
+        'project_id': 1,
+        'revision_id': None,
+        'selected_ids': ['beam'],
+        'dirty': False,
+        'task_id': tid,
+        'proposal_id': prop_id,
+        'approve': True,
+    })
+    assert fail_resp.status_code == 422
+    assert fail_resp.json()['detail']['error_code'] == 'BIM_QA_GATE_BLOCKED'
+    assert db.query(AuditLog).filter_by(action='assistant.proposal_approved', entity_id=prop_id).first() is None
+
+    ok_resp = c.post('/api/assistant/approve-proposal', json={
+        'page': '/projects/1/workspace',
+        'project_id': 1,
+        'revision_id': None,
+        'selected_ids': ['beam'],
+        'dirty': False,
+        'task_id': tid,
+        'proposal_id': prop_id,
+        'approve': True,
+    })
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()['revisionId'] == 9
+    assert db.query(AuditLog).filter_by(action='assistant.proposal_approved', entity_id=prop_id).first() is not None

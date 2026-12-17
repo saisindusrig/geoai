@@ -348,6 +348,19 @@ def _check_structural_connectivity(
                     adj[k].append(j)
                     adj[j].append(k)
 
+    # Explicit FEA analytical node-sharing edges (same node_i / node_j)
+    node_to_items: dict[int, list[int]] = {}
+    for k, _, p in node_items:
+        for anode in getattr(p, "analytical_nodes", ()):
+            if anode is not None:
+                node_to_items.setdefault(anode, []).append(k)
+    for group in node_to_items.values():
+        if len(group) > 1:
+            hub = group[0]
+            for other in group[1:]:
+                adj[hub].append(other)
+                adj[other].append(hub)
+
     # Sweep-and-prune 3D proximity adjacency
     broad_tol = gap_tol_m + 0.12
     order = sorted(range(n), key=lambda k: node_items[k][2].aabb_min[0])

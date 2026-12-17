@@ -825,7 +825,20 @@ def _expand_space_frame_skylight(b: _BlueprintBuilder, spec: ParametricAssemblyS
         )
         apex_id = b.add_node(f"{spec.id}_{tag}_apex", apex_pt, restraint="none", group=spec.group)
 
-        # Collar base frame + 4 pyramidal space-frame struts to apex + diagonal collar bracing
+        # Connect collar corners down to distinct existing roof/arch nodes for a clash-free load path
+        used_hosts: set[str] = set()
+        legs_by_host: dict[str, list[tuple[float, float, float]]] = {}
+        grounded_corners = 0
+        struct_nodes = {m.node_i for m in b.members} | {m.node_j for m in b.members}
+        non_struct = {n.id for n in b.nodes if n.id not in struct_nodes} if struct_nodes else set()
+        excluded_base = set(corner_ids) | {apex_id} | non_struct
+
+        def _vec_unit(a: tuple[float, float, float], bv: tuple[float, float, float]) -> tuple[float, float, float]:
+            dx, dy, dz = bv[0] - a[0], bv[1] - a[1], bv[2] - a[2]
+            ln = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+            return (dx / ln, dy / ln, dz / ln)
+
+        # Collar base frame + 4 pyramidal space-frame struts to apex
         for c_i in range(4):
             nxt = (c_i + 1) % 4
             b.add_member(
@@ -848,13 +861,47 @@ def _expand_space_frame_skylight(b: _BlueprintBuilder, spec: ParametricAssemblyS
                 name=f"Skylight Space-Frame Strut {tag}{c_i + 1}",
                 group=spec.group,
             )
-            # Connect each corner down to nearest existing arch rib/roof node for continuous load path
+            cpt_xyz = b.node_by_id[corner_ids[c_i]].xyz_m
+            # 1) Prefer an unused structural node below/at the skylight collar
             host_nid = b.nearest_node_id(
-                b.node_by_id[corner_ids[c_i]].xyz_m,
-                max_dist_m=4.5,
-                exclude=set(corner_ids) | {apex_id},
+                cpt_xyz,
+                max_dist_m=10.0,
+                max_z=base_z + 0.5,
+                exclude=excluded_base | used_hosts,
             )
+            # 2) Fallback: allow shared host only if non-collinear (cos <= 0.85) with existing legs at that host
+            if host_nid is None:
+                cand_nid = b.nearest_node_id(
+                    cpt_xyz,
+                    max_dist_m=10.0,
+                    max_z=base_z + 0.5,
+                    exclude=excluded_base,
+                )
+                if cand_nid is not None and math.dist(cpt_xyz, b.node_by_id[cand_nid].xyz_m) > 0.05:
+                    u_cand = _vec_unit(cpt_xyz, b.node_by_id[cand_nid].xyz_m)
+                    prior_vecs = legs_by_host.get(cand_nid) or []
+                    acutely_aligned = any(
+                        abs(u_cand[0] * pv[0] + u_cand[1] * pv[1] + u_cand[2] * pv[2]) > 0.85
+                        for pv in prior_vecs
+                    )
+                    if not acutely_aligned or grounded_corners < 2:
+                        host_nid = cand_nid
+            # 3) Last-resort search without max_z cap so no collar ever floats disconnected
+            if host_nid is None and grounded_corners < 2:
+                host_nid = b.nearest_node_id(
+                    cpt_xyz,
+                    max_dist_m=12.0,
+                    exclude=excluded_base | used_hosts,
+                ) or b.nearest_node_id(
+                    cpt_xyz,
+                    max_dist_m=12.0,
+                    exclude=excluded_base,
+                )
             if host_nid is not None:
+                used_hosts.add(host_nid)
+                host_xyz = b.node_by_id[host_nid].xyz_m
+                legs_by_host.setdefault(host_nid, []).append(_vec_unit(cpt_xyz, host_xyz))
+                grounded_corners += 1
                 b.add_member(
                     f"{spec.id}_{tag}_leg_{c_i}",
                     corner_ids[c_i],
@@ -1083,6 +1130,18 @@ def _expand_mezzanine_deck(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -
     x_min = float(spec.x_min_m if spec.x_min_m is not None else (ox - 0.5 * float(spec.length_m or 6.5)))
     x_max = float(spec.x_max_m if spec.x_max_m is not None else (ox + 0.5 * float(spec.length_m or 6.5)))
     width_m = float(spec.width_m or 4.8)
+    # Keep mezzanine columns clear of existing perimeter battered piers / arch ribs
+    perim_ys = [
+        abs(n.xyz_m[1] - oy)
+        for n in b.nodes
+        if (x_min - 1.5) <= n.xyz_m[0] <= (x_max + 1.5)
+        and (oz + 0.1) <= n.xyz_m[2] <= (elev_z + 1.0)
+        and abs(n.xyz_m[1] - oy) >= 1.4
+    ]
+    if perim_ys:
+        max_clear_width = max(2.4, 2.0 * (min(perim_ys) - 0.55))
+        if width_m > max_clear_width:
+            width_m = max_clear_width
     nx = max(1, int(spec.bays_x))
     ny = max(1, int(spec.bays_y))
 

@@ -598,3 +598,54 @@ it("sends autonomous_mode when toggled and renders phase stepper, Project Create
   expect(selfFixSection).toHaveTextContent("1 → 0 failures");
   expect(selfFixSection).toHaveTextContent("Increased footing bottom cover to 55 mm");
 });
+
+it("supports in-chat search, turn filtering, and reset from header search control", async () => {
+  const planTask: AssistantTask = {
+    id: "t-plan",
+    request: { ...request, message: "Draft a structural plan for the pavilion" },
+    status: "SUCCEEDED",
+    model: request.model,
+    reply: "Drafted Engineering Plan Artifact.",
+    events: [{ type: "engineering_plan", plan: { kind: "engineering_plan", title: "Pavilion Plan", projectBrief: "Span 14m", morphologyDecomposition: [], structuralSystem: "Arch", loadPath: [], universalComponents: [], designCode: "IS 456", loadCases: [], assumptionsAndUnknowns: [], verificationCriteria: [], approvePrompt: "Generate 3D" } }],
+  };
+  const errTask: AssistantTask = {
+    id: "t-err",
+    request: { ...request, message: "Check footings bearing" },
+    status: "FAILED",
+    model: request.model,
+    error: "Inference unavailable",
+    reply: "",
+    events: [],
+  };
+
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [planTask, errTask] },
+  );
+
+  await open();
+  await screen.findByText("Drafted Engineering Plan Artifact.");
+  expect(screen.getByText("Check footings bearing")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Search conversation" }));
+  const searchInput = await screen.findByLabelText("Search chat messages");
+  fireEvent.change(searchInput, { target: { value: "footings" } });
+
+  expect(screen.queryByText("Draft a structural plan for the pavilion")).toBeNull();
+  expect(screen.getByText("Check footings bearing")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear chat search" }));
+  expect(await screen.findByText("Draft a structural plan for the pavilion")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+  expect(screen.getByText("Draft a structural plan for the pavilion")).toBeVisible();
+  expect(screen.queryByText("Check footings bearing")).toBeNull();
+
+  fireEvent.change(screen.getByLabelText("Search chat messages"), { target: { value: "nonexistentxyz" } });
+  expect(await screen.findByText("No matching messages or tool cards")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Reset search" }));
+  expect(await screen.findByText("Check footings bearing")).toBeVisible();
+});

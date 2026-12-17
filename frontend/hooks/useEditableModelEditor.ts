@@ -988,9 +988,24 @@ export function useEditableModelEditor({
 
   useEffect(() => {
     const refreshRevision = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId?: number; scenarioId?: number }>).detail;
+      const detail = (event as CustomEvent<{
+        projectId?: number;
+        scenarioId?: number;
+        kind?: string;
+        forceRefresh?: boolean;
+      }>).detail;
       if (detail?.projectId && detail.projectId !== projectId) return;
-      if (localSandbox || savingRequest.current || inspectorPendingRef.current || dirty) return;
+      if (localSandbox || savingRequest.current) return;
+      const forceRefresh = Boolean(
+        detail?.forceRefresh ||
+          detail?.kind === "universal_structure_synthesized" ||
+          detail?.kind === "master_build_0_to_100",
+      );
+      if (!forceRefresh && (inspectorPendingRef.current || dirty)) return;
+      if (forceRefresh) {
+        setInspectorPending(false);
+        setDirty(false);
+      }
       setSaveError(null);
       setModelReadVersion((version) => version + 1);
     };
@@ -1000,7 +1015,7 @@ export function useEditableModelEditor({
       window.removeEventListener("geoai:model-revision-refresh", refreshRevision);
       window.removeEventListener("geoai:model-updated", refreshRevision);
     };
-  }, [projectId, localSandbox, dirty]);
+  }, [projectId, localSandbox, dirty, setInspectorPending]);
 
   return {
     document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))); }, tool, setTool,

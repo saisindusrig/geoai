@@ -391,9 +391,11 @@ function severityBadgeStyle(severity: string): string {
 export function AutonomousAgentPanel({
   trace,
   onOpenProject,
+  onFixFindings,
 }: {
   trace: ParsedAutonomousTrace;
   onOpenProject?: (projectId: number, href?: string) => void;
+  onFixFindings?: (prompt: string) => void;
 }) {
   if (!trace.hasAutonomousData) return null;
 
@@ -515,9 +517,28 @@ export function AutonomousAgentPanel({
               <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
               Validation Findings
             </span>
-            <span className="font-mono text-[10px] text-[#64748B]">
-              {trace.findings.length} {trace.findings.length === 1 ? "finding" : "findings"}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {onFixFindings && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onFixFindings(
+                      `Self-fix these validation findings and re-verify: ${trace.findings
+                        .slice(0, 4)
+                        .map((f) => `${f.code} (${f.message})`)
+                        .join("; ")}`,
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-[#F0FDFA] px-1.5 py-0.5 text-[10px] font-semibold text-[#0F766E] hover:bg-[#CCFBF1]"
+                >
+                  <Wrench className="h-2.5 w-2.5" />
+                  <span>Fix findings</span>
+                </button>
+              )}
+              <span className="font-mono text-[10px] text-[#64748B]">
+                {trace.findings.length} {trace.findings.length === 1 ? "finding" : "findings"}
+              </span>
+            </div>
           </div>
           <div className="space-y-1.5">
             {[...groupedFindings.entries()].map(([gate, items]) => (
