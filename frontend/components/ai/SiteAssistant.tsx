@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type DualAudienceReport, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 
@@ -21,6 +21,7 @@ import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./Save
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
 import ToolActivityGroup, { AutonomousAgentPanel, PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
 import {
+  DualAudienceSteelCard,
   EngineeringClarificationCard,
   EngineeringPlanCard,
   VerificationSummaryCard,
@@ -772,7 +773,7 @@ export default function SiteAssistant() {
     const math = result?.computedEngineeringMath;
     const audit = result?.engineeringAudit;
     return <div key={key} className="assistant-action">
-      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `${event.name === "patch_selected_zone" ? "Surgically updated zone" : event.name === "add_local_civil_feature" ? `Added ${(result.featureType || "civil feature").replaceAll("_", " ")}` : event.name === "edit_3d_model" ? "Edited 3D model" : "3D model updated"}${result.revisionNumber ? ` (revision ${result.revisionNumber})` : ""}` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : formatToolBadgeLabel(event.name)}</p>
+      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "dual_audience_steel_report" ? `${result.title || "Steel design"} verified & saved` : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `${event.name === "patch_selected_zone" ? "Surgically updated zone" : event.name === "add_local_civil_feature" ? `Added ${(result.featureType || "civil feature").replaceAll("_", " ")}` : event.name === "edit_3d_model" ? "Edited 3D model" : "3D model updated"}${result.revisionNumber ? ` (revision ${result.revisionNumber})` : ""}` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : formatToolBadgeLabel(event.name)}</p>
       {event.ok && result?.kind === "model_updated" && (typeof result.affectedCount === "number" || typeof result.addedCount === "number") && (
         <div className="assistant-metric-strip">
           {typeof result.affectedCount === "number" && <span className="assistant-metric-pill">{result.affectedCount} component{result.affectedCount === 1 ? "" : "s"} modified</span>}
@@ -1093,6 +1094,36 @@ export default function SiteAssistant() {
       if (vrEvent?.report) canonicalReport = vrEvent.report;
     }
 
+    let canonicalDualReport: DualAudienceReport | null = null;
+    for (let i = toolResults.length - 1; i >= 0; i -= 1) {
+      const r = toolResults[i].result as Record<string, unknown> | undefined;
+      if (toolResults[i].ok && r) {
+        if (r.dualAudienceReport && typeof r.dualAudienceReport === "object") {
+          canonicalDualReport = r.dualAudienceReport as DualAudienceReport;
+          break;
+        }
+        if (
+          (r.kind === "dual_audience_report" ||
+            r.kind === "dual_audience_steel_report" ||
+            r.ownerSummary ||
+            r.owner_summary) &&
+          (r.ownerSummary || r.owner_summary)
+        ) {
+          canonicalDualReport = r as unknown as DualAudienceReport;
+          break;
+        }
+      }
+    }
+    if (!canonicalDualReport) {
+      const dualEv = [...items].reverse().find(
+        (e) => e.type === "dual_audience_report" && (e.dualAudienceReport || e.report),
+      );
+      if (dualEv) {
+        canonicalDualReport =
+          dualEv.dualAudienceReport || (dualEv.report as unknown as DualAudienceReport | undefined) || null;
+      }
+    }
+
     const lastProposalIdxInTurn = (() => {
       for (let i = toolResults.length - 1; i >= 0; i -= 1) {
         if (toolResults[i].result?.kind === "review_proposal") return i;
@@ -1176,6 +1207,12 @@ export default function SiteAssistant() {
               onRequestFix={triggerAutonomousFix}
             />
           )}
+          {canonicalDualReport && (
+            <DualAudienceSteelCard
+              report={canonicalDualReport}
+              onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+            />
+          )}
           {proposalActions.map(({ ev, idx }) => {
             const r = ev.result;
             const supersededByNewerProposal =
@@ -1233,6 +1270,12 @@ export default function SiteAssistant() {
             taskFailed,
           })
         ),
+      )}
+      {canonicalDualReport && (
+        <DualAudienceSteelCard
+          report={canonicalDualReport}
+          onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+        />
       )}
     </>;
   };

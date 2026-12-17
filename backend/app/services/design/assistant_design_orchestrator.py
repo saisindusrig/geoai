@@ -131,6 +131,49 @@ def orchestrate_structure_from_brief(req: AssistantDesignRequest) -> dict[str, A
             origin["crs"] = req.crs or req.site_context.get("crs")
         model_doc["origin"] = origin
 
+    steel_package_meta: dict[str, Any] | None = None
+    _lower_brief = (req.brief_text or "").lower()
+    if req.master_registry_id is None and any(
+        kw in _lower_brief
+        for kw in (
+            "peb",
+            "warehouse",
+            "arched_glazed_hall",
+            "hybrid_steel_frame",
+            "crane bay",
+            "steel frame",
+            "industrial shed",
+            "portal frame",
+            "tubular truss",
+        )
+    ):
+        try:
+            from app.services.assistant.steel_intelligence import SteelIntelligenceAdapter
+
+            _adapter = SteelIntelligenceAdapter()
+            _basis = _adapter.infer_design_basis(
+                prompt=req.brief_text,
+                site_context=req.site_context,
+                params={
+                    **params,
+                    "wind_speed_ms": req.wind_speed_ms,
+                    "seismic_zone": req.seismic_zone,
+                    "soil_sbc_kpa": req.soil_bearing_kpa,
+                },
+            )
+            _pkg = _adapter.execute_deterministic_pipeline(_basis)
+            _dual = _adapter.format_dual_audience_output(_pkg)
+            if isinstance(_pkg.document, dict) and _pkg.document.get("metadata", {}).get("governance"):
+                _meta = dict(model_doc.get("metadata") or {})
+                _meta["governance"] = _pkg.document["metadata"]["governance"]
+                model_doc["metadata"] = _meta
+            steel_package_meta = {
+                "governance": _pkg.governance.model_dump() if hasattr(_pkg.governance, "model_dump") else _pkg.governance,
+                "dual_audience_report": _dual.model_dump() if hasattr(_dual, "model_dump") else _dual,
+            }
+        except Exception:
+            steel_package_meta = None
+
     brief = ProjectEngineeringBrief(
         project_name=f"{interp['matched_label']} (Assistant)",
         jurisdiction=req.jurisdiction if req.jurisdiction in ("IN", "US", "EU", "UK") else "IN",  # type: ignore[arg-type]
@@ -147,12 +190,16 @@ def orchestrate_structure_from_brief(req: AssistantDesignRequest) -> dict[str, A
         brief,
         include_binary_exports=req.include_binary_exports,
     )
-    return {
+    out: dict[str, Any] = {
         "workflow": "struvocivil_assistant_orchestration",
         "interpretation": interp,
         "resolved_params": params,
         **package,
     }
+    if steel_package_meta is not None:
+        out.setdefault("governance", steel_package_meta["governance"])
+        out["dual_audience_report"] = steel_package_meta["dual_audience_report"]
+    return out
 
 
 def revise_orchestrated_project(

@@ -653,7 +653,7 @@ def turn_tools(payload):
         return _prune_tools_by_intent(tools, payload)
     if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
         return _prune_tools_by_intent(tools, payload)
-    if re.search(r"(?i)\b(create|build|generate|edit|update|fix|repair|change|add|remove|delete|move|compare|design|brief|prepare|approve|approved|synthesize|simulate|plan|arch|pavilion|truss|bridge|structure)\b", payload.message):
+    if re.search(r"(?i)\b(create|build|generate|edit|update|fix|repair|change|add|remove|delete|move|compare|design|brief|prepare|approve|approved|synthesize|simulate|plan|arch|pavilion|truss|bridge|structure|steel|warehouse|peb|shed|crane)\b", payload.message):
         return _prune_tools_by_intent(tools, payload)
     names = {"read_context","read_quantities","read_capabilities","read_diagnostics","navigate","list_projects",
              "inspect_3d_model","inspect_saved_cad","read_component_properties","list_components",
@@ -832,6 +832,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 'simulate_universal_blueprint': 'Run 3D FEA verification & auto-sizing',
                 'synthesize_universal_structure': 'Synthesize verified 3D structure',
                 'build_master_structure': 'Build master structure (WIP ModelRevision)',
+                'design_steel_structure': 'Run deterministic IS 800 steel design & dual-audience dossier',
                 'compose_mega_project': 'Compose federated multi-zone mega-project',
                 'generate_3d_model': 'Generate 3D model (WIP ModelRevision)',
                 'run_bim_qa_gate': 'Run Pre-Save BIM QA Gate (Gates 1-6)',
@@ -997,7 +998,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             raw = cad_summary(raw)
                         expanded_limit = (
                             160000 if name in ("synthesize_universal_structure", "compose_mega_project")
-                            else 120000 if name == "simulate_universal_blueprint" or (name == "apply_autonomous_self_fix" and isinstance(raw, dict) and raw.get("scope") == "blueprint_presave")
+                            else 120000 if name in ("simulate_universal_blueprint", "design_steel_structure") or (name == "apply_autonomous_self_fix" and isinstance(raw, dict) and raw.get("scope") == "blueprint_presave")
                             else 48000 if name in ("search_universal_library", "run_bim_qa_gate", "audit_bim_coordination", "validate_ifc_ids", "apply_autonomous_self_fix")
                             else 40000 if name in ("propose_engineering_plan", "ask_engineering_clarification")
                             else 24000 if name in site_tools.REVIEW_REQUIRED or name in ("analyze_site_context", "explore_architecture_options", "generate_site_tradeoffs", "prepare_design_brief")
@@ -1034,6 +1035,8 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             yield record({'type':'verification_report','report':res_obj})
                         elif name == 'synthesize_universal_structure' and isinstance(res_obj.get('verificationReport'), dict):
                             yield record({'type':'verification_report','report':res_obj['verificationReport']})
+                        if isinstance(res_obj.get('dualAudienceReport'), dict):
+                            yield record({'type':'dual_audience_report','report':res_obj['dualAudienceReport'],'name':name})
                         if controller is not None:
                             if name == 'create_project' and (res_obj.get('project_id') or res_obj.get('projectId')):
                                 controller.record_project_created(res_obj)
@@ -1048,7 +1051,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                                     'code_profile': res_obj.get('code_profile') or res_obj.get('code_profile_id'),
                                     'cde_state': res_obj.get('cde_state', 'WIP'),
                                 })
-                            elif name in ('generate_3d_model', 'build_master_structure', 'compose_mega_project', 'synthesize_universal_structure', 'edit_3d_model', 'patch_selected_zone', 'add_local_civil_feature', 'insert_universal_component', 'explode_rebar_cage'):
+                            elif name in ('generate_3d_model', 'build_master_structure', 'compose_mega_project', 'synthesize_universal_structure', 'design_steel_structure', 'edit_3d_model', 'patch_selected_zone', 'add_local_civil_feature', 'insert_universal_component', 'explode_rebar_cage'):
                                 controller.record_execution(name, res_obj)
                                 if controller.state.active_revision_id is not None:
                                     exec_context.revision_id = controller.state.active_revision_id
@@ -1244,7 +1247,7 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
     if not saved:
         raise HTTPException(404, "Proposal not found")
     request = Turn.model_validate(task["request"])
-    allow_initial_dirty = saved["name"] in ("generate_3d_model", "build_master_structure", "compose_mega_project", "synthesize_universal_structure") and request.revision_id is None
+    allow_initial_dirty = saved["name"] in ("generate_3d_model", "build_master_structure", "compose_mega_project", "synthesize_universal_structure", "design_steel_structure") and request.revision_id is None
     if payload.dirty and not allow_initial_dirty:
         raise HTTPException(409, "Review the proposal against a saved project first.")
     if payload.selected_ids != request.selected_ids or payload.revision_id != request.revision_id:

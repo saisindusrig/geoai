@@ -23,7 +23,10 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  getDstvNc1DownloadUrl,
+  getIfc4x3DownloadUrl,
   openUniversalCatalogItem,
+  type DualAudienceReport,
   type EngineeringClarificationArtifact,
   type EngineeringPlanArtifact,
   type StepPlanItem,
@@ -1201,3 +1204,411 @@ export function VerificationSummaryCard({
     </section>
   );
 }
+
+const READINESS_BADGE_STYLES: Record<string, string> = {
+  PROFESSIONALLY_APPROVED: "border-emerald-300 bg-emerald-100 text-emerald-900",
+  COMPUTATIONALLY_VERIFIED: "border-teal-300 bg-teal-50 text-teal-900",
+  DETAILED: "border-sky-300 bg-sky-50 text-sky-900",
+  PRELIMINARY: "border-amber-300 bg-amber-50 text-amber-900",
+  CONCEPTUAL: "border-slate-300 bg-slate-100 text-slate-800",
+};
+
+type AnyRecord = Record<string, unknown>;
+
+function triggerArtifactDownload(url: string) {
+  if (typeof document === "undefined") return;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export function DualAudienceEngineeringCard({
+  report,
+  onExportDossier,
+}: {
+  report: DualAudienceReport | AnyRecord;
+  onExportDossier?: () => void;
+}) {
+  const [engineerOpen, setEngineerOpen] = useState(false);
+  const raw = report as AnyRecord;
+  const owner = ((raw.owner_summary ?? raw.ownerSummary ?? {}) as AnyRecord);
+  const eng = ((raw.engineer_deliverables ?? raw.engineerDeliverables ?? {}) as AnyRecord);
+
+  const readinessKey = String(
+    owner.readiness_state ?? owner.readinessState ?? eng.readiness_state ?? eng.readinessState ?? "PRELIMINARY",
+  ).toUpperCase();
+  const badgeStyle = READINESS_BADGE_STYLES[readinessKey] ?? READINESS_BADGE_STYLES.PRELIMINARY;
+  const rawLabel = String(owner.readiness_label ?? owner.readinessLabel ?? "");
+  const badgeText = rawLabel && rawLabel.includes(readinessKey) ? rawLabel : readinessKey;
+
+  const title = String(owner.title ?? "Steel Structural Design Summary");
+  const overview = String(
+    owner.plain_english_overview ??
+      owner.plainEnglishOverview ??
+      "Deterministic structural sizing and code verification summary.",
+  );
+  const dimensionsSummary = String(
+    owner.dimensions_summary ?? owner.dimensionsSummary ?? "—",
+  );
+  const steelTonnageT = Number(owner.steel_tonnage_t ?? owner.steelTonnageT ?? 0);
+  const foundationSummary = String(
+    owner.foundation_summary ?? owner.foundationSummary ?? "RCC pedestals & footings",
+  );
+  const safetyPlain = String(
+    owner.safety_status_plain ??
+      owner.safetyStatusPlain ??
+      "Deterministic IS 800 / IS 456 structural sizing and verification summary.",
+  );
+  const rawSignoff = String(
+    owner.signoff_notice ??
+      owner.peReviewNotice ??
+      "Automated calculations require licensed PE/SE review and sign-off before construction.",
+  );
+  const signoffNotice = rawSignoff
+    .replace(/^(COMPUTATIONALLY_VERIFIED|PROFESSIONALLY_APPROVED|PRELIMINARY|DETAILED|CONCEPTUAL)\s*[—–-]\s*/i, "")
+    .trim();
+  const assumedInputsRaw = owner.assumed_inputs ?? owner.assumedInputs;
+  const assumedInputs = Array.isArray(assumedInputsRaw)
+    ? assumedInputsRaw.map((x) => String(x))
+    : [];
+
+  const projectId = (raw.project_id ?? raw.projectId ?? null) as number | null;
+  const revisionId = (raw.revision_id ?? raw.revisionId ?? null) as number | null;
+
+  const maxUr = Number(eng.max_utilization_ratio ?? eng.maxUr ?? 0);
+  const eqResidual = Number(eng.global_equilibrium_residual_kn ?? eng.globalEquilibriumResidualKn ?? 0);
+  const indPassed = Boolean(eng.independent_verifier_passed ?? eng.independentVerifierPassed ?? true);
+  const designCode = String(eng.design_code ?? eng.designCode ?? "IS 800:2007");
+  const ifcSchema = String(eng.ifc_schema ?? eng.ifcSchema ?? "IFC4X3");
+  const catalogEdition = String(eng.catalog_edition ?? eng.catalogEdition ?? "SP6_1964");
+  const ifcPset = String(eng.ifc4x3_pset ?? eng.ifc_pset_name ?? "Pset_StruvoIS800");
+
+  const ifcAvailable = Boolean(eng.ifc_available ?? eng.ifcAvailable ?? (eng.ifcExportUrl || projectId));
+  const ifcHref =
+    (typeof eng.ifcExportUrl === "string" && eng.ifcExportUrl) ||
+    (projectId ? getIfc4x3DownloadUrl(projectId, revisionId) : null);
+
+  const dstvHref =
+    (typeof eng.dstv_nc1_url === "string" && eng.dstv_nc1_url) ||
+    (typeof eng.dstvExportUrl === "string" && eng.dstvExportUrl) ||
+    (projectId ? getDstvNc1DownloadUrl(projectId, revisionId) : null);
+
+  const explicitUnlocked =
+    typeof eng.gate1Unlocked === "boolean"
+      ? eng.gate1Unlocked
+      : typeof eng.dstv_nc1_ready === "boolean"
+        ? eng.dstv_nc1_ready
+        : undefined;
+  const gate1Locked = Boolean(
+    eng.gate1_locked ||
+      maxUr > 1.0 ||
+      readinessKey === "PRELIMINARY" ||
+      readinessKey === "CONCEPTUAL" ||
+      explicitUnlocked === false,
+  );
+  const dstvLocked = gate1Locked || !dstvHref;
+  const dstvLockMessage = String(
+    eng.dstv_lock_reason ??
+      eng.lockReason ??
+      (gate1Locked
+        ? "Gate 1 locked: CNC DSTV (.nc1) fabrication download is disabled until utilization <= 1.0 and readiness is verified."
+        : "Save the 3D design revision first to unlock CNC shop files."),
+  );
+
+  const auditRows = (
+    Array.isArray(eng.audit_entries)
+      ? eng.audit_entries
+      : Array.isArray(eng.auditEntries)
+        ? eng.auditEntries
+        : []
+  ) as AnyRecord[];
+  const bomRows = (
+    Array.isArray(eng.piece_mark_bom)
+      ? eng.piece_mark_bom
+      : Array.isArray(eng.pieceMarkBom)
+        ? eng.pieceMarkBom
+        : []
+  ) as AnyRecord[];
+  const auditCount = Number(eng.audit_entries_count ?? auditRows.length);
+
+  return (
+    <section
+      data-testid="dual-audience-steel-card"
+      className="my-2 overflow-hidden rounded-xl border border-[#CBD5E1] bg-white shadow-sm"
+    >
+      {/* 1. Owner Plain-English Summary */}
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Owner Summary (Plain English)</span>
+            </div>
+            <h3 className="mt-0.5 text-[14px] font-semibold text-[#0F172A]">
+              {title}
+            </h3>
+          </div>
+          <span
+            data-testid="readiness-badge"
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
+          >
+            {badgeText}
+          </span>
+        </div>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-[#334155]">
+          {overview}
+        </p>
+      </div>
+
+      {/* Owner Metrics Grid */}
+      <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-3">
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+            Building Dimensions
+          </div>
+          <div className="mt-0.5 text-[12px] font-semibold text-[#0F172A]">
+            {dimensionsSummary}
+          </div>
+        </div>
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+            Estimated Steel Tonnage
+          </div>
+          <div className="mt-0.5 text-[14px] font-bold text-[#0F172A]">
+            {formatNumber(steelTonnageT, 1)} t
+          </div>
+        </div>
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+            Foundation Summary
+          </div>
+          <div className="mt-0.5 text-[11.5px] font-medium text-[#1E293B]">
+            {foundationSummary}
+          </div>
+        </div>
+      </div>
+
+      {/* Safety Status */}
+      <div className="mx-3.5 mb-2.5 flex items-start gap-2 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#115E59]">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E]" />
+        <span>{safetyPlain}</span>
+      </div>
+
+      {/* Assumed Inputs Warning */}
+      {assumedInputs.length > 0 && (
+        <div
+          data-testid="assumed-inputs-warning"
+          className="mx-3.5 mb-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900"
+        >
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span>Assumed Field Inputs (Verify Before Construction)</span>
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+            {assumedInputs.map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* PE/SE Sign-Off Notice */}
+      <div className="mx-3.5 mb-3 flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569]">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+        <span>{signoffNotice}</span>
+      </div>
+
+      {/* 2. Collapsible Licensed Engineer Deliverables */}
+      <div className="border-t border-[#E2E8F0]">
+        <button
+          type="button"
+          onClick={() => setEngineerOpen((v) => !v)}
+          aria-expanded={engineerOpen}
+          className="flex w-full cursor-pointer items-center justify-between bg-[#F1F5F9] px-4 py-2.5 text-left text-[12px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0]/70"
+        >
+          <span className="flex items-center gap-2">
+            <Sliders className="h-3.5 w-3.5 text-[#0F766E]" />
+            <span>Licensed Engineer Deliverables ({designCode})</span>
+          </span>
+          <span className="flex items-center gap-2 text-[11px] font-medium text-[#475569]">
+            <span>
+              UR max {formatNumber(maxUr, 2)} · {auditCount} checks
+            </span>
+            {engineerOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </span>
+        </button>
+
+        {engineerOpen && (
+          <div className="space-y-3 p-3.5 text-[11.5px]">
+            {/* Solver / Verification Metadata */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+                <div className="text-[10px] text-[#64748B]">Max Utilization</div>
+                <div className="font-semibold text-[#0F172A]">
+                  {formatNumber(maxUr, 3)}
+                </div>
+              </div>
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+                <div className="text-[10px] text-[#64748B]">Equilibrium Residual</div>
+                <div className="font-semibold text-[#0F172A]">
+                  {formatNumber(eqResidual, 4)} kN
+                </div>
+              </div>
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+                <div className="text-[10px] text-[#64748B]">Independent Verifier</div>
+                <div className="font-semibold text-[#0F172A]">
+                  {indPassed ? "PASSED" : "REVIEW REQUIRED"}
+                </div>
+              </div>
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+                <div className="text-[10px] text-[#64748B]">IFC / Catalog</div>
+                <div className="truncate font-semibold text-[#0F172A]">
+                  {ifcSchema} ({catalogEdition})
+                </div>
+              </div>
+            </div>
+
+            {/* Calculation Audit Dossier Table */}
+            {auditRows.length > 0 && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold text-[#0F172A]">
+                  Deterministic Calculation Audit Dossier
+                </div>
+                <div className="max-h-52 overflow-auto rounded-lg border border-[#E2E8F0]">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead className="bg-[#F8FAFC] text-[#475569]">
+                      <tr>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Check</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Clause</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Demand</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Capacity</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">UR</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditRows.map((row, idx) => (
+                        <tr key={String(row.check_id ?? idx)} className="border-b border-[#F1F5F9] last:border-b-0">
+                          <td className="px-2 py-1 text-[#0F172A]">{String(row.title ?? "")}</td>
+                          <td className="px-2 py-1 text-[#475569]">{String(row.code_clause ?? "")}</td>
+                          <td className="px-2 py-1 text-right text-[#334155]">
+                            {formatNumber(row.demand ?? row.demand_value, 2)} {String(row.si_units ?? "")}
+                          </td>
+                          <td className="px-2 py-1 text-right text-[#334155]">
+                            {formatNumber(row.capacity ?? row.capacity_value, 2)} {String(row.si_units ?? "")}
+                          </td>
+                          <td className="px-2 py-1 text-right font-semibold text-[#0F172A]">
+                            {formatNumber(row.utilization_ratio, 3)}
+                          </td>
+                          <td className="px-2 py-1 font-medium text-[#0F766E]">{String(row.status ?? "")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Piece-Mark BOM Table */}
+            {bomRows.length > 0 && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold text-[#0F172A]">
+                  Fabrication Piece-Mark BOM
+                </div>
+                <div className="max-h-48 overflow-auto rounded-lg border border-[#E2E8F0]">
+                  <table className="w-full border-collapse text-left text-[11px]">
+                    <thead className="bg-[#F8FAFC] text-[#475569]">
+                      <tr>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Mark</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Section</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Grade</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Qty</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Length (m)</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Mass (kg)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bomRows.map((row, idx) => (
+                        <tr key={`${String(row.piece_mark ?? idx)}-${idx}`} className="border-b border-[#F1F5F9] last:border-b-0">
+                          <td className="px-2 py-1 font-medium text-[#0F172A]">{String(row.piece_mark ?? "")}</td>
+                          <td className="px-2 py-1 text-[#334155]">{String(row.section ?? "")}</td>
+                          <td className="px-2 py-1 text-[#475569]">{String(row.steel_grade ?? row.grade ?? "")}</td>
+                          <td className="px-2 py-1 text-right text-[#334155]">{String(row.quantity ?? 0)}</td>
+                          <td className="px-2 py-1 text-right text-[#334155]">{formatNumber(row.total_length_m, 2)}</td>
+                          <td className="px-2 py-1 text-right font-medium text-[#0F172A]">
+                            {formatNumber(row.net_mass_kg ?? row.total_mass_kg, 1)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Deliverable Export Actions */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {ifcHref && ifcAvailable && (
+                <button
+                  type="button"
+                  onClick={() => triggerArtifactDownload(ifcHref)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#0F766E]" />
+                  <span>Download IFC 4x3 ({ifcPset})</span>
+                </button>
+              )}
+
+              {dstvLocked ? (
+                <button
+                  type="button"
+                  disabled
+                  title={dstvLockMessage}
+                  data-testid="dstv-nc1-locked-button"
+                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-medium text-red-700 opacity-85"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span>Download DSTV .nc1 (Locked — Gate 1)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => dstvHref && triggerArtifactDownload(dstvHref)}
+                  data-testid="dstv-nc1-download-link"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#0F766E] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0D9488]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download DSTV .nc1</span>
+                </button>
+              )}
+
+              {onExportDossier && (
+                <button
+                  type="button"
+                  onClick={onExportDossier}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Export Calculation Dossier</span>
+                </button>
+              )}
+            </div>
+
+            {dstvLocked && (
+              <p data-testid="dstv-lock-reason" className="text-[11px] text-red-700">
+                {dstvLockMessage}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export const DualAudienceReportCard = DualAudienceEngineeringCard;
+export const DualAudienceSteelCard = DualAudienceEngineeringCard;

@@ -3,11 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SiteAssistant from "./SiteAssistant";
 import { api } from "@/lib/api";
-import { AssistantRequestError, sendAssistant, type AssistantEvent, type AssistantTask } from "@/lib/site-assistant";
+import { AssistantRequestError, sendAssistant, uploadAssistantAttachment, type AssistantEvent, type AssistantTask, type IngestedAttachmentSummary } from "@/lib/site-assistant";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({usePathname:()=>"/projects/1/workspace",useRouter:()=>({push})}));
 vi.mock("@/lib/api",()=>({api:{get:vi.fn(),post:vi.fn()}}));
-vi.mock("@/lib/site-assistant",async original=>({...await original<typeof import("@/lib/site-assistant")>(),sendAssistant:vi.fn()}));
+vi.mock("@/lib/site-assistant",async original=>({...await original<typeof import("@/lib/site-assistant")>(),sendAssistant:vi.fn(),uploadAssistantAttachment:vi.fn()}));
 const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,message:"Explain saved results",model:"gemini-2.5-flash",page:"/projects/1/workspace"};
 it("announces pending history before showing an empty conversation and restores keyboard focus", async () => {
  let finish!: (value: {tasks: AssistantTask[]}) => void;
@@ -34,7 +34,7 @@ it('does not obscure proposal review with the floating launcher; shared open eve
  expect(await screen.findByRole('textbox')).toBeVisible();
 });
 const task:AssistantTask={id:"old",request,status:"SUCCEEDED",reply:"Open **Analyze / Results**.\n\n- Read saved evidence.\n- Check [diagnostics](/diagnostics).",events:[],model:request.model};
-beforeEach(()=>{vi.mocked(api.get).mockImplementation(async p=>p.includes("status")?{enabled:true,state:"AVAILABLE",message:"Ready",requestAllowance:3}:p.includes("/api/projects/")?{name:"Test project"}:{tasks:[]});});
+beforeEach(()=>{vi.mocked(api.get).mockImplementation(async p=>p.includes("status")?{enabled:true,state:"AVAILABLE",message:"Ready",requestAllowance:3}:p.includes("/api/projects/")?{name:"Test project"}:{tasks:[]});vi.mocked(uploadAssistantAttachment).mockImplementation(async(file)=>({attachment_id:`att-${file.name}`,filename:file.name,sha256:"a".repeat(64),byte_size:file.size,detected_format:"png",quarantined:false,quarantine_reason:null,preflight_quality:{},extracted_facts:{},confidence_summary:{overall:"ESTIMATED_LOW_CONF"},provenance_tag:"IMAGE_ESTIMATED",readiness_cap:"PRELIMINARY",requires_clarification:false,clarification_reasons:[]}));});
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 async function open(){render(<SiteAssistant/>);fireEvent.click(screen.getByRole("button",{name:"StruvoCivil Assistant"}));await waitFor(()=>expect(api.get).toHaveBeenCalled());}
 it('never describes historical position cancellation as undoing applied or saved work',async()=>{
@@ -338,7 +338,7 @@ it("defaults dock width to 440px on wide viewports, suppresses stale notice for 
     expect(screen.queryByText(/Earlier or unsaved context/)).toBeNull();
     expect(screen.getByText("Researched site & Universal Library")).toBeVisible();
 
-    const fileInput = screen.getByLabelText("Attach CAD file or image") as HTMLInputElement;
+    const fileInput = screen.getByLabelText("Attach CAD file, BIM model, PDF, or image") as HTMLInputElement;
     const sampleFile = new File([new Uint8Array([1, 2, 3, 4])], "cat.png", { type: "image/png" });
     const origFileReader = globalThis.FileReader;
     const origImage = globalThis.Image;
@@ -755,4 +755,172 @@ it("highlights search matches, toggles via geoai:toggle-site-assistant, and stay
     dock.remove();
     window.matchMedia = originalMatchMedia;
   }
+});
+
+it("uploads binary CAD/mesh files via /attachments/ingest without readAsText, renders GEOMETRY_REFERENCE_ONLY & Quarantined pills, and sends attachment_ids in /turn", async () => {
+  const glbSummary: IngestedAttachmentSummary = {
+    attachment_id: "att-glb-001",
+    filename: "massing.glb",
+    sha256: "b".repeat(64),
+    byte_size: 1024,
+    detected_format: "glb",
+    quarantined: false,
+    quarantine_reason: null,
+    preflight_quality: {},
+    extracted_facts: { triangle_count: 12, watertight: true },
+    confidence_summary: { geometry: "MEASURED_HIGH_CONF" },
+    provenance_tag: "GEOMETRY_REFERENCE_ONLY",
+    readiness_cap: "PRELIMINARY",
+    requires_clarification: false,
+    clarification_reasons: [],
+  };
+  const dwgSummary: IngestedAttachmentSummary = {
+    attachment_id: "att-dwg-002",
+    filename: "legacy.dwg",
+    sha256: "c".repeat(64),
+    byte_size: 512,
+    detected_format: "dwg",
+    quarantined: true,
+    quarantine_reason: "DWG requires ODA/LibreDWG converter; please export to DXF R2010+, IFC, or PDF.",
+    preflight_quality: {},
+    extracted_facts: {},
+    confidence_summary: {},
+    provenance_tag: "CAD_PARSED",
+    readiness_cap: null,
+    requires_clarification: true,
+    clarification_reasons: ["Export to DXF/IFC/PDF"],
+  };
+  vi.mocked(uploadAssistantAttachment).mockImplementation(async (file) =>
+    file.name.endsWith(".dwg") ? dwgSummary : glbSummary,
+  );
+
+  const readAsTextSpy = vi.fn();
+  const origFileReader = globalThis.FileReader;
+  class SpyFileReader {
+    result: string | null = null;
+    onload: (() => void) | null = null;
+    readAsText() {
+      readAsTextSpy();
+    }
+    readAsDataURL() {
+      this.onload?.();
+    }
+  }
+  vi.stubGlobal("FileReader", SpyFileReader);
+
+  try {
+    await open();
+    const fileInput = screen.getByLabelText("Attach CAD file, BIM model, PDF, or image") as HTMLInputElement;
+    expect(fileInput.accept).toContain(".dxf");
+    expect(fileInput.accept).toContain(".ifc");
+    expect(fileInput.accept).toContain(".glb");
+
+    const glbFile = new File([new Uint8Array([0x67, 0x6c, 0x54, 0x46])], "massing.glb", { type: "model/gltf-binary" });
+    const dwgFile = new File([new Uint8Array([0x41, 0x43, 0x31, 0x30])], "legacy.dwg", { type: "application/acad" });
+
+    fireEvent.change(fileInput, { target: { files: [glbFile, dwgFile] } });
+
+    expect(await screen.findByText("GEOMETRY_REFERENCE_ONLY")).toBeVisible();
+    expect(await screen.findByText("Quarantined")).toBeVisible();
+    expect(screen.getByText(/please export to DXF R2010\+, IFC, or PDF/i)).toBeVisible();
+    expect(readAsTextSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(uploadAssistantAttachment)).toHaveBeenCalledWith(glbFile, 1);
+    expect(vi.mocked(uploadAssistantAttachment)).toHaveBeenCalledWith(dwgFile, 1);
+
+    vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+      emit({
+        type: "task",
+        task: {
+          ...task,
+          id: "t-ingest-turn",
+          reply: "Reviewed attached mesh as geometry reference only.",
+          events: [],
+        },
+      });
+    });
+
+    submit("Use attached geometry reference");
+    await waitFor(() => expect(sendAssistant).toHaveBeenCalledTimes(1));
+    const sentBody = vi.mocked(sendAssistant).mock.calls[0][0] as Record<string, unknown>;
+    expect(sentBody.attachment_ids).toEqual(["att-glb-001", "att-dwg-002"]);
+    expect(sentBody.attached_file).toBeUndefined();
+  } finally {
+    vi.stubGlobal("FileReader", origFileReader);
+  }
+});
+
+it("renders M5 dual-audience steel Owner Summary and Licensed Engineer Deliverables from assistant response", async () => {
+  const dualAudienceResult = {
+    kind: "dual_audience_report",
+    projectId: 1,
+    ownerSummary: {
+      title: "20 m x 40 m PEB Industrial Warehouse",
+      dimensionsSummary: "20.0 m wide × 40.0 m long × 8.0 m clear eave height",
+      steelTonnageT: 42.6,
+      foundationSummary: "RCC pedestals on stepped pad footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
+      readinessState: "COMPUTATIONALLY_VERIFIED",
+      assumedInputs: ["Soil bearing capacity 150 kPa ASSUMED until site geotech report"],
+      peReviewNotice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and sign-off before construction.",
+    },
+    engineerDeliverables: {
+      readinessState: "COMPUTATIONALLY_VERIFIED",
+      gate1Unlocked: true,
+      maxUr: 0.846,
+      ifcExportUrl: "/api/projects/1/exports/model.ifc?revision_id=8",
+      dstvExportUrl: "/api/projects/1/exports/model.nc1?revision_id=8",
+      auditEntries: [
+        {
+          check_id: "steel_rafter_ltb",
+          title: "ISMB 350 Rafter Lateral-Torsional Buckling",
+          code_clause: "IS 800:2007 Cl. 8.2.2",
+          demand_value: 171.0,
+          capacity_value: 202.18,
+          utilization_ratio: 0.846,
+          status: "PASS",
+        },
+      ],
+      pieceMarkBom: [
+        { piece_mark: "C-1", section: "ISHB 350", grade: "E250BR", quantity: 14, total_mass_kg: 8110.0 },
+        { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, total_mass_kg: 7336.0 },
+      ],
+    },
+  };
+
+  await open();
+  vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+    emit({
+      type: "tool_result",
+      name: "design_steel_structure",
+      ok: true,
+      result: dualAudienceResult as unknown as Record<string, unknown>,
+    });
+    emit({
+      type: "delta",
+      text: "Completed preliminary 20 m × 40 m PEB warehouse design (42.6 t steel).",
+    });
+    emit({
+      type: "task",
+      task: {
+        ...task,
+        id: "t-m5-dual",
+        reply: "Completed preliminary 20 m × 40 m PEB warehouse design (42.6 t steel).",
+        events: [
+          {
+            type: "tool_result",
+            name: "design_steel_structure",
+            ok: true,
+            result: dualAudienceResult as unknown as Record<string, unknown>,
+          },
+        ],
+      },
+    });
+  });
+
+  submit("Build a 20m x 40m warehouse shed with 8m clear height");
+  const tonnageMatches = await screen.findAllByText(/42\.6\s*t/i);
+  expect(tonnageMatches.length).toBeGreaterThanOrEqual(2);
+  expect(tonnageMatches[0]).toBeVisible();
+  expect(screen.getByText(/COMPUTATIONALLY_VERIFIED/)).toBeVisible();
+  expect(screen.getByText(/Soil bearing capacity 150 kPa ASSUMED/i)).toBeVisible();
+  expect(screen.getByText(/Pending licensed PE\/SE review/i)).toBeVisible();
 });

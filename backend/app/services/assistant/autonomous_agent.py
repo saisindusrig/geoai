@@ -42,6 +42,7 @@ _SETUP_TOOLS = frozenset({"create_project"})
 _EXECUTE_TOOLS = frozenset({
     "generate_3d_model",
     "build_master_structure",
+    "design_steel_structure",
     "compose_mega_project",
     "synthesize_universal_structure",
     "edit_3d_model",
@@ -140,6 +141,23 @@ class AutonomousRunState(BaseModel):
     unverified_evidence_warnings: list[str] = Field(default_factory=list)
 
 
+def _normalize_finding_message(f: ValidationFinding) -> str:
+    """Normalize Steel UR/connection/Gate 1-3 messages so minor numeric drift does not mask stagnation."""
+    code_up = str(f.code or "").upper()
+    gate_up = str(f.gate or "").upper()
+    msg = str(f.message or "")[:160]
+    if (
+        code_up.startswith(("GATE1", "GATE2", "GATE3", "STEEL_", "STRUCTURAL_OVER_UTILIZATION"))
+        or "MATH_TO_BIM" in gate_up
+        or "STEEL" in gate_up
+    ):
+        import re as _re
+
+        # Normalize floating-point UR/clearance values to 2 decimals to detect true stagnation
+        msg = _re.sub(r"(\d+\.\d{2})\d+", r"\1", msg)
+    return msg
+
+
 def compute_failure_signature(findings: list[ValidationFinding]) -> str:
     """Return a deterministic signature of blocking (critical/major) findings for stagnation detection."""
     blocking = [f for f in findings if f.severity in ("critical", "major")]
@@ -151,7 +169,7 @@ def compute_failure_signature(findings: list[ValidationFinding]) -> str:
                 f.gate,
                 f.code,
                 tuple(sorted(f.element_ids)),
-                f.message[:160],
+                _normalize_finding_message(f),
             )
             for f in blocking
         }

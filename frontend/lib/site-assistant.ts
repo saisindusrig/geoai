@@ -397,6 +397,104 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   totalMatched?: number;
   batchMode?: boolean;
   items?: Array<Record<string, unknown>>;
+  dualAudienceReport?: DualAudienceReport;
+  ownerSummary?: OwnerSummary;
+  engineerDeliverables?: EngineerDeliverables;
+  governance?: GovernanceSummary;
+  dstvNc1Url?: string | null;
+  dstvNc1Ready?: boolean;
+  dstvLockReason?: string | null;
+  ifcUrl?: string | null;
+  escalation?: Record<string, unknown> | null;
+};
+
+export type DesignReadinessState =
+  | "CONCEPTUAL"
+  | "PRELIMINARY"
+  | "DETAILED"
+  | "COMPUTATIONALLY_VERIFIED"
+  | "PROFESSIONALLY_APPROVED";
+
+export type OwnerSummary = {
+  title: string;
+  plain_english_overview: string;
+  dimensions_summary: string;
+  footprint_width_m: number;
+  footprint_depth_m: number;
+  clear_height_m: number;
+  floors: number;
+  steel_tonnage_t: number;
+  foundation_summary: string;
+  readiness_state: DesignReadinessState | string;
+  readiness_label: string;
+  safety_status_plain: string;
+  assumed_inputs: string[];
+  signoff_notice: string;
+  next_steps_plain?: string[];
+};
+
+export type EngineerDossierRow = {
+  check_id: string;
+  discipline: string;
+  title: string;
+  code_clause: string;
+  demand: number;
+  capacity: number;
+  utilization_ratio: number;
+  status: string;
+  si_units: string;
+};
+
+export type PieceMarkBomRow = {
+  piece_mark: string;
+  section: string;
+  steel_grade: string;
+  quantity: number;
+  total_length_m: number;
+  net_mass_kg: number;
+  coating_spec: string;
+};
+
+export type EngineerDeliverables = {
+  design_code: string;
+  catalog_edition: string;
+  ifc_schema: string;
+  ifc_pset_name?: string;
+  solver_version: string;
+  independent_verifier_passed: boolean;
+  global_equilibrium_residual_kn: number;
+  max_utilization_ratio: number;
+  audit_entries_count: number;
+  audit_entries?: EngineerDossierRow[];
+  piece_mark_bom?: PieceMarkBomRow[];
+  glb_available: boolean;
+  ifc_available: boolean;
+  ifc4x3_pset?: string;
+  dstv_nc1_url?: string | null;
+  dstv_nc1_ready: boolean;
+  dstv_lock_reason?: string | null;
+  gate1_locked?: boolean;
+  code_coverage_summary?: Array<Record<string, unknown>>;
+  dependency_trace?: Array<Record<string, unknown>>;
+};
+
+export type GovernanceSummary = {
+  readiness_state: DesignReadinessState | string;
+  compliance_claim_allowed: boolean;
+  assumed_inputs: string[];
+  readiness_blockers?: string[];
+  independent_verifier_passed?: boolean;
+  solver_version?: string;
+};
+
+export type DualAudienceReport = {
+  discipline: string;
+  project_id?: number | null;
+  revision_id?: number | null;
+  owner_summary: OwnerSummary;
+  engineer_deliverables: EngineerDeliverables;
+  governance_summary?: GovernanceSummary | Record<string, unknown>;
+  escalation?: Record<string, unknown> | null;
 };
 export type AssistantThreadSummary = {
   thread_id: string;
@@ -458,6 +556,7 @@ export type AssistantEvent = {
   clarification?: EngineeringClarificationArtifact;
   escalated?: boolean;
   report?: UniversalVerificationReport;
+  dualAudienceReport?: DualAudienceReport;
   brief?: Record<string, unknown>;
   name?: string;
   ok?: boolean;
@@ -891,4 +990,14 @@ export async function createImageThumbnail(dataUrl: string, maxDim = 320, qualit
     img.onerror = () => resolve("");
     img.src = dataUrl;
   });
+}
+
+export function getDstvNc1DownloadUrl(projectId: number, revisionId?: number | null): string {
+  const qs = revisionId ? `?revision_id=${encodeURIComponent(String(revisionId))}` : "";
+  return `/api/projects/${encodeURIComponent(String(projectId))}/exports/model.nc1${qs}`;
+}
+
+export function getIfc4x3DownloadUrl(projectId: number, revisionId?: number | null): string {
+  const qs = revisionId ? `?revision_id=${encodeURIComponent(String(revisionId))}` : "";
+  return `/api/projects/${encodeURIComponent(String(projectId))}/exports/model.ifc${qs}`;
 }
