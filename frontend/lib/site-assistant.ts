@@ -129,6 +129,29 @@ export type UniversalBoqItem = {
   category: string;
   count: number;
 };
+export type BimQaViolation = {
+  gate?: string;
+  code?: string;
+  severity?: string;
+  message?: string;
+  penetration_mm?: number;
+  component_a_id?: string;
+  component_b_id?: string;
+  element_id?: string;
+};
+export type BimQaGateSummary = {
+  passed?: boolean;
+  counts?: Record<string, number>;
+  summary?: string;
+  violations?: BimQaViolation[];
+};
+export type AgentPhasePlanStep = {
+  id?: string;
+  phase?: string;
+  title?: string;
+  status?: "pending" | "in_progress" | "done" | "failed" | "skipped";
+  detail?: string;
+};
 export type UniversalVerificationReport = {
   kind?: string;
   projectId?: number | null;
@@ -141,6 +164,7 @@ export type UniversalVerificationReport = {
   summary?: {
     passed?: boolean;
     status?: string;
+    singular?: boolean;
     iterations_run?: number;
     equilibrium_verified?: boolean;
     max_force_residual_kn?: number;
@@ -204,6 +228,7 @@ export type UniversalVerificationReport = {
   soilBearingSource?: string;
   warnings?: string[];
   issues?: string[];
+  qaGate?: BimQaGateSummary | null;
   disclaimer?: string;
   saved?: boolean;
 };
@@ -303,6 +328,9 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   soilBearingKpa?: number;
   soilBearingSource?: string;
   warnings?: string[];
+  qaGate?: BimQaGateSummary | null;
+  saveBlocked?: boolean;
+  saveBlockedReasons?: string[];
   glbUrl?: string | null;
   capabilityId?: string;
   generationRequestHash?: string;
@@ -361,6 +389,7 @@ export type ParsedAutonomousTrace = {
   createdProject: ProjectCreatedPayload | null;
   findings: ValidationFindingItem[];
   selfFixAttempts: SelfFixAttemptItem[];
+  escalated?: boolean;
 };
 export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; defaultModel?: string; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
 export type AssistantEvent = {
@@ -369,7 +398,8 @@ export type AssistantEvent = {
   steps?: Array<string | StepPlanItem>;
   round?: number;
   maxRounds?: number;
-  plan?: EngineeringPlanArtifact;
+  plan?: EngineeringPlanArtifact | AgentPhasePlanStep[];
+  escalated?: boolean;
   report?: UniversalVerificationReport;
   brief?: Record<string, unknown>;
   name?: string;
@@ -439,15 +469,37 @@ export function parseAutonomousEvents(events: AssistantEvent[], isTaskActive = f
   const seenPhaseOrder: AgentPhaseKey[] = [];
   const phaseDetails = new Map<AgentPhaseKey, string>();
   const phaseErrors = new Set<AgentPhaseKey>();
+  const planStatusByPhase = new Map<AgentPhaseKey, "pending" | "active" | "done" | "error">();
   let latestPhase: AgentPhaseKey | null = null;
   let createdProject: ProjectCreatedPayload | null = null;
   const findings: ValidationFindingItem[] = [];
   const attemptMap = new Map<number, SelfFixAttemptItem>();
   let hasAutonomousData = false;
+  let escalated = false;
+
+  const mapStepStatus = (raw?: string): "pending" | "active" | "done" | "error" => {
+    if (raw === "done") return "done";
+    if (raw === "in_progress" || raw === "active") return "active";
+    if (raw === "failed" || raw === "error") return "error";
+    return "pending";
+  };
 
   for (const ev of events) {
     if (ev.type === "agent_phase") {
       hasAutonomousData = true;
+      if (ev.escalated) escalated = true;
+      if (Array.isArray(ev.plan)) {
+        for (const step of ev.plan) {
+          const pKey = normalizePhaseKey(step?.phase);
+          if (!pKey) continue;
+          if (!seenPhaseOrder.includes(pKey)) seenPhaseOrder.push(pKey);
+          const mapped = mapStepStatus(step.status);
+          planStatusByPhase.set(pKey, mapped);
+          if (mapped === "error") phaseErrors.add(pKey);
+          else phaseErrors.delete(pKey);
+          if (step.detail) phaseDetails.set(pKey, step.detail);
+        }
+      }
       const key = normalizePhaseKey(ev.phase);
       if (key) {
         latestPhase = key;
@@ -525,12 +577,19 @@ export function parseAutonomousEvents(events: AssistantEvent[], isTaskActive = f
 
   const latestIdx = latestPhase ? CANONICAL_PHASES.findIndex((p) => p.key === latestPhase) : -1;
   const phases = CANONICAL_PHASES.map((p, idx) => {
+    const explicit = planStatusByPhase.get(p.key);
     let status: "pending" | "active" | "done" | "error" = "pending";
-    if (phaseErrors.has(p.key)) {
+    if (explicit) {
+      status = explicit === "active" && !isTaskActive && latestPhase === "complete" ? (escalated ? "error" : "pending") : explicit;
+    } else if (phaseErrors.has(p.key)) {
       status = "error";
     } else if (latestPhase === "complete") {
-      if (seenPhaseOrder.includes(p.key) || p.key !== "self_fix" && p.key !== "project_setup") {
+      if (p.key === "complete" && escalated) {
+        status = "error";
+      } else if (seenPhaseOrder.includes(p.key) || (p.key !== "self_fix" && p.key !== "project_setup" && p.key !== "execute")) {
         status = "done";
+      } else if (p.key === "execute") {
+        status = escalated ? "error" : "done";
       } else if (p.key === "project_setup" && createdProject) {
         status = "done";
       } else if (p.key === "self_fix" && attemptMap.size > 0) {
@@ -559,6 +618,7 @@ export function parseAutonomousEvents(events: AssistantEvent[], isTaskActive = f
     createdProject,
     findings,
     selfFixAttempts: [...attemptMap.values()].sort((a, b) => a.attempt - b.attempt),
+    escalated,
   };
 }
 
@@ -576,7 +636,10 @@ export async function sendAssistant(body: object, onEvent: (event: AssistantEven
     let message = `Assistant unavailable (${response.status}). Retry manually.`;
     let code: string | undefined, availability: AssistantAvailability["state"];
     try { const parsed = parseApiErrorPayload(response.status, await response.json(), response.headers.get("X-Request-ID")); if (parsed.message !== "Request failed") message = parsed.message; code = parsed.code; availability = parsed.detail?.availability as AssistantAvailability["state"]; } catch { /* Retain status without exposing response bodies. */ }
-    throw new AssistantRequestError(message, code, availability || (response.status === 429 ? "RATE_LIMITED" : "DISABLED"));
+    const inferredAvailability =
+      availability ||
+      (response.status === 429 ? "RATE_LIMITED" : response.status === 503 ? "DISABLED" : undefined);
+    throw new AssistantRequestError(message, code, inferredAvailability);
   }
   const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "", completed = false, finished = false, received = 0;
   try {

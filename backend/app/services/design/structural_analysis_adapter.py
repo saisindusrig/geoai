@@ -84,12 +84,24 @@ def _apply_static_condensation(
     release_i: str,
     release_j: str,
 ) -> tuple[np.ndarray, np.ndarray, list[int]]:
-    """Condense released bending DOFs [4,5] at i and/or [10,11] at j from 12x12 local system."""
+    """Condense released DOFs from the 12x12 local system.
+
+    Bending DOFs [4,5] (end i) and [10,11] (end j) are condensed for pinned / moment-released ends.
+    When *both* ends are released the member is a pure two-force (pin-pin) member: its torsion is
+    released too (DOF [9]) so it carries no rotational stiffness at all. Keeping torsion would couple
+    the rotations of pure-pin joints about the member axis and leave rank-deficient rotational blocks
+    that diagonal regularization cannot detect (singular stiffness / mechanism).
+    """
     released: list[int] = []
-    if release_i in ("pinned", "moment_released"):
+    pin_i = release_i in ("pinned", "moment_released")
+    pin_j = release_j in ("pinned", "moment_released")
+    if pin_i:
         released.extend([4, 5])
-    if release_j in ("pinned", "moment_released"):
+    if pin_j:
         released.extend([10, 11])
+    if pin_i and pin_j:
+        released.append(9)
+        released.sort()
     if not released:
         return k_loc.copy(), f_fixed_loc.copy(), []
 
@@ -217,6 +229,38 @@ def build_analytical_model_from_universal_components(
     return nodes, members
 
 
+_ROTATIONAL_REGULARIZATION_KNM_PER_RAD = 1e-3
+
+
+def _regularize_rotational_null_modes(K: np.ndarray, node_count: int) -> None:
+    """Stabilize zero-stiffness rotational modes at pure-pin joints in place.
+
+    For every node the 3x3 rotational block is eigen-decomposed and a negligible spring
+    (1e-3 kNm/rad) is added along each null direction. Unlike a diagonal-only check this also
+    catches inclined members whose released ends leave a rank-1/rank-2 block with non-zero
+    diagonal entries. Because K is positive semi-definite, a null direction of the nodal block
+    carries no stiffness coupling to any other DOF, so the spring only removes the free spin and
+    does not alter the load path. Translational DOFs are untouched, so genuine mechanisms stay singular.
+    """
+    k_spring = _ROTATIONAL_REGULARIZATION_KNM_PER_RAD
+    for idx in range(node_count):
+        r0 = idx * 6 + 3
+        block = K[r0 : r0 + 3, r0 : r0 + 3]
+        sym = 0.5 * (block + block.T)
+        try:
+            evals, evecs = np.linalg.eigh(sym)
+        except np.linalg.LinAlgError:
+            for d in range(3):
+                if abs(K[r0 + d, r0 + d]) < 1e-9:
+                    K[r0 + d, r0 + d] += k_spring
+            continue
+        scale = float(np.max(np.abs(evals))) if evals.size else 0.0
+        tol = max(1e-9, 1e-9 * scale)
+        for lam, vec in zip(evals, evecs.T):
+            if lam < tol:
+                K[r0 : r0 + 3, r0 : r0 + 3] += k_spring * np.outer(vec, vec)
+
+
 def solve_3d_frame_with_releases(
     nodes: list[AnalyticalNode],
     members: list[AnalyticalMember],
@@ -278,10 +322,7 @@ def solve_3d_frame_with_releases(
 
         elem_cache.append((m, L, T, k_loc, f_fixed_loc, k_eff, f_eff, dofs, released))
 
-    # Add tiny rotational regularization (1e-6 kNm/rad) on nodes connected strictly by released members so pin nodes remain nonsingular
-    for i in range(ndof):
-        if abs(K[i, i]) < 1e-9:
-            K[i, i] += 1e-3
+    _regularize_rotational_null_modes(K, len(nodes))
 
     restrained_dofs: list[int] = []
     for n in nodes:

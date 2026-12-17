@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useProjectStore } from "@/stores/projectStore";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
 
@@ -224,4 +224,68 @@ it("keeps approve button retryable after a failure and supports Ask Assistant to
   expect(refreshSpy).toHaveBeenCalledTimes(1);
   expect((refreshSpy.mock.calls[0][0] as CustomEvent).detail.forceRefresh).toBe(true);
   window.removeEventListener("geoai:model-updated", refreshSpy);
+});
+
+it("renders grouped 422 BIM_QA_GATE_BLOCKED violations with Retry Save + Ask Assistant to Fix, and blocks pre-save unverified proposals", async () => {
+  const onRequestFix = vi.fn();
+  const result = {
+    name: "synthesize_universal_structure",
+    title: "Project 59 Theater",
+    projectId: 59,
+    requestRevisionId: null,
+    taskId: "t-59",
+    proposalId: "p-59",
+    selectedIds: [],
+  };
+
+  vi.mocked(api.post).mockRejectedValueOnce(
+    new ApiError(422, "Pre-Save BIM QA Gate blocked save", {
+      error_code: "BIM_QA_GATE_BLOCKED",
+      message: "Pre-Save BIM QA Gate blocked save",
+      violations: [
+        { gate: "bim_clashes", code: "PAD_OVERLAP", penetration_mm: 500, message: "Pad footing F1 overlaps F2" },
+        { gate: "structural_connectivity", code: "MECHANISM", message: "Global equilibrium not verified" },
+      ],
+    }),
+  );
+
+  const { rerender } = render(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 59, revision_id: null, selected_ids: [], dirty: false }}
+      busy={false}
+      onRequestFix={onRequestFix}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Approve & Save 3D Model/i }));
+  expect(await screen.findByLabelText("BIM QA Gate violations")).toBeInTheDocument();
+  expect(screen.getByText(/PAD_OVERLAP/)).toBeInTheDocument();
+  expect(screen.getByText(/500\.0 mm/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Retry Save/i })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole("button", { name: /Ask Assistant to Fix/i }));
+  expect(onRequestFix).toHaveBeenCalledTimes(1);
+  expect(onRequestFix.mock.calls[0][0]).toContain("PAD_OVERLAP");
+
+  // Pre-proposal saveBlocked hides the green Approve CTA completely
+  rerender(
+    <ProposalReview
+      result={{
+        ...result,
+        saveBlocked: true,
+        saveBlockedReasons: ["Global equilibrium is not verified."],
+        qaGate: {
+          passed: false,
+          summary: "1 clash violation",
+          violations: [{ gate: "bim_clashes", code: "PAD_OVERLAP", message: "Pad overlap" }],
+        },
+      }}
+      context={{ project_id: 59, revision_id: null, selected_ids: [], dirty: false }}
+      busy={false}
+      onRequestFix={onRequestFix}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: /Approve & Save 3D Model/i })).toBeNull();
+  expect(screen.getByText(/Save blocked until structural \/ BIM QA issues are repaired/i)).toBeInTheDocument();
 });

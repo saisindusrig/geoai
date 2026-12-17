@@ -372,9 +372,11 @@ type VerificationTabId = "overview" | "diff" | "rebar" | "boq" | "notices";
 export function VerificationSummaryCard({
   report,
   onExportDossier,
+  onRequestFix,
 }: {
   report: UniversalVerificationReport;
   onExportDossier?: () => void;
+  onRequestFix?: (fixPrompt: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<VerificationTabId>("overview");
   const [showFullDisclaimer, setShowFullDisclaimer] = useState(false);
@@ -389,6 +391,10 @@ export function VerificationSummaryCard({
   const stab = report.stability || {};
   const passed = Boolean(report.passed ?? summary.passed);
   const eqVerified = Boolean(eq.verified ?? summary.equilibrium_verified);
+  const isSingular = Boolean(summary.singular);
+  const qaGate = report.qaGate ?? null;
+  const qaBlocked = qaGate?.passed === false;
+  const isBlocked = !eqVerified || isSingular || qaBlocked;
 
   const maxDcr = summary.max_member_dcr;
   const maxDefl = summary.max_deflection_mm;
@@ -422,8 +428,9 @@ export function VerificationSummaryCard({
   const rebar = report.rebarSummary;
   const rebarStatus = rebar?.release_status || (rebar ? "READY" : null);
 
-  const dcrTone =
-    typeof maxDcr === "number"
+  const dcrTone = isSingular
+    ? "text-rose-700"
+    : typeof maxDcr === "number"
       ? maxDcr <= 0.85
         ? "text-emerald-700"
         : maxDcr <= 1.0
@@ -466,13 +473,19 @@ export function VerificationSummaryCard({
       {/* Top status bar */}
       <div
         className={`border-b border-[#E2E8F0] px-3 py-2.5 ${
-          passed ? "bg-[#F8FAFC] border-t-2 border-t-emerald-500" : "bg-amber-50/40 border-t-2 border-t-amber-500"
+          isBlocked
+            ? "border-t-2 border-t-rose-600 bg-rose-50/50"
+            : passed
+              ? "bg-[#F8FAFC] border-t-2 border-t-emerald-500"
+              : "bg-amber-50/40 border-t-2 border-t-amber-500"
         }`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              {passed ? (
+              {isBlocked ? (
+                <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+              ) : passed ? (
                 <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
               ) : (
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
@@ -490,12 +503,14 @@ export function VerificationSummaryCard({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
             <span
               className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                passed
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-amber-100 text-amber-900"
+                isBlocked
+                  ? "bg-rose-100 text-rose-800"
+                  : passed
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-900"
               }`}
             >
-              {passed ? "FEA PASSED" : report.status || "NEEDS REVIEW"}
+              {isBlocked ? "BLOCKED" : passed ? "FEA PASSED" : report.status || "NEEDS REVIEW"}
             </span>
           </div>
         </div>
@@ -540,15 +555,63 @@ export function VerificationSummaryCard({
         </div>
       </div>
 
+      {/* Honest Blocked Banner */}
+      {isBlocked && (
+        <div
+          role="alert"
+          className="border-b border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-950"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10.5px] font-bold tracking-wide text-rose-800">
+              STRUCTURAL MECHANISM / BIM QA BLOCKED — CANNOT SAVE YET
+            </span>
+            {onRequestFix && (
+              <button
+                type="button"
+                onClick={() => {
+                  const reasons: string[] = [];
+                  if (isSingular || !eqVerified) {
+                    reasons.push(
+                      `singular/equilibrium failed (residual=${formatNumber(eq.max_force_residual_kn ?? summary.max_force_residual_kn, 2)} kN)`,
+                    );
+                  }
+                  if (qaBlocked) {
+                    reasons.push(qaGate?.summary || "Pre-Save BIM QA Gate failed");
+                  }
+                  onRequestFix(
+                    `Repair the blocked blueprint "${report.title || "structure"}" (${reasons.join("; ")}). Fix support fixity/bracing and eliminate clashes/rebar errors, re-run simulate_universal_blueprint until passed, then propose save.`,
+                  );
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-rose-800 hover:bg-rose-100"
+              >
+                <Wrench className="h-3 w-3" />
+                <span>Fix in Chat</span>
+              </button>
+            )}
+          </div>
+          {qaBlocked && qaGate?.summary && <p className="mt-1 text-rose-900">{qaGate.summary}</p>}
+          {qaBlocked && Array.isArray(qaGate?.violations) && qaGate.violations.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-[10.5px] text-rose-900">
+              {qaGate.violations.slice(0, 4).map((v, idx) => (
+                <li key={`${v.code || "v"}-${idx}`}>
+                  <span className="font-mono font-semibold">{v.code || v.gate || "QA"}</span>
+                  {v.message ? ` · ${v.message}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Compact 4-KPI Strip */}
       <div className="grid grid-cols-2 gap-1.5 border-b border-[#E2E8F0] bg-white p-2.5 text-xs">
         <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
           <div className="text-[10px] font-medium text-[#64748B]">Max Member DCR</div>
           <div className={`mt-0.5 font-mono text-[13px] font-semibold tabular-nums ${dcrTone}`}>
-            {formatNumber(maxDcr, 3)}
+            {isSingular ? "INVALID" : formatNumber(maxDcr, 3)}
           </div>
           <div className="font-mono text-[10px] tabular-nums text-[#64748B]">
-            Defl. {formatNumber(maxDefl, 2)} mm
+            {isSingular ? "Mechanism · unrestrained" : `Defl. ${formatNumber(maxDefl, 2)} mm`}
           </div>
         </div>
 

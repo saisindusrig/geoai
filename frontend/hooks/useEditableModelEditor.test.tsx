@@ -354,3 +354,20 @@ it("auto-reloads on geoai:model-revision-refresh when clean and blocks saving em
   });
   expect(mocks.post).not.toHaveBeenCalled();
 });
+
+it("keeps dirty=false when loading an empty manual concept fallback stub (objects: [])", async () => {
+  mocks.getOptional.mockResolvedValueOnce(null);
+  mocks.get.mockResolvedValueOnce({ revisions: [] });
+  const emptyManualScenario = {
+    id: 105,
+    name: "Manual concept",
+    status: "draft",
+    design_output_json: { geometry_spec: { objects: [] } },
+  } as unknown as DesignScenario;
+  const { result } = renderHook(() =>
+    useEditableModelEditor({ project, scenario: emptyManualScenario, localSandbox: false, onSaved }),
+  );
+  await waitFor(() => expect(result.current.document).not.toBeNull());
+  expect(result.current.document?.components).toHaveLength(0);
+  expect(result.current.dirty).toBe(false);
+});

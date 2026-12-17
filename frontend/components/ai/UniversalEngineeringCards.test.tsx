@@ -265,4 +265,40 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(useProjectStore.getState().utilizationHeatmapEnabled).toBe(true);
     window.removeEventListener("geoai:locate-component", locateListener);
   });
+
+  it("shows prominent blocked banner, INVALID DCR, and Fix in Chat CTA when equilibrium or QA fails", () => {
+    const onRequestFix = vi.fn();
+    const blockedReport: UniversalVerificationReport = {
+      ...sampleReport,
+      passed: false,
+      status: "VERIFICATION_FAILED",
+      summary: {
+        ...sampleReport.summary,
+        passed: false,
+        singular: true,
+        equilibrium_verified: false,
+        max_member_dcr: 0,
+        max_force_residual_kn: 26186.21,
+      },
+      equilibriumProof: {
+        verified: false,
+        max_force_residual_kn: 26186.21,
+        max_moment_residual_knm: 120.5,
+      },
+      qaGate: {
+        passed: false,
+        summary: "5 pad-footing clashes blocked save.",
+        violations: [{ gate: "bim_clashes", code: "PAD_OVERLAP", message: "Footings overlap by 500 mm" }],
+      },
+    };
+    render(<VerificationSummaryCard report={blockedReport} onRequestFix={onRequestFix} />);
+    expect(screen.getByText(/STRUCTURAL MECHANISM \/ BIM QA BLOCKED — CANNOT SAVE YET/)).toBeInTheDocument();
+    expect(screen.getByText("INVALID")).toBeInTheDocument();
+    expect(screen.getByText("BLOCKED")).toBeInTheDocument();
+    expect(screen.getByText(/5 pad-footing clashes blocked save/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fix in Chat" }));
+    expect(onRequestFix).toHaveBeenCalledTimes(1);
+    expect(onRequestFix.mock.calls[0][0]).toContain("singular/equilibrium failed");
+  });
 });

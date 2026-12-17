@@ -462,7 +462,8 @@ _BLUEPRINT_FIELD_DESC = (
     "soil_bearing_kpa:200.0, soil_bearing_source:'ASSUMED_GEOTECH_DEFAULT'|'USER_GEOTECH_REPORT', "
     "wind_speed_m_s:39.0, seismic_zone_factor:0.16, "
     "parametric_assemblies?:[{id, kind:'ribbed_arch_shell'|'portal_atrium_ring'|'space_frame_skylight'|"
-    "'cantilever_tail_spine'|'battered_pier_foundation'|'mezzanine_deck'|'custom_curved_member', "
+    "'cantilever_tail_spine'|'battered_pier_foundation'|'mezzanine_deck'|'custom_curved_member'|"
+    "'portal_frame_hall'|'moment_frame_grid'|'core_tower_box'|'raked_seating_tier', "
     "label?, origin_m?:[x,y,z], length_m?, width_m?, height_m?, springing_z_m?, elevation_z_m?, "
     "plan_shape?:'ovoid'|'elliptical'|'rectangular', arch_profile?:'parabolic'|'catenary'|'circular', "
     "rib_count?, arch_segments?, crown_profile_taper?, ovoid_end_taper?, alternate_glazing_strips?, "
@@ -471,6 +472,7 @@ _BLUEPRINT_FIELD_DESC = (
     "root_x_m?, cantilever_length_m?, direction_x?:1|-1, root_z_m?, tip_z_m?, root_width_m?, tip_width_m?, "
     "top_z_m?, batter_out_m?, foundation_kind?:'auto'|'pad'|'pile_cap', bays_x?, bays_y?, "
     "start_xyz_m?:[x,y,z], end_xyz_m?:[x,y,z], mid_xyz_m?:[x,y,z], rise_m?, segments?, "
+    "bay_spacing_m?, floors?, storey_height_m?, eave_height_m?, ridge_rise_m?, tier_count?, tier_rise_m?, tier_depth_m?, "
     "catalog_id?, variant_id?, secondary_catalog_id?, secondary_variant_id?}], "
     "nodes?:[{id, xyz_m:[x,y,z], restraint:'none'|'fixed'|'pinned'|'roller_x'|'roller_y'|'roller_z', "
     "point_load_kn?:[Fx,Fy,Fz], live_point_load_kn?:[Fx,Fy,Fz], wind_point_load_kn?:[Fx,Fy,Fz]}], "
@@ -638,6 +640,14 @@ class ApplyAutonomousSelfFixTool(Strict):
     target_codes: list[str] = Field(default_factory=list, max_length=50)
     fix_summary: str = Field(default="", max_length=800)
     attempt: int = Field(default=1, ge=1, le=4)
+    blueprint: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Optional UniversalStructureBlueprint to remediate BEFORE any saved revision exists (pre-save): "
+            "fixes singular mechanisms and pre-save BIM QA clashes, re-verifies, and returns remediatedBlueprint "
+            "for synthesize_universal_structure."
+        ),
+    )
 
 
 REGISTRY = {
@@ -833,6 +843,44 @@ def _build_blueprint_verification_report(
     return report
 
 
+def _attach_blueprint_qa_gate(report: dict[str, Any], verification: dict[str, Any]) -> dict[str, Any] | None:
+    """Run the deterministic Pre-Save BIM QA gate on the simulated document and fold it into the report.
+
+    A failing gate fails the report (``passed``/``status``) and keeps the structured violations so the
+    model and UI can repair the exact members instead of being told to save anyway.
+    """
+    from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+
+    sim_doc = verification.get("document") or (verification.get("compiled") or {}).get("document")
+    if not isinstance(sim_doc, dict) or not sim_doc.get("components"):
+        compiled = verification.get("compiled") or {}
+        if isinstance(compiled, dict) and compiled.get("components"):
+            sim_doc = {"components": compiled.get("components"), "metadata": {}}
+        else:
+            return None
+    qa_res = evaluate_pre_save_bim_qa(sim_doc)
+    passed = bool(qa_res.get("passed", True))
+    qa_summary = str(qa_res.get("summary") or ("Pre-Save BIM QA Gate passed." if passed else "Pre-Save BIM QA Gate found coordination issues."))
+    gate = {
+        "passed": passed,
+        "counts": qa_res.get("counts"),
+        "summary": qa_summary,
+        "totalViolations": int(qa_res.get("total_violations") or len(qa_res.get("violations") or [])),
+        "violations": [
+            {k: v for k, v in viol.items() if v is not None}
+            for viol in list(qa_res.get("violations") or [])[:24]
+            if isinstance(viol, dict)
+        ],
+    }
+    report["qaGate"] = gate
+    if not passed:
+        report.setdefault("warnings", []).append(qa_summary)
+        report["passed"] = False
+        if str(report.get("status") or "").upper() not in ("VERIFICATION_FAILED", "FAILED"):
+            report["status"] = "QA_BLOCKED"
+    return gate
+
+
 def proposal(name, arguments, db, owner, request):
     """Bind exact proposed inputs, selection, site and current revision to a user turn."""
     allow_initial_concept_dirty = (
@@ -880,8 +928,21 @@ def proposal(name, arguments, db, owner, request):
             project_id=project.id,
             include_optimized_blueprint=False,
         )
+        _attach_blueprint_qa_gate(ver_report, verification)
         result["verificationDigest"] = ver_report["verificationDigest"]
         result["verificationReport"] = ver_report
+        qa_gate = ver_report.get("qaGate") if isinstance(ver_report.get("qaGate"), dict) else None
+        eq_ok = bool((ver_report.get("equilibriumProof") or {}).get("verified", True))
+        blocked_reasons = []
+        if qa_gate is not None and not qa_gate.get("passed", True):
+            blocked_reasons.append(str(qa_gate.get("summary") or "Pre-Save BIM QA Gate blocked save."))
+        if not eq_ok:
+            blocked_reasons.append("Global equilibrium is not verified (singular stiffness or mechanism).")
+        if blocked_reasons:
+            # Saving would be rejected by the pre-save gate: never present a green approval card.
+            result["saveBlocked"] = True
+            result["saveBlockedReasons"] = blocked_reasons
+            result["qaGate"] = qa_gate
     result["proposalId"] = digest([owner, result])
     return result
 
@@ -2058,17 +2119,7 @@ def execute(name, arguments, db, owner, request):
             include_optimized_blueprint=False,
             drawing_brief=getattr(request, "_active_drawing_brief", None),
         )
-        sim_doc = verification.get("document") or (verification.get("compiled") or {}).get("document")
-        if isinstance(sim_doc, dict) and sim_doc.get("components"):
-            qa_res = evaluate_pre_save_bim_qa(sim_doc)
-            if not qa_res.get("passed", True):
-                qa_summary = str(qa_res.get("summary") or "Pre-Save BIM QA Gate found coordination issues.")
-                report.setdefault("warnings", []).append(qa_summary)
-                report["qaGate"] = {
-                    "passed": False,
-                    "counts": qa_res.get("counts"),
-                    "summary": qa_summary,
-                }
+        _attach_blueprint_qa_gate(report, verification)
         return report
     if name == 'synthesize_universal_structure':
         from app.services.design.unified_router import UnifiedStructureRouter
@@ -2781,6 +2832,37 @@ def execute(name, arguments, db, owner, request):
             raise ValueError('Open a project first')
         p = get_owned_project(target_id, db, owner)
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
+        if args.blueprint is not None:
+            from app.services.design.blueprint_presave_remediation import remediate_blueprint_for_presave
+
+            remedy = remediate_blueprint_for_presave(args.blueprint)
+            db.add(AuditLog(user_id=owner, project_id=p.id, action='assistant.autonomous_self_fix',
+                            entity_type='universal_blueprint', entity_id=f'presave-{args.attempt}',
+                            metadata_json={'scope': 'blueprint_presave', 'before_failures': remedy['before_failures'][:20],
+                                           'after_failures': remedy['after_failures'][:20], 'changes': remedy['changes'][:40],
+                                           'resolved': remedy['resolved']}))
+            db.commit()
+            return {
+                'kind': 'autonomous_self_fix_result',
+                'scope': 'blueprint_presave',
+                'projectId': p.id,
+                'revisionId': None,  # pre-save remediation never creates or targets a revision
+                'latestSavedRevisionId': rev.id if rev is not None else None,
+                'applied': bool(remedy['changes']),
+                'resolved': remedy['resolved'],
+                'before_failures': remedy['before_failures'],
+                'after_failures': remedy['after_failures'],
+                'changes': remedy['changes'],
+                'root_cause': '; '.join(remedy['before_failures'][:4]) or 'Blueprint verified cleanly',
+                'target_action': 'remediate_blueprint_presave',
+                'verification': remedy['verification'],
+                'qaGate': remedy['qaGate'],
+                'remediatedBlueprint': remedy['remediatedBlueprint'],
+                'nextStep': (
+                    'Call synthesize_universal_structure with remediatedBlueprint.' if remedy['resolved']
+                    else 'Remaining blockers need blueprint changes (see qaGate.violations / verification.issues) or escalation.'
+                ),
+            }
         if rev is None or not isinstance(rev.document_json, dict):
             return {
                 'kind': 'autonomous_self_fix_result',

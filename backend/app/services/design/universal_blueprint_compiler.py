@@ -565,6 +565,60 @@ def _is_steel_member(comp: dict[str, Any]) -> bool:
     return mat == "steel" or cid.startswith("str_steel_")
 
 
+PAD_SPACING_FRACTION = 0.85
+MIN_CLAMPED_PAD_M = 0.6
+
+
+def support_footprint_limits(blueprint: UniversalStructureBlueprint) -> dict[str, float]:
+    """Max plan side (m) for each grounded support's footing so neighbours never overlap.
+
+    Closely spaced supports (e.g. atrium mullion sills ~1.1 m apart) previously received
+    2.2 m pads that hard-clashed with each other in the pre-save BIM QA gate. The side is
+    clamped to 0.85 x the nearest same-level (|dz| <= 1.0 m) support spacing.
+    """
+    grounded = [bn for bn in blueprint.nodes if bn.restraint != "none"]
+    limits: dict[str, float] = {}
+    for a in grounded:
+        ax, ay, az = (float(v) for v in a.xyz_m)
+        nearest: float | None = None
+        for b in grounded:
+            if b.id == a.id:
+                continue
+            bx, by, bz = (float(v) for v in b.xyz_m)
+            if abs(bz - az) > 1.0:
+                continue
+            d = math.hypot(bx - ax, by - ay)
+            if d < 1e-6:
+                continue
+            if nearest is None or d < nearest:
+                nearest = d
+        if nearest is not None:
+            limits[a.id] = max(MIN_CLAMPED_PAD_M, round(PAD_SPACING_FRACTION * nearest, 2))
+    return limits
+
+
+def clamp_foundation_specs_to_spacing(
+    blueprint: UniversalStructureBlueprint,
+    foundation_specs: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Clamp pad / cap plan dimensions in-place to the support spacing limits. Returns clamp rows."""
+    rows: list[dict[str, Any]] = []
+    limits = support_footprint_limits(blueprint)
+    for nid, spec in foundation_specs.items():
+        cap = limits.get(nid)
+        if cap is None or not isinstance(spec, dict) or spec.get("kind") == "tension_piles":
+            # Pile caps keep their pile-group geometry (shrinking the cap would collapse adjacent
+            # pile groups onto each other); only shallow pads / ballast blocks are clamped.
+            continue
+        keys = ("width_m", "length_m")
+        for key in keys:
+            val = spec.get(key)
+            if isinstance(val, (int, float)) and float(val) > cap:
+                rows.append({"node_id": nid, "field": key, "before": float(val), "after": cap})
+                spec[key] = cap
+    return rows
+
+
 def compile_universal_blueprint(
     blueprint: UniversalStructureBlueprint,
     *,
@@ -763,6 +817,7 @@ def compile_universal_blueprint(
     if include_subsystems:
         fspecs = foundation_specs or {}
         grounded_nodes = [bn for bn in blueprint.nodes if bn.restraint != "none"]
+        footprint_limits = support_footprint_limits(blueprint)
 
         # 4a. Foundations (Shallow Pad OR Tension Pile Cap + Piles OR Counterweight Ballast)
         if blueprint.subsystems.auto_foundations:
@@ -774,10 +829,33 @@ def compile_universal_blueprint(
                 )
                 if f_kind == "tension_piles":
                     cap_w_m = float(spec_f.get("cap_width_m") or 2.6)
+                    if bn.id in footprint_limits:
+                        cap_w_m = min(cap_w_m, max(MIN_CLAMPED_PAD_M, footprint_limits[bn.id]))
                     cap_h_m = float(spec_f.get("cap_depth_m") or 1.0)
                     pile_len_m = float(spec_f.get("pile_length_m") or 12.0)
                     pile_dia_mm = float(spec_f.get("pile_dia_mm") or 600.0)
-                    pile_count = max(2, int(spec_f.get("pile_count") or 4))
+                    pile_count = max(1, int(spec_f.get("pile_count") or 4))
+                    if cap_w_m < 1.15:
+                        pile_count = 1
+                        pile_dia_mm = min(pile_dia_mm, max(300.0, round(cap_w_m * 500.0, 1)))
+                        pile_offsets = [(0.0, 0.0)]
+                    elif cap_w_m < 1.80:
+                        pile_count = min(pile_count, 2)
+                        pile_dia_mm = min(pile_dia_mm, 380.0)
+                        pile_r = 0.5 * (pile_dia_mm / 1000.0)
+                        off = max(pile_r + 0.06, min(0.26 * cap_w_m, 0.5 * cap_w_m - pile_r - 0.04))
+                        pile_offsets = [(-off, 0.0), (off, 0.0)] if pile_count == 2 else [(0.0, 0.0)]
+                    else:
+                        pile_count = min(pile_count, 4)
+                        if cap_w_m < 2.2:
+                            pile_dia_mm = min(pile_dia_mm, 500.0)
+                        pile_r = 0.5 * (pile_dia_mm / 1000.0)
+                        off = max(pile_r + 0.08, min(0.30 * cap_w_m, 0.5 * cap_w_m - pile_r - 0.05))
+                        pile_offsets = (
+                            [(-off, -off), (off, -off), (off, off), (-off, off)]
+                            if pile_count >= 4
+                            else [(-off, 0.0), (off, 0.0)]
+                        )
 
                     cap = build_geotech_component(
                         "geo.deep.caisson_cap",
@@ -810,12 +888,6 @@ def compile_universal_blueprint(
                     foundation_components.append(cap)
                     subsystem_counts["foundations"] += 1
 
-                    off = max(0.55, 0.30 * cap_w_m)
-                    pile_offsets = (
-                        [(-off, -off), (off, -off), (off, off), (-off, off)]
-                        if pile_count >= 4
-                        else [(-off, 0.0), (off, 0.0)]
-                    )
                     for pi, (dxp, dyp) in enumerate(pile_offsets[:pile_count], start=1):
                         pile = build_geotech_component(
                             "geo.deep.pile",
@@ -842,6 +914,9 @@ def compile_universal_blueprint(
                 else:
                     pad_w_m = float(spec_f.get("width_m") or 2.2)
                     pad_l_m = float(spec_f.get("length_m") or pad_w_m)
+                    if bn.id in footprint_limits:
+                        pad_w_m = min(pad_w_m, footprint_limits[bn.id])
+                        pad_l_m = min(pad_l_m, footprint_limits[bn.id])
                     pad_t_m = float(spec_f.get("depth_m") or (1.1 if f_kind == "counterweight_ballast" else 0.55))
                     pad = build_geotech_component(
                         "geo.shallow.pad_footing",
@@ -921,6 +996,36 @@ def compile_universal_blueprint(
                     return True
                 return False
 
+            def _acute_at_shared_node(
+                a_id: str,
+                b_id: str,
+                pa: tuple[float, float, float],
+                pb: tuple[float, float, float],
+                qa: tuple[float, float, float],
+                qb: tuple[float, float, float],
+                qi: str,
+                qj: str,
+            ) -> bool:
+                """Reject a tie beam leaving a shared support within ~26 deg of an existing one.
+
+                Two 230 mm grade beams fanning out of one pad at an acute angle overlap over most
+                of their length (hard STR x STR clash). Directions are taken *away* from the shared
+                node, so a straight continuation (A-B-C, 180 deg) is still allowed.
+                """
+                shared = {a_id, b_id} & {qi, qj}
+                if len(shared) != 1:
+                    return False
+                s_id = next(iter(shared))
+                origin = pa if s_id == a_id else pb
+                p_far = pb if s_id == a_id else pa
+                q_far = qb if s_id == qi else qa
+                v1 = (p_far[0] - origin[0], p_far[1] - origin[1])
+                v2 = (q_far[0] - origin[0], q_far[1] - origin[1])
+                n1, n2 = math.hypot(*v1), math.hypot(*v2)
+                if n1 < 1e-6 or n2 < 1e-6:
+                    return False
+                return (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2) >= 0.90
+
             # Connect each grounded node to its 2 nearest grounded neighbors at similar Z (within 1.0 m)
             tie_pairs: set[tuple[str, str]] = set()
             for a in grounded_nodes:
@@ -939,6 +1044,11 @@ def compile_universal_blueprint(
                         pb = node_xyz_world[b.id]
                         if any(
                             _segs_cross_or_overlap_xy(pa, pb, ea, eb)
+                            for ea, eb, ni, nj in existing_tie_segs
+                        ):
+                            continue
+                        if any(
+                            _acute_at_shared_node(a.id, b.id, pa, pb, ea, eb, ni, nj)
                             for ea, eb, ni, nj in existing_tie_segs
                         ):
                             continue

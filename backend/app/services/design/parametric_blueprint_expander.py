@@ -596,7 +596,13 @@ def _expand_portal_atrium_ring(b: _BlueprintBuilder, spec: ParametricAssemblySpe
     else:
         sx = ox - 7.0
 
-    radius_m = float(spec.radius_m or (b.rib_half_widths[0] if b.rib_half_widths else 2.8))
+    if spec.radius_m:
+        radius_m = float(spec.radius_m)
+    elif spec.width_m:
+        # An explicit atrium width governs the ring span (never the 2.8 m default).
+        radius_m = 0.5 * float(spec.width_m)
+    else:
+        radius_m = float(b.rib_half_widths[0] if b.rib_half_widths else 2.8)
     ring_cid = spec.catalog_id or "str_steel_hollow_section"
     ring_vid = spec.variant_id or "CHS-168X6"
     n_arc = max(6, int(spec.arch_segments))
@@ -1024,20 +1030,32 @@ def _expand_cantilever_tail_spine(b: _BlueprintBuilder, spec: ParametricAssembly
 
     # Inclined back-span tension tie-back rod from mid/tip spine back to upper rear arch crown
     if spec.tieback_anchor_xyz_m is not None:
+        nodes_before = len(b.nodes)
         tb_anchor = b.add_node(
             f"{spec.id}_tb_anc",
             spec.tieback_anchor_xyz_m,
             group=spec.group,
             snap_radius_m=1.2,
         )
+        if len(b.nodes) > nodes_before:
+            # The anchor did not snap onto existing structure: a free node held only by two pin-pin
+            # tie-backs is a mechanism, so it must be an explicit (fixed) anchorage.
+            tb_anchor = b.add_node(
+                f"{spec.id}_tb_anc",
+                spec.tieback_anchor_xyz_m,
+                restraint="fixed",
+                group=spec.group,
+            )
     elif b.rib_grid_nodes:
         rear_ring = b.rib_grid_nodes[-1] if direction > 0 else b.rib_grid_nodes[0]
         tb_anchor = rear_ring[len(rear_ring) // 2]
     else:
+        # Standalone anchorage: fixed (not pinned) so the rotational DOFs at this pure-pin joint
+        # are determinate (a pinned anchor left a singular stiffness matrix).
         tb_anchor = b.add_node(
             f"{spec.id}_tb_anc",
             (root_x - direction * 1.5, oy, max(root_z + 2.4, tip_z + 1.5)),
-            restraint="pinned",
+            restraint="fixed",
             group=spec.group,
         )
 
@@ -1304,6 +1322,233 @@ def _expand_custom_curved_member(b: _BlueprintBuilder, spec: ParametricAssemblyS
         )
 
 
+def _bay_positions(start: float, extent: float, spacing: float, *, max_bays: int) -> list[float]:
+    n = max(1, min(max_bays, int(round(extent / max(1.5, spacing)))))
+    return [start + extent * k / n for k in range(n + 1)]
+
+
+def _expand_portal_frame_hall(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -> None:
+    """Steel portal-frame hall (theatre/auditorium shell, warehouse, sports hall, factory).
+
+    Frames span Y at each X bay station: fixed-base columns, tapered PEB rafters to a ridge, eave and
+    ridge longitudinal ties, end-bay wall/roof X-bracing and roof cladding panels.
+    """
+    ox, oy, oz = spec.origin_m
+    length_m = float(spec.length_m or 30.0)
+    span_m = float(spec.width_m or 18.0)
+    eave_z = oz + float(spec.eave_height_m or spec.height_m or 8.0)
+    ridge_z = eave_z + float(spec.ridge_rise_m if spec.ridge_rise_m is not None else max(0.6, 0.08 * span_m))
+    xs = _bay_positions(ox - 0.5 * length_m, length_m, float(spec.bay_spacing_m or 6.0), max_bays=16)
+    y_l, y_r = oy - 0.5 * span_m, oy + 0.5 * span_m
+
+    col_cid = spec.catalog_id or "str_steel_i_section"
+    col_vid = spec.variant_id or "ISHB-350"
+    raf_cid = spec.secondary_catalog_id or "str_steel_peb_tapered"
+    raf_vid = spec.secondary_variant_id or "PLATE-GIRDER-900"
+
+    frames: list[tuple[str, str, str, str, str]] = []
+    for k, x in enumerate(xs):
+        bl = b.add_node(f"{spec.id}_bl_{k}", (x, y_l, oz), restraint="fixed", group="substructure")
+        br = b.add_node(f"{spec.id}_br_{k}", (x, y_r, oz), restraint="fixed", group="substructure")
+        el = b.add_node(f"{spec.id}_el_{k}", (x, y_l, eave_z), group=spec.group)
+        er = b.add_node(f"{spec.id}_er_{k}", (x, y_r, eave_z), group=spec.group)
+        rg = b.add_node(f"{spec.id}_rg_{k}", (x, oy, ridge_z), group=spec.group)
+        frames.append((bl, br, el, er, rg))
+        b.add_member(f"{spec.id}_col_l_{k}", bl, el, role="column", catalog_id=col_cid, variant_id=col_vid,
+                     name=f"Portal Column L{k + 1}", group=spec.group)
+        b.add_member(f"{spec.id}_col_r_{k}", br, er, role="column", catalog_id=col_cid, variant_id=col_vid,
+                     name=f"Portal Column R{k + 1}", group=spec.group)
+        b.add_member(f"{spec.id}_raf_l_{k}", el, rg, role="beam", catalog_id=raf_cid, variant_id=raf_vid,
+                     name=f"Portal Rafter L{k + 1}", group=spec.group)
+        b.add_member(f"{spec.id}_raf_r_{k}", er, rg, role="beam", catalog_id=raf_cid, variant_id=raf_vid,
+                     name=f"Portal Rafter R{k + 1}", group=spec.group)
+
+    for k in range(len(frames) - 1):
+        a, c = frames[k], frames[k + 1]
+        for tag, ia in (("eave_l", 2), ("eave_r", 3), ("ridge", 4)):
+            b.add_member(f"{spec.id}_{tag}_{k}", a[ia], c[ia], role="beam", catalog_id="str_steel_i_section",
+                         variant_id="ISMB-300", name=f"Hall {tag.replace('_', ' ').title()} Tie {k + 1}", group=spec.group)
+        if spec.cladding_catalog_id:
+            b.add_surface(f"{spec.id}_roof_l_{k}", [a[2], c[2], c[4], a[4]], kind="cladding",
+                          catalog_id=spec.cladding_catalog_id, variant_id=spec.cladding_variant_id,
+                          name=f"Hall Roof Panel L{k + 1}", thickness_mm=60.0, mesh_subdivisions=2,
+                          dead_load_kn_m2=spec.dead_load_kn_m2, live_load_kn_m2=min(1.5, spec.live_load_kn_m2),
+                          wind_pressure_kn_m2=spec.wind_pressure_kn_m2, group="envelope")
+            b.add_surface(f"{spec.id}_roof_r_{k}", [a[3], c[3], c[4], a[4]], kind="cladding",
+                          catalog_id=spec.cladding_catalog_id, variant_id=spec.cladding_variant_id,
+                          name=f"Hall Roof Panel R{k + 1}", thickness_mm=60.0, mesh_subdivisions=2,
+                          dead_load_kn_m2=spec.dead_load_kn_m2, live_load_kn_m2=min(1.5, spec.live_load_kn_m2),
+                          wind_pressure_kn_m2=spec.wind_pressure_kn_m2, group="envelope")
+
+    if spec.include_x_bracing and len(frames) >= 2:
+        for k in sorted({0, len(frames) - 2}):
+            a, c = frames[k], frames[k + 1]
+            # Crossed wall bracing (both diagonals) on each long wall of the end bays
+            for side, (base_i, eave_i) in (("l", (0, 2)), ("r", (1, 3))):
+                b.add_member(f"{spec.id}_wbr_{side}_{k}", a[base_i], c[eave_i], role="brace",
+                             catalog_id="str_steel_hollow_section", variant_id="SHS-150X150X6",
+                             name=f"Hall Wall Brace {side.upper()}{k + 1}A", end_release_i="pinned",
+                             end_release_j="pinned", group=spec.group)
+                b.add_member(f"{spec.id}_wbx_{side}_{k}", c[base_i], a[eave_i], role="brace",
+                             catalog_id="str_steel_hollow_section", variant_id="SHS-150X150X6",
+                             name=f"Hall Wall Brace {side.upper()}{k + 1}B", end_release_i="pinned",
+                             end_release_j="pinned", group=spec.group)
+            # Roof-plane bracing so the ridge line is restrained longitudinally (wind girder)
+            for side, eave_i in (("l", 2), ("r", 3)):
+                b.add_member(f"{spec.id}_rbr_{side}_{k}", a[eave_i], c[4], role="brace",
+                             catalog_id="str_steel_hollow_section", variant_id="CHS-168X6",
+                             name=f"Hall Roof Brace {side.upper()}{k + 1}A", end_release_i="pinned",
+                             end_release_j="pinned", group=spec.group)
+                b.add_member(f"{spec.id}_rbx_{side}_{k}", c[eave_i], a[4], role="brace",
+                             catalog_id="str_steel_hollow_section", variant_id="CHS-168X6",
+                             name=f"Hall Roof Brace {side.upper()}{k + 1}B", end_release_i="pinned",
+                             end_release_j="pinned", group=spec.group)
+
+
+def _expand_moment_frame_grid(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -> None:
+    """Multi-storey RCC moment-frame grid (offices, schools, hospitals, housing) with floor slabs."""
+    ox, oy, oz = spec.origin_m
+    length_m = float(spec.length_m or 18.0)
+    width_m = float(spec.width_m or 12.0)
+    bay = float(spec.bay_spacing_m or 6.0)
+    floors = max(1, int(spec.floors))
+    h = float(spec.storey_height_m)
+    xs = _bay_positions(ox - 0.5 * length_m, length_m, bay, max_bays=8)
+    ys = _bay_positions(oy - 0.5 * width_m, width_m, bay, max_bays=6)
+    # Keep the analytical model bounded (blueprint node cap 240).
+    while len(xs) * len(ys) * (floors + 1) > 230 and floors > 1:
+        floors -= 1
+
+    col_cid = spec.catalog_id or "str_rcc_column"
+    col_vid = spec.variant_id or "RCC-COL-400X400"
+    bm_cid = spec.secondary_catalog_id or "str_rcc_beam"
+    bm_vid = spec.secondary_variant_id or "RCC-BM-230X400"
+
+    grid: list[list[list[str]]] = []
+    for lv in range(floors + 1):
+        z = oz + lv * h
+        level: list[list[str]] = []
+        for ix, x in enumerate(xs):
+            row: list[str] = []
+            for iy, y in enumerate(ys):
+                row.append(b.add_node(f"{spec.id}_n{lv}_{ix}_{iy}", (x, y, z),
+                                      restraint="fixed" if lv == 0 else "none",
+                                      group="substructure" if lv == 0 else spec.group))
+            level.append(row)
+        grid.append(level)
+
+    for lv in range(1, floors + 1):
+        for ix in range(len(xs)):
+            for iy in range(len(ys)):
+                b.add_member(f"{spec.id}_c{lv}_{ix}_{iy}", grid[lv - 1][ix][iy], grid[lv][ix][iy], role="column",
+                             catalog_id=col_cid, variant_id=col_vid, name=f"Column L{lv} {ix + 1}-{iy + 1}", group=spec.group)
+                if ix + 1 < len(xs):
+                    b.add_member(f"{spec.id}_bx{lv}_{ix}_{iy}", grid[lv][ix][iy], grid[lv][ix + 1][iy], role="beam",
+                                 catalog_id=bm_cid, variant_id=bm_vid, name=f"Beam X L{lv} {ix + 1}-{iy + 1}", group=spec.group)
+                if iy + 1 < len(ys):
+                    b.add_member(f"{spec.id}_by{lv}_{ix}_{iy}", grid[lv][ix][iy], grid[lv][ix][iy + 1], role="beam",
+                                 catalog_id=bm_cid, variant_id=bm_vid, name=f"Beam Y L{lv} {ix + 1}-{iy + 1}", group=spec.group)
+                if spec.include_floor_slab and ix + 1 < len(xs) and iy + 1 < len(ys):
+                    b.add_surface(f"{spec.id}_slab{lv}_{ix}_{iy}",
+                                  [grid[lv][ix][iy], grid[lv][ix + 1][iy], grid[lv][ix + 1][iy + 1], grid[lv][ix][iy + 1]],
+                                  kind="slab", catalog_id="str_rcc_slab", variant_id="RCC-SLAB-150",
+                                  name=f"Floor Slab L{lv} {ix + 1}-{iy + 1}", thickness_mm=150.0, mesh_subdivisions=2,
+                                  dead_load_kn_m2=1.5, live_load_kn_m2=max(2.5, spec.live_load_kn_m2),
+                                  wind_pressure_kn_m2=0.0, group=spec.group)
+
+
+def _expand_core_tower_box(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -> None:
+    """Braced steel core / tower box (lift or stair core, stage fly tower, lookout or water tower frame)."""
+    ox, oy, oz = spec.origin_m
+    wx = float(spec.length_m or 6.0)
+    wy = float(spec.width_m or 6.0)
+    height = float(spec.height_m or (spec.floors * spec.storey_height_m if spec.floors > 1 else 18.0))
+    n_lv = max(1, min(12, int(round(height / max(2.5, spec.storey_height_m)))))
+    corners = [(ox - 0.5 * wx, oy - 0.5 * wy), (ox + 0.5 * wx, oy - 0.5 * wy),
+               (ox + 0.5 * wx, oy + 0.5 * wy), (ox - 0.5 * wx, oy + 0.5 * wy)]
+    col_cid = spec.catalog_id or "str_steel_i_section"
+    col_vid = spec.variant_id or "ISHB-350"
+
+    levels: list[list[str]] = []
+    for lv in range(n_lv + 1):
+        z = oz + height * lv / n_lv
+        levels.append([
+            b.add_node(f"{spec.id}_n{lv}_{c}", (cx, cy, z), restraint="fixed" if lv == 0 else "none",
+                       group="substructure" if lv == 0 else spec.group)
+            for c, (cx, cy) in enumerate(corners)
+        ])
+    for lv in range(1, n_lv + 1):
+        for c in range(4):
+            nxt = (c + 1) % 4
+            b.add_member(f"{spec.id}_col{lv}_{c}", levels[lv - 1][c], levels[lv][c], role="column",
+                         catalog_id=col_cid, variant_id=col_vid, name=f"Core Column L{lv} C{c + 1}", group=spec.group)
+            b.add_member(f"{spec.id}_ring{lv}_{c}", levels[lv][c], levels[lv][nxt], role="beam",
+                         catalog_id="str_steel_i_section", variant_id="ISMB-300",
+                         name=f"Core Ring Beam L{lv} F{c + 1}", group=spec.group)
+            if spec.include_x_bracing:
+                # One diagonal per face per storey, alternating direction (single-diagonal K-free bracing).
+                a_n, b_n = (levels[lv - 1][c], levels[lv][nxt]) if lv % 2 else (levels[lv - 1][nxt], levels[lv][c])
+                b.add_member(f"{spec.id}_br{lv}_{c}", a_n, b_n, role="brace", catalog_id="str_steel_hollow_section",
+                             variant_id="CHS-168X6", name=f"Core Face Brace L{lv} F{c + 1}",
+                             end_release_i="pinned", end_release_j="pinned", group=spec.group)
+
+
+def _expand_raked_seating_tier(b: _BlueprintBuilder, spec: ParametricAssemblySpec) -> None:
+    """Raked audience seating (theatre stalls, auditorium, grandstand) on steel rakers and columns.
+
+    Tiers rise along +X (or -X with direction_x=-1) from the origin; rakers run at each Y bay line,
+    supported by fixed-base columns every few tiers, with inclined precast seating plates between rakers.
+    """
+    ox, oy, oz = spec.origin_m
+    direction = float(spec.direction_x)
+    n = max(2, int(spec.tier_count))
+    run = n * float(spec.tier_depth_m)
+    rise = n * float(spec.tier_rise_m)
+    width_m = float(spec.width_m or 12.0)
+    ys = _bay_positions(oy - 0.5 * width_m, width_m, float(spec.bay_spacing_m or 6.0), max_bays=8)
+    support_every = max(2, int(round(2.7 / float(spec.tier_depth_m))))
+    stations = sorted(set(list(range(0, n + 1, support_every)) + [n]))
+    rk_cid = spec.secondary_catalog_id or "str_steel_i_section"
+    rk_vid = spec.secondary_variant_id or "ISMB-300"
+    col_cid = spec.catalog_id or "str_steel_i_section"
+    col_vid = spec.variant_id or "ISHB-350"
+
+    raker_nodes: list[list[str]] = []
+    for j, y in enumerate(ys):
+        line: list[str] = []
+        for s in stations:
+            x = ox + direction * run * s / n
+            z = oz + rise * s / n
+            line.append(b.add_node(f"{spec.id}_rk{j}_{s}", (x, y, z), restraint="fixed" if s == 0 else "none",
+                                   group="substructure" if s == 0 else spec.group))
+        raker_nodes.append(line)
+        for k in range(len(stations) - 1):
+            b.add_member(f"{spec.id}_raker{j}_{k}", line[k], line[k + 1], role="beam", catalog_id=rk_cid,
+                         variant_id=rk_vid, name=f"Seating Raker {j + 1}.{k + 1}", group=spec.group)
+        for k, s in enumerate(stations):
+            if s == 0:
+                continue
+            x = ox + direction * run * s / n
+            base = b.add_node(f"{spec.id}_cb{j}_{s}", (x, y, oz), restraint="fixed", group="substructure")
+            b.add_member(f"{spec.id}_rcol{j}_{s}", base, line[k], role="column", catalog_id=col_cid,
+                         variant_id=col_vid, name=f"Raker Column {j + 1}.{k}", group=spec.group)
+    for j in range(len(ys) - 1):
+        for k in range(len(stations) - 1):
+            a, c = raker_nodes[j], raker_nodes[j + 1]
+            if k > 0:
+                b.add_member(f"{spec.id}_tie{j}_{k}", a[k], c[k], role="beam", catalog_id="str_steel_i_section",
+                             variant_id="ISMB-300", name=f"Seating Cross Tie {j + 1}.{k}", group=spec.group)
+            b.add_surface(f"{spec.id}_seat{j}_{k}", [a[k], a[k + 1], c[k + 1], c[k]], kind="slab",
+                          catalog_id="str_rcc_slab", variant_id="RCC-SLAB-150",
+                          name=f"Precast Seating Units {j + 1}.{k + 1}", thickness_mm=150.0, mesh_subdivisions=2,
+                          dead_load_kn_m2=1.2, live_load_kn_m2=max(4.0, spec.live_load_kn_m2),
+                          wind_pressure_kn_m2=0.0, group=spec.group)
+        top = len(stations) - 1
+        b.add_member(f"{spec.id}_tie{j}_{top}", raker_nodes[j][top], raker_nodes[j + 1][top], role="beam",
+                     catalog_id="str_steel_i_section", variant_id="ISMB-300",
+                     name=f"Seating Top Tie {j + 1}", group=spec.group)
+
+
 def expand_parametric_blueprint(
     blueprint: UniversalStructureBlueprint,
     *,
@@ -1319,6 +1564,10 @@ def expand_parametric_blueprint(
     builder = _BlueprintBuilder(blueprint, stitch_tol_m=stitch_tol_m)
     # Process primary shells first so dependent assemblies (piers, atrium, skylights, tail) can snap cleanly
     order_rank = {
+        "portal_frame_hall": 0,
+        "moment_frame_grid": 0,
+        "core_tower_box": 1,
+        "raked_seating_tier": 2,
         "ribbed_arch_shell": 0,
         "custom_curved_member": 1,
         "battered_pier_foundation": 2,
@@ -1340,6 +1589,10 @@ def expand_parametric_blueprint(
         "battered_pier_foundation": _expand_battered_pier_foundation,
         "mezzanine_deck": _expand_mezzanine_deck,
         "custom_curved_member": _expand_custom_curved_member,
+        "portal_frame_hall": _expand_portal_frame_hall,
+        "moment_frame_grid": _expand_moment_frame_grid,
+        "core_tower_box": _expand_core_tower_box,
+        "raked_seating_tier": _expand_raked_seating_tier,
     }
     expanded_kinds: list[str] = []
     for sp in ordered_specs:

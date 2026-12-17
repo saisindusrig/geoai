@@ -76,7 +76,13 @@ export default function WorkspaceLayout({
   const [focusMode, setFocusMode] = useState(() => readStoredFocus(projectId, defaultFocus));
   const [focusProjectId, setFocusProjectId] = useState(projectId);
   const [analysisMode,setAnalysisMode] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   useEffect(()=>{const handler=(event:Event)=>setAnalysisMode(!!(event as CustomEvent<{active:boolean}>).detail?.active);window.addEventListener("geoai:analysis-workspace",handler);return()=>window.removeEventListener("geoai:analysis-workspace",handler);},[]);
+  useEffect(() => {
+    const syncOpen = (event: Event) => setAssistantOpen(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener("geoai:assistant-open-state", syncOpen);
+    return () => window.removeEventListener("geoai:assistant-open-state", syncOpen);
+  }, []);
   const [leftOpen, setLeftOpen] = useState(false);
   const [focusToolsOpen, setFocusToolsOpen] = useState(false);
   const [leftControlsContainer, setLeftControlsContainer] = useState<HTMLDivElement | null>(null);
@@ -198,14 +204,14 @@ export default function WorkspaceLayout({
             dockRightContainer,
             focusMode,
             toolsOpen: hasLeftPanel ? leftOpen : focusToolsOpen,
-            copilotOpen: false,
-            copilotPanelVisible: false,
+            copilotOpen: assistantOpen,
+            copilotPanelVisible: assistantOpen,
             onOpenTools: () => {
               if (hasLeftPanel) setLeftOpen(true);
               else setFocusToolsOpen((open) => !open);
             },
             onOpenCopilot: () => window.dispatchEvent(new Event("geoai:open-site-assistant")),
-            onToggleCopilotPanel: () => window.dispatchEvent(new Event("geoai:open-site-assistant")),
+            onToggleCopilotPanel: () => window.dispatchEvent(new Event("geoai:toggle-site-assistant")),
           }}
         >
           <div className="flex flex-1 flex-col min-w-0 min-h-0">

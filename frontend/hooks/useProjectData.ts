@@ -87,7 +87,13 @@ export function useProjectData(
       const found = list.find((s) => s.scenario_id === preferredId);
       if (found) return found;
     }
-    return list.find((s) => s.status === "completed") ?? list[0] ?? null;
+    return (
+      list.find((s) => s.status === "completed") ??
+      list.find((s) => s.status === "draft") ??
+      list.find((s) => s.status !== "failed") ??
+      list[0] ??
+      null
+    );
   }, []);
 
   const applyScenarioDetail = useCallback((detail: Record<string, unknown>, expectedId: number) => {

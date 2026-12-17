@@ -533,6 +533,14 @@ export function ProposalReview({
   const check =
     result.name === "run_structural_check" || result.name === "verify_and_repair_3d_model";
   const isUniversalSynthesis = result.name === "synthesize_universal_structure";
+  const effectiveQaGate = result.qaGate ?? result.verificationReport?.qaGate ?? null;
+  const saveBlocked = Boolean(
+    isUniversalSynthesis &&
+      (result.saveBlocked ||
+        effectiveQaGate?.passed === false ||
+        result.verificationReport?.equilibriumProof?.verified === false ||
+        result.verificationReport?.summary?.singular),
+  );
   const proposalTitle =
     result.title ||
     result.verificationReport?.title ||
@@ -543,6 +551,31 @@ export function ProposalReview({
         : `Review · ${result.name?.replaceAll("_", " ")}`);
   const revBadge =
     result.requestRevisionId != null ? `Rev ${result.requestRevisionId}` : "Draft";
+
+  const blockedIssue: RoutingIssue | undefined = useMemo(() => {
+    if (!saveBlocked) return undefined;
+    const violations = effectiveQaGate?.violations ?? [];
+    const msg =
+      (result.saveBlockedReasons && result.saveBlockedReasons.join(" · ")) ||
+      effectiveQaGate?.summary ||
+      "Structural mechanism or Pre-Save BIM QA Gate blocked saving this blueprint.";
+    return {
+      error_code: "BIM_QA_GATE_BLOCKED",
+      message: msg,
+      counts: effectiveQaGate?.counts,
+      violations,
+    };
+  }, [saveBlocked, effectiveQaGate, result.saveBlockedReasons]);
+
+  const buildFixPrompt = (summary: string, extraViolations?: Array<{ gate?: string; code?: string; message?: string }>) => {
+    const details = (extraViolations ?? [])
+      .slice(0, 5)
+      .map((v) => `[${v.gate || "qa"}/${v.code || "BLOCK"}] ${v.message || ""}`.trim())
+      .filter(Boolean)
+      .join("; ");
+    const suffix = details ? ` Blockers: ${details}.` : "";
+    return `Fix the Pre-Save BIM QA Gate / save blocker ("${summary}") on the "${proposalTitle}" blueprint.${suffix} Repair any structural singularity, pad clashes, or acute tie-beams, verify with simulate_universal_blueprint until equilibrium is verified and qaGate.passed is true, and prepare an updated Save proposal.`;
+  };
 
   if (superseded && !outcome && !expandedSuperseded) {
     return (
@@ -628,6 +661,7 @@ export function ProposalReview({
           <VerificationSummaryCard
             report={result.verificationReport}
             onExportDossier={onExportDossier}
+            onRequestFix={onRequestFix}
           />
         )}
         <StructureAppliedCard outcome={outcome} title={proposalTitle} />
@@ -641,6 +675,7 @@ export function ProposalReview({
         <VerificationSummaryCard
           report={result.verificationReport}
           onExportDossier={onExportDossier}
+          onRequestFix={onRequestFix}
         />
       )}
 
@@ -752,6 +787,31 @@ export function ProposalReview({
             <p className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#64748B]">
               The saved context changed. Request a new proposal.
             </p>
+          ) : saveBlocked ? (
+            <div className="space-y-2 rounded-md border border-rose-300 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900">
+              <div className="font-semibold text-rose-800">
+                Save blocked until structural / BIM QA issues are repaired
+              </div>
+              {blockedIssue && <GenerationIssueCard issue={blockedIssue} />}
+              {onRequestFix && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onRequestFix(
+                      buildFixPrompt(
+                        blockedIssue?.message || "Pre-Save BIM QA Gate blocked",
+                        blockedIssue?.violations,
+                      ),
+                    )
+                  }
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span>Ask Assistant to Fix</span>
+                </button>
+              )}
+            </div>
           ) : (
             <button
               type="button"
@@ -781,40 +841,42 @@ export function ProposalReview({
           {error && (
             <div
               role="alert"
-              className="space-y-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800"
+              className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800"
             >
               <p>{error}</p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {!changed && (
-                  <button
-                    type="button"
-                    disabled={pending || busy}
-                    onClick={() => void approve()}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Retry Save</span>
-                  </button>
-                )}
-                {onRequestFix && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      onRequestFix(
-                        `Fix the Pre-Save BIM QA Gate / save blocker ("${error}") on the "${proposalTitle}" blueprint, verify with simulate_universal_blueprint, and prepare an updated Save proposal.`,
-                      )
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50"
-                  >
-                    <Wrench className="h-3 w-3" />
-                    <span>Ask Assistant to Fix</span>
-                  </button>
-                )}
-              </div>
             </div>
           )}
           {issue && <GenerationIssueCard issue={issue} />}
+          {(error || issue) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!changed && !saveBlocked && (
+                <button
+                  type="button"
+                  disabled={pending || busy}
+                  onClick={() => void approve()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Retry Save</span>
+                </button>
+              )}
+              {onRequestFix && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const summary = issue?.message || error || "Pre-Save BIM QA Gate blocker";
+                    const list = issue?.violations ?? issue?.details?.violations;
+                    onRequestFix(buildFixPrompt(summary, list));
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50"
+                >
+                  <Wrench className="h-3 w-3" />
+                  <span>Ask Assistant to Fix</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -244,6 +244,37 @@ class AutonomousAgentController:
         )
         self._current_round_findings: list[ValidationFinding] = []
         self._ran_fix_since_last_validate: bool = False
+        self._phase_ok: set[str] = set()
+        self._phase_failed: set[str] = set()
+        self._attempted_execute: bool = False
+        self._last_execute_error: str | None = None
+
+    def record_tool_outcome(self, tool_name: str, ok: bool, *, error: str | None = None, args: dict[str, Any] | None = None) -> None:
+        """Track real tool outcomes so phases are only marked done when a tool actually succeeded."""
+        phase = self.classify_tool_phase(tool_name, args)
+        if phase == "execute":
+            self._attempted_execute = True
+            if not ok:
+                self._last_execute_error = (error or f"{tool_name} failed")[:400]
+        if ok:
+            if phase != "execute":
+                # Execute success is decided by record_execution (a persisted revision), not tool ok.
+                self._phase_ok.add(phase)
+        else:
+            self._phase_failed.add(phase)
+            self._update_plan_step(phase, "failed", detail=(error or f"{tool_name} failed")[:240])
+
+    def check_build_outcome(self) -> str | None:
+        """Escalate when an attempted autonomous build ended without any active model revision."""
+        if self.state.escalated or not self._attempted_execute or self.state.active_revision_id is not None:
+            return None
+        reason = "Autonomous build ended without a saved model revision"
+        if self._last_execute_error:
+            reason += f": {self._last_execute_error}"
+        self.state.escalated = True
+        self.state.escalation_reason = reason[:600]
+        self._update_plan_step("execute", "failed", detail=reason)
+        return self.state.escalation_reason
 
     def _update_plan_step(
         self,
@@ -267,20 +298,33 @@ class AutonomousAgentController:
     ) -> AgentPhaseEvent:
         prev_phase = self.state.phase
         if prev_phase != new_phase and prev_phase != "complete":
-            # Mark prior active step done if it wasn't failed or skipped
+            # Only a phase whose tools actually succeeded is "done"; never auto-promote unexecuted or
+            # failed phases (the UI previously showed execute=done with zero saved models).
             for step in self.state.plan:
                 if step.phase == prev_phase and step.status == "in_progress":
-                    step.status = "done"
+                    if prev_phase in self._phase_failed and prev_phase not in self._phase_ok:
+                        step.status = "failed"
+                    elif prev_phase in self._phase_ok or prev_phase == "plan":
+                        step.status = "done"
+                    else:
+                        step.status = "pending"
         self.state.phase = new_phase
         if advance_step and self.state.step_index < self.state.max_steps:
             self.state.step_index += 1
         for step in self.state.plan:
             if step.phase == new_phase:
-                step.status = "done" if new_phase == "complete" else "in_progress"
+                if new_phase == "complete":
+                    step.status = "failed" if self.state.escalated else "done"
+                elif step.status not in ("done", "failed"):
+                    step.status = "in_progress"
+                elif step.status == "failed":
+                    # Re-entering a failed phase (retry) makes it active again.
+                    step.status = "in_progress"
+                    self._phase_failed.discard(new_phase)
         if new_phase == "complete":
             self.state.completed = True
             for step in self.state.plan:
-                if step.status == "pending":
+                if step.status in ("pending", "in_progress"):
                     step.status = "skipped"
         return AgentPhaseEvent(
             phase=new_phase,
@@ -325,11 +369,20 @@ class AutonomousAgentController:
             self.state.active_revision_id = int(rev_id)
             self.state.has_executed_mutation = True
             self.state.has_validated = False
-        self._update_plan_step(
-            "execute",
-            "done",
-            detail=f"{tool_name} -> rev {rev_id or 'pending'} (WIP)",
-        )
+            self._phase_ok.add("execute")
+            self._phase_failed.discard("execute")
+            self._update_plan_step(
+                "execute",
+                "done",
+                detail=f"{tool_name} -> rev {rev_id} (WIP)",
+            )
+        else:
+            # No revision persisted (e.g. proposal only / blocked save): not a completed execute step.
+            self._update_plan_step(
+                "execute",
+                "in_progress",
+                detail=f"{tool_name} returned without a persisted revision",
+            )
 
     def record_validation(
         self,

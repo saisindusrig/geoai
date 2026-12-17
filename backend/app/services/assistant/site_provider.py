@@ -17,6 +17,8 @@ MAX_TOTAL_PAYLOAD_BYTES = 3_200_000
 VISION_TOKENS_PER_IMAGE = 3200
 MAX_OUTPUT = 24576
 FLASH_MAX_OUTPUT = 8192
+FLASH_TEXT_LIMIT_BYTES = 600_000
+MAX_THINKING_STREAM_CHARS = 6000
 
 
 class ProviderFailure(ValueError):
@@ -86,7 +88,10 @@ def request_body(messages, model, tools, reasoning_effort='medium', *, include_r
         text_encoded = json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     else:
         text_encoded = encoded
-    text_limit = 160000 if is_flash_or_lite else MAX_INPUT_BYTES
+    if is_flash_or_lite:
+        text_limit = FLASH_TEXT_LIMIT_BYTES if model.startswith('gemini-3') else 160000
+    else:
+        text_limit = MAX_INPUT_BYTES
     if len(text_encoded) > text_limit or len(encoded) > MAX_TOTAL_PAYLOAD_BYTES:
         raise ValueError('Context exceeds the bounded provider request size')
     return body, encoded
@@ -165,10 +170,11 @@ async def _read_gemini_sse(response, model, calls, state):
                 raise ProviderFailure('MODEL_MISMATCH', 'Gemini returned a different model. Inference blocked pending provider/accounting review.')
             state['returned_model'] = returned_version
         if isinstance(event.get('usageMetadata'), dict):
+            # Gemini repeats cumulative, monotonically growing usageMetadata on SSE chunks.
+            # Keep only the latest snapshot; the final completion event carries the settled usage.
             _, _, _, parsed_usage = gemini.extract_gemini_text_and_calls(event)
             if parsed_usage:
                 state['usage'] = parsed_usage
-                yield {'type': 'usage', 'usage': state['usage'], 'actual_charge': 'UNKNOWN'}
         for cand in event.get('candidates', []):
             if cand.get('index', 0) != 0:
                 raise ValueError('Unexpected completion candidate')
@@ -180,6 +186,11 @@ async def _read_gemini_sse(response, model, calls, state):
                     if not state['thinking_sent']:
                         state['thinking_sent'] = True
                         yield {'type': 'progress', 'text': 'Reviewing the request…'}
+                    remaining = MAX_THINKING_STREAM_CHARS - state.get('thinking_chars', 0)
+                    if remaining > 0:
+                        thought_chunk = part['text'][:remaining]
+                        state['thinking_chars'] = state.get('thinking_chars', 0) + len(thought_chunk)
+                        yield {'type': 'thinking', 'text': thought_chunk}
                 elif isinstance(part.get('text'), str) and part['text']:
                     text_chunk = part['text']
                     state['text'] += text_chunk
@@ -217,7 +228,7 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
         raise ValueError('Gemini backend credentials or official endpoint unavailable')
     _, encoded = request_body(messages, model, tools, reasoning_effort=reasoning_effort)
     calls = {}
-    state = {'text': '', 'finish': None, 'usage': None, 'done': False, 'returned_model': None, 'thinking_sent': False}
+    state = {'text': '', 'finish': None, 'usage': None, 'done': False, 'returned_model': None, 'thinking_sent': False, 'thinking_chars': 0}
     http_timeout = httpx.Timeout(connect=20.0, read=read_timeout, write=30.0, pool=20.0)
     async with asyncio.timeout(timeout_budget):
         async with httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client:

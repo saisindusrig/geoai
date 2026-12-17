@@ -138,7 +138,7 @@ export function buildEngineeringDossierMarkdown({
     };
     for (const ev of task.events || []) {
       const res = ev.result;
-      if (ev.type === "engineering_plan" && ev.plan) {
+      if (ev.type === "engineering_plan" && ev.plan && !Array.isArray(ev.plan)) {
         addPlan(ev.plan);
       } else if (ev.type === "tool_result" && ev.ok && res?.kind === "engineering_plan") {
         addPlan(res as unknown as EngineeringPlanArtifact);

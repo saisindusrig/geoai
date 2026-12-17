@@ -43,8 +43,10 @@ from app.services.design.structural_analysis_adapter import (
     solve_3d_frame_with_releases,
 )
 from app.services.design.universal_blueprint_compiler import (
+    clamp_foundation_specs_to_spacing,
     compile_universal_blueprint,
     compiled_blueprint_to_document,
+    support_footprint_limits,
 )
 
 # Ordered deterministic Universal Catalog upsizing progressions (catalog_id, variant_id)
@@ -577,11 +579,23 @@ def _evaluate_foundations(
         net_uplift_kn = max(0.0, -rz_uls4)
 
         if f_kind == "tension_piles":
+            footprint_limit = support_footprint_limits(blueprint).get(bn.id)
             cap_w = float(spec_f.get("cap_width_m") or 2.6)
+            if footprint_limit is not None:
+                cap_w = min(cap_w, max(0.60, footprint_limit))
             cap_d = float(spec_f.get("cap_depth_m") or 1.0)
-            pile_n = max(2, int(spec_f.get("pile_count") or 4))
+            pile_n = max(1, int(spec_f.get("pile_count") or 4))
             pile_len = float(spec_f.get("pile_length_m") or 12.0)
             pile_dia_m = float(spec_f.get("pile_dia_mm") or 600.0) / 1000.0
+            if cap_w < 1.15:
+                pile_n = 1
+                pile_dia_m = min(pile_dia_m, max(0.30, round(cap_w * 0.50, 3)))
+            elif cap_w < 1.80:
+                pile_n = min(pile_n, 2)
+                pile_dia_m = min(pile_dia_m, 0.38)
+            elif cap_w < 2.20:
+                pile_n = min(pile_n, 4)
+                pile_dia_m = min(pile_dia_m, 0.50)
             # Skin-friction uplift resistance (conservative f_s = 35 kPa, FS = 2.5) + self-weight of cap/piles
             cap_wt_kn = cap_w * cap_w * cap_d * 24.5
             shaft_area_each = math.pi * pile_dia_m * pile_len
@@ -591,6 +605,7 @@ def _evaluate_foundations(
             up_util = net_uplift_kn / max(1.0, uplift_cap_kn)
             comp_util = uls_p_max / max(1.0, comp_cap_kn)
             gov_util = max(up_util, comp_util)
+            eq_pressure_kpa = round(sls_p_max / max(0.25, cap_w * cap_w), 2)
             checks.append(
                 {
                     "node_id": bn.id,
@@ -599,6 +614,7 @@ def _evaluate_foundations(
                     "pile_count": pile_n,
                     "pile_length_m": round(pile_len, 2),
                     "service_compression_kn": round(sls_p_max, 2),
+                    "bearing_pressure_kpa": eq_pressure_kpa,
                     "uls4_reaction_kn": round(rz_uls4, 2),
                     "net_uplift_kn": round(net_uplift_kn, 2),
                     "uplift_capacity_kn": round(uplift_cap_kn, 2),
@@ -995,9 +1011,20 @@ def run_blueprint_fea(
     )
     p_delta_ok = p_delta_theta <= 0.10
 
-    max_member_dcr = max((c["governing_dcr"] for c in member_checks), default=0.0)
-    max_footing_util = max((f["utilization"] for f in f_checks), default=0.0)
+    max_member_dcr = max((c["governing_dcr"] for c in member_checks if c.get("governing_dcr") is not None), default=0.0)
     equilibrium_ok = (not any_singular) and (max_eq_force_res < 1e-4) and (max_eq_mom_res < 1e-3)
+    if any_singular:
+        # A singular stiffness matrix solves nothing (u = 0): every derived force/DCR is fictitious.
+        # Report the mechanism explicitly instead of publishing fake low utilizations.
+        for c in member_checks:
+            c["raw_dcr_unreliable"] = c.get("governing_dcr")
+            c["governing_dcr"] = None
+            c["strength_dcr"] = None
+            c["governing_mode"] = "INVALID (SINGULAR)"
+            c["dcr_status"] = "INVALID_SINGULAR"
+            c["passed"] = False
+        max_member_dcr = 0.0
+    max_footing_util = max((f["utilization"] for f in f_checks), default=0.0)
     members_ok = all(c["passed"] for c in member_checks)
     cables_ok = all(c["passed"] for c in cable_checks)
     foundations_ok = all(f["passed"] for f in f_checks)
@@ -1125,6 +1152,21 @@ def _apply_auto_repairs(
                     }
                 )
                 fixed_any = True
+        if not fixed_any and fea.get("singular"):
+            # Remaining mechanism with only pinned braces left: stiffen one end of each brace so the
+            # rotational DOFs at pure-pin joints become determinate.
+            for m in blueprint.members:
+                if m.role == "brace" and m.end_release_i == "pinned" and m.end_release_j == "pinned":
+                    m.end_release_i = "fixed"
+                    changes.append(
+                        {
+                            "target": m.id,
+                            "category": "connection_fixity",
+                            "reason": "Singular stiffness (rotational mechanism at pinned brace joints)",
+                            "change": "end_release_i pinned -> fixed",
+                        }
+                    )
+                    fixed_any = True
         if not fixed_any:
             # Inject diagonal CHS bracing across primary unbraced vertical bays
             grounded = [n for n in blueprint.nodes if n.restraint != "none"]
@@ -1166,9 +1208,10 @@ def _apply_auto_repairs(
                         )
 
     # 2. Overstressed or over-deflecting members -> step up Universal Catalog progression
+    #    (skipped for a singular solve: its DCRs are invalid and upsizing cannot cure a mechanism)
     upsized_ids: set[str] = set()
-    for mc in fea["member_checks"]:
-        if mc["passed"] or mc.get("cable_slack"):
+    for mc in ([] if fea.get("singular") else fea["member_checks"]):
+        if mc["passed"] or mc.get("cable_slack") or mc.get("governing_dcr") is None:
             continue
         bm = bm_by_id.get(mc["blueprint_member_id"])
         if bm is None:
@@ -1271,27 +1314,58 @@ def _apply_auto_repairs(
                 }
             )
         else:
-            # Compression bearing / eccentricity / punching shear -> widen & deepen pad
+            # Compression bearing / eccentricity / punching shear -> widen & deepen pad, or upgrade to
+            # a spacing-safe compact pile cap when support spacing blocks required pad enlargement.
             old_w = float(cur.get("width_m") or 2.2)
             old_d = float(cur.get("depth_m") or 0.55)
             util = max(1.05, float(fc["utilization"]))
             scale_w = min(2.0, max(1.22, math.sqrt(util) * 1.12))
             new_w = round(math.ceil(old_w * scale_w * 10.0) / 10.0, 2)
-            new_d = round(max(old_d + 0.12, 0.24 * new_w), 2)
-            foundation_specs[nid] = {
-                "kind": str(cur.get("kind") or "pad"),
-                "width_m": new_w,
-                "length_m": new_w,
-                "depth_m": new_d,
-            }
-            changes.append(
-                {
-                    "target": f"support:{nid}",
-                    "category": "foundation_pad",
-                    "reason": f"{fc['governing_mode']} (q={fc.get('bearing_pressure_kpa')} vs SBC={blueprint.soil_bearing_kpa} kPa)",
-                    "change": f"Enlarged pad {old_w:.2f}x{old_w:.2f}x{old_d:.2f}m -> {new_w:.2f}x{new_w:.2f}x{new_d:.2f}m",
+            pad_limit = support_footprint_limits(blueprint).get(nid)
+            if pad_limit is not None and new_w > pad_limit:
+                cap_w = round(min(2.4, max(0.60, pad_limit)), 2)
+                pile_n = 4 if cap_w >= 1.8 else (2 if cap_w >= 1.15 else 1)
+                pile_dia = 500.0 if cap_w >= 1.8 else (380.0 if cap_w >= 1.15 else min(450.0, round(cap_w * 500.0, 1)))
+                serv_kn = max(100.0, float(fc.get("service_compression_kn") or 200.0))
+                pile_len = round(min(28.0, max(10.0, math.ceil((1.35 * serv_kn) / (pile_n * 35.0)))), 1)
+                foundation_specs[nid] = {
+                    "kind": "tension_piles",
+                    "cap_width_m": cap_w,
+                    "cap_depth_m": 0.9,
+                    "pile_count": pile_n,
+                    "pile_dia_mm": pile_dia,
+                    "pile_length_m": pile_len,
                 }
-            )
+                changes.append(
+                    {
+                        "target": f"support:{nid}",
+                        "category": "foundation_pile",
+                        "reason": (
+                            f"{fc['governing_mode']} requires {new_w:.2f}m pad, exceeding "
+                            f"neighbour spacing limit {pad_limit:.2f}m"
+                        ),
+                        "change": (
+                            f"Upgraded crowded pad ({old_w:.2f}m) -> compact pile cap "
+                            f"({cap_w:.2f}x{cap_w:.2f}x0.90m + {pile_n}x D{int(pile_dia)}x{pile_len:.0f}m)"
+                        ),
+                    }
+                )
+            else:
+                new_d = round(max(old_d + 0.12, 0.24 * new_w), 2)
+                foundation_specs[nid] = {
+                    "kind": str(cur.get("kind") or "pad"),
+                    "width_m": new_w,
+                    "length_m": new_w,
+                    "depth_m": new_d,
+                }
+                changes.append(
+                    {
+                        "target": f"support:{nid}",
+                        "category": "foundation_pad",
+                        "reason": f"{fc['governing_mode']} (q={fc.get('bearing_pressure_kpa')} vs SBC={blueprint.soil_bearing_kpa} kPa)",
+                        "change": f"Enlarged pad {old_w:.2f}x{old_w:.2f}x{old_d:.2f}m -> {new_w:.2f}x{new_w:.2f}x{new_d:.2f}m",
+                    }
+                )
 
     return changes
 
@@ -1343,6 +1417,10 @@ def verify_and_optimize_blueprint(
             }
 
     n_iters = max(1, min(6, int(max_iterations)))
+    # Footings may never be wider than the spacing to their nearest same-level neighbour, otherwise
+    # adjacent pads hard-clash in the pre-save BIM QA gate. Clamp before FEA so bearing checks use
+    # the real (clamped) footprint.
+    clamp_foundation_specs_to_spacing(working_bp, fspecs)
     iterations_log: list[dict[str, Any]] = []
     last_fea: dict[str, Any] = {}
     last_compiled: dict[str, Any] = {}
@@ -1365,6 +1443,7 @@ def verify_and_optimize_blueprint(
             "iteration": it,
             "passed": last_fea["passed"],
             "equilibrium_verified": last_fea["equilibrium_proof"]["verified"],
+            "singular": bool(last_fea.get("singular")),
             "max_member_dcr": last_fea["max_member_dcr"],
             "max_footing_util": last_fea["max_footing_util"],
             "drift_ratio": last_fea["stability"]["drift_ratio"],
@@ -1378,6 +1457,7 @@ def verify_and_optimize_blueprint(
             break
 
         repairs = _apply_auto_repairs(working_bp, last_fea, fspecs)
+        clamp_foundation_specs_to_spacing(working_bp, fspecs)
         row["changes"] = repairs
         if not repairs:
             break
@@ -1417,12 +1497,17 @@ def verify_and_optimize_blueprint(
         }
 
     issues: list[str] = []
+    if last_fea.get("singular"):
+        issues.append(
+            "STRUCTURAL MECHANISM: the global stiffness matrix is singular (unrestrained rigid-body or "
+            "rotational mode). No valid displacements, forces or DCRs exist; add restraints/fixity or bracing."
+        )
     if not last_fea["equilibrium_proof"]["verified"]:
         issues.append(
             f"Equilibrium residual exceeded tolerance: F={last_fea['equilibrium_proof']['max_force_residual_kn']} kN, M={last_fea['equilibrium_proof']['max_moment_residual_knm']} kNm"
         )
     for mc in last_fea["member_checks"]:
-        if not mc["passed"]:
+        if not mc["passed"] and mc.get("dcr_status") != "INVALID_SINGULAR":
             issues.append(f"Member '{mc['blueprint_member_id']}' failed {mc['governing_mode']} (DCR={mc['governing_dcr']})")
     for fc in last_fea["foundation_checks"]:
         if not fc["passed"]:
@@ -1438,6 +1523,7 @@ def verify_and_optimize_blueprint(
     summary = {
         "passed": last_fea["passed"],
         "status": status,
+        "singular": bool(last_fea.get("singular")),
         "iterations_run": len(iterations_log),
         "equilibrium_verified": last_fea["equilibrium_proof"]["verified"],
         "max_force_residual_kn": last_fea["equilibrium_proof"]["max_force_residual_kn"],
@@ -1507,6 +1593,10 @@ def _stamp_utilization_telemetry(
         passed_flag: bool | None = None
         if bm_id is not None and str(bm_id) in member_by_id:
             mc = member_by_id[str(bm_id)]
+            if mc.get("governing_dcr") is None:
+                meta["governing_mode"] = str(mc.get("governing_mode") or "INVALID (SINGULAR)")
+                meta["fea_passed"] = False
+                continue
             dcr_val = float(mc.get("governing_dcr") or 0.0)
             gov_mode = str(mc.get("governing_mode") or "")
             passed_flag = bool(mc.get("passed", True))

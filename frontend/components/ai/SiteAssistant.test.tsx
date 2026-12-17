@@ -635,7 +635,10 @@ it("supports in-chat search, turn filtering, and reset from header search contro
   fireEvent.change(searchInput, { target: { value: "footings" } });
 
   expect(screen.queryByText("Draft a structural plan for the pavilion")).toBeNull();
-  expect(screen.getByText("Check footings bearing")).toBeVisible();
+  expect(
+    screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Check footings bearing"),
+  ).toBeVisible();
+  expect(document.querySelector("mark.assistant-search-mark")).toHaveTextContent("footings");
 
   fireEvent.click(screen.getByRole("button", { name: "Clear chat search" }));
   expect(await screen.findByText("Draft a structural plan for the pavilion")).toBeVisible();
@@ -648,4 +651,64 @@ it("supports in-chat search, turn filtering, and reset from header search contro
   expect(await screen.findByText("No matching messages or tool cards")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Reset search" }));
   expect(await screen.findByText("Check footings bearing")).toBeVisible();
+});
+
+it("keeps composer unlocked on 422 errors and when /history fails while /status succeeds", async () => {
+  vi.mocked(api.get).mockImplementation(async (p) => {
+    if (p.includes("status")) return { enabled: true, state: "AVAILABLE", message: "Ready" };
+    if (p.includes("/history")) throw new Error("Temporary history timeout");
+    return { outcomes: [] };
+  });
+  await open();
+  expect(await screen.findByText(/Temporary history timeout/)).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Retry after history error" } });
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+
+  vi.mocked(sendAssistant).mockRejectedValueOnce(new AssistantRequestError("Validation rejected (422)", "INVALID_INPUT"));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText(/Validation rejected \(422\)/)).toBeVisible();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Follow-up prompt" } });
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+it("highlights search matches, toggles via geoai:toggle-site-assistant, and stays floating below 768px", async () => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+    matches: false,
+    media: q,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+  const dock = document.createElement("div");
+  dock.id = "workspace-assistant-slot";
+  document.body.appendChild(dock);
+
+  try {
+    vi.mocked(api.get).mockImplementation(async (p) =>
+      p.includes("status")
+        ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+        : p.includes("/workspace/history")
+          ? { outcomes: [] }
+          : { tasks: [{ ...task, reply: "Review **archbeam** shear capacity." }] },
+    );
+    render(<SiteAssistant />);
+    act(() => window.dispatchEvent(new Event("geoai:toggle-site-assistant")));
+    expect(await screen.findByLabelText("StruvoCivil Assistant")).toBeVisible();
+    // Below 768px it must NOT portal into the hidden md:flex workspace slot
+    expect(dock.querySelector("#site-assistant-panel")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search conversation" }));
+    fireEvent.change(await screen.findByLabelText("Search chat messages"), { target: { value: "archbeam" } });
+    expect(document.querySelectorAll("mark.assistant-search-mark").length).toBeGreaterThan(0);
+
+    act(() => window.dispatchEvent(new Event("geoai:toggle-site-assistant")));
+    await waitFor(() => expect(screen.queryByLabelText("StruvoCivil Assistant")).toBeNull());
+  } finally {
+    dock.remove();
+    window.matchMedia = originalMatchMedia;
+  }
 });

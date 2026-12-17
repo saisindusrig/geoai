@@ -309,4 +309,5 @@
 .site-assistant .assistant-filter-chip { min-height: 24px !important; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); font-size: 10.5px; font-weight: 500; cursor: pointer; }
 .site-assistant .assistant-filter-chip:hover { border-color: var(--primary); color: var(--primary); }
 .site-assistant .assistant-filter-chip.is-active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); color: var(--primary); font-weight: 600; }
+.site-assistant .assistant-search-mark { background: #fef08a; color: #0f172a; border-radius: 3px; padding: 0 2px; }
 .site-assistant .assistant-lightbox { position: fixed; inset: 0; z-index: 220; display: grid; place-items: center; padding: 24px; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px); }

@@ -187,6 +187,10 @@ class ParametricAssemblySpec(BaseModel):
         "battered_pier_foundation",
         "mezzanine_deck",
         "custom_curved_member",
+        "portal_frame_hall",
+        "moment_frame_grid",
+        "core_tower_box",
+        "raked_seating_tier",
     ]
     label: str | None = Field(default=None, max_length=120)
     group: str = Field(default="primary", max_length=64)
@@ -262,6 +266,18 @@ class ParametricAssemblySpec(BaseModel):
     segments: int = Field(default=6, ge=2, le=24)
     restraint_start: Literal["none", "fixed", "pinned"] = "none"
     restraint_end: Literal["none", "fixed", "pinned"] = "none"
+
+    # General-purpose building frames (portal_frame_hall, moment_frame_grid, core_tower_box)
+    bay_spacing_m: float | None = Field(default=None, gt=1.5, le=30.0)
+    floors: int = Field(default=1, ge=1, le=40)
+    storey_height_m: float = Field(default=3.6, gt=2.0, le=12.0)
+    eave_height_m: float | None = Field(default=None, gt=2.0, le=40.0)
+    ridge_rise_m: float | None = Field(default=None, ge=0.0, le=15.0)
+
+    # Raked seating tier (auditorium / stadium / theatre stalls)
+    tier_count: int = Field(default=8, ge=2, le=40)
+    tier_rise_m: float = Field(default=0.45, gt=0.1, le=1.5)
+    tier_depth_m: float = Field(default=0.9, gt=0.4, le=3.0)
 
     # Catalog & loading overrides (must use verified registered catalog IDs)
     catalog_id: str | None = Field(default=None, max_length=120)

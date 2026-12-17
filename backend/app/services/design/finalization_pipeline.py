@@ -24,7 +24,7 @@ from app.domain.routing_errors import (
 )
 from app.services import jobs, storage
 from app.services.assistant.storage import lock_project
-from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+from app.services.design.bim_qa_gate import BimQaGateError, enforce_pre_save_bim_qa
 from app.services.design.editable_model import calculate_revision_impact
 from app.services.exports.gltf_export import generate_glb
 from app.services.private_publication import finish_generated, generated_enabled, reserve_generated
@@ -71,6 +71,16 @@ def reserve_generation(db, project, owner_id, prepared, *, scenario_name=None, r
                 "The idempotency key already belongs to different generation inputs.",
                 suggested_actions=["Reuse the original inputs or provide a new idempotency key."],
             )
+        if _is_retryable_sync_failure(previous):
+            # A synchronous generation that failed before any artifact or revision existed holds no
+            # durable state worth protecting. Re-arm it so a retry re-runs the deterministic build
+            # (and fails honestly again if the inputs are still invalid) instead of a permanent
+            # "terminal failure" lockout.
+            previous.state = "PREPARING"
+            previous.dispatch_after = None
+            prior_scenario = db.get(DesignScenario, previous.scenario_id)
+            if prior_scenario is not None:
+                prior_scenario.status = "running"
         db.commit()
         return previous
 
@@ -97,6 +107,35 @@ def reserve_generation(db, project, owner_id, prepared, *, scenario_name=None, r
                     entity_type="design_scenario", entity_id=str(scenario.id), metadata_json=metadata))
     db.commit()
     return row
+
+
+def _is_retryable_sync_failure(row) -> bool:
+    return (
+        row.state == "FAILED_FINAL"
+        and row.job_id is None
+        and row.artifact_manifest_json is None
+        and row.result_json is None
+    )
+
+
+def _discard_rejected_sync_generation(db, row, error) -> None:
+    """Remove the scenario/generation rows of a synchronous build rejected before publication.
+
+    The pre-save QA gate is deterministic for the given inputs, so keeping a FAILED_FINAL row only
+    leaves an orphaned failed scenario and locks retries. Nothing was published and no revision was
+    written, so the rows are discarded; the rejection itself stays in the audit trail.
+    """
+    scenario_id, project_id, owner_id = row.scenario_id, row.project_id, row.owner_id
+    db.add(AuditLog(user_id=owner_id, project_id=project_id, action="generation.rejected",
+                    entity_type="design_scenario", entity_id=str(scenario_id),
+                    metadata_json={"scenario_id": scenario_id, "error": error.as_dict(),
+                                   "generation_request_hash": row.generation_request_hash,
+                                   "discarded": True}))
+    db.delete(row)
+    db.flush()
+    scenario = db.get(DesignScenario, scenario_id)
+    if scenario is not None and db.query(ModelRevision).filter_by(design_scenario_id=scenario_id).first() is None:
+        db.delete(scenario)
 
 
 def enqueue_unified_generation(row, *, force=False) -> dict:
@@ -320,6 +359,15 @@ def finalize_generated_structure(db, project, generation: StructureGeneration, *
         if row.state == "CANCELLED":
             db.commit()
             raise jobs.JobCancelledError("Job cancelled") from exc
+        if (
+            isinstance(exc, BimQaGateError)
+            and row.job_id is None
+            and row.artifact_manifest_json is None
+            and row.result_json is None
+        ):
+            _discard_rejected_sync_generation(db, row, error)
+            db.commit()
+            raise
         row.attempts += 1
         row.last_error_json = error.as_dict()
         if isinstance(error, FinalizationConflictError) and row.artifact_manifest_json is not None:

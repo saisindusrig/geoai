@@ -201,7 +201,7 @@ export function useEditableModelEditor({
       setBaseRevision(latest);
       setDocument(latest?.document ?? fallback);
       setRevisions(list.revisions);
-      setDirty(Boolean(!latest && fallback));
+      setDirty(Boolean(!latest && fallback && fallback.components.length > 0));
       setLoading(false);
     }).catch((failure) => {
       if (cancelled) return;

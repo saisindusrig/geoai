@@ -4,10 +4,10 @@ import { GenerationIssueCard } from "@/components/workspace/GenerationFeedback";
 
 import BrandLogo from "@/components/brand/BrandLogo";
 import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, MoreHorizontal, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
@@ -112,6 +112,55 @@ function segmentToolEvents(toolEvents: AssistantEvent[]): ToolRenderSegment[] {
   return segments;
 }
 
+function threadStorageKey(projectId: number | null): string | null {
+  return projectId ? `struvocivil.assistant.thread.${projectId}` : null;
+}
+
+function readStoredThreadId(projectId: number | null): string | null {
+  const key = threadStorageKey(projectId);
+  if (!key || typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredThreadId(projectId: number | null, tid: string | null) {
+  const key = threadStorageKey(projectId);
+  if (!key || typeof window === "undefined") return;
+  try {
+    if (tid) window.sessionStorage.setItem(key, tid);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function renderHighlightedText(text: string, query?: string): ReactNode {
+  const q = query?.trim();
+  if (!q || q.length < 2) return text;
+  const lower = text.toLowerCase();
+  const needle = q.toLowerCase();
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let idx = lower.indexOf(needle, cursor);
+  let k = 0;
+  while (idx >= 0) {
+    if (idx > cursor) parts.push(text.slice(cursor, idx));
+    parts.push(
+      <mark key={`um-${k++}`} className="assistant-search-mark">
+        {text.slice(idx, idx + q.length)}
+      </mark>,
+    );
+    cursor = idx + q.length;
+    idx = lower.indexOf(needle, cursor);
+  }
+  if (parts.length === 0) return text;
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
+}
+
 const emptyContext: AssistantContext = { project_id: null, revision_id: null, selected_ids: [], dirty: false };
 
 export default function SiteAssistant() {
@@ -128,13 +177,24 @@ export default function SiteAssistant() {
   const [triggerSlot, setTriggerSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     const readSlots = () => {
-      setDockSlot(document.getElementById("workspace-assistant-slot"));
+      const isDesktopDock =
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia("(min-width: 768px)").matches
+          : true;
+      setDockSlot(isDesktopDock ? document.getElementById("workspace-assistant-slot") : null);
       setTriggerSlot(document.getElementById("workspace-assistant-trigger-slot"));
     };
     readSlots();
     window.addEventListener("geoai:workspace-assistant-slots", readSlots);
-    return () => window.removeEventListener("geoai:workspace-assistant-slots", readSlots);
+    window.addEventListener("resize", readSlots);
+    return () => {
+      window.removeEventListener("geoai:workspace-assistant-slots", readSlots);
+      window.removeEventListener("resize", readSlots);
+    };
   }, [path]);
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("geoai:assistant-open-state", { detail: open }));
+  }, [open]);
   const [includeView, setIncludeView] = useState(true);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -149,10 +209,12 @@ export default function SiteAssistant() {
   const [dismissedDrawingRef, setDismissedDrawingRef] = useState<string | null>(null);
   const [approvedRevisionsByTask, setApprovedRevisionsByTask] = useState<Record<string, number>>({});
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
-  const [threadId, setThreadId] = useState<string | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(() => readStoredThreadId(projectId));
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
+  const [moreHeaderMenuOpen, setMoreHeaderMenuOpen] = useState(false);
+  const moreHeaderMenuRef = useRef<HTMLDivElement>(null);
   const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState("");
@@ -293,14 +355,18 @@ export default function SiteAssistant() {
     scrollPosition.current = 0;
     setTasks([]);
     setEvents([]);
-    setThreadId(null);
+    setThreadId(readStoredThreadId(projectId));
     setThreads([]);
     setThreadsMenuOpen(false);
+    setMoreHeaderMenuOpen(false);
     setOutgoing(null);
     setError(null);
     setDismissedDrawingRef(null);
     setApprovedRevisionsByTask({});
   }, [projectId]);
+  useEffect(() => {
+    writeStoredThreadId(projectId, threadId);
+  }, [projectId, threadId]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
@@ -332,18 +398,18 @@ export default function SiteAssistant() {
   useEffect(() => {
     const update = (e: Event) => setEditorContext((e as CustomEvent<AssistantContext>).detail);
     const show = () => setOpen(true);
+    const toggle = () => setOpen((o) => !o);
     const showInspector = () => { if (window.matchMedia("(max-width: 1599px)").matches) setOpen(false); };
     const action = (e: Event) => { const message = (e as CustomEvent<string>).detail; setActionStatus(message); setPreviewPending(message.startsWith("Visual preview shown")); };
     window.addEventListener("geoai:assistant-context", update);
-    if (process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true") {
-      const latest = getLatestAssistantContext();
-      if (latest) setEditorContext(latest);
-    }
+    const latest = getLatestAssistantContext();
+    if (latest) setEditorContext(latest);
     window.addEventListener("geoai:open-site-assistant", show);
     window.addEventListener("geoai:open-copilot", show);
+    window.addEventListener("geoai:toggle-site-assistant", toggle);
     window.addEventListener("geoai:show-inspector-panel", showInspector);
     window.addEventListener("geoai:assistant-preview-status", action);
-    return () => { window.removeEventListener("geoai:assistant-context", update); window.removeEventListener("geoai:open-site-assistant", show); window.removeEventListener("geoai:open-copilot", show); window.removeEventListener("geoai:show-inspector-panel", showInspector); window.removeEventListener("geoai:assistant-preview-status", action); controller.current?.abort(); };
+    return () => { window.removeEventListener("geoai:assistant-context", update); window.removeEventListener("geoai:open-site-assistant", show); window.removeEventListener("geoai:open-copilot", show); window.removeEventListener("geoai:toggle-site-assistant", toggle); window.removeEventListener("geoai:show-inspector-panel", showInspector); window.removeEventListener("geoai:assistant-preview-status", action); controller.current?.abort(); };
   }, []);
   useEffect(() => {
     const closeTools = (event: MouseEvent) => {
@@ -355,6 +421,9 @@ export default function SiteAssistant() {
       }
       if (threadsMenuRef.current && !threadsMenuRef.current.contains(event.target as Node)) {
         setThreadsMenuOpen(false);
+      }
+      if (moreHeaderMenuRef.current && !moreHeaderMenuRef.current.contains(event.target as Node)) {
+        setMoreHeaderMenuOpen(false);
       }
     };
     window.addEventListener("mousedown", closeTools);
@@ -371,21 +440,36 @@ export default function SiteAssistant() {
     const threadsReq = projectId
       ? api.get<{ threads?: AssistantThreadSummary[] }>(`/api/assistant/threads?project_id=${projectId}`).catch(() => ({ threads: [] }))
       : Promise.resolve({ threads: [] });
-    void Promise.all([api.get<AssistantAvailability>("/api/assistant/status"), api.get<{ tasks: AssistantTask[] }>(historyUrl), threadsReq])
-      .then(([s, h, th]) => {
+    void Promise.allSettled([
+      api.get<AssistantAvailability>("/api/assistant/status"),
+      api.get<{ tasks: AssistantTask[] }>(historyUrl),
+      threadsReq,
+    ])
+      .then(([statusRes, historyRes, threadsRes]) => {
         if (!active) return;
-        setStatus(s);
-        if (s?.defaultModel && !modelTouchedRef.current) {
-          setModel(s.defaultModel);
+        if (statusRes.status === "fulfilled") {
+          const s = statusRes.value;
+          setStatus(s);
+          if (s?.defaultModel && !modelTouchedRef.current) {
+            setModel(s.defaultModel);
+          }
+        } else {
+          setStatus(null);
         }
         if (!sending.current) {
-          const nextTasks = h.tasks || [];
-          setTasks(nextTasks);
-          setError(null);
+          if (historyRes.status === "fulfilled") {
+            setTasks(historyRes.value.tasks || []);
+            setError(null);
+          } else {
+            setTasks([]);
+            const reason = historyRes.reason;
+            setError(reason instanceof Error ? reason.message : "Assistant history unavailable.");
+          }
         }
-        if (Array.isArray(th?.threads)) setThreads(th.threads);
+        if (threadsRes.status === "fulfilled" && Array.isArray(threadsRes.value?.threads)) {
+          setThreads(threadsRes.value.threads);
+        }
       })
-      .catch(e => { if (active) { setStatus(null); setTasks([]); setError(e instanceof Error ? e.message : "Assistant history unavailable."); } })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, [open, projectId, threadId, desktopProject]);
@@ -443,7 +527,7 @@ export default function SiteAssistant() {
     };
     reader.readAsText(file);
   };
-  const request = async (retry = false, overrideMessage?: string) => {
+  const request = async (retry = false, overrideMessage?: string, opts?: { autonomousOverride?: boolean }) => {
     if (sending.current || workspaceProgress || !canSendAssistant(status)) return;
     setCurrentPrimitive(null);
     const scope = projectId;
@@ -454,7 +538,8 @@ export default function SiteAssistant() {
     }
     const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const activeThread = threadId;
-    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, autonomous_mode: autonomousMode, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
+    const effectiveAutonomous = opts?.autonomousOverride ?? autonomousMode;
+    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, autonomous_mode: effectiveAutonomous, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
     controller.current = new AbortController();
@@ -471,6 +556,14 @@ export default function SiteAssistant() {
         if (event.type === "task" && event.task) {
           const task = event.task;
           setTasks(old => [...old.filter(t => t.id !== task.id), task]); setEvents([]); setOutgoing(null); setRetryAvailable(false);
+          if (task.thread_id && task.thread_id !== threadId) {
+            setThreadId(task.thread_id);
+          }
+          if (scope) {
+            void api.get<{ threads?: AssistantThreadSummary[] }>(`/api/assistant/threads?project_id=${scope}`)
+              .then((th) => { if (activeScope.current === scope && Array.isArray(th?.threads)) setThreads(th.threads); })
+              .catch(() => {});
+          }
           if (task.status === "SUCCEEDED") {
             setInput(""); setAttachedImage(null); setAttachedFile(null); frozen.current = null;
             for (const tr of task.events) {
@@ -481,11 +574,14 @@ export default function SiteAssistant() {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
               }
               if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized") && tr.result.projectId) {
-                window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: tr.result }));
+                window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...tr.result, forceRefresh: true } }));
+                if (tr.result.kind === "universal_structure_synthesized") {
+                  window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { ...tr.result, forceRefresh: true } }));
+                }
               }
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "master_build_0_to_100" && tr.result.projectId) {
-                window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { projectId: tr.result.projectId, scenarioId: tr.result.scenarioId } }));
-                window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: tr.result }));
+                window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { projectId: tr.result.projectId, scenarioId: tr.result.scenarioId, forceRefresh: true } }));
+                window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...tr.result, forceRefresh: true } }));
                 if (tr.result.progressiveReveal !== false) {
                   useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.structureLabel);
                 }
@@ -511,9 +607,18 @@ export default function SiteAssistant() {
       }, controller.current.signal);
     } catch (e) { if (activeScope.current === scope) {
       setError(controller.current?.signal.aborted ? "Response stopped or timed out. Usage may be unknown and remains reserved. Refresh history or Retry manually; no automatic request is sent." : e instanceof Error ? e.message : "Inference failed. Retry manually.");
-      if (e instanceof AssistantRequestError) setStatus(old => ({ ...old, enabled: false, state: e.availability, code: e.code, message: e.message }));
+      if (e instanceof AssistantRequestError && e.availability) setStatus(old => ({ ...old, enabled: false, state: e.availability, code: e.code, message: e.message }));
     } }
     finally { clearTimeout(idleTimeout); clearTimeout(maxTimeout); sending.current = false; setBusy(false); }
+  };
+  const triggerAutonomousFix = (fixPrompt: string) => {
+    setAutonomousMode(true);
+    if (!busy && !sending.current && !workspaceProgress && canSendAssistant(status)) {
+      void request(false, fixPrompt, { autonomousOverride: true });
+    } else {
+      setInput(fixPrompt);
+      inputRef.current?.focus();
+    }
   };
   const navigate = async (result: ToolResult) => {
     let projectName = result.projectName;
@@ -554,11 +659,7 @@ export default function SiteAssistant() {
           superseded={opts?.superseded}
           hideVerificationCard={opts?.hideVerificationCard}
           onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
-          onRequestFix={(fixPrompt) => {
-            setAutonomousMode(true);
-            setInput(fixPrompt);
-            inputRef.current?.focus();
-          }}
+          onRequestFix={triggerAutonomousFix}
           onApproved={(accepted) => {
             const rev = accepted.revisionId ?? accepted.modelRevisionId;
             if (opts?.taskId && typeof rev === "number") {
@@ -936,11 +1037,7 @@ export default function SiteAssistant() {
           <AutonomousAgentPanel
             trace={autonomousTrace}
             onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
-            onFixFindings={(fixPrompt) => {
-              setAutonomousMode(true);
-              setInput(fixPrompt);
-              inputRef.current?.focus();
-            }}
+            onFixFindings={triggerAutonomousFix}
           />
           <WorkflowTracePanel
             steps={mergedSteps}
@@ -951,7 +1048,7 @@ export default function SiteAssistant() {
             maxRounds={latestStepPlan?.maxRounds}
             active={scope === "active" && busy}
           />
-          {text && <AssistantMarkdown text={text} />}
+          {text && <AssistantMarkdown text={text} highlightQuery={normalizedChatQuery} />}
           {promotedSiteCards.map((ev, pIdx) => (
             <ArchitecturalSiteCard
               key={`${scope}:prom:${pIdx}`}
@@ -970,6 +1067,7 @@ export default function SiteAssistant() {
             <VerificationSummaryCard
               report={canonicalReport}
               onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
+              onRequestFix={triggerAutonomousFix}
             />
           )}
           {proposalActions.map(({ ev, idx }) => {
@@ -995,13 +1093,9 @@ export default function SiteAssistant() {
       <AutonomousAgentPanel
         trace={autonomousTrace}
         onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
-        onFixFindings={(fixPrompt) => {
-          setAutonomousMode(true);
-          setInput(fixPrompt);
-          inputRef.current?.focus();
-        }}
+        onFixFindings={triggerAutonomousFix}
       />
-      {text && <AssistantMarkdown text={text} />}
+      {text && <AssistantMarkdown text={text} highlightQuery={normalizedChatQuery} />}
       {segmentToolEvents(toolResults).map((seg) =>
         seg.kind === "group" ? (
           <div key={`${scope}:grp:${seg.startIndex}`}>
@@ -1189,6 +1283,8 @@ export default function SiteAssistant() {
       event.preventDefault();
       if (lightboxImage) {
         setLightboxImage(null);
+      } else if (moreHeaderMenuOpen) {
+        setMoreHeaderMenuOpen(false);
       } else if (threadsMenuOpen) {
         setThreadsMenuOpen(false);
       } else if (toolsMenuOpen) {
@@ -1230,7 +1326,7 @@ export default function SiteAssistant() {
         </div>
         <div className="assistant-header-actions">
           {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
-          {!desktopProject && (
+          {!desktopProject && width >= 420 && (
             <>
               <button
                 type="button"
@@ -1322,6 +1418,91 @@ export default function SiteAssistant() {
               <button type="button" aria-label="Export engineering dossier" title="Export engineering dossier (.md)" disabled={!tasks.length} onClick={() => downloadEngineeringDossier({ projectId, tasks })}>
                 <Download size={15} />
               </button>
+            </>
+          )}
+          {!desktopProject && width < 420 && (
+            <>
+              <button
+                type="button"
+                aria-label="Search conversation"
+                aria-expanded={chatSearchOpen}
+                title="Search & filter chat (Ctrl+F)"
+                className={chatSearchOpen ? "bg-primary/10 text-primary" : undefined}
+                onClick={() => {
+                  setChatSearchOpen((prev) => {
+                    const next = !prev;
+                    if (next) window.setTimeout(() => searchInputRef.current?.focus(), 0);
+                    return next;
+                  });
+                }}
+              >
+                <Search size={15} />
+              </button>
+              <div ref={moreHeaderMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="More assistant actions"
+                  aria-expanded={moreHeaderMenuOpen}
+                  title="Threads, New chat & Export"
+                  onClick={() => setMoreHeaderMenuOpen((o) => !o)}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+                {moreHeaderMenuOpen && (
+                  <div className="assistant-threads-menu" role="menu" aria-label="More assistant actions">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="!w-full !h-auto !min-h-0 !justify-start flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-foreground hover:bg-muted"
+                      onClick={() => {
+                        setMoreHeaderMenuOpen(false);
+                        startNewThread();
+                      }}
+                    >
+                      <MessageSquarePlus size={13} />
+                      <span>New chat thread</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!tasks.length}
+                      className="!w-full !h-auto !min-h-0 !justify-start flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                      onClick={() => {
+                        setMoreHeaderMenuOpen(false);
+                        downloadEngineeringDossier({ projectId, tasks });
+                      }}
+                    >
+                      <Download size={13} />
+                      <span>Export engineering dossier</span>
+                    </button>
+                    {projectId && (
+                      <div className="mt-1 border-t border-border pt-1.5">
+                        <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Threads ({threads.length})
+                        </div>
+                        {threads.length === 0 ? (
+                          <p className="px-2 py-1 text-[11px] text-muted-foreground">No saved threads yet.</p>
+                        ) : (
+                          <div className="space-y-1">
+                            {filteredThreads.map((th) => (
+                              <button
+                                key={th.thread_id}
+                                type="button"
+                                className="!w-full !h-auto !min-h-0 !justify-start !text-left block truncate rounded-md px-2 py-1 text-[11px] hover:bg-muted"
+                                onClick={() => {
+                                  setThreadId(th.thread_id);
+                                  setMoreHeaderMenuOpen(false);
+                                }}
+                              >
+                                {th.title}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           )}
           <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => persistWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
@@ -1463,7 +1644,7 @@ export default function SiteAssistant() {
                     <span className="max-w-[140px] truncate text-[10.5px] font-medium text-foreground">{userImgName}</span>
                   </button>
                 )}
-                <p>{task.request.message}</p>
+                <p>{renderHighlightedText(task.request.message, normalizedChatQuery)}</p>
               </div>
               <div className="assistant-answer">
                 <span className="assistant-speaker">StruvoCivil Assistant</span>

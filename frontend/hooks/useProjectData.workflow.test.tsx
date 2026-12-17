@@ -82,3 +82,30 @@ it("does not display another scenario's quantities or cost as the selected desig
  const h=renderHook(()=>useProjectData(91001));await waitFor(()=>expect(h.result.current.loading).toBe(false));expect(h.result.current.scenario?.id).toBe(2);expect(h.result.current.estimate).toBeNull();expect(h.result.current.summaryStats.totalCost).toBe(200);expect(h.result.current.summaryStats.cementBags).toBeUndefined();
  mocks.optional.mockResolvedValue({scenario_id:1,name:'SYNTHETIC estimate owner',status:'completed'});await act(async()=>{await h.result.current.selectScenario(summary(1));});expect(h.result.current.estimate?.design_scenario_id).toBe(1);expect(h.result.current.summaryStats.totalCost).toBe(999);
 });
+
+it("prefers draft scenarios over orphaned failed scenarios when no completed scenario exists", async () => {
+  mocks.get.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/scenarios")
+        ? [
+            { scenario_id: 107, name: "Failed synthesis", status: "failed" },
+            { scenario_id: 105, name: "Manual concept", status: "draft" },
+          ]
+        : /\/projects\/\d+$/.test(path)
+          ? { id: 91001, project_type: "building" }
+          : [],
+    ),
+  );
+  mocks.optional.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/scenarios/105")
+        ? { scenario_id: 105, name: "Manual concept", status: "draft" }
+        : path.endsWith("/scenarios/107")
+          ? { scenario_id: 107, name: "Failed synthesis", status: "failed" }
+          : null,
+    ),
+  );
+  const h = renderHook(() => useProjectData(91001));
+  await waitFor(() => expect(h.result.current.loading).toBe(false));
+  expect(h.result.current.scenario?.id).toBe(105);
+});
