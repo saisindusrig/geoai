@@ -30,9 +30,13 @@ import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_GEMINI_MODELS = [
   DEFAULT_GEMINI_MODEL,
+  "gemini-3-flash-preview",
+  "gemini-3.8-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.5-pro",
   "gemini-2.0-flash",
 ];
@@ -350,7 +354,7 @@ export default function SiteAssistant() {
   };
 
   const controller = useRef<AbortController | null>(null), sending = useRef(false);
-  const frozen = useRef<object | null>(null), activeScope = useRef(projectId);
+  const frozen = useRef<Record<string, unknown> | null>(null), activeScope = useRef(projectId);
   const pendingNavigation = useRef<ToolResult | null>(null);
   useEffect(() => {
     activeScope.current = projectId;
@@ -477,6 +481,28 @@ export default function SiteAssistant() {
     try { setStatus(await api.get<AssistantAvailability>("/api/assistant/status")); }
     catch (e) { setStatus({ enabled: false, state: "DISABLED", message: e instanceof Error ? e.message : "Availability could not be checked. Retry manually." }); }
   };
+  useEffect(() => {
+    if (!open || desktopProject || busy) return;
+    const needsAutoRecovery =
+      status === null ||
+      status.code === "CONCURRENCY_LIMIT" ||
+      status.code === "RATE_LIMITED";
+    if (!needsAutoRecovery) return;
+    let cancelledPoll = false;
+    const timer = window.setTimeout(() => {
+      if (cancelledPoll) return;
+      void api
+        .get<AssistantAvailability>("/api/assistant/status")
+        .then((nextStatus) => {
+          if (!cancelledPoll) setStatus(nextStatus);
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => {
+      cancelledPoll = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, desktopProject, busy, status]);
   const handleAttachment = (file: File) => {
     setError(null);
     if (file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name)) {
@@ -526,7 +552,7 @@ export default function SiteAssistant() {
     };
     reader.readAsText(file);
   };
-  const request = async (retry = false, overrideMessage?: string, opts?: { autonomousOverride?: boolean }) => {
+  const request = async (retry = false, overrideMessage?: string, opts?: { autonomousOverride?: boolean; modelOverride?: string }) => {
     if (sending.current || workspaceProgress || !canSendAssistant(status)) return;
     setCurrentPrimitive(null);
     const scope = projectId;
@@ -538,9 +564,35 @@ export default function SiteAssistant() {
     const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const activeThread = threadId;
     const effectiveAutonomous = opts?.autonomousOverride ?? autonomousMode;
-    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, autonomous_mode: effectiveAutonomous, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
+    const effectiveModel = opts?.modelOverride || model;
+    const body: Record<string, unknown> =
+      retry && frozen.current
+        ? {
+            ...frozen.current,
+            ...context,
+            // Live context must never replace the user's original prompt on retry.
+            message: frozen.current.message,
+            page: path,
+            request_id: crypto.randomUUID(),
+            model: effectiveModel,
+            reasoning_mode: reasoningMode,
+            autonomous_mode: effectiveAutonomous,
+          }
+        : {
+            ...context,
+            page: path,
+            request_id: crypto.randomUUID(),
+            message: messageText,
+            model: effectiveModel,
+            reasoning_mode: reasoningMode,
+            autonomous_mode: effectiveAutonomous,
+            ...(activeThread ? { thread_id: activeThread } : {}),
+            ...(capturedView ? { viewport_image: capturedView } : {}),
+            ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}),
+            ...(attachedFile ? { attached_file: attachedFile } : {}),
+          };
     if (!retry && !messageText) return;
-    frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
+    frozen.current = body; setRetryAvailable(true); setOutgoing(String(body.message || "")); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
     controller.current = new AbortController();
     let idleTimeout = window.setTimeout(() => controller.current?.abort(), 180000);
     const maxTimeout = window.setTimeout(() => controller.current?.abort(), 600000);
@@ -591,7 +643,7 @@ export default function SiteAssistant() {
             }
             void runWorkspace(task.events.filter(e=>e.type==="tool_result"&&e.ok&&e.result?.kind==="workspace_action").map(e=>e.result as WorkspaceCommand),task.id);
           }
-          else { setError(task.error || "The response did not finish. Check history before trying again."); frozen.current = null; }
+          else { setError(task.error || "The response did not finish. Check history before trying again."); setRetryAvailable(true); }
         } else {
           if (event.type === "tool_result" && event.ok && event.result?.kind === "position_preview") setPreviewPending(true);
           if (event.type === "error" && event.availability) {
@@ -609,7 +661,16 @@ export default function SiteAssistant() {
       }, controller.current.signal);
     } catch (e) { if (activeScope.current === scope) {
       setError(controller.current?.signal.aborted ? "Response stopped or timed out. Usage may be unknown and remains reserved. Refresh history or Retry manually; no automatic request is sent." : e instanceof Error ? e.message : "Inference failed. Retry manually.");
-      if (e instanceof AssistantRequestError && e.availability) setStatus(old => ({ ...old, enabled: false, state: e.availability, code: e.code, message: e.message }));
+      if (e instanceof AssistantRequestError && e.availability) {
+        const hardLock =
+          e.availability === "RATE_LIMITED" ||
+          e.availability === "AWAITING_SPENDING_APPROVAL" ||
+          e.code === "ACCOUNTING_REVIEW_REQUIRED" ||
+          e.code === "CONFIGURATION_REQUIRED";
+        if (hardLock) {
+          setStatus(old => ({ ...old, enabled: false, state: e.availability, code: e.code, message: e.message }));
+        }
+      }
     } }
     finally { clearTimeout(idleTimeout); clearTimeout(maxTimeout); sending.current = false; setBusy(false); }
   };
@@ -1606,6 +1667,9 @@ export default function SiteAssistant() {
                       task.request.revision_id !== context.revision_id)),
               );
               const isDegeneration = task.error_code === "PROVIDER_DEGENERATION" || /corrupted output tokens/i.test(task.error || "");
+              const canOfferModelFailover =
+                isDegeneration ||
+                ["PROVIDER_UNAVAILABLE", "PROVIDER_RATE_LIMITED", "TIMEOUT", "INVALID_RESPONSE"].includes(task.error_code || "");
               return <article key={task.id} className="assistant-turn">
               <div className="assistant-user">
                 <span className="sr-only">You</span>
@@ -1665,11 +1729,13 @@ export default function SiteAssistant() {
                         <span>{task.status !== "SUCCEEDED" ? "Retry turn" : "Retry"}</span>
                       </button>
                     )}
-                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && (() => {
+                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && canOfferModelFailover && (() => {
+                      const preferredOrder = ["gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+                      const pool = status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS;
                       const alternateModel =
-                        status?.models?.find((m) => m !== model && !m.includes("lite")) ||
-                        status?.defaultModel ||
-                        "gemini-3-flash-preview";
+                        preferredOrder.find((m) => m !== model && pool.includes(m)) ||
+                        pool.find((m) => m !== model && !m.includes("lite")) ||
+                        status?.defaultModel;
                       if (!alternateModel || alternateModel === model) return null;
                       return (
                         <button
@@ -1678,11 +1744,10 @@ export default function SiteAssistant() {
                           onClick={() => {
                             modelTouchedRef.current = true;
                             setModel(alternateModel);
-                            setInput(task.request.message);
-                            inputRef.current?.focus();
+                            void request(false, task.request.message, { modelOverride: alternateModel });
                           }}
                         >
-                          <span>Switch to {formatGeminiModel(alternateModel).label}</span>
+                          <span>Retry with {formatGeminiModel(alternateModel).label}</span>
                         </button>
                       );
                     })()}
@@ -1827,7 +1892,7 @@ export default function SiteAssistant() {
             onSelect={executeSlashCommand}
           />
           <label className="sr-only" htmlFor="site-assistant-input">Message StruvoCivil Assistant</label>
-          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} readOnly={busy} onChange={e => { setInput(e.target.value); setSlashIndex(0); }} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => {
+          <textarea ref={inputRef} id="site-assistant-input" aria-describedby={detail ? "assistant-notice" : undefined} value={input} rows={1} maxLength={6000} readOnly={busy} onChange={e => { setInput(e.target.value); setSlashIndex(0); if (error) setError(null); }} onPaste={e => { const imgItem = Array.from(e.clipboardData.items).find(i => i.type.startsWith("image/")); const f = imgItem?.getAsFile(); if (f) { e.preventDefault(); void handleAttachment(f); } }} onKeyDown={e => {
             if (slashMatches.length > 0) {
               if (e.key === "ArrowDown") { e.preventDefault(); setSlashIndex((i) => (i + 1) % slashMatches.length); return; }
               if (e.key === "ArrowUp") { e.preventDefault(); setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }

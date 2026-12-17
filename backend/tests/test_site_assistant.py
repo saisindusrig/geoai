@@ -346,3 +346,85 @@ def test_failed_approve_proposal_does_not_poison_audit_log_and_allows_retry(assi
     assert ok_resp.status_code == 200
     assert ok_resp.json()['revisionId'] == 9
     assert db.query(AuditLog).filter_by(action='assistant.proposal_approved', entity_id=prop_id).first() is not None
+
+
+def test_all_registered_tool_schemas_strictly_conform_to_gemini_v1beta_schema():
+    """Guard against JSON Schema 2020-12 keys (e.g. tuple prefixItems) breaking Google AI Studio."""
+    from app.services.ai import gemini
+
+    allowed_keys = gemini._GEMINI_ALLOWED_SCHEMA_KEYS
+    decls = gemini.openai_tools_to_gemini(site_tools.definitions())[0]['functionDeclarations']
+    assert len(decls) >= 50
+
+    def _audit(node, path):
+        if isinstance(node, dict):
+            unknown = set(node.keys()) - allowed_keys
+            assert not unknown, f'{path} emitted unsupported Gemini Schema keys: {unknown}'
+            if node.get('type') == 'array':
+                assert isinstance(node.get('items'), dict) and node['items'].get('type'), (
+                    f'{path} array schema missing valid items: {node}'
+                )
+            if 'required' in node:
+                props = node.get('properties') or {}
+                missing = [r for r in node['required'] if r not in props]
+                assert not missing, f'{path} required references missing properties: {missing}'
+            for k, v in node.items():
+                if k == 'properties' and isinstance(v, dict):
+                    for pk, pv in v.items():
+                        _audit(pv, f'{path}.{pk}')
+                elif k != 'enum':
+                    _audit(v, f'{path}.{k}')
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _audit(item, f'{path}[{idx}]')
+
+    for decl in decls:
+        _audit(decl.get('parameters', {}), decl['name'])
+
+
+def test_deep_mode_flash_token_headroom_and_empty_thinking_fallback(monkeypatch):
+    monkeypatch.setattr(settings, 'GEMINI_API_KEY', 'test-only')
+    monkeypatch.setattr(settings, 'GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta')
+
+    body, _ = site_provider.request_body(
+        [{'role': 'user', 'content': 'create office building 3 floor'}],
+        'gemini-3.5-flash-lite',
+        site_tools.definitions(),
+        reasoning_effort='high',
+    )
+    gen_cfg = body['generationConfig']
+    assert gen_cfg['maxOutputTokens'] == 16384
+    assert gen_cfg['thinkingConfig']['thinkingBudget'] == 4096
+    assert gen_cfg['maxOutputTokens'] - gen_cfg['thinkingConfig']['thinkingBudget'] >= 12288
+
+    original = httpx.AsyncClient
+    calls_seen = []
+
+    def handle(request):
+        req_body = json.loads(request.content)
+        calls_seen.append('thinkingConfig' in req_body['generationConfig'])
+        if len(calls_seen) == 1:
+            chunks = [
+                {'modelVersion': 'gemini-3.5-flash-lite', 'candidates': [{'index': 0, 'content': {'parts': [{'thought': True, 'text': 'Long internal thought...'}]}, 'finishReason': 'MAX_TOKENS'}]},
+            ]
+        else:
+            chunks = [
+                {'modelVersion': 'gemini-3.5-flash-lite', 'candidates': [{'index': 0, 'content': {'parts': [{'functionCall': {'name': 'build_master_structure', 'args': {'project_id': 1, 'floors': 3}}}]}}]},
+                {'candidates': [{'index': 0, 'content': {'parts': []}, 'finishReason': 'STOP'}], 'usageMetadata': {'promptTokenCount': 25, 'candidatesTokenCount': 14, 'totalTokenCount': 39}},
+            ]
+        return httpx.Response(200, text=''.join('data: ' + json.dumps(v) + '\n\n' for v in chunks))
+
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
+
+    async def run():
+        return [e async for e in site_provider.stream(
+            [{'role': 'user', 'content': 'create office building 3 floor'}],
+            'gemini-3.5-flash-lite',
+            site_tools.definitions(),
+            reasoning_effort='high',
+        )]
+
+    evs = asyncio.run(run())
+    assert calls_seen == [True, False]
+    assert evs[-1]['type'] == 'completion'
+    assert evs[-1]['message']['tool_calls'][0]['function']['name'] == 'build_master_structure'

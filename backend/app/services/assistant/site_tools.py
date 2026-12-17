@@ -2271,9 +2271,7 @@ def execute(name, arguments, db, owner, request):
         }
         plan_id = digest([owner, plan_payload])
         plan_payload["planId"] = plan_id
-        if args.approve_prompt.strip():
-            plan_payload["approvePrompt"] = args.approve_prompt.strip()
-        elif eff_engine == "federated_mega_project":
+        if eff_engine == "federated_mega_project":
             zone_desc = ", ".join(f"{z['zone_id']} ({z['title']} via {z['engine']})" for z in zones_list[:8]) or "planned zones"
             plan_payload["approvePrompt"] = (
                 f"Approved multi-zone mega-project plan {plan_id} ({args.title}). Immediately execute `compose_mega_project` "

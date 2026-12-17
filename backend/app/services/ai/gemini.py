@@ -28,13 +28,49 @@ _UNSUPPORTED_SCHEMA_KEYS = frozenset({
     "$defs",
     "definitions",
     "additionalProperties",
+    "unevaluatedProperties",
+    "patternProperties",
     "default",
     "title",
     "examples",
     "propertyNames",
     "exclusiveMinimum",
     "exclusiveMaximum",
+    "uniqueItems",
+    "multipleOf",
+    "dependentRequired",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+    "contentEncoding",
+    "contentMediaType",
 })
+
+_GEMINI_ALLOWED_SCHEMA_KEYS = frozenset({
+    "type",
+    "format",
+    "description",
+    "nullable",
+    "enum",
+    "items",
+    "maxItems",
+    "minItems",
+    "properties",
+    "required",
+    "minProperties",
+    "maxProperties",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+})
+
+_GEMINI_ALLOWED_FORMATS: dict[str, frozenset[str]] = {
+    "string": frozenset({"enum", "date-time"}),
+    "number": frozenset({"float", "double"}),
+    "integer": frozenset({"int32", "int64"}),
+}
 
 
 class GeminiError(ValueError):
@@ -94,7 +130,7 @@ def _resolve_json_ref(ref: str, defs: dict[str, Any]) -> Any:
 
 
 def clean_json_schema_for_gemini(schema: Any) -> Any:
-    """Convert Pydantic/OpenAI JSON Schema into Gemini v1beta FunctionDeclaration-compatible Schema."""
+    """Convert Pydantic/OpenAI JSON Schema (Draft 2020-12) into strict Gemini v1beta FunctionDeclaration Schema."""
     if not isinstance(schema, dict):
         return schema
     defs = {
@@ -104,7 +140,7 @@ def clean_json_schema_for_gemini(schema: Any) -> Any:
 
     def _walk(node: Any, depth: int = 0) -> Any:
         if depth > 24:
-            return {"type": "object"}
+            return {"type": "object", "properties": {}}
         if isinstance(node, list):
             return [_walk(item, depth + 1) for item in node]
         if not isinstance(node, dict):
@@ -115,8 +151,10 @@ def clean_json_schema_for_gemini(schema: Any) -> Any:
             return _walk(merged, depth + 1)
 
         out: dict[str, Any] = {}
+        prefix_items = node.get("prefixItems") if isinstance(node.get("prefixItems"), list) else None
+
         for key, value in node.items():
-            if key in _UNSUPPORTED_SCHEMA_KEYS:
+            if key in _UNSUPPORTED_SCHEMA_KEYS or key == "prefixItems":
                 continue
             if key == "const":
                 out["enum"] = [value]
@@ -130,30 +168,59 @@ def clean_json_schema_for_gemini(schema: Any) -> Any:
                     elif isinstance(value, str):
                         out["type"] = "string"
                 continue
+            if key == "allOf" and isinstance(value, list) and value:
+                merged_props: dict[str, Any] = {}
+                merged_req: list[str] = []
+                first_branch: dict[str, Any] | None = None
+                for sub in value:
+                    walked_sub = _walk(sub, depth + 1)
+                    if isinstance(walked_sub, dict):
+                        if first_branch is None:
+                            first_branch = walked_sub
+                        if isinstance(walked_sub.get("properties"), dict):
+                            merged_props.update(walked_sub["properties"])
+                        if isinstance(walked_sub.get("required"), list):
+                            for rk in walked_sub["required"]:
+                                if rk not in merged_req:
+                                    merged_req.append(rk)
+                if merged_props:
+                    out["type"] = "object"
+                    out.setdefault("properties", {}).update(merged_props)
+                    if merged_req:
+                        out["required"] = merged_req
+                elif first_branch:
+                    out.update(first_branch)
+                continue
             if key in ("anyOf", "oneOf") and isinstance(value, list):
                 non_null = [v for v in value if not (isinstance(v, dict) and v.get("type") == "null")]
                 has_null = len(non_null) < len(value)
-                if len(non_null) == 1:
-                    branch = _walk(non_null[0], depth + 1)
-                    if isinstance(branch, dict):
-                        out.update(branch)
-                        if has_null:
-                            out["nullable"] = True
-                elif non_null:
+                if non_null:
                     first = _walk(non_null[0], depth + 1)
                     if isinstance(first, dict):
                         out.update(first)
                         if has_null:
                             out["nullable"] = True
+                elif has_null:
+                    out["type"] = "string"
+                    out["nullable"] = True
                 continue
             if key == "properties" and isinstance(value, dict):
-                out["properties"] = {k: _walk(v, depth + 1) for k, v in value.items()}
+                out["properties"] = {
+                    k: _walk(v, depth + 1)
+                    for k, v in value.items()
+                    if isinstance(v, dict)
+                }
                 continue
             if key == "items":
-                out["items"] = _walk(value, depth + 1)
+                if isinstance(value, list):
+                    out["items"] = _walk(value[0], depth + 1) if value else {"type": "string"}
+                elif isinstance(value, dict):
+                    out["items"] = _walk(value, depth + 1)
+                else:
+                    out["items"] = {"type": "string"}
                 continue
             if key == "required" and isinstance(value, list):
-                out["required"] = list(value)
+                out["required"] = [str(r) for r in value if isinstance(r, str)]
                 continue
             if key == "type" and isinstance(value, list):
                 non_null_types = [t for t in value if t != "null"]
@@ -162,14 +229,58 @@ def clean_json_schema_for_gemini(schema: Any) -> Any:
                 if "null" in value:
                     out["nullable"] = True
                 continue
-            out[key] = _walk(value, depth + 1)
-        if out.get("type") == "object" and "properties" not in out:
-            out["properties"] = {}
-        return out
+            if key in _GEMINI_ALLOWED_SCHEMA_KEYS:
+                out[key] = _walk(value, depth + 1)
+
+        # Convert Python tuple JSON Schema 2020-12 prefixItems -> OpenAPI 3.0 items
+        if prefix_items is not None and "items" not in out:
+            out.setdefault("type", "array")
+            walked_first = _walk(prefix_items[0], depth + 1) if prefix_items else {"type": "string"}
+            out["items"] = walked_first if isinstance(walked_first, dict) and walked_first else {"type": "string"}
+
+        if "type" not in out:
+            if "properties" in out:
+                out["type"] = "object"
+            elif "items" in out:
+                out["type"] = "array"
+            elif "enum" in out and isinstance(out["enum"], list) and out["enum"]:
+                sample = out["enum"][0]
+                out["type"] = (
+                    "boolean" if isinstance(sample, bool)
+                    else "integer" if isinstance(sample, int)
+                    else "number" if isinstance(sample, float)
+                    else "string"
+                )
+
+        if out.get("type") == "array":
+            if not isinstance(out.get("items"), dict) or not out["items"]:
+                out["items"] = {"type": "string"}
+            elif "type" not in out["items"]:
+                out["items"]["type"] = "string"
+
+        if out.get("type") == "object":
+            props = out.get("properties") if isinstance(out.get("properties"), dict) else {}
+            out["properties"] = props
+            if "required" in out:
+                valid_req = [r for r in out["required"] if r in props]
+                if valid_req:
+                    out["required"] = valid_req
+                else:
+                    out.pop("required", None)
+        elif "required" in out and "properties" not in out:
+            out.pop("required", None)
+
+        if "format" in out:
+            allowed_fmts = _GEMINI_ALLOWED_FORMATS.get(str(out.get("type") or ""), frozenset())
+            if str(out["format"]) not in allowed_fmts:
+                out.pop("format", None)
+
+        return {k: v for k, v in out.items() if k in _GEMINI_ALLOWED_SCHEMA_KEYS}
 
     cleaned = _walk(schema)
-    if isinstance(cleaned, dict) and "type" not in cleaned and "properties" in cleaned:
+    if isinstance(cleaned, dict) and "type" not in cleaned:
         cleaned["type"] = "object"
+        cleaned.setdefault("properties", {})
     return cleaned
 
 
@@ -722,8 +833,24 @@ async def list_models() -> list[str]:
     return parse_model_catalogue(await _request("GET", "models", limit=1_000_000))
 
 
+_MODEL_CATALOGUE_CACHE: dict[tuple[str, str], tuple[float, list[str]]] = {}
+_MODEL_CATALOGUE_TTL_SECONDS = 300.0
+
+
 async def available_assistant_models() -> list[str]:
-    return await list_models()
+    try:
+        cfg = resolve()
+        key_fp = f"{len(cfg.api_key)}:{hash(cfg.api_key)}"
+        cache_key = (cfg.base_url, key_fp)
+    except ValueError:
+        return await list_models()
+    now = time.monotonic()
+    cached = _MODEL_CATALOGUE_CACHE.get(cache_key)
+    if cached is not None and (now - cached[0]) < _MODEL_CATALOGUE_TTL_SECONDS:
+        return list(cached[1])
+    models = await list_models()
+    _MODEL_CATALOGUE_CACHE[cache_key] = (now, list(models))
+    return models
 
 
 async def health_check() -> dict:
