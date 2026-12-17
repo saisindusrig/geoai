@@ -173,6 +173,22 @@ class BlueprintSubsystems(BaseModel):
     exposure_class: str = "Moderate"
 
 
+class BlueprintDetailingSpec(BaseModel):
+    """Post-FEA deterministic LOD 300-400 subsystem & architectural detailing controls."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    enabled: bool = True
+    lod_level: Literal["LOD300", "LOD350", "LOD400"] = "LOD350"
+    subsurface_detail: bool = True   # Tier 1: blinding, excavation/backfill, grout pads, catch basin/manhole
+    connection_detail: bool = True   # Tier 2/3: cast-in anchor bolts, gusset/splice plates, HSFG bolts, Nelson studs
+    interior_detail: bool = True     # Tier 4: RCC core/stair, railings/ADA ramp, floor/ceiling finishes
+    envelope_detail: bool = True     # Tier 5 Arch/Site: curtain wall, doors, roofing, louvers/cladding, luminaire, bollard
+    mepf_detail: bool = True         # Tier 5 MEPF: plumbing riser, cable tray, VAV diffusers, fire sprinklers
+    include_site_furniture: bool = True
+    max_detailing_components: int = Field(default=180, ge=20, le=450)
+
+
 class ParametricAssemblySpec(BaseModel):
     """High-level parametric architectural/structural assembly expanded deterministically into stitched 3D nodes, members & surfaces."""
 
@@ -339,6 +355,7 @@ class UniversalStructureBlueprint(BaseModel):
     surfaces: list[BlueprintSurface] = Field(default_factory=list, max_length=160)
     parametric_assemblies: list[ParametricAssemblySpec] = Field(default_factory=list, max_length=24)
     subsystems: BlueprintSubsystems = Field(default_factory=BlueprintSubsystems)
+    detailing: BlueprintDetailingSpec = Field(default_factory=BlueprintDetailingSpec)
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     disclaimer: str = PRELIMINARY_ENGINEERING_DISCLAIMER
     metadata: dict[str, Any] = Field(default_factory=dict)

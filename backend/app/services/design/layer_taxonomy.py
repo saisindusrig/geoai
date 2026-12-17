@@ -89,7 +89,9 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "rebar_cages": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "rebar", "Fe500 reinforcement cage", "#C2593F", roughness=0.42, metalness=0.65, quantity_included=False),
     "pt_ducts": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "rebar", "Post-tensioning tendon duct", "#EAB308", roughness=0.35, metalness=0.75, quantity_included=False),
     "gusset_plates": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Steel gusset & bolt plate", "#64748B", roughness=0.32, metalness=0.82),
+    "gussets": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Gusset & stiffener plate", "#4B647D", roughness=0.34, metalness=0.84),
     "base_plates": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Anchor bearing & jacking plate", "#475569", roughness=0.3, metalness=0.85, quantity_included=False),
+    "anchor_bolts": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Cast-in foundation anchor bolt", "#334155", roughness=0.28, metalness=0.88, quantity_included=False),
     "bolts_fasteners": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "HSFG & anchor bolt assembly", "#334155", roughness=0.28, metalness=0.88, quantity_included=False),
     "shear_studs": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Composite headed shear studs", "#94A3B8", roughness=0.30, metalness=0.85, quantity_included=False),
     "grout_pad": LayerSpec("subsurface_foundation", TIER_LABELS["subsurface_foundation"], "concrete", "Non-shrink baseplate grout pad", "#9CA3AF", roughness=0.90, quantity_included=False),
@@ -101,6 +103,8 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "cantilevers": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "concrete", "Deck cantilever overhang", "#BCC5D1", roughness=0.78),
     "stairs": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "concrete", "Stair flight & landing", "#ADB7C4", roughness=0.76),
     "ramps": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "concrete", "Access ramp slab", "#B4BDC9", roughness=0.8),
+    "floor_finish": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "envelope", "Floor tile & screed finish", "#E2DDD3", roughness=0.45, metalness=0.02, quantity_included=False),
+    "ceiling_finish": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "envelope", "Suspended acoustic ceiling grid", "#F1F5F9", roughness=0.65, metalness=0.05, quantity_included=False),
     "expansion_joints": LayerSpec("decks_slabs", TIER_LABELS["decks_slabs"], "steel", "Deck expansion joint", "#334155", roughness=0.4, metalness=0.75, quantity_included=False),
 
     # 5. Outer Envelope & Civil Finishes
@@ -112,8 +116,10 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "drainage": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Storm drainage & scuppers", "#38BDF8", roughness=0.48, metalness=0.15),
     "cladding": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Architectural facade cladding", "#CBD5E1", alpha=255, roughness=0.65, metalness=0.15),
     "glazing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "glazing", "Curtain wall glazing", "#78BDCF", alpha=105, roughness=0.15, metalness=0.2),
+    "doors": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "timber", "Framed door assembly", "#8C5832", roughness=0.58, metalness=0.08, quantity_included=False),
     "roofing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Metal roof sheeting / parapet", "#94A3B8", roughness=0.5, metalness=0.45),
     "lighting": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Highway / site lighting mast", "#475569", roughness=0.35, metalness=0.75),
+    "street_furniture": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Site bollards & street furniture", "#94A3B8", roughness=0.28, metalness=0.85, quantity_included=False),
     "markings": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Pavement lane markings", "#F8FAFC", roughness=0.85, quantity_included=False),
     "facade": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "glazing", "Building envelope glazing", "#78BDCF", alpha=95, roughness=0.2, metalness=0.15),
     "pipe_water": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "envelope", "Water supply pipeline", "#286EDC", roughness=0.45, metalness=0.2),
@@ -129,10 +135,10 @@ LAYER_SPECS: dict[str, LayerSpec] = {
     "solar_panels": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Rooftop solar PV array", "#1E3A5F", roughness=0.25, metalness=0.65, quantity_included=False),
     "helipad": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Rooftop helideck pad", "#475569", roughness=0.68, metalness=0.25, quantity_included=False),
     # Coordinated MEPF Subsystems
-    "mep_hvac": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "HVAC supply/return ductwork", "#38BDF8", roughness=0.35, metalness=0.65, quantity_included=False),
-    "mep_electrical": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Electrical cable tray & busbar", "#F59E0B", roughness=0.38, metalness=0.7, quantity_included=False),
-    "mep_plumbing": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Domestic water & drainage piping", "#10B981", roughness=0.4, metalness=0.45, quantity_included=False),
-    "mep_fire": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "Fire protection sprinkler main", "#EF4444", roughness=0.38, metalness=0.55, quantity_included=False),
+    "mep_hvac": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "HVAC supply/return ductwork", "#38BDF8", roughness=0.35, metalness=0.65, quantity_included=False),
+    "mep_electrical": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Electrical cable tray & busbar", "#F59E0B", roughness=0.38, metalness=0.7, quantity_included=False),
+    "mep_plumbing": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Domestic water & drainage piping", "#10B981", roughness=0.4, metalness=0.45, quantity_included=False),
+    "mep_fire": LayerSpec("outer_envelope_finishes", TIER_LABELS["outer_envelope_finishes"], "steel", "Fire protection sprinkler main", "#EF4444", roughness=0.38, metalness=0.55, quantity_included=False),
     "mep_equipment": LayerSpec("internal_structural_detail", TIER_LABELS["internal_structural_detail"], "steel", "MEPF plant equipment (AHU/MDB/Pumps)", "#6366F1", roughness=0.42, metalness=0.55, quantity_included=False),
 }
 
@@ -143,12 +149,54 @@ def classify_layer(layer: str) -> LayerSpec:
         return LAYER_SPECS[key]
     if "rebar" in key or "pt_duct" in key:
         return LAYER_SPECS["rebar_cages"]
+    if "anchor" in key:
+        return LAYER_SPECS["anchor_bolts"]
+    if "stud" in key:
+        return LAYER_SPECS["shear_studs"]
+    if "bolt" in key or "fastener" in key:
+        return LAYER_SPECS["bolts_fasteners"]
+    if "gusset" in key or "splice" in key:
+        return LAYER_SPECS["gussets"]
+    if "grout" in key:
+        return LAYER_SPECS["grout_pad"]
+    if "blinding" in key:
+        return LAYER_SPECS["blinding"]
+    if "manhole" in key or "catch_basin" in key:
+        return LAYER_SPECS["manhole"]
     if "pile" in key:
         return LAYER_SPECS["piles"]
     if "foot" in key or "raft" in key or "found" in key:
         return LAYER_SPECS["footings"]
     if "excav" in key:
         return LAYER_SPECS["excavation"]
+    if "backfill" in key:
+        return LAYER_SPECS["backfill"]
+    if "stair" in key:
+        return LAYER_SPECS["stairs"]
+    if "rail" in key:
+        return LAYER_SPECS["railings"]
+    if "floor_finish" in key or "screed" in key or "tile" in key:
+        return LAYER_SPECS["floor_finish"]
+    if "ceiling" in key:
+        return LAYER_SPECS["ceiling_finish"]
+    if "door" in key:
+        return LAYER_SPECS["doors"]
+    if "bollard" in key or "street_furniture" in key:
+        return LAYER_SPECS["street_furniture"]
+    if "light" in key or "luminaire" in key:
+        return LAYER_SPECS["lighting"]
+    if "hvac" in key or "diffuser" in key:
+        return LAYER_SPECS["mep_hvac"]
+    if "elec" in key or "tray" in key:
+        return LAYER_SPECS["mep_electrical"]
+    if "plumb" in key or "pipe" in key:
+        return LAYER_SPECS["mep_plumbing"]
+    if "fire" in key or "sprinkler" in key:
+        return LAYER_SPECS["mep_fire"]
+    if "louver" in key or "clad" in key:
+        return LAYER_SPECS["cladding"]
+    if "roof" in key:
+        return LAYER_SPECS["roofing"]
     if "truss" in key or "steel" in key or "girder" in key:
         return LAYER_SPECS["girders"]
     if "glaz" in key or "window" in key:

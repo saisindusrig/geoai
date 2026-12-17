@@ -7,7 +7,11 @@ from app.api.routes.projects import get_owned_project
 from app.db.models import Project, ModelRevision
 from app.domain.structure_intent import StructureGenerationIntent
 from app.domain.universal_blueprint import PRELIMINARY_ENGINEERING_DISCLAIMER, UniversalStructureBlueprint
-from app.services.assistant.drawing_brief import DrawingInterpretationBrief, audit_blueprint_against_drawing_brief
+from app.services.assistant.drawing_brief import (
+    DrawingInterpretationBrief,
+    apply_drawing_brief_to_blueprint,
+    audit_blueprint_against_drawing_brief,
+)
 from app.services.assistant.engineering_guidance import saved_context
 from app.services.design.opensees_benchmark import digest
 from app.services.design.universal_spec import ArchetypeLiteral, FoundationLiteral, UniversalStructuralSpec
@@ -531,7 +535,10 @@ class SimulateUniversalBlueprint(Strict):
     @field_validator("blueprint")
     @classmethod
     def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+        dumped = UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+        if isinstance(value, dict) and "detailing" not in value:
+            dumped.pop("detailing", None)
+        return dumped
 
 
 class SynthesizeUniversalStructure(Strict):
@@ -548,7 +555,10 @@ class SynthesizeUniversalStructure(Strict):
     @field_validator("blueprint")
     @classmethod
     def _validate_blueprint(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+        dumped = UniversalStructureBlueprint.model_validate(value).model_dump(mode="json")
+        if isinstance(value, dict) and "detailing" not in value:
+            dumped.pop("detailing", None)
+        return dumped
 
 
 class BuildMasterStructure(Strict):
@@ -916,6 +926,10 @@ def proposal(name, arguments, db, owner, request):
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
 
         bp = UniversalStructureBlueprint.model_validate(args["blueprint"])
+        active_brief = getattr(request, "_active_drawing_brief", None)
+        bp = apply_drawing_brief_to_blueprint(bp, active_brief)
+        if active_brief is not None and "detailing" not in args["blueprint"]:
+            args["blueprint"] = bp.model_dump(mode="json")
         verification = verify_and_optimize_blueprint(
             bp,
             max_iterations=int(args.get("max_auto_size_iterations", 4)),
@@ -2106,6 +2120,7 @@ def execute(name, arguments, db, owner, request):
         if target_id is not None:
             get_owned_project(target_id, db, owner)
         bp = UniversalStructureBlueprint.model_validate(args.blueprint)
+        bp = apply_drawing_brief_to_blueprint(bp, getattr(request, "_active_drawing_brief", None))
         verification = verify_and_optimize_blueprint(
             bp,
             max_iterations=args.max_auto_size_iterations,
@@ -2129,6 +2144,7 @@ def execute(name, arguments, db, owner, request):
             raise ValueError('Open a project first')
         p = get_owned_project(target_id, db, owner)
         bp = UniversalStructureBlueprint.model_validate(args.blueprint)
+        bp = apply_drawing_brief_to_blueprint(bp, getattr(request, "_active_drawing_brief", None))
         design_spec_payload = {
             "blueprint": bp.model_dump(mode="json"),
             "max_auto_size_iterations": args.max_auto_size_iterations,

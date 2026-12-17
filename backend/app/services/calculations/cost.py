@@ -115,12 +115,19 @@ def resolve_universal_component_cost(
     fam = str(m.get("family") or component.get("material_family") or "concrete").lower()
     cat = str(component.get("category") or "general").lower()
 
+    cq = component.get("quantity") if isinstance(component.get("quantity"), dict) else {}
+    meta = component.get("metadata") if isinstance(component.get("metadata"), dict) else {}
+    if (
+        component.get("quantity_included") is False
+        or cq.get("included") is False
+        or q.get("included") is False
+        or meta.get("quantity_included") is False
+    ):
+        return {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0, "currency": currency}
+
     vol = float(q.get("volume_m3") or 0.0)
     mass = float(q.get("mass_kg") or 0.0)
-    if vol <= 0.0 and isinstance(component.get("quantity"), dict):
-        cq = component["quantity"]
-        if cq.get("included") is False:
-            return {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0, "currency": currency}
+    if vol <= 0.0 and cq:
         vol = float(cq.get("volume_m3") or 0.0)
         mass = float(cq.get("mass_kg") or 0.0)
 

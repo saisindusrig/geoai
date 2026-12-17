@@ -124,7 +124,16 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
   if (!document) return null;
   // Visual-only concepts exclude every member from quantities. Zero would
   // imply a measured absence of material or cost, rather than unavailable data.
-  if (document.components.length && document.components.every(component => component.quantity?.included === false)) return null;
+  if (
+    document.components.length &&
+    document.components.every(
+      (component) =>
+        component.quantity?.included === false ||
+        component.universal?.quantities?.included === false,
+    )
+  ) {
+    return null;
+  }
   let concrete = 0;
   let concreteUnmodeledRebar = 0;
   let asphalt = 0;
@@ -143,7 +152,13 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
     }
   }
   for (const component of document.components) {
-    if (!component.visible || component.quantity?.included === false) continue;
+    if (
+      !component.visible ||
+      component.quantity?.included === false ||
+      component.universal?.quantities?.included === false
+    ) {
+      continue;
+    }
     if (component.universal) {
       const uQty = component.universal.quantities;
       const matFam = (component.universal.material?.family || component.material_family || "steel").toLowerCase();
@@ -158,10 +173,15 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
       } else if (matFam === "envelope" || matFam === "masonry") {
         concrete += 0; // exclude brickwork/envelope finishes from RCC concrete
       } else if (matFam === "concrete") {
-        const volM3 = Number(uQty.volume_m3 || 0);
-        concrete += volM3;
-        if (!concreteWithModeledRebar.has(component.id)) {
-          concreteUnmodeledRebar += volM3;
+        const catL = component.category.toLowerCase();
+        if (catL === "blinding" || catL === "grout_pad") {
+          concrete += 0; // blinding & grout pads are excluded from structural RCC concrete
+        } else {
+          const volM3 = Number(uQty.volume_m3 || 0);
+          concrete += volM3;
+          if (!concreteWithModeledRebar.has(component.id)) {
+            concreteUnmodeledRebar += volM3;
+          }
         }
       } else if (matFam === "earthwork") {
         const uGeom = component.universal.geometry;
@@ -224,7 +244,7 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
       layer.includes("railing")
     ) {
       steel += volume * 7850 * (component.geometry.kind === "box" || component.geometry.kind === "extrusion" ? 0.12 : layer === "cables" ? 0.75 : 0.18);
-    } else if (!layer.includes("pipe") && layer !== "blinding" && layer !== "backfill" && layer !== "bedding" && layer !== "grading") {
+    } else if (!layer.includes("pipe") && layer !== "blinding" && layer !== "grout_pad" && layer !== "backfill" && layer !== "bedding" && layer !== "grading") {
       const cVol = layer.includes("barrier") ? volume * 0.65 : volume;
       concrete += cVol;
       if (!concreteWithModeledRebar.has(component.id)) {

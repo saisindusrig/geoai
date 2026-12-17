@@ -13,9 +13,12 @@ an uploaded architectural/structural drawing sheet (e.g., sheet S-101) so:
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.domain.universal_blueprint import BlueprintDetailingSpec, UniversalStructureBlueprint
 
 
 class DrawingScheduleItem(BaseModel):
@@ -56,6 +59,80 @@ class DrawingInterpretationBrief(BaseModel):
     schedule_items: list[DrawingScheduleItem] = Field(default_factory=list, max_length=30)
     dimension_confidence: Literal["DRAWING_ANNOTATED", "MIXED", "CONCEPT_ASSUMPTION"] = "MIXED"
     assumptions: list[str] = Field(default_factory=list, max_length=16)
+    detailing_spec: BlueprintDetailingSpec | None = None
+
+
+def infer_detailing_spec_from_brief(
+    brief: dict[str, Any] | DrawingInterpretationBrief | None,
+    *,
+    fallback_lod: Literal["LOD300", "LOD350", "LOD400"] = "LOD350",
+) -> BlueprintDetailingSpec:
+    """Deterministically infer BlueprintDetailingSpec from a DrawingInterpretationBrief."""
+    if not brief:
+        return BlueprintDetailingSpec(lod_level=fallback_lod)
+
+    if isinstance(brief, DrawingInterpretationBrief):
+        if brief.detailing_spec is not None:
+            return BlueprintDetailingSpec.model_validate(brief.detailing_spec)
+        brief_dict = brief.model_dump(mode="python")
+    elif isinstance(brief, dict):
+        raw_spec = brief.get("detailing_spec")
+        if raw_spec is not None:
+            return BlueprintDetailingSpec.model_validate(raw_spec)
+        brief_dict = brief
+    else:
+        return BlueprintDetailingSpec(lod_level=fallback_lod)
+
+    parts: list[str] = [
+        str(brief_dict.get("structural_typology") or ""),
+        str(brief_dict.get("structural_system") or ""),
+        str(brief_dict.get("foundation_system") or ""),
+    ]
+    for feat in brief_dict.get("architectural_features") or []:
+        if feat:
+            parts.append(str(feat))
+    for item in brief_dict.get("schedule_items") or []:
+        if isinstance(item, dict):
+            for field in ("sku_or_label", "catalog_id", "material_or_grade"):
+                val = item.get(field)
+                if val:
+                    parts.append(str(val))
+            if item.get("quantity") is not None:
+                parts.append(str(item["quantity"]))
+        elif isinstance(item, DrawingScheduleItem):
+            for val in (item.sku_or_label, item.catalog_id, item.material_or_grade):
+                if val:
+                    parts.append(str(val))
+            if item.quantity is not None:
+                parts.append(str(item.quantity))
+
+    normalized = " ".join(" ".join(parts).lower().split())
+
+    lod_level: Literal["LOD300", "LOD350", "LOD400"] = fallback_lod
+    if any(tok in normalized for tok in ("lod400", "lod 400", "fabrication")):
+        lod_level = "LOD400"
+    elif any(tok in normalized for tok in ("lod300", "lod 300", "concept only")):
+        lod_level = "LOD300"
+
+    mepf_detail = not any(tok in normalized for tok in ("no mep", "structure only"))
+    include_site_furniture = not any(tok in normalized for tok in ("no sitework", "no site work"))
+
+    return BlueprintDetailingSpec(
+        lod_level=lod_level,
+        mepf_detail=mepf_detail,
+        include_site_furniture=include_site_furniture,
+    )
+
+
+def apply_drawing_brief_to_blueprint(
+    blueprint: UniversalStructureBlueprint,
+    brief: dict[str, Any] | DrawingInterpretationBrief | None,
+) -> UniversalStructureBlueprint:
+    """Apply brief-inferred detailing ONLY when detailing was not explicitly set on blueprint."""
+    if "detailing" in blueprint.model_fields_set:
+        return blueprint
+    inferred = infer_detailing_spec_from_brief(brief)
+    return blueprint.model_copy(update={"detailing": inferred})
 
 
 def extract_latest_drawing_brief(history_tasks: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -110,9 +187,11 @@ def format_drawing_brief_for_prompt(brief: dict[str, Any]) -> str:
 def audit_blueprint_against_drawing_brief(
     blueprint_dict: dict[str, Any],
     compiled: dict[str, Any],
-    brief: dict[str, Any] | None,
+    brief: dict[str, Any] | DrawingInterpretationBrief | None,
 ) -> dict[str, Any]:
     """Compare compiled 3D blueprint geometry against the active DrawingInterpretationBrief."""
+    if isinstance(brief, DrawingInterpretationBrief):
+        brief = brief.model_dump(mode="json")
     if not brief:
         return {"checked": False, "warnings": [], "matched_features": []}
 
@@ -193,6 +272,91 @@ def audit_blueprint_against_drawing_brief(
             warnings.append(
                 "Drawing brief specifies an interior mezzanine deck, but blueprint omitted `mezzanine_deck`."
             )
+
+    compiled_components = compiled.get("components") if isinstance(compiled, dict) else None
+    if isinstance(compiled_components, list) and len(compiled_components) > 0:
+        detail_parts = list(raw_features)
+        for item in brief.get("schedule_items") or []:
+            if isinstance(item, dict):
+                if item.get("sku_or_label"):
+                    detail_parts.append(str(item["sku_or_label"]))
+                if item.get("catalog_id"):
+                    detail_parts.append(str(item["catalog_id"]))
+        detail_text = " ".join(detail_parts).lower()
+
+        comp_records: list[tuple[str, str, str, str, str]] = []
+        for comp in compiled_components:
+            if not isinstance(comp, dict):
+                continue
+            univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+            ident = comp.get("identity") if isinstance(comp.get("identity"), dict) else {}
+            meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+            u_geom = univ.get("geometry") if isinstance(univ.get("geometry"), dict) else {}
+            cid = str(univ.get("catalog_id") or comp.get("catalog_id") or ident.get("catalog_id") or meta.get("catalog_id") or "").lower()
+            vid = str(univ.get("variant_id") or comp.get("variant_id") or meta.get("variant_id") or "").lower()
+            cat = str(comp.get("category") or "").lower()
+            cname = str(comp.get("name") or "").lower()
+            prof = str(u_geom.get("profile") or comp.get("profile") or "").lower()
+            comp_records.append((cid, vid, cat, cname, prof))
+
+        if (
+            "curtain wall" in detail_text
+            or "curtain_wall" in detail_text
+            or "arch_curtain_wall" in detail_text
+            or ("glaz" in detail_text and "Architectural glazing / atrium" not in matched and not any("glazing_curtain" in w for w in warnings))
+        ):
+            if any(cid == "arch_curtain_wall" or "curtain" in cid or cat in ("glazing", "glazing_curtain") or prof == "curtain_wall" for cid, _, cat, _, prof in comp_records):
+                matched.append("Detailing: Curtain wall / glazing")
+            else:
+                warnings.append("Drawing brief specifies curtain wall/glazing, but compiled components lack `arch_curtain_wall`.")
+
+        if re.search(r"\bdoors?\b", detail_text) or "arch_door_assembly" in detail_text:
+            if any(cid == "arch_door_assembly" or cat in ("doors", "door") or prof == "door_assembly" for cid, _, cat, _, prof in comp_records):
+                matched.append("Detailing: Door assemblies")
+            else:
+                warnings.append("Drawing brief specifies doors, but compiled components lack `arch_door_assembly`.")
+
+        if re.search(r"\blouvers?\b|\blouvres?\b|brise[- ]soleil", detail_text) or "arch_cladding_louvers" in detail_text:
+            if any(cid == "arch_cladding_louvers" or "louver" in vid or "louver" in cname or cat == "cladding" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: Shading louvers")
+            else:
+                warnings.append("Drawing brief specifies shading louvers, but compiled components lack `arch_cladding_louvers`.")
+
+        if re.search(r"\bstairs?\b|\bstaircase\b", detail_text) or "str_rcc_core_stair" in detail_text:
+            if any(cid == "str_rcc_core_stair" or cat == "stairs" or "stair" in vid or "stair" in cname for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: Staircase")
+            else:
+                warnings.append("Drawing brief specifies a staircase, but compiled components lack `str_rcc_core_stair`.")
+
+        if re.search(r"\bramps?\b", detail_text) or "arch_railing_ada_ramp" in detail_text:
+            if any(cid == "arch_railing_ada_ramp" or "ramp" in vid or "ramp" in cname or cat == "railings" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: ADA ramp / guardrails")
+            else:
+                warnings.append("Drawing brief specifies an ADA ramp/railing, but compiled components lack `arch_railing_ada_ramp`.")
+
+        if re.search(r"\bbollards?\b", detail_text) or "arch.site.hydraulic_bollard" in detail_text:
+            if any(cid == "arch.site.hydraulic_bollard" or "bollard" in vid or "bollard" in cname or cat == "street_furniture" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: Site bollards")
+            else:
+                warnings.append("Drawing brief specifies site bollards, but compiled components lack `arch.site.hydraulic_bollard`.")
+
+        if re.search(r"\bluminaires?\b|\bstreet lights?\b|\bexterior lighting\b", detail_text) or "arch.site.street_luminaire" in detail_text:
+            if any(cid == "arch.site.street_luminaire" or "luminaire" in vid or "luminaire" in cname or cat == "lighting" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: Exterior luminaires")
+            else:
+                warnings.append("Drawing brief specifies exterior luminaires, but compiled components lack `arch.site.street_luminaire`.")
+
+        if re.search(r"\bdiffusers?\b|\bvav\b", detail_text) or "mep.hvac.vav_diffuser" in detail_text:
+            if any(cid == "mep.hvac.vav_diffuser" or "diffuser" in vid or "diffuser" in cname or cat == "mep_hvac" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: HVAC VAV diffusers")
+            else:
+                warnings.append("Drawing brief specifies HVAC diffusers, but compiled components lack `mep.hvac.vav_diffuser`.")
+
+        if re.search(r"\bsprinklers?\b|\bhydrants?\b", detail_text) or "mep.fire.sprinkler_hydrant" in detail_text:
+            if any(cid == "mep.fire.sprinkler_hydrant" or "sprinkler" in vid or "sprinkler" in cname or cat == "mep_fire" for cid, vid, cat, cname, _ in comp_records):
+                matched.append("Detailing: Fire protection sprinklers")
+            else:
+                warnings.append("Drawing brief specifies fire sprinklers, but compiled components lack `mep.fire.sprinkler_hydrant`.")
 
     return {
         "checked": True,

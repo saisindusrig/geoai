@@ -30,6 +30,7 @@ from app.services.design.arch_catalog import (
     _arch_by_id,
     build_arch_component,
 )
+from app.services.design.blueprint_lod_detailer import detail_compiled_blueprint
 from app.services.design.catalog_identity import ensure_component_identity
 from app.services.design.geotech_catalog import build_geotech_component
 from app.services.design.parametric_blueprint_expander import expand_parametric_blueprint
@@ -1197,6 +1198,31 @@ def compile_universal_blueprint(
             components.extend(rc_cages)
             subsystem_counts["rebar_cages"] = len(rc_cages)
 
+    # 4e. Post-FEA Deterministic UCL LOD 300-400 Detailing Pass (strictly gated on include_subsystems)
+    detailing_meta: dict[str, Any] = {
+        "enabled": False,
+        "lod_level": blueprint.detailing.lod_level,
+        "added_components": 0,
+        "counts": {},
+        "skipped_reasons": [],
+    }
+    if include_subsystems and blueprint.detailing.enabled:
+        detail_res = detail_compiled_blueprint(
+            blueprint,
+            components,
+            member_design_forces=member_design_forces,
+            foundation_specs=foundation_specs,
+        )
+        added_comps = detail_res["components"]
+        components.extend(added_comps)
+        detailing_meta = {
+            "enabled": True,
+            "lod_level": detail_res["lod_level"],
+            "added_components": len(added_comps),
+            "counts": detail_res["counts"],
+            "skipped_reasons": detail_res["skipped_reasons"],
+        }
+
     # Guarantee every compiled component has a valid hex material.color & catalog identity before leaving the compiler
     for comp in components:
         _ensure_component_material(comp)
@@ -1228,6 +1254,7 @@ def compile_universal_blueprint(
         "node_nodal_loads": node_nodal_loads,
         "surface_load_summary": surface_load_summary,
         "subsystem_counts": subsystem_counts,
+        "detailing": detailing_meta,
         "bounds_m": {
             "min": [round(min(xs), 3), round(min(ys), 3), round(min(zs), 3)],
             "max": [round(max(xs), 3), round(max(ys), 3), round(max(zs), 3)],
@@ -1310,6 +1337,12 @@ def compiled_blueprint_to_document(
             "quantity_included": bool(c.get("quantity_included", True)),
             "metadata": dict(c.get("metadata") or {}),
         }
+        if c.get("structural_tier"):
+            obj["structural_tier"] = c["structural_tier"]
+        if c.get("layer_group"):
+            obj["layer_group"] = c["layer_group"]
+        if c.get("material_family"):
+            obj["material_family"] = c["material_family"]
         if isinstance(c.get("catalog_id"), str):
             obj["catalog_id"] = c["catalog_id"]
         if isinstance(c.get("identity"), dict):
@@ -1344,6 +1377,7 @@ def compiled_blueprint_to_document(
             "soil_bearing_source": blueprint.soil_bearing_source,
             "disclaimer": blueprint.disclaimer,
             "subsystem_counts": compiled["subsystem_counts"],
+            "detailing": compiled.get("detailing"),
             "bounds_m": bounds,
             "verification_summary": (verification or {}).get("summary"),
         },
