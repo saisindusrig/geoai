@@ -108,9 +108,9 @@ def test_site_readiness_alias_is_scoped_to_received_tool():
 @pytest.mark.parametrize('alias',['qwen','kimi'])
 @pytest.mark.skipif(not SOURCE.exists(), reason="Local evaluation outputs are not committed")
 def test_saved_pilot_offline_no_provider_calls(alias,monkeypatch):
-    from app.services.ai.provider import NebiusProvider
+    from app.services.ai.provider import GeminiProvider
     async def forbidden(*args,**kwargs):raise AssertionError('No provider requests')
-    monkeypatch.setattr(NebiusProvider,'complete',forbidden)
+    monkeypatch.setattr(GeminiProvider,'complete',forbidden)
     originals=json.loads((SOURCE/(alias+'.json')).read_text());before=deepcopy(originals)
     rows=[rescore_record(next(c for c in CASES if c.id==r['case_id']),r) for r in originals]
     assert originals==before
@@ -130,10 +130,10 @@ def test_saved_pilot_offline_no_provider_calls(alias,monkeypatch):
 
 @pytest.mark.skipif(not SOURCE.exists(), reason="Local evaluation outputs are not committed")
 def test_full_pilot_rescore_audit_preserves_sources(tmp_path,monkeypatch):
-    from app.services.ai.provider import NebiusProvider
+    from app.services.ai.provider import GeminiProvider
     from evals.rescore_pilot import rescore_pilot
     async def forbidden(*args,**kwargs):raise AssertionError('No provider requests')
-    monkeypatch.setattr(NebiusProvider,'complete',forbidden)
+    monkeypatch.setattr(GeminiProvider,'complete',forbidden)
     snapshots={p:p.read_bytes() for p in SOURCE.rglob('*') if p.is_file()}
     audit=rescore_pilot(SOURCE,tmp_path/'rescored')
     assert json.loads((tmp_path/'rescored'/'summary.json').read_text())['system_instructions']==json.loads((SOURCE/'summary.json').read_text())['system_instructions']

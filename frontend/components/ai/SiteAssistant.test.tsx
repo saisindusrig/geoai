@@ -8,7 +8,7 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({usePathname:()=>"/projects/1/workspace",useRouter:()=>({push})}));
 vi.mock("@/lib/api",()=>({api:{get:vi.fn(),post:vi.fn()}}));
 vi.mock("@/lib/site-assistant",async original=>({...await original<typeof import("@/lib/site-assistant")>(),sendAssistant:vi.fn()}));
-const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,message:"Explain saved results",model:"zai-org/GLM-5.3-Flash",page:"/projects/1/workspace"};
+const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,message:"Explain saved results",model:"gemini-2.5-flash",page:"/projects/1/workspace"};
 it("announces pending history before showing an empty conversation and restores keyboard focus", async () => {
  let finish!: (value: {tasks: AssistantTask[]}) => void;
  const history = new Promise<{tasks: AssistantTask[]}>(resolve => { finish = resolve; });
@@ -42,9 +42,9 @@ it('never describes historical position cancellation as undoing applied or saved
  vi.mocked(api.get).mockImplementation(async p=>p.includes('status')?{enabled:false,state:'DISABLED',message:'Disabled'}:p.includes('/workspace/history')?{outcomes:[]}:{tasks:[{...task,events:[event]}]});await open();fireEvent.click(await screen.findByRole('button',{name:'Cancel preview'}));expect(screen.getByText('Preview cancel requested. Applied or saved geometry is not removed.')).toBeVisible();expect(sendAssistant).not.toHaveBeenCalled();expect(api.post).not.toHaveBeenCalled();
 });
 function submit(message="Explain this beam"){fireEvent.change(screen.getByRole("textbox"),{target:{value:message}});fireEvent.click(screen.getByRole("button",{name:"Send"}));}
-it("keeps configuration collapsed and never fabricates a response or sends on open",async()=>{await open();expect(sendAssistant).not.toHaveBeenCalled();expect(screen.getByLabelText("Assistant task history").querySelectorAll("article")).toHaveLength(0);expect(screen.getByLabelText("Assistant model")).toHaveValue("moonshotai/Kimi-K3.1-Pro");});
+it("keeps configuration collapsed and never fabricates a response or sends on open",async()=>{await open();expect(sendAssistant).not.toHaveBeenCalled();expect(screen.getByLabelText("Assistant task history").querySelectorAll("article")).toHaveLength(0);expect(screen.getByLabelText("Assistant model")).toHaveValue("gemini-2.5-flash");});
 it("renders retained history as separate Markdown messages with safe links",async()=>{vi.mocked(api.get).mockImplementation(async p=>p.includes("status")?{enabled:true,state:"AVAILABLE",message:"Ready"}:{tasks:[task]});await open();await screen.findByText("Analyze / Results");expect(screen.getByText("Analyze / Results").tagName).toBe("STRONG");expect(screen.getByRole("link",{name:"diagnostics"})).toHaveAttribute("href","/diagnostics");expect(screen.getAllByText("StruvoCivil Assistant",{exact:true})[1]).toBeVisible();expect(sendAssistant).not.toHaveBeenCalled();});
-it("uses frozen context and manual model choice; transport retry never replays silently",async()=>{await open();act(()=>window.dispatchEvent(new CustomEvent("geoai:assistant-context",{detail:request})));fireEvent.change(screen.getByLabelText("Assistant model"),{target:{value:"zai-org/GLM-5.3"}});vi.mocked(sendAssistant).mockRejectedValue(new Error("Nebius timed out"));submit();await screen.findByRole("alert");expect(sendAssistant).toHaveBeenCalledOnce();expect(vi.mocked(sendAssistant).mock.calls[0][0]).toMatchObject({project_id:1,revision_id:8,selected_ids:["beam"],model:"zai-org/GLM-5.3"});fireEvent.click(screen.getByRole("button",{name:"Retry"}));await waitFor(()=>expect(sendAssistant).toHaveBeenCalledTimes(2));expect(vi.mocked(sendAssistant).mock.calls[1][0]).toEqual(vi.mocked(sendAssistant).mock.calls[0][0]);});
+it("uses frozen context and manual model choice; transport retry never replays silently",async()=>{await open();act(()=>window.dispatchEvent(new CustomEvent("geoai:assistant-context",{detail:request})));fireEvent.change(screen.getByLabelText("Assistant model"),{target:{value:"gemini-2.5-pro"}});vi.mocked(sendAssistant).mockRejectedValue(new Error("Gemini timed out"));submit();await screen.findByRole("alert");expect(sendAssistant).toHaveBeenCalledOnce();expect(vi.mocked(sendAssistant).mock.calls[0][0]).toMatchObject({project_id:1,revision_id:8,selected_ids:["beam"],model:"gemini-2.5-pro"});fireEvent.click(screen.getByRole("button",{name:"Retry"}));await waitFor(()=>expect(sendAssistant).toHaveBeenCalledTimes(2));expect(vi.mocked(sendAssistant).mock.calls[1][0]).toEqual(vi.mocked(sendAssistant).mock.calls[0][0]);});
 it("derives Thinking, project checks and action preparation from actual stream events",async()=>{await open();let emit!:(e:AssistantEvent)=>void;let finish!:()=>void;vi.mocked(sendAssistant).mockImplementation((_b,e)=>new Promise<void>(r=>{emit=e;finish=r;}));submit();expect(screen.getByLabelText("Task status")).toHaveTextContent("Thinking");act(()=>emit({type:"tool_start",name:"read_context"}));expect(screen.getByLabelText("Task status")).toHaveTextContent("Checking your project");act(()=>emit({type:"plan",steps:["Read evidence"]}));expect(screen.getByLabelText("Task status")).toHaveTextContent("Preparing an action");act(()=>{emit({type:"delta",text:"A **streamed answer**"});emit({type:"task",task:{...task,id:"new",reply:"A **streamed answer**",events:[{type:"delta",text:"A **streamed answer**"}]}});finish();});await screen.findByText("streamed answer");await waitFor(()=>expect(screen.getByLabelText("Task status")).toHaveTextContent("Completed"));expect(screen.queryByText("A **streamed answer**")).toBeNull();});
 it("keeps native read operations simple and navigation allowlisted",async()=>{await open();vi.mocked(sendAssistant).mockImplementation(async(_b,emit)=>{emit({type:"tool_result",name:"read_context",ok:true,result:{kind:"context"}});emit({type:"tool_result",name:"navigate",ok:true,result:{kind:"navigation",href:"https://evil.test",destination:"outside"}});});submit();await screen.findByText("Checked saved project evidence");fireEvent.click(screen.getByRole("button",{name:"Open outside"}));expect(push).not.toHaveBeenCalled();expect(screen.getByText(/Navigation rejected/)).toBeVisible();expect(api.post).not.toHaveBeenCalled();});
 it("confirms accessible project identity when opening an existing tool",async()=>{await open();vi.mocked(sendAssistant).mockImplementation(async(_b,emit)=>emit({type:"tool_result",name:"navigate",ok:true,result:{kind:"navigation",href:"/projects/1/workspace",destination:"results",projectId:1}}));submit();fireEvent.click(await screen.findByRole("button",{name:"Open results"}));await screen.findByText(/Opening Test project/);act(()=>window.dispatchEvent(new CustomEvent("geoai:inspector-view",{detail:"analysis"})));await screen.findByText(/Opened Test project/);expect(api.get).toHaveBeenCalledWith("/api/projects/1");expect(api.post).not.toHaveBeenCalled();});
@@ -507,4 +507,94 @@ it("deduplicates VerificationSummaryCard to 1 per turn, collapses superseded pro
   expect(screen.getByText("Active drawing ref: feline-pavilion-sheet.png")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Clear active drawing reference" }));
   expect(screen.queryByText("Active drawing ref: feline-pavilion-sheet.png")).toBeNull();
+});
+
+it("sends autonomous_mode when toggled and renders phase stepper, Project Created card, validation findings, and self-fix trace", async () => {
+  await open();
+  const autoBtn = screen.getByRole("button", { name: "Toggle autonomous mode" });
+  expect(autoBtn).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(autoBtn);
+  expect(autoBtn).toHaveAttribute("aria-pressed", "true");
+
+  const autonomousEvents: AssistantEvent[] = [
+    { type: "agent_phase", phase: "plan", label: "Plan" },
+    { type: "agent_phase", phase: "project_setup", label: "Project" },
+    {
+      type: "project_created",
+      project: {
+        project_id: 912,
+        name: "Ganga Bridge Sector",
+        crs: "EPSG:32643",
+        code_profile: "IN_IS456_2000_IS13920_2016",
+        cde_state: "WIP",
+      },
+    },
+    { type: "agent_phase", phase: "execute", label: "Execute" },
+    { type: "agent_phase", phase: "validate", label: "Validate" },
+    {
+      type: "validation_finding",
+      finding: {
+        gate: "Gate 3",
+        severity: "ERROR",
+        code: "COVER_TOO_SMALL",
+        message: "Footing outer cover 35 mm < 50 mm minimum.",
+        repairable: true,
+      },
+    },
+    { type: "agent_phase", phase: "self_fix", label: "Self-Fix" },
+    {
+      type: "self_fix_attempt",
+      attempt: 1,
+      max_attempts: 4,
+      root_cause: "Footing outer cover 35 mm < 50 mm minimum.",
+      applied_fix: "Increased footing bottom cover to 55 mm",
+      before_failures: 1,
+      after_failures: 0,
+      status: "resolved",
+    },
+    { type: "agent_phase", phase: "complete", label: "Complete" },
+  ];
+
+  vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+    for (const ev of autonomousEvents) emit(ev);
+    emit({
+      type: "task",
+      task: {
+        ...task,
+        id: "auto-1",
+        status: "SUCCEEDED",
+        reply: "Autonomous engineering workflow verified.",
+        events: autonomousEvents,
+      },
+    });
+  });
+
+  submit("Create and verify RC bridge pier");
+  await screen.findByText("Autonomous engineering workflow verified.");
+
+  expect(vi.mocked(sendAssistant).mock.calls[0][0]).toMatchObject({
+    autonomous_mode: true,
+  });
+
+  const phaseList = screen.getByLabelText("Autonomous agent workflow phases");
+  expect(phaseList).toBeVisible();
+  expect(phaseList).toHaveTextContent("6/6 phases");
+
+  const projectCard = screen.getByLabelText("Project Created");
+  expect(projectCard).toHaveTextContent("#912");
+  expect(projectCard).toHaveTextContent("EPSG:32643");
+  expect(projectCard).toHaveTextContent("IN_IS456_2000_IS13920_2016");
+  expect(projectCard).toHaveTextContent("WIP");
+  fireEvent.click(screen.getByRole("button", { name: "Open project" }));
+  expect(push).toHaveBeenCalledWith("/projects/912/workspace");
+
+  const findingsCard = screen.getByLabelText("Validation Findings");
+  expect(findingsCard).toHaveTextContent("Gate 3");
+  expect(findingsCard).toHaveTextContent("COVER_TOO_SMALL");
+  expect(findingsCard).toHaveTextContent("auto-fixable");
+
+  const selfFixSection = screen.getByLabelText("Self-Fix Iterations");
+  expect(selfFixSection).toHaveTextContent("Self-Fix Attempt 1/4");
+  expect(selfFixSection).toHaveTextContent("1 → 0 failures");
+  expect(selfFixSection).toHaveTextContent("Increased footing bottom cover to 55 mm");
 });

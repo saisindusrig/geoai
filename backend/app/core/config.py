@@ -37,15 +37,21 @@ class Settings(BaseSettings):
                 raise StartupSecurityError('ENVIRONMENT_EXPLICIT_REQUIRED: staging/production must be selected before dotenv loading.')
             if selected is not None and environment_name(file_environment) != selected:
                 raise StartupSecurityError('ENVIRONMENT_CONFLICT: remove conflicting dotenv environment selector.')
-        def local_nebius_credential():
+        def local_gemini_credential():
             # Local .env is the credential authority. Deployment environments
             # retain standard process-env precedence; other settings are untouched.
             env_values = env_settings()
             file_values = dotenv_settings()
             environment = init_settings().get("ENVIRONMENT", env_values.get("ENVIRONMENT", file_values.get("ENVIRONMENT", "development")))
-            key = file_values.get("NEBIUS_API_KEY")
-            return {"NEBIUS_API_KEY": key} if str(environment).lower() == "development" and key and str(key).strip() else {}
-        return init_settings, local_nebius_credential, env_settings, dotenv_settings, file_secret_settings
+            if str(environment).lower() != "development":
+                return {}
+            result = {}
+            for key in ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_API_KEY"):
+                val = file_values.get(key)
+                if val and str(val).strip():
+                    result[key] = val
+            return result
+        return init_settings, local_gemini_credential, env_settings, dotenv_settings, file_secret_settings
 
     model_config = SettingsConfigDict(
         env_file=(REPO_DIR / ".env", BACKEND_DIR / ".env"),
@@ -75,7 +81,7 @@ class Settings(BaseSettings):
     CESIUM_ION_WRITE_TOKEN: str = ""
     MAPBOX_TOKEN: str = ""
 
-    # AI — AI_PROVIDER selects primary: nebius | ollama | openai | anthropic | mock (auto)
+    # AI — AI_PROVIDER selects primary: gemini | ollama | openai | anthropic | mock (auto)
     AI_PROVIDER: str = "mock"
     AI_ALLOW_CLOUD_FALLBACK: bool = False
     AI_PLANNER_ATTEMPTS: int = 2
@@ -90,27 +96,30 @@ class Settings(BaseSettings):
     GEOAI_OFFLINE_PLATFORM_DEMO: bool = False
     OPENAI_API_KEY: str = ""
     ANTHROPIC_API_KEY: str = ""
-    GEMINI_API_KEY: str = ""
 
-    # Nebius Token Factory - building assistant, concept planner and optional main provider.
-    NEBIUS_API_KEY: str = ""
-    NEBIUS_BASE_URL: str = ""
-    NEBIUS_TOKEN_FACTORY_BASE_URL: str = "https://api.tokenfactory.nebius.com/v1"
-    NEBIUS_TIMEOUT_SECONDS: float = 25
-    NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS: float = 45
-    NEBIUS_CHAT_MODEL: str = "nvidia/nemotron-3-super-120b-a12b"
-    NEBIUS_FAST_MODEL: str = ""
-    NEBIUS_PRIMARY_MODEL: str = ""
+    # Google AI Studio (Gemini) - building assistant, concept planner, and main cloud provider.
+    GEMINI_API_KEY: str = ""
+    GOOGLE_AI_STUDIO_API_KEY: str = ""
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    GEMINI_TIMEOUT_SECONDS: float = 60
+    GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS: float = 120
+    GEMINI_CHAT_MODEL: str = "gemini-2.5-flash"
+    GEMINI_FAST_MODEL: str = "gemini-2.5-flash"
+    GEMINI_PRIMARY_MODEL: str = "gemini-2.5-pro"
     ENGINEERING_AI_MODE: str = "mock"
     ENGINEERING_AI_BUDGET_APPROVED: bool = False
     ENGINEERING_AI_BUDGET_USD: float = 0
-    NEBIUS_ENFORCE_AGENT_BUDGET: bool = False
-    NEBIUS_LOCAL_UNLIMITED: bool = False
+    GEMINI_ENFORCE_AGENT_BUDGET: bool = False
+    GEMINI_LOCAL_UNLIMITED: bool = False
     # Site-wide assistant is opt-in; UI/model text cannot authorize spending.
 
     @property
-    def is_nebius_local_unlimited(self) -> bool:
-        return bool(self.NEBIUS_LOCAL_UNLIMITED and str(self.ENVIRONMENT).lower() == "development")
+    def effective_gemini_api_key(self) -> str:
+        return (self.GEMINI_API_KEY or "").strip() or (self.GOOGLE_AI_STUDIO_API_KEY or "").strip()
+
+    @property
+    def is_gemini_local_unlimited(self) -> bool:
+        return bool(self.GEMINI_LOCAL_UNLIMITED and str(self.ENVIRONMENT).lower() == "development")
     ASSISTANT_INFERENCE_APPROVED: bool = False
     # Separate specialist opt-in; never enables inference or an allowance alone.
     SPECIALIST_AI_ENABLED: bool = False

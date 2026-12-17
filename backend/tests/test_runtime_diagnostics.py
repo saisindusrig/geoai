@@ -15,7 +15,7 @@ def probes(monkeypatch):
     monkeypatch.setattr(d,'database_status',lambda:dict(status='AVAILABLE',schema='CURRENT'))
     monkeypatch.setattr(d,'solver_status',lambda:d.check('Local solver','HEALTHY','OpenSees 3.8.0; version only.'))
     monkeypatch.setattr(d,'collect_production_warnings',lambda:[])
-    for name,value in dict(AI_PROVIDER='mock',ENGINEERING_AI_MODE='mock',ENGINEERING_AI_BUDGET_APPROVED=False,ENGINEERING_AI_BUDGET_USD=0,NEBIUS_API_KEY='',OPENAI_API_KEY='',ANTHROPIC_API_KEY='',GEMINI_API_KEY='').items():monkeypatch.setattr(settings,name,value)
+    for name,value in dict(AI_PROVIDER='mock',ENGINEERING_AI_MODE='mock',ENGINEERING_AI_BUDGET_APPROVED=False,ENGINEERING_AI_BUDGET_USD=0,GOOGLE_AI_STUDIO_API_KEY='',OPENAI_API_KEY='',ANTHROPIC_API_KEY='',GEMINI_API_KEY='').items():monkeypatch.setattr(settings,name,value)
 
 
 def call(db,**kw):
@@ -23,7 +23,7 @@ def call(db,**kw):
 
 
 def test_read_only_contract_redaction_and_no_provider_calls(db_session,probes,monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','SECRET_SENTINEL_DO_NOT_EXPOSE')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','SECRET_SENTINEL_DO_NOT_EXPOSE')
     result=call(db_session)
     assert 'SECRET_SENTINEL' not in json.dumps(result)
     assert next(c for c in result['checks'] if c['name']=='AI controls')['status']=='BLOCKED'

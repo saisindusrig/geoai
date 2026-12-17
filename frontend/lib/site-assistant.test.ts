@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { AssistantRequestError, sendAssistant } from "./site-assistant";
+import { AssistantRequestError, parseAutonomousEvents, sendAssistant } from "./site-assistant";
 vi.mock("./api", () => ({ authenticatedFetch: (url: string, options: RequestInit) => fetch(url, { ...options, headers: { ...options.headers, Authorization: "Bearer test-token" } }) }));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -40,4 +40,49 @@ it("preserves the backend quota code and availability state", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"detail":{"code":"TOKEN_LIMIT","availability":"RATE_LIMITED","message":"Allowance reached"}}', { status: 429 })));
   const error = await sendAssistant({}, vi.fn(), new AbortController().signal).catch(e => e);
   expect(error).toBeInstanceOf(AssistantRequestError); expect(error.code).toBe("TOKEN_LIMIT"); expect(error.availability).toBe("RATE_LIMITED");
+});
+
+it("parses autonomous backend SSE payloads including array failure counts, resolved status, and project_setup phase", () => {
+  const trace = parseAutonomousEvents([
+    { type: "agent_phase", phase: "plan", message: "Planning 2-span RC bridge" },
+    { type: "agent_phase", phase: "project_setup", message: "Creating georeferenced project" },
+    { type: "project_created", project_id: 42, name: "Kaveri Bridge", crs: "EPSG:32643", code_profile: "IRC_112_2020", cde_state: "WIP" },
+    { type: "agent_phase", phase: "execute", message: "Synthesizing geometry" },
+    { type: "agent_phase", phase: "validate", message: "Running QA gates" },
+    { type: "validation_finding", gate: "Gate 3", severity: "major", code: "MIN_COVER", message: "Cover below 50mm", repairable: true },
+    { type: "agent_phase", phase: "self_fix", message: "Applying parameter patch" },
+    {
+      type: "self_fix_attempt",
+      attempt: 1,
+      max_attempts: 4,
+      root_cause: "Cover below 50mm",
+      target_action: "verify_and_repair_3d_model",
+      before_failures: ["MIN_COVER", "REBAR_SPACING"],
+      after_failures: [],
+      resolved: true,
+      changes: [{ action: "Increase cover to 55mm" }],
+    },
+    { type: "agent_phase", phase: "complete", message: "All gates passed" },
+  ]);
+
+  expect(trace.hasAutonomousData).toBe(true);
+  expect(trace.phases.every((p) => p.status === "done")).toBe(true);
+  expect(trace.phases[0].detail).toBe("Planning 2-span RC bridge");
+  expect(trace.createdProject).toMatchObject({
+    project_id: 42,
+    name: "Kaveri Bridge",
+    crs: "EPSG:32643",
+    code_profile: "IRC_112_2020",
+    cde_state: "WIP",
+    href: "/projects/42/workspace",
+  });
+  expect(trace.findings).toHaveLength(1);
+  expect(trace.selfFixAttempts[0]).toMatchObject({
+    attempt: 1,
+    max_attempts: 4,
+    before_failures: 2,
+    after_failures: 0,
+    applied_fix: "Increase cover to 55mm",
+    status: "resolved",
+  });
 });

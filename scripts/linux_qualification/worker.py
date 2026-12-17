@@ -78,7 +78,7 @@ def main():
     ready=t.work/('ready-'+a.case+'.json')
     store=make_store(t,ns,require_admission=False)
     if a.phase.startswith('accounting'):
-        quote=dict(state='RESERVED',model='zai-org/GLM-5.3-Flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
+        quote=dict(state='RESERVED',model='gemini-2.5-flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
         payload=dict(status='RUNNING',request={'message':'SYNTHETIC process recovery'},requests=[quote],reserved_usd=.1)
         if a.action=='stage':
             if a.phase=='accounting-uncommitted':

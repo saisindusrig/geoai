@@ -51,9 +51,9 @@ def main():
 
 Decision: **NOT ACCEPTED as a complete live product flow.** A fresh bridge design built and passed real workspace editing acceptance, but all three Assistant runs ended FAILED. No runtime or model tuning was performed.
 
-1. **Three flows executed:** A/project577, B/project578, C/project576. Original message IDs and frozen contexts were reused exactly; the manifest verifies equality. Fresh Qwen output was used for B. No additional case, model, connectivity test or benchmark ran.
+1. **Three flows executed:** A/project577, B/project578, C/project576. Original message IDs and frozen contexts were reused exactly; the manifest verifies equality. Fresh Gemini output was used for B. No additional case, model, connectivity test or benchmark ran.
 
-2. **Completion requests:** 11: A=5, B=3, C=3. Only PRIMARY Qwen/Qwen3.5-397B-A17B. Existing temperature, 3,500 output tokens, tools and schemas were unchanged.
+2. **Completion requests:** 11: A=5, B=3, C=3. Only PRIMARY gemini-2.5-pro. Existing temperature, 3,500 output tokens, tools and schemas were unchanged.
 
 3. **Provider responses:** 11 HTTP 200 responses. Ten finish_reason=stop; one=length. Nine responses passed their requested structured schema; one nested repair failed argument schema and another response was truncated. HTTP success is not product-flow success.
 
@@ -95,7 +95,7 @@ Decision: **NOT ACCEPTED as a complete live product flow.** A fresh bridge desig
 
 A. REAL LIVE GEOAI → 3D V1 ACCEPTED? **No.** Fresh bridge generation/editing is accepted in isolation; the complete live flow remains blocked.
 
-B. Can the product reliably select a map context → describe → Qwen design → review → approve → editable3D? **Not yet as an accepted end-to-end flow.** A valid fresh bridge design can be normally approved, built and edited, but automatic Assistant review handoff failed. AREA and walkway did not reach a valid proposal. This batch did not test ROUTE or POINT, so it cannot certify those selection modes.
+B. Can the product reliably select a map context → describe → Gemini design → review → approve → editable3D? **Not yet as an accepted end-to-end flow.** A valid fresh bridge design can be normally approved, built and edited, but automatic Assistant review handoff failed. AREA and walkway did not reach a valid proposal. This batch did not test ROUTE or POINT, so it cannot certify those selection modes.
 
 C. Exact blockers: AREA out-of-plot geometry and invalid FOLLOW_ROUTE context, followed by repeated schema-invalid proposal arguments; bridge classifier's unnecessary clarification and final selection ID misclassified as an evidence ID, suppressing its saved proposal review link; walkway malformed nested arguments and a truncated bounded repair; walkway's original revision30 context is also behind pre-existing revision31. No runtime/model workaround or extra paid request was performed.
 

@@ -140,7 +140,7 @@ def test_deleted_project_clears_assistant_history(client, db_session, tmp_path, 
     with site_store.connection() as conn:
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?)",
-            ("task-956", 1, 956, 1000.0, "SUCCEEDED", "zai-org/GLM-5.3", 0.0, 10, '{"id":"task-956","request":{"project_id":956}}'),
+            ("task-956", 1, 956, 1000.0, "SUCCEEDED", "gemini-2.5-pro", 0.0, 10, '{"id":"task-956","request":{"project_id":956}}'),
         )
     assert len(site_store.history(1, 956)) == 1
     res = client.delete("/api/projects/956")

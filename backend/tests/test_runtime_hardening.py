@@ -110,11 +110,11 @@ def test_overall_timeout_remains_bounded(site_db,monkeypatch):
     assert len(calls)==1
 
 def test_primary_timeout_configuration(monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS',45)
+    monkeypatch.setattr(settings,'GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS',45)
     assert ModelRouter().route(RoutingMetadata(intent='DESIGN_REQUEST')).timeout==45>25
-    monkeypatch.setattr(settings,'NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS',60)
+    monkeypatch.setattr(settings,'GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS',60)
     assert ModelRouter().route(RoutingMetadata(intent='DESIGN_REQUEST')).timeout==60
-    monkeypatch.setattr(settings,'NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS',0)
+    monkeypatch.setattr(settings,'GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS',0)
     with pytest.raises(ValueError):ModelRouter().route(RoutingMetadata(intent='DESIGN_REQUEST'))
 
 def test_preview_parameters_never_promote_site_coordinates():

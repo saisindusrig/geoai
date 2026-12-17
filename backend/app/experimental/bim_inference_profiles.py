@@ -1,7 +1,4 @@
-"""Offline proposal only. No transport; not wired into production providers.
-
-Documentation for self-hosted Qwen does not establish Nebius compatibility.
-"""
+"""Offline proposal only. No transport; not wired into production providers."""
 import copy
 import json
 import math
@@ -31,16 +28,16 @@ def proposed_request(body, *, stage, deployment, enabled=False, nonthinking=Fals
         if nonthinking or schema_mode:
             raise ValueError("PROFILE_DISABLED")
         return result, 45
-    if deployment not in {"qwen-self-hosted", "alibaba-model-studio", "nebius"}:
+    if deployment not in {"gemini-self-hosted", "google-vertex", "gemini"}:
         raise ValueError("PROFILE_DEPLOYMENT_UNSUPPORTED")
-    if deployment == "nebius" and (nonthinking or schema_mode):
-        raise ValueError("NEBIUS_EXACT_ROUTE_SUPPORT_UNVERIFIED")
+    if deployment == "gemini" and (nonthinking or schema_mode):
+        raise ValueError("GEMINI_EXACT_ROUTE_SUPPORT_UNVERIFIED")
     if nonthinking:
         if stage != "UNDERSTAND":
             raise ValueError("PROFILE_STAGE_UNSUPPORTED")
-        if deployment == "qwen-self-hosted":
+        if deployment == "gemini-self-hosted":
             result["chat_template_kwargs"] = {"enable_thinking": False}
-        elif deployment == "alibaba-model-studio":
+        elif deployment == "google-vertex":
             result["enable_thinking"] = False
     if schema_mode:
         # Proposal shape only: hosted acceptance and schema dialect remain unverified.

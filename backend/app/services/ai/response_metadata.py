@@ -7,16 +7,31 @@ FAILURE_CLASSES = {"INVALID_STRUCTURED_OUTPUT", "LIKELY_TRUNCATED", "SCHEMA_VALI
 
 
 def response_metadata(body, limit):
-    choices = body.get("choices") if isinstance(body, dict) else None
-    choice = choices[0] if isinstance(choices, list) and choices else {}
-    choice = choice if isinstance(choice, dict) else {}
-    reason = choice.get("finish_reason")
-    reason = reason if (isinstance(reason,str) or reason is None) and reason in {"stop", "length", "max_tokens", "max_output_tokens", "tool_calls", "content_filter", None} else "OTHER"
-    usage = body.get("usage") or {} if isinstance(body, dict) else {}
-    tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
-    tokens = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0 else None
-    message = choice.get("message") or {}
-    text = message.get("content") if isinstance(message, dict) else None
+    if isinstance(body, dict) and "candidates" in body:
+        candidates = body.get("candidates")
+        cand = candidates[0] if isinstance(candidates, list) and candidates else {}
+        cand = cand if isinstance(cand, dict) else {}
+        raw_reason = cand.get("finishReason")
+        reason_map = {"STOP": "stop", "MAX_TOKENS": "max_output_tokens", "SAFETY": "content_filter", "RECITATION": "content_filter"}
+        reason = reason_map.get(raw_reason, "OTHER" if raw_reason is not None else None)
+        usage_meta = body.get("usageMetadata") or {} if isinstance(body, dict) else {}
+        tokens = usage_meta.get("candidatesTokenCount") if isinstance(usage_meta, dict) else None
+        tokens = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0 else None
+        content_obj = cand.get("content") or {}
+        parts = content_obj.get("parts") if isinstance(content_obj, dict) else None
+        text_parts = [p.get("text") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")] if isinstance(parts, list) else []
+        text = "".join(text_parts) if text_parts else None
+    else:
+        choices = body.get("choices") if isinstance(body, dict) else None
+        choice = choices[0] if isinstance(choices, list) and choices else {}
+        choice = choice if isinstance(choice, dict) else {}
+        reason = choice.get("finish_reason")
+        reason = reason if (isinstance(reason,str) or reason is None) and reason in {"stop", "length", "max_tokens", "max_output_tokens", "tool_calls", "content_filter", None} else "OTHER"
+        usage = body.get("usage") or {} if isinstance(body, dict) else {}
+        tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+        tokens = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0 else None
+        message = choice.get("message") or {}
+        text = message.get("content") if isinstance(message, dict) else None
     length = reason in {"length", "max_tokens", "max_output_tokens"}
     metadata = {"finish_reason":reason, "output_tokens":tokens,
         "max_output_tokens_reached":length or tokens >= limit if tokens is not None else (True if length else None),

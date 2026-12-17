@@ -91,7 +91,7 @@ def test_source_review_staleness_missing_properties_and_authorization(db_session
  monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  db=db_session;seed(db);rev=db.get(ModelRevision,1);_,d=documents();d['metadata']['drawing_review']={'classification':'SYNTHETIC_VERIFICATION'};d['metadata']['cad_frame_review']={'source_project_id':789};rev.document_json=d;db.commit()
  monkeypatch.setattr(study,'ROOT',tmp_path);p=tmp_path/'1';p.mkdir();s=source();file=p/(s['source_sha256']+'.dxf');file.write_bytes(FILE.read_bytes());src=study.record(1,rev,study.SOURCE,'REFERENCE_IMPORTED_NOT_ANALYTICAL_MODEL',s,db,1);review=study.record(1,rev,study.REVIEW,'REVIEWED_REFERENCE_ANALYSIS_BLOCKED',dict(inputs=correction(),source_reference_id=src.id),db,1)
- q=inputs(d);prepare=lambda:asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=IDS,provider='mock',model='zai-org/GLM-5.3-Flash',allow_rigid_offsets=True),db,1))
+ q=inputs(d);prepare=lambda:asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=IDS,provider='mock',model='gemini-2.5-flash',allow_rigid_offsets=True),db,1))
  prop=prepare();assert prop['status']=='NEEDS_INPUT';assert prop['result']['cad_source_provenance']['source_reference_id']==src.id
  with pytest.raises(HTTPException):route.run(1,route.Authorize(proposal_id=prop['id'],proposal_sha256=prop['result']['proposal_sha256'],authorize_solver=True),db,1)
  inp=route.inputs(1,route.Save(model_revision_id=1,**q),db,1);prop=prepare();assert prop['status']=='AWAITING_AUTHORIZATION'

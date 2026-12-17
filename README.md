@@ -67,7 +67,7 @@ flowchart LR
     API --> DB["PostGIS (Full) / SQLite (Local)"]
     API --> JOBS["Redis + Arq / Local In-Process"]
     API --> STORE["S3 / MinIO / Local Filesystem"]
-    API --> AI["Nebius / OpenAI / Anthropic / Ollama"]
+    API --> AI["Gemini (Google AI Studio) / OpenAI / Anthropic / Ollama"]
 ```
 
 | Layer | Technology |

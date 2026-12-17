@@ -60,7 +60,7 @@ import { MAP_COLORS } from "@/lib/map-colors";
 import { designModelAnchor, alignmentBearing, modelLayerVisibility } from "@/lib/project-workflow";
 import { applyDesignMeshVisibilityWhenReady } from "@/lib/design-mesh-layers";
 import type { EditableModelComponent, EditableModelDocument, GeoJSONFeature, GeoJSONGeometry } from "@/lib/types";
-import { useProjectStore } from "@/stores/projectStore";
+import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import SectionXrayPopover from "@/components/map/SectionXrayPopover";
@@ -459,6 +459,9 @@ export default function CesiumView({
   }, []);
   const designMeshCatalog = useProjectStore((s) => s.designMeshCatalog);
   const designMeshVisibility = useProjectStore((s) => s.designMeshVisibility);
+  const componentVisibilityOverrides = useProjectStore((s) => s.componentVisibilityOverrides);
+  const hiddenComponentIds = useProjectStore((s) => s.hiddenComponentIds);
+  const renderResolution = useProjectStore((s) => s.renderResolution);
 
   const centerLng = center[0];
   const centerLat = center[1];
@@ -947,8 +950,12 @@ export default function CesiumView({
         if (cancelled) return;
         let geometryError: string | null = null;
         try {
-          await loadNativeGeometry(renderedDocument.components.filter(c => c.visible));
-          if (editor?.comparison) await loadNativeGeometry(editor.comparison.previous.components);
+          const nativeDetail = renderResolution === "simplified" ? "simplified" : "detailed";
+          await loadNativeGeometry(
+            renderedDocument.components.filter(c => isComponentDisplayVisible(c, componentVisibilityOverrides, hiddenComponentIds)),
+            nativeDetail,
+          );
+          if (editor?.comparison) await loadNativeGeometry(editor.comparison.previous.components, nativeDetail);
         } catch (error) {
           geometryError = error instanceof Error ? error.message : "Native geometry unavailable";
         }
@@ -1025,7 +1032,7 @@ export default function CesiumView({
         return Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(east, north, point[2]), new Cesium.Cartesian3());
       };
       for (const component of editableModel.components) {
-        if (!component.visible) continue;
+        if (!isComponentDisplayVisible(component, componentVisibilityOverrides, hiddenComponentIds)) continue;
         const selected = selectedComponentIds.includes(component.id);
         const color = Cesium.Color.fromCssColorString(component.material.color || "#94A3B8").withAlpha(selected ? 0.96 : 0.84);
         const properties = { editableComponentId: component.id, layer: component.category, objectType: component.geometry.kind, material: component.material.name };
@@ -1127,7 +1134,7 @@ export default function CesiumView({
   // Only scene-relevant editor fields participate; the editor object changes on
   // saving/error/panel updates, which must not interrupt a scene transaction.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, utilizationHeatmapEnabled, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
+  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, utilizationHeatmapEnabled, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, componentVisibilityOverrides, hiddenComponentIds, renderResolution, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function getDs(viewer: any, Cesium: any, key: string) {
@@ -2867,7 +2874,6 @@ export default function CesiumView({
 
     const effectiveQuality = resolveEffectiveQuality(graphicsQuality, hardwareRef.current);
     const isLow = effectiveQuality === "performance";
-    const isHigh = effectiveQuality === "high";
 
     // 1. Screen-Space Ambient Occlusion (SSAO)
     const ao = viewer.scene.postProcessStages?.ambientOcclusion;
@@ -4070,10 +4076,20 @@ export default function CesiumView({
     const pickSelection = (position: {x:number;y:number}) => {
       const first = viewer.scene.pick(position);
       if (String(first?.id?.id ?? "").startsWith("transform:")) return first;
-      return viewer.scene.drillPick(position, 12).find((hit: { id?: import("cesium").Entity }) => {
+      const storeState = useProjectStore.getState();
+      const visibleEditableHit = viewer.scene.drillPick(position, 12).find((hit: { id?: import("cesium").Entity }) => {
         const id = hit.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
-        return editableModel?.components.some(c => c.id === id && c.visible);
-      }) ?? first;
+        return editableModel?.components.some(c => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds));
+      });
+      if (visibleEditableHit) return visibleEditableHit;
+      const firstEditableId = first?.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
+      if (firstEditableId) {
+        const firstVisible = editableModel?.components.some(
+          c => c.id === firstEditableId && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds),
+        );
+        return firstVisible ? first : undefined;
+      }
+      return first;
     };
     const handleSelection = (click: { position: { x: number; y: number } }) => {
       if(scene3dMeasureTool==='none'){
@@ -4220,7 +4236,7 @@ export default function CesiumView({
       const entity = picked.id;
       const props = entity.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
       if (props.editableComponentId) {
-        if (!editableModel?.components.some(c => c.id === props.editableComponentId && c.visible)) return;
+        if (!editableModel?.components.some(c => c.id === props.editableComponentId && isComponentDisplayVisible(c, store.componentVisibilityOverrides, store.hiddenComponentIds))) return;
         store.setSelectedObject3d(null);
         onSelectComponentRef.current?.(String(props.editableComponentId));
         viewer.selectedEntity = entity;
@@ -4251,7 +4267,7 @@ export default function CesiumView({
       if (store.activeTool !== "select" || store.pendingSave || scene3dMeasureTool !== "none") return;
       const entity = pickSelection(click.position)?.id;
       const props = entity?.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
-      if (props.editableComponentId && editableModel?.components.some(c => c.id === props.editableComponentId && c.visible)) { store.setSelectedObject3d(null); onSelectComponentRef.current?.(String(props.editableComponentId), true); }
+      if (props.editableComponentId && editableModel?.components.some(c => c.id === props.editableComponentId && isComponentDisplayVisible(c, store.componentVisibilityOverrides, store.hiddenComponentIds))) { store.setSelectedObject3d(null); onSelectComponentRef.current?.(String(props.editableComponentId), true); }
     };
     handler.setInputAction(additivePick, Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.SHIFT);
     handler.setInputAction(additivePick, Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.CTRL);
@@ -4339,7 +4355,10 @@ export default function CesiumView({
       const id = picked?.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
       if (hover && hover.entity === picked?.id) return;
       clearHover();
-      const component = editableModel?.components.find(c => c.id === id);
+      const hoverStoreState = useProjectStore.getState();
+      const component = editableModel?.components.find(
+        c => c.id === id && isComponentDisplayVisible(c, hoverStoreState.componentVisibilityOverrides, hoverStoreState.hiddenComponentIds),
+      );
       setHoveredName(component ? componentDisplayName(component) : null);
       if (component) hoverCanvas.dataset.componentHover = "true";
       else delete hoverCanvas.dataset.componentHover;
@@ -4487,7 +4506,7 @@ export default function CesiumView({
         <span>Model is outside the current view.</span>
         <button type="button" onClick={() => fitProject("all")}>Fit saved model</button>
       </div>}
-      {loaded && editableModel?.components.length && !editableModel.components.some(component => component.visible)
+      {loaded && editableModel?.components.length && !editableModel.components.some(component => isComponentDisplayVisible(component, componentVisibilityOverrides, hiddenComponentIds))
         ? <p role="status">All model components are hidden. Restore visibility in Layers.</p> : null}
       {loaded && elasticResults && (elasticResults.hideModel || analysisFocusKey) && <div role="status">
         <span>Showing isolated analysis results.</span>

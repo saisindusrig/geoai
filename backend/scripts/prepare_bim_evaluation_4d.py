@@ -21,9 +21,9 @@ def main():
     os.environ['DATABASE_URL']='sqlite:///'+preparation.DATABASE.as_posix()
     from app.experimental.bim_model_evaluation import REQUESTS, CANDIDATES, request_body
     preparation.REQUEST=REQUESTS[scenario]
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     async def forbidden(*args,**kwargs):raise RuntimeError('INFERENCE_FORBIDDEN_DURING_PREPARATION')
-    nebius._request=forbidden
+    gemini._request=forbidden
     # Reuse synthetic setup without starting unrelated application background jobs.
     import fastapi.testclient
     from types import SimpleNamespace

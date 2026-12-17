@@ -34,8 +34,8 @@ def execute(out, authorization):
     from app.experimental.bim_authoring import stage_packet, stage_context
     from app.experimental.cad_artifacts import PrivateStore
     from app.experimental.cad_contract import digest
-    from app.services.ai import nebius
-    from app.services.ai.provider import ModelRouter, RoutingMetadata, NebiusProvider
+    from app.services.ai import gemini
+    from app.services.ai.provider import ModelRouter, RoutingMetadata, GeminiProvider
     from app.services.assistant.storage import rows
     manifest = json.loads((out / "prepared.json").read_text())
     prepared = json.loads((out / "understand-request.json").read_text())
@@ -65,28 +65,28 @@ def execute(out, authorization):
         require(digest(current) == prepared["packetHash"], "CANARY_CURRENT_PACKET_MISMATCH")
         before = {str(r.id): digest(r.document_json) for r in db.query(ModelRevision).filter_by(project_id=490001)}
         require(before == {str(manifest["revisionId"]): manifest["originalDocumentHash"]}, "CANARY_REVISION_MISMATCH")
-        validate_transport(expected, "POST", "chat/completions", dict(model=MODEL, timeout=45,
-            payload=dict(model=MODEL, max_tokens=3500, temperature=.1, response_format={"type":"json_object"},
-                messages=[dict(role="system", content=current["system"]),
-                          dict(role="user", content=json.dumps(current["payload"], separators=(",", ":"), default=str))])))
+        validate_transport(expected, "POST", f"models/{MODEL}:generateContent", dict(model=MODEL, timeout=45,
+            payload=dict(systemInstruction=dict(parts=[dict(text=current["system"])]),
+                contents=[dict(role="user", parts=[dict(text=json.dumps(current["payload"], separators=(",", ":"), default=str))])],
+                generationConfig=dict(maxOutputTokens=3500, temperature=.1, responseMimeType="application/json"))))
         db.commit()
         guard = OneRequestGuard(out / "canary-execution.json", expected, run_id=run_id, authorization=authorization)
-        original, original_compile = nebius._request, cad_worker.compile_batch
+        original, original_compile = gemini._request, cad_worker.compile_batch
         metadata, action = [], {}
         async def guarded(method, endpoint, **kwargs):
             return await guard.dispatch(original, method, endpoint, **kwargs)
         def forbidden(*args, **kwargs):require(False, "CANARY_CAD_BUILD_FORBIDDEN")
-        nebius._request, cad_worker.compile_batch = guarded, forbidden
+        gemini._request, cad_worker.compile_batch = guarded, forbidden
         try:
             result = asyncio.run(orchestration.advance(db, project_id=490001, user_id=490001, run_id=run_id,
-                provider=NebiusProvider(usage_sink={}, metadata_sink=metadata), store=store))
+                provider=GeminiProvider(usage_sink={}, metadata_sink=metadata), store=store))
             action.update(runStatus=result["status"], errorCode=result.get("errorCode"), completedStages=result.get("completedStages", []))
         except BaseException as exc:
             db.rollback()
             guard.fail_before_transport(exc)
             action.update(actionErrorCode=getattr(exc, "code", "CANARY_ACTION_FAILED"), stack=stack_evidence(exc))
         finally:
-            nebius._request, cad_worker.compile_batch = original, original_compile
+            gemini._request, cad_worker.compile_batch = original, original_compile
             db.expire_all()
             after = {str(r.id): digest(r.document_json) for r in db.query(ModelRevision).filter_by(project_id=490001)}
             row = db.get(GeneratedFile, run_id)

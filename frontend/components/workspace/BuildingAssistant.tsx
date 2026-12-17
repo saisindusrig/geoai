@@ -123,7 +123,7 @@ export default function BuildingAssistant({ projectId, boundaryKey, revisionId, 
       <Button className="w-full gap-2" disabled={busy || unavailable || stale || !!plan.job_id || !!prompt.trim()} onClick={build}><CheckCheck className="size-4" />{plan.job_id ? "Build submitted" : "Approve and build"}</Button>
       {!!prompt.trim() && <p className="text-xs text-muted-foreground">Submit or clear your draft request before approving this plan.</p>}
       {plan.job_id && <Button variant="outline" size="sm" onClick={() => onStarted(plan.job_id!, plan.scenario_id).catch(e => setError(formatApiErrorMessage(e)))}>Show build status</Button>}
-      <p className="text-[10px] text-muted-foreground">Planned with Nebius · {plan.model}</p>
+      <p className="text-[10px] text-muted-foreground">Planned with Google AI Studio · {plan.model}</p>
     </div>}
   </section>, document.body);
 }

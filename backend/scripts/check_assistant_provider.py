@@ -5,12 +5,12 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from app.services.ai.nebius import assistant_json, assistant_diagnostics, AssistantProviderError
+from app.services.ai.gemini import assistant_json, assistant_diagnostics, AssistantProviderError
 
 
 async def main(env_file=None):
     if env_file:
-        from app.services.ai.nebius_config import use_env_file
+        from app.services.ai.gemini_config import use_env_file
         use_env_file(env_file)
     try:
         from app.services.ai.provider import ModelRouter, RoutingMetadata

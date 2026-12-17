@@ -46,9 +46,9 @@ def accounting():
 
 def payload():
     return dict(status='RUNNING',request={'scope':11,'message':'SYNTHETIC'},requests=[dict(state='RESERVED',
-        model='zai-org/GLM-5.3-Flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)])
+        model='gemini-2.5-flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)])
 def reserve(s,key='one',owner=1,scope=11):
-    return s.reserve(owner,scope,key,'zai-org/GLM-5.3-Flash',.1,1000,payload())
+    return s.reserve(owner,scope,key,'gemini-2.5-flash',.1,1000,payload())
 def denied(call,status):
     with pytest.raises(HTTPException) as exc:call()
     assert exc.value.status_code==status
@@ -60,7 +60,7 @@ def test_accounting_retry_ownership_and_request_binding(accounting):
     denied(lambda:reserve(s,'foreign',2,11),404)
     denied(lambda:s.finish(2,'one',{'status':'FAILED'}),404)
     changed=payload();changed['request']['message']='changed'
-    denied(lambda:s.reserve(1,11,'one','zai-org/GLM-5.3-Flash',.1,1000,changed),409)
+    denied(lambda:s.reserve(1,11,'one','gemini-2.5-flash',.1,1000,changed),409)
     assert s.history(2,22)==[]
 
 @pytest.mark.parametrize('usage,state,blocked',[(None,'USAGE_UNKNOWN',True),

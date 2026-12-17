@@ -17,7 +17,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     async def forbidden(*args, **kwargs):
         pytest.fail("Offline template must not dispatch inference")
-    monkeypatch.setattr("app.services.ai.provider.NebiusProvider.complete", forbidden)
+    monkeypatch.setattr("app.services.ai.provider.GeminiProvider.complete", forbidden)
 
 
 def run(db, text=EXAMPLE, change=None):
@@ -76,7 +76,7 @@ def test_mock_general_chat_fails_closed_without_transport(site_db):
     assert not rows(site_db, "generation_requests", 1)
 
 
-@pytest.mark.parametrize("gate,value", [("GEOAI_OFFLINE_PLATFORM_DEMO", False), ("AI_PROVIDER", "nebius"), ("ENVIRONMENT", "production")])
+@pytest.mark.parametrize("gate,value", [("GEOAI_OFFLINE_PLATFORM_DEMO", False), ("AI_PROVIDER", "gemini"), ("ENVIRONMENT", "production")])
 def test_explicit_local_gate(site_db, monkeypatch, gate, value):
     msg, _ = message(site_db, EXAMPLE)
     monkeypatch.setattr(settings, gate, value)

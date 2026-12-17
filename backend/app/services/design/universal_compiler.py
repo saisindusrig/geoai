@@ -280,7 +280,7 @@ def _compile_bridge_like(
             break_stations=sorted(set(stations + pylon_sts)),
         )
     if ramp_len > 0.0:
-        ramp_len = min(length_m * 0.22, max(28.0, clearance / 0.055))
+        ramp_len = min(length_m * 0.44, max(28.0, (clearance + 1.5) / 0.052))
 
     objs: list[dict[str, Any]] = []
 
@@ -292,10 +292,21 @@ def _compile_bridge_like(
         eff_ramp = min(ramp_len, length_m * 0.48)
         if eff_ramp <= 1e-3:
             return 1.0
-        distance_to_end = min(st, length_m - st)
-        u = min(1.0, max(0.0, distance_to_end / eff_ramp))
-        # Nonzero approach grade at the abutment, with a tangent C1 transition to the deck.
-        return u + u * u * (1.0 - u)
+        d = min(eff_ramp, max(0.0, min(st, length_m - st)))
+        s_parab = min(eff_ramp * 0.25, 10.0)
+        if s_parab <= 1e-6:
+            return min(1.0, max(0.0, d / eff_ramp))
+        # Constant-grade (<= 6.0%) approach profile blended via quadratic vertical parabolic fillets:
+        # [0, s_parab] entry transition (0.5*k -> k), [s_parab, eff_ramp - s_parab] constant grade k,
+        # [eff_ramp - s_parab, eff_ramp] crest parabolic curve (k -> 0).
+        norm = eff_ramp - 0.75 * s_parab
+        k = 1.0 / max(1e-6, norm)
+        if d <= s_parab:
+            return k * (0.5 * d + (d * d) / (4.0 * s_parab))
+        if d <= eff_ramp - s_parab:
+            return k * (d - 0.25 * s_parab)
+        t = d - (eff_ramp - s_parab)
+        return min(1.0, k * ((eff_ramp - 1.25 * s_parab) + t - (t * t) / (2.0 * s_parab)))
 
     def girder_d_at(st: float) -> float:
         if spec.archetype == "bridge_cable_stayed" and ramp_len > 0.0:

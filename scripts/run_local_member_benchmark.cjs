@@ -35,7 +35,7 @@ function independent(){
  check(health.headers.get('x-struvocivil-member-benchmark')===String(f.projectId),'Explicit single-project solver permission active');
  const invalid=await call(base+'/inputs',token,'POST',{...f.inputs,units:'kN-mm'});check([403,422].includes(invalid.status),'Invalid input units rejected before solver');
  const inp=await ok(base+'/inputs',token,'POST',f.inputs);check(inp.status==='INPUT_READY','Existing sourced input contract saved');
- const proposal=await ok(base+'/proposals',token,'POST',{model_revision_id:f.revisionId,provider:'mock',model:'zai-org/GLM-5.3-Flash',component_ids:f.inputs.component_ids});check(proposal.status==='AWAITING_AUTHORIZATION'&&proposal.result.missing.length===0,'Existing deterministic proposal is ready, not an analysis result');
+ const proposal=await ok(base+'/proposals',token,'POST',{model_revision_id:f.revisionId,provider:'mock',model:'gemini-2.5-flash',component_ids:f.inputs.component_ids});check(proposal.status==='AWAITING_AUTHORIZATION'&&proposal.result.missing.length===0,'Existing deterministic proposal is ready, not an analysis result');
  check((await call(base+'/authorize-run',token,'POST',{proposal_id:proposal.id,proposal_sha256:'0'.repeat(64),authorize_solver:true})).status===409,'Wrong proposal hash cannot run solver');
  const solved=await ok(base+'/authorize-run',token,'POST',{proposal_id:proposal.id,proposal_sha256:proposal.result.proposal_sha256,authorize_solver:true});
  fs.writeFileSync(path.join(out,'actual-result.json'),JSON.stringify(solved,null,2));check(solved.status==='VERIFIED'&&solved.result.status==='VERIFIED','Actual OpenSees result passes existing numerical gates');

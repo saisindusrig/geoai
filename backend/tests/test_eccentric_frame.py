@@ -59,18 +59,18 @@ def test_offset_authorization_and_input_staleness(db_session,monkeypatch):
  import asyncio
  from app.api.routes import physical_frames as route
  from app.core.config import settings
- from app.services.ai import nebius
+ from app.services.ai import gemini
  from fastapi import HTTPException
  from app.db.models import EngineeringAnalysis
  monkeypatch.setattr(settings,'ENVIRONMENT','development')
  monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  seed(db_session);rev=db_session.get(ModelRevision,1);rev.document_json=eccentric_doc(rev.document_json);db_session.commit();q=explicit(rev.document_json)
  async def forbidden(*a,**k):raise AssertionError('No paid inference authorized')
- monkeypatch.setattr(nebius,'_request',forbidden)
+ monkeypatch.setattr(gemini,'_request',forbidden)
  with pytest.raises(HTTPException):route.preview(1,route.Preview(model_revision_id=1,component_ids=q['component_ids']),db_session,1)
  preview=route.preview(1,route.Preview(model_revision_id=1,component_ids=q['component_ids'],allow_rigid_offsets=True),db_session,1);assert preview['connection_offsets'][0]['offset_length_m']>0
  saved=route.inputs(1,route.Save(model_revision_id=1,**q),db_session,1)
- p=asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=q['component_ids'],allow_rigid_offsets=True,provider='mock',model='zai-org/GLM-5.3-Flash'),db_session,1))
+ p=asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=q['component_ids'],allow_rigid_offsets=True,provider='mock',model='gemini-2.5-flash'),db_session,1))
  with pytest.raises(HTTPException):route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256='0'*64,authorize_solver=True),db_session,1)
  r=route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256=p['result']['proposal_sha256'],authorize_solver=True),db_session,1);assert r['status']=='VERIFIED';assert r['result']['rigid_offset_verification_suite']['status']=='VERIFIED';assert r['result']['engineering_approval']=='DISABLED'
  q['connections'][0]['source']='Different explicit synthetic joint assumption requiring renewed review'

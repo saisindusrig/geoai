@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def main():
-    from app.services.ai.nebius_config import resolve
+    from app.services.ai.gemini_config import resolve
     config = resolve(timeout=45)
     out = ROOT / '.cad-proof-output' / ('4d-discovery-' + uuid4().hex)
     out.mkdir(parents=True)
@@ -22,11 +22,11 @@ def main():
             response = client.get(config.url('models'), headers=config.headers())
         result['httpStatus'] = response.status_code
         if response.status_code == 200:
-            data = response.json().get('data')
+            data = response.json().get('models')
             if not isinstance(data, list):
                 raise ValueError('CATALOG_SHAPE')
-            result['models'] = sorted({row['id'] for row in data if isinstance(row, dict)
-                                      and isinstance(row.get('id'), str)})
+            result['models'] = sorted({row['name'].removeprefix('models/') for row in data if isinstance(row, dict)
+                                      and isinstance(row.get('name'), str)})
             result['status'] = 'CATALOG_LISTED_NOT_INFERENCE_VERIFIED'
         else:
             result['status'] = 'CATALOG_REJECTED'

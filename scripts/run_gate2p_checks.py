@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / 'backend'))
 sys.path.insert(0, str(ROOT / 'backend/tests'))
 
 for key in list(os.environ):
-    if key.upper().startswith(('FIREBASE_', 'GOOGLE_', 'CLOUDSDK_', 'S3_', 'SENTRY_', 'NEBIUS_')) or key.upper() in {'APP_ENV', 'GEOAI_ENVIRONMENT'}:
+    if key.upper().startswith(('FIREBASE_', 'GOOGLE_', 'CLOUDSDK_', 'S3_', 'SENTRY_', 'GEMINI_')) or key.upper() in {'APP_ENV', 'GEOAI_ENVIRONMENT'}:
         os.environ.pop(key)
 os.environ.update(ENVIRONMENT='development', DATABASE_URL='sqlite:///:memory:', REDIS_URL='redis://127.0.0.1:1/0',
                   LOCAL_STORAGE_DIR=str(WORK / 'files'), ASSISTANT_HISTORY_DB=str(WORK / 'history.db'),
@@ -123,7 +123,7 @@ tests = [
     'backend/startup_tests/test_startup_security.py',
     'backend/tests/test_firebase_auth.py', 'backend/tests/test_firebase_keyless_gate.py',
     'backend/tests/test_release_phase_b.py', 'backend/tests/test_security_release.py',
-    'backend/tests/test_nebius_env_precedence.py',
+    'backend/tests/test_gemini_env_precedence.py',
 ]
 if GATE in {'gate-2q', 'gate-2r'}:
     tests.append('backend/startup_tests/test_managed_firebase.py')

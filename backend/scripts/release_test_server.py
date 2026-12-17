@@ -19,7 +19,7 @@ settings.AI_PROVIDER = 'mock'
 settings.ENGINEERING_AI_MODE = 'mock'
 settings.USE_ARQ_WORKER = False
 settings.S3_ACCESS_KEY = settings.S3_SECRET_KEY = settings.S3_BUCKET = ''
-settings.NEBIUS_API_KEY = settings.OPENAI_API_KEY = settings.ANTHROPIC_API_KEY = settings.GEMINI_API_KEY = ''
+settings.GOOGLE_AI_STUDIO_API_KEY = settings.OPENAI_API_KEY = settings.ANTHROPIC_API_KEY = settings.GEMINI_API_KEY = ''
 settings.CORS_ALLOWED_ORIGINS = 'http://localhost:3002,http://127.0.0.1:3002'
 settings.USAGE_LIMITS_ENABLED = False  # Fixture accounts have no commercial usage policy.
 settings.RATE_LIMITING_ENABLED = False

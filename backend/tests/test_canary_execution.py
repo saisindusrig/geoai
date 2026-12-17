@@ -10,8 +10,8 @@ from app.experimental.cad_contract import digest
 from app.experimental import bim_orchestration as orchestration
 from app.experimental.bim_authoring import stage_packet, stage_context
 from app.experimental.bim_authoring_fixtures import authoring_case
-from app.services.ai.provider import NebiusProvider
-from app.services.ai import nebius
+from app.services.ai.provider import GeminiProvider
+from app.services.ai import gemini
 from app.db.models import GeneratedFile, ModelRevision
 from app.services.assistant.storage import rows
 from test_bim_orchestration import authorized, started
@@ -24,16 +24,20 @@ def expected_packet():
 
 
 def arguments(expected):
-    return dict(model=MODEL, timeout=45, payload=dict(model=MODEL, max_tokens=3500, temperature=.1,
-        response_format={"type":"json_object"}, messages=[dict(role="system", content=expected["system"]),
-        dict(role="user", content=json.dumps(expected["payload"], separators=(",", ":")))]))
+    return dict(model=MODEL, timeout=45, payload=dict(
+        systemInstruction=dict(parts=[dict(text=expected["system"])]),
+        contents=[dict(role="user", parts=[dict(text=json.dumps(expected["payload"], separators=(",", ":")))])],
+        generationConfig=dict(maxOutputTokens=3500, temperature=.1, responseMimeType="application/json")))
 
 
 def response(truncated=False):
-    return dict(choices=[dict(finish_reason="length" if truncated else "stop", message=dict(content="{" if truncated else
-        json.dumps(authoring_case("platform").intent.model_dump(mode="json", by_alias=True)), reasoning_content="PRIVATE_REASONING"))],
-        usage=dict(prompt_tokens=2000, completion_tokens=3500 if truncated else 200, total_tokens=5500 if truncated else 2200,
-            completion_tokens_details={"reasoning_tokens":3400 if truncated else 80, "private":"SECRET"}))
+    return dict(
+        candidates=[dict(finishReason="MAX_TOKENS" if truncated else "STOP", content=dict(parts=[
+            dict(thought=True, text="PRIVATE_REASONING"),
+            dict(text="{" if truncated else json.dumps(authoring_case("platform").intent.model_dump(mode="json", by_alias=True))),
+        ]))],
+        usageMetadata=dict(promptTokenCount=2000, candidatesTokenCount=3500 if truncated else 200,
+            totalTokenCount=5500 if truncated else 2200, thoughtsTokenCount=3400 if truncated else 80))
 
 
 def guard(tmp_path, expected=None):
@@ -41,17 +45,17 @@ def guard(tmp_path, expected=None):
 
 
 def invoke(g, transport, **kwargs):
-    return asyncio.run(g.dispatch(transport, "POST", "chat/completions", **(kwargs or arguments(g.expected))))
+    return asyncio.run(g.dispatch(transport, "POST", f"models/{MODEL}:generateContent", **(kwargs or arguments(g.expected))))
 
 
 def test_order_only_difference_and_exact_payload_changes(tmp_path):
     g=guard(tmp_path)
     args=arguments(g.expected)
-    args["payload"]["messages"][1]["content"]='{"input":{"b":2,"a":1},"stage":"UNDERSTAND"}'
-    assert validate_transport(g.expected,"POST","chat/completions",args) < 7292
-    args["payload"]["messages"][1]["content"]='{"input":{"b":2,"a":3},"stage":"UNDERSTAND"}'
+    args["payload"]["contents"][0]["parts"][0]["text"]='{"input":{"b":2,"a":1},"stage":"UNDERSTAND"}'
+    assert validate_transport(g.expected,"POST",f"models/{MODEL}:generateContent",args) < 7292
+    args["payload"]["contents"][0]["parts"][0]["text"]='{"input":{"b":2,"a":3},"stage":"UNDERSTAND"}'
     with pytest.raises(CanaryError,match="CANARY_PACKET_MISMATCH"):
-        validate_transport(g.expected,"POST","chat/completions",args)
+        validate_transport(g.expected,"POST",f"models/{MODEL}:generateContent",args)
 
 
 @pytest.mark.parametrize("change,code",[("model","CANARY_MODEL_MISMATCH"),("timeout","CANARY_LIMIT_MISMATCH"),
@@ -61,10 +65,10 @@ def test_pre_transport_rejection(tmp_path,change,code):
     g=guard(tmp_path);args=arguments(g.expected);calls=[]
     if change=="model":args["model"]="OTHER"
     elif change=="timeout":args["timeout"]=46
-    elif change=="max_tokens":args["payload"]["max_tokens"]=3501
+    elif change=="max_tokens":args["payload"]["generationConfig"]["maxOutputTokens"]=3501
     elif change=="extra":args["payload"]["thinking"]="unauthorized"
-    elif change=="system":args["payload"]["messages"][0]["content"]="changed"
-    else:args["payload"]["messages"][1]["content"]='{"stage":"UNDERSTAND","stage":"PLAN"}'
+    elif change=="system":args["payload"]["systemInstruction"]["parts"][0]["text"]="changed"
+    else:args["payload"]["contents"][0]["parts"][0]["text"]='{"stage":"UNDERSTAND","stage":"PLAN"}'
     async def fake(*a,**kw):calls.append(1);return response()
     with pytest.raises(CanaryError,match=code):invoke(g,fake,**args)
     saved=json.loads(g.path.read_text())
@@ -76,9 +80,9 @@ def test_pre_transport_rejection(tmp_path,change,code):
 def test_input_ceiling_without_changing_packet(tmp_path):
     g=guard(tmp_path)
     args=arguments(g.expected)
-    args["payload"]["messages"][1]["content"] += " "*7292
+    args["payload"]["contents"][0]["parts"][0]["text"] += " "*7292
     with pytest.raises(CanaryError,match="CANARY_INPUT_LIMIT"):
-        validate_transport(g.expected,"POST","chat/completions",args)
+        validate_transport(g.expected,"POST",f"models/{MODEL}:generateContent",args)
 
 
 @pytest.mark.parametrize("truncated",[False,True])
@@ -156,10 +160,10 @@ def test_concurrent_duplicate_dispatch(tmp_path):
     async def exercise():
         entered=asyncio.Event();release=asyncio.Event()
         async def fake(*a,**kw):calls.append(1);entered.set();await release.wait();return response()
-        first=asyncio.create_task(g.dispatch(fake,"POST","chat/completions",**arguments(g.expected)))
+        first=asyncio.create_task(g.dispatch(fake,"POST",f"models/{MODEL}:generateContent",**arguments(g.expected)))
         await entered.wait()
         with pytest.raises(CanaryError,match="DUPLICATE_DISPATCH"):
-            await g.dispatch(fake,"POST","chat/completions",**arguments(g.expected))
+            await g.dispatch(fake,"POST",f"models/{MODEL}:generateContent",**arguments(g.expected))
         release.set();await first
     asyncio.run(exercise())
     assert calls==[1]
@@ -177,16 +181,18 @@ def test_real_orchestration_with_fake_transport(authorized,tmp_path,monkeypatch,
     g=guard(tmp_path,expected);calls=[]
     before=copy.deepcopy(db.get(ModelRevision,1).document_json)
     from app.core.config import settings
-    monkeypatch.setattr(settings,"NEBIUS_API_KEY","offline-mock-key")
-    monkeypatch.setattr(settings,"NEBIUS_PRIMARY_MODEL",MODEL)
-    monkeypatch.setattr(settings,"NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS",45)
+    from contextvars import ContextVar
+    monkeypatch.setattr(gemini,"AGENT_BUDGET_RESERVED",ContextVar("mock_transport",default=True))
+    monkeypatch.setattr(settings,"GEMINI_API_KEY","offline-mock-key")
+    monkeypatch.setattr(settings,"GEMINI_PRIMARY_MODEL",MODEL)
+    monkeypatch.setattr(settings,"GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS",45)
     async def fake(*a,**kw):
         calls.append(1)
         if outcome=="uncertain":raise TimeoutError()
         return response(outcome=="truncated")
     async def guarded(method,endpoint,**kw):return await g.dispatch(fake,method,endpoint,**kw)
-    monkeypatch.setattr(nebius,"_request",guarded)
-    result=asyncio.run(orchestration.advance(db,project_id=1,user_id=1,run_id=run["runId"],provider=NebiusProvider()))
+    monkeypatch.setattr(gemini,"_request",guarded)
+    result=asyncio.run(orchestration.advance(db,project_id=1,user_id=1,run_id=run["runId"],provider=GeminiProvider()))
     assert len(calls)==(0 if outcome=="guard_failure" else 1)
     assert result["completedStages"]==(["UNDERSTAND"] if outcome=="success" else [])
     if outcome=="truncated":assert result["errorCode"]=="OUTPUT_TRUNCATED"

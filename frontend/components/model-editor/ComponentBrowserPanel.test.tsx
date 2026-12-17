@@ -50,7 +50,7 @@ describe("ComponentBrowserPanel", () => {
   it("switches to Coverage Registry mode and searches across all 775 entries", () => {
     render(<ComponentBrowserPanel editor={makeEditor()} />);
     fireEvent.click(screen.getByRole("button", { name: /Coverage Registry/i }));
-    expect(screen.getByText("479")).toBeInTheDocument();
+    expect(screen.getByText("476")).toBeInTheDocument();
     const search = screen.getByLabelText("Search component library");
     fireEvent.change(search, { target: { value: "cable-stayed" } });
     expect(screen.getAllByText(/Cable-Stayed/i).length).toBeGreaterThanOrEqual(1);

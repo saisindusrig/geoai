@@ -81,7 +81,7 @@ def test_report_requires_owned_current_verified_evidence(db_session, tmp_path, m
     q = inputs(revision.document_json)
     saved = frames.inputs(1, frames.Save(model_revision_id=1, **q), db_session, 1)
     proposal = asyncio.run(frames.proposal(1, frames.Prepare(model_revision_id=1,
-        component_ids=q['component_ids'], provider='mock', model='zai-org/GLM-5.3-Flash'), db_session, 1))
+        component_ids=q['component_ids'], provider='mock', model='gemini-2.5-flash'), db_session, 1))
     result = frames.run(1, frames.Authorize(proposal_id=proposal['id'],
         proposal_sha256=proposal['result']['proposal_sha256'], authorize_solver=True), db_session, 1)
     response = frames.report(1, result['id'], db_session, 1)

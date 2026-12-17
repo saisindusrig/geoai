@@ -11,8 +11,8 @@ from evals.run_geoai import load
 
 @pytest.fixture
 def aliases(monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_PRIMARY_MODEL','replaceable-primary')
-    monkeypatch.setattr(settings,'NEBIUS_FAST_MODEL','replaceable-fast')
+    monkeypatch.setattr(settings,'GEMINI_PRIMARY_MODEL','replaceable-primary')
+    monkeypatch.setattr(settings,'GEMINI_FAST_MODEL','replaceable-fast')
 
 
 @pytest.mark.parametrize('metadata,tier',[
@@ -33,7 +33,7 @@ def test_conservative_routes(aliases,metadata,tier):
 
 
 def test_unset_fast_uses_primary_not_legacy_chat(aliases,monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_FAST_MODEL','')
+    monkeypatch.setattr(settings,'GEMINI_FAST_MODEL','')
     route=ModelRouter().route(RoutingMetadata(intent='QUESTION'))
     assert route.model=='replaceable-primary' and route.tier=='PRIMARY'
 
@@ -41,10 +41,10 @@ def test_unset_fast_uses_primary_not_legacy_chat(aliases,monkeypatch):
 def test_provisional_primary_config_and_configurable_alias(tmp_path):
     from dotenv import dotenv_values
     repo=Path(__file__).parents[2]
-    assert dotenv_values(repo/'.env.example')['NEBIUS_PRIMARY_MODEL']=='Qwen/Qwen3.5-397B-A17B'
-    path=tmp_path/'env';path.write_text('NEBIUS_PRIMARY_MODEL=other-provider-model\nNEBIUS_FAST_MODEL=other-fast-model\n')
+    assert dotenv_values(repo/'.env.example')['GEMINI_PRIMARY_MODEL']=='gemini-2.5-pro'
+    path=tmp_path/'env';path.write_text('GEMINI_PRIMARY_MODEL=other-provider-model\nGEMINI_FAST_MODEL=other-fast-model\n')
     config=Settings(_env_file=path)
-    assert config.NEBIUS_PRIMARY_MODEL=='other-provider-model' and config.NEBIUS_FAST_MODEL=='other-fast-model'
+    assert config.GEMINI_PRIMARY_MODEL=='other-provider-model' and config.GEMINI_FAST_MODEL=='other-fast-model'
 
 
 @pytest.mark.parametrize('failure',['TIMEOUT','INVALID_RESPONSE','SCHEMA'])

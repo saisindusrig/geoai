@@ -32,3 +32,28 @@ it("replaces the error with authoritative provider status after a successful ret
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Retry provider status" })).not.toBeInTheDocument();
 });
+
+it("displays active Google AI Studio (Gemini) provider status without stale placeholder text", async () => {
+  vi.mocked(api.get).mockImplementation(async (path) =>
+    path.includes("tile-providers")
+      ? { cesium_ion_available: false, google_3d_tiles_available: false, mapbox_available: false, satellite_config: { provider: "esri" }, terrain_config: { max_zoom: 17 } }
+      : {
+          database_mode_label: "Local database",
+          postgis_available: false,
+          job_store: "in_memory",
+          storage_mode: "local",
+          redis_available: false,
+          ai: {
+            active_provider: "gemini",
+            mock_mode: false,
+            gemini_configured: true,
+            gemini_implemented: true,
+            gemini_models: ["gemini-2.5-flash", "gemini-2.5-pro"],
+          },
+        },
+  );
+  render(<ProviderStatusPage />);
+  expect(await screen.findByText("Google AI Studio (Gemini)")).toBeInTheDocument();
+  expect(screen.getByText(/Active primary AI provider \(gemini-2\.5-flash, gemini-2\.5-pro\)/)).toBeInTheDocument();
+  expect(screen.queryByText(/Not implemented yet/i)).not.toBeInTheDocument();
+});

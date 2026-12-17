@@ -158,7 +158,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
       setPlan(offlinePlan(site, prompt));
       setStage("finished");
       setError(
-        "API unavailable: showing a local preview. Start the FastAPI backend and configure NEBIUS_API_KEY for the live Nemotron planner.",
+        "API unavailable: showing a local preview. Start the FastAPI backend and configure GEMINI_API_KEY for the live Gemini planner.",
       );
     } finally {
       setLoading(false);
@@ -232,7 +232,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
             {project ? "Saved project" : "Draft"}
           </span>
           <span className="rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs text-foreground-secondary">
-            Nebius × NVIDIA Nemotron
+            Google AI Studio × Gemini
           </span>
         </div>
       </header>
@@ -286,7 +286,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
                 <option value="unknown">Unknown context</option>
               </select>
               <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
-                This setting is sent to Nemotron with your selected endpoints.
+                This setting is sent to Gemini with your selected endpoints.
               </p>
             </div>
           </div>
@@ -324,7 +324,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
         </section>
         <section className="bg-background-secondary p-5">
           <p className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-            03 · Nemotron planner
+            03 · Gemini planner
           </p>
           <h2 className="text-xl font-semibold">Describe the bridge</h2>
           <label
@@ -357,7 +357,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
           >
             <Sparkles className="size-4" />
             {loading
-              ? "Nemotron is planning…"
+              ? "Gemini is planning…"
               : plan
                 ? "Apply requested modification"
                 : "Generate bridge concept"}
@@ -445,7 +445,7 @@ function GeoAIStudioContent({ project }: GeoAIStudioProps) {
                 Your site-aware concept will appear here.
               </p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Nemotron creates a constrained BridgeSpec; the app procedurally
+                Gemini creates a constrained BridgeSpec; the app procedurally
                 renders it.
               </p>
             </div>

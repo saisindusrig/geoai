@@ -12,7 +12,7 @@ from app.experimental.bim_authoring import (freeze_owned_context, stage_packet, 
     validate_plan, expansion_for, prepare_candidate, create_offline_proposal, require,
     AuthoringError, OPERATIONS, FEATURES, PLANNING_SELECTIONS, COST, MANDATORY_UNKNOWNS, unique, stage_context)
 from app.domain.bim_authoring import AuthoringIntent, AssemblyPlan, AssemblyExpansion, AssemblyRelationships, AuthoringBundle
-from app.services.ai.provider import NebiusProvider, ModelRouter, RoutingMetadata, AssistantProviderError
+from app.services.ai.provider import GeminiProvider, ModelRouter, RoutingMetadata, AssistantProviderError
 from app.services.assistant.storage import owned_row, lock_project, identity, now, insert, rows, update
 from app.services.assistant.policy import text_of
 from app.services.assistant.conversations import reject_secrets
@@ -225,7 +225,7 @@ async def advance(db, *, project_id,user_id,run_id,provider=None,store=None,reco
     row.metadata_json={**metadata,"status":"RUNNING","claimedAt":now(),"calls":metadata["calls"]+1,
         "attempts":{**metadata["attempts"],key:attempts+1}}
     db.commit()
-    selected_provider=provider or NebiusProvider(owner=user_id)
+    selected_provider=provider or GeminiProvider(owner=user_id)
     try:
         async with asyncio.timeout(route.timeout):
             output=await selected_provider.complete(system_instruction,packet,route)

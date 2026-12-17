@@ -12,7 +12,7 @@ def serialized(value):return json.dumps(value,separators=(",",":"),default=str)
 
 def measure(system,packet):
     user=serialized(packet)
-    body=dict(model="Qwen/Qwen3.5-397B-A17B",messages=[dict(role="system",content=system),dict(role="user",content=user)],
+    body=dict(model="gemini-2.5-pro",messages=[dict(role="system",content=system),dict(role="user",content=user)],
         temperature=.1,max_tokens=3500,response_format={"type":"json_object"})
     content=len(system.encode())+len(user.encode())
     return dict(systemBytes=len(system.encode()),userBytes=len(user.encode()),messageContentBytes=content,
@@ -37,7 +37,7 @@ def diagnose():
         reductionPercent=round(100*(1-new_measure["messageContentBytes"]/old_measure["messageContentBytes"]),2),
         tokenizer="Actual tokenizer unavailable locally; bytes measured, token counts below estimates only",
         empiricalTokenEstimate=round(new_measure["messageContentBytes"]*7143/old_measure["messageContentBytes"]),
-        canary=dict(status="PREPARED_NOT_EXECUTED_REQUIRES_NEW_AUTHORIZATION",model="Qwen/Qwen3.5-397B-A17B",stage="UNDERSTAND",
+        canary=dict(status="PREPARED_NOT_EXECUTED_REQUIRES_NEW_AUTHORIZATION",model="gemini-2.5-pro",stage="UNDERSTAND",
             maximumCalls=1,maximumOutputTokens=3500,timeoutSeconds=45,automaticRetry=False,continueToPlan=False,
             inputReservation=new_measure["conservativeCanaryInputReservation"],nativeBuild=False,automaticApproval=False,modelMutation=False))
     (output/"4cr-measurements.json").write_text(json.dumps(result,indent=2))

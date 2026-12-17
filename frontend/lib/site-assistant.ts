@@ -325,9 +325,242 @@ export type AssistantThreadSummary = {
   has_plan: boolean;
   has_verification: boolean;
 };
+export type AgentPhaseKey = "plan" | "project_setup" | "execute" | "validate" | "self_fix" | "complete";
+export type ProjectCreatedPayload = {
+  project_id: number;
+  name?: string;
+  crs?: string;
+  vertical_datum?: string;
+  code_profile?: string;
+  cde_state?: string;
+  container_id?: string;
+  href?: string;
+};
+export type ValidationFindingItem = {
+  gate: string;
+  severity: "INFO" | "WARNING" | "ERROR" | "BLOCKER" | "FAIL" | string;
+  code: string;
+  message: string;
+  element_ids?: string[];
+  repairable?: boolean;
+  repair_hint?: string;
+};
+export type SelfFixAttemptItem = {
+  attempt: number;
+  max_attempts: number;
+  root_cause: string;
+  target_action?: string;
+  applied_fix?: string;
+  before_failures: number;
+  after_failures?: number;
+  status?: string;
+};
+export type ParsedAutonomousTrace = {
+  hasAutonomousData: boolean;
+  phases: Array<{ key: AgentPhaseKey; label: string; status: "pending" | "active" | "done" | "error"; detail?: string }>;
+  createdProject: ProjectCreatedPayload | null;
+  findings: ValidationFindingItem[];
+  selfFixAttempts: SelfFixAttemptItem[];
+};
 export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
-export type AssistantEvent = { type: string; text?: string; steps?: Array<string | StepPlanItem>; round?: number; maxRounds?: number; plan?: EngineeringPlanArtifact; report?: UniversalVerificationReport; brief?: Record<string, unknown>; name?: string; ok?: boolean; message?: string; error?: string; routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue; code?: string; availability?: AssistantAvailability["state"]; result?: ToolResult; task?: AssistantTask };
-export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
+export type AssistantEvent = {
+  type: string;
+  text?: string;
+  steps?: Array<string | StepPlanItem>;
+  round?: number;
+  maxRounds?: number;
+  plan?: EngineeringPlanArtifact;
+  report?: UniversalVerificationReport;
+  brief?: Record<string, unknown>;
+  name?: string;
+  ok?: boolean;
+  message?: string;
+  error?: string;
+  routing_error?: import("@/components/workspace/GenerationFeedback").RoutingIssue;
+  code?: string;
+  availability?: AssistantAvailability["state"];
+  result?: ToolResult;
+  task?: AssistantTask;
+  phase?: AgentPhaseKey | string;
+  label?: string;
+  detail?: string;
+  status?: string;
+  step_index?: number;
+  total_steps?: number;
+  project_id?: number;
+  project?: ProjectCreatedPayload;
+  crs?: string;
+  vertical_datum?: string;
+  code_profile?: string;
+  cde_state?: string;
+  container_id?: string;
+  href?: string;
+  finding?: ValidationFindingItem;
+  findings?: ValidationFindingItem[];
+  gate?: string;
+  severity?: string;
+  element_ids?: string[];
+  repairable?: boolean;
+  repair_hint?: string;
+  attempt?: number;
+  max_attempts?: number;
+  root_cause?: string;
+  target_action?: string;
+  applied_fix?: string;
+  before_failures?: number | string[];
+  after_failures?: number | string[];
+  resolved?: boolean;
+  changes?: Array<{ action?: string; [key: string]: unknown }>;
+};
+export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; autonomous_mode?: boolean; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
+
+const CANONICAL_PHASES: Array<{ key: AgentPhaseKey; label: string }> = [
+  { key: "plan", label: "Plan" },
+  { key: "project_setup", label: "Project" },
+  { key: "execute", label: "Execute" },
+  { key: "validate", label: "Validate" },
+  { key: "self_fix", label: "Self-Fix" },
+  { key: "complete", label: "Complete" },
+];
+
+function normalizePhaseKey(raw?: string): AgentPhaseKey | null {
+  if (!raw) return null;
+  const k = raw.toLowerCase().replace(/[\s-]+/g, "_");
+  if (k === "plan" || k === "planning") return "plan";
+  if (k === "project" || k === "project_setup" || k === "setup") return "project_setup";
+  if (k === "execute" || k === "execution" || k === "build") return "execute";
+  if (k === "validate" || k === "validation" || k === "verify") return "validate";
+  if (k === "self_fix" || k === "selffix" || k === "fix" || k === "repair") return "self_fix";
+  if (k === "complete" || k === "completed" || k === "done") return "complete";
+  return null;
+}
+
+export function parseAutonomousEvents(events: AssistantEvent[], isTaskActive = false): ParsedAutonomousTrace {
+  const seenPhaseOrder: AgentPhaseKey[] = [];
+  const phaseDetails = new Map<AgentPhaseKey, string>();
+  const phaseErrors = new Set<AgentPhaseKey>();
+  let latestPhase: AgentPhaseKey | null = null;
+  let createdProject: ProjectCreatedPayload | null = null;
+  const findings: ValidationFindingItem[] = [];
+  const attemptMap = new Map<number, SelfFixAttemptItem>();
+  let hasAutonomousData = false;
+
+  for (const ev of events) {
+    if (ev.type === "agent_phase") {
+      hasAutonomousData = true;
+      const key = normalizePhaseKey(ev.phase);
+      if (key) {
+        latestPhase = key;
+        if (!seenPhaseOrder.includes(key)) seenPhaseOrder.push(key);
+        const detail = ev.detail || ev.message || ev.text || ev.label;
+        if (detail) phaseDetails.set(key, detail);
+        if (ev.status === "error" || ev.status === "failed") phaseErrors.add(key);
+      }
+    } else if (ev.type === "project_created") {
+      hasAutonomousData = true;
+      const p = ev.project;
+      const pid = p?.project_id ?? ev.project_id ?? ev.result?.projectId;
+      if (typeof pid === "number") {
+        createdProject = {
+          project_id: pid,
+          name: p?.name ?? ev.name ?? ev.result?.projectName,
+          crs: p?.crs ?? ev.crs,
+          vertical_datum: p?.vertical_datum ?? ev.vertical_datum,
+          code_profile: p?.code_profile ?? ev.code_profile,
+          cde_state: p?.cde_state ?? ev.cde_state,
+          container_id: p?.container_id ?? ev.container_id,
+          href: p?.href ?? ev.href ?? `/projects/${pid}/workspace`,
+        };
+      }
+    } else if (ev.type === "validation_finding") {
+      hasAutonomousData = true;
+      if (Array.isArray(ev.findings)) {
+        for (const f of ev.findings) {
+          if (f && f.message) findings.push(f);
+        }
+      } else {
+        const f = ev.finding ?? (ev.message ? {
+          gate: ev.gate || "QA Gate",
+          severity: ev.severity || "WARNING",
+          code: ev.code || "FINDING",
+          message: ev.message,
+          element_ids: ev.element_ids,
+          repairable: ev.repairable,
+          repair_hint: ev.repair_hint,
+        } : null);
+        if (f) findings.push(f);
+      }
+    } else if (ev.type === "self_fix_attempt") {
+      hasAutonomousData = true;
+      const num = typeof ev.attempt === "number" ? ev.attempt : attemptMap.size + 1;
+      const prev = attemptMap.get(num);
+      const beforeCount = Array.isArray(ev.before_failures)
+        ? ev.before_failures.length
+        : typeof ev.before_failures === "number"
+          ? ev.before_failures
+          : (prev?.before_failures ?? 0);
+      const afterCount = Array.isArray(ev.after_failures)
+        ? ev.after_failures.length
+        : typeof ev.after_failures === "number"
+          ? ev.after_failures
+          : prev?.after_failures;
+      const changesSummary = Array.isArray(ev.changes) && ev.changes.length > 0
+        ? ev.changes
+            .map((c) => (typeof c?.action === "string" ? c.action : JSON.stringify(c)))
+            .filter(Boolean)
+            .join("; ")
+        : undefined;
+      attemptMap.set(num, {
+        attempt: num,
+        max_attempts: typeof ev.max_attempts === "number" ? ev.max_attempts : (prev?.max_attempts ?? 4),
+        root_cause: ev.root_cause || prev?.root_cause || "Detected engineering/BIM issue",
+        target_action: ev.target_action || prev?.target_action,
+        applied_fix: ev.applied_fix || changesSummary || ev.detail || prev?.applied_fix,
+        before_failures: beforeCount,
+        after_failures: afterCount,
+        status: ev.status ?? (typeof ev.resolved === "boolean" ? (ev.resolved ? "resolved" : "unresolved") : prev?.status),
+      });
+    }
+  }
+
+  const latestIdx = latestPhase ? CANONICAL_PHASES.findIndex((p) => p.key === latestPhase) : -1;
+  const phases = CANONICAL_PHASES.map((p, idx) => {
+    let status: "pending" | "active" | "done" | "error" = "pending";
+    if (phaseErrors.has(p.key)) {
+      status = "error";
+    } else if (latestPhase === "complete") {
+      if (seenPhaseOrder.includes(p.key) || p.key !== "self_fix" && p.key !== "project_setup") {
+        status = "done";
+      } else if (p.key === "project_setup" && createdProject) {
+        status = "done";
+      } else if (p.key === "self_fix" && attemptMap.size > 0) {
+        status = "done";
+      }
+    } else if (latestIdx >= 0) {
+      if (idx < latestIdx) {
+        if (seenPhaseOrder.includes(p.key) || (p.key !== "self_fix" && p.key !== "project_setup")) {
+          status = "done";
+        }
+      } else if (idx === latestIdx) {
+        status = isTaskActive ? "active" : "done";
+      }
+    }
+    return {
+      key: p.key,
+      label: p.label,
+      status,
+      detail: phaseDetails.get(p.key),
+    };
+  });
+
+  return {
+    hasAutonomousData,
+    phases,
+    createdProject,
+    findings,
+    selfFixAttempts: [...attemptMap.values()].sort((a, b) => a.attempt - b.attempt),
+  };
+}
 
 export class AssistantRequestError extends Error {
   constructor(message: string, public code?: string, public availability?: AssistantAvailability["state"]) { super(message); }

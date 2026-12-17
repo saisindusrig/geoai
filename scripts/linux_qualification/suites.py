@@ -109,7 +109,7 @@ def postgres_accounting(t):
     from app.db.session import engine
     a,pa=t.identities[0];b,pb=t.identities[1];checks=[]
     def fresh():return make_store(t,'struvocivil_account_'+uuid.uuid4().hex[:16],require_admission=False)
-    quote=dict(state='RESERVED',model='zai-org/GLM-5.3-Flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
+    quote=dict(state='RESERVED',model='gemini-2.5-flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
     def payload():return dict(status='RUNNING',request={'message':'SYNTHETIC'},requests=[dict(quote)],reserved_usd=.1)
     def reserve(s,owner=a,scope=pa,key='one'):return s.reserve(owner,scope,key,quote['model'],.1,1000,payload())
     def http_refused(call,code):
@@ -259,7 +259,7 @@ def redis_runtime(t):
     # A separate real namespace retains unknown accounting and blocks admission.
     held=t.held_store
     owner,project=t.identities[0]
-    quote=dict(state='RESERVED',model='zai-org/GLM-5.3-Flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
+    quote=dict(state='RESERVED',model='gemini-2.5-flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
     payload=dict(status='RUNNING',request={'message':'SYNTHETIC no provider call'},requests=[quote],reserved_usd=.1)
     import copy
     reservation_template=copy.deepcopy(payload)

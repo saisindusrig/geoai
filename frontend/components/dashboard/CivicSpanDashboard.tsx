@@ -155,7 +155,7 @@ export function LegacyGeoAIDashboard() {
                 From map click to 3D construction concept
               </h2>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                Choose endpoints, ask Nemotron to shape the concept, inspect
+                Choose endpoints, ask Gemini to shape the concept, inspect
                 every construction stage, and save only when you are ready.
               </p>
             </div>

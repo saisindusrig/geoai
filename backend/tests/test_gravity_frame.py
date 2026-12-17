@@ -67,14 +67,14 @@ def test_missing_and_unsupported_load_inputs(db_session,bad):
 def test_named_authorization_evidence_and_staleness(db_session,monkeypatch):
  from app.api.routes import physical_frames as route
  from app.core.config import settings
- from app.services.ai import nebius
+ from app.services.ai import gemini
  from fastapi import HTTPException
  monkeypatch.setattr(settings,'ENVIRONMENT','development')
  monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock')
  seed(db_session);rev=db_session.get(ModelRevision,1);rev.document_json=eccentric_doc(rev.document_json);db_session.commit();q=named(rev.document_json)
  async def forbidden(*a,**k):raise AssertionError('No paid inference permitted')
- monkeypatch.setattr(nebius,'_request',forbidden)
- saved=route.inputs(1,route.Save(model_revision_id=1,**q),db_session,1);p=asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=q['component_ids'],allow_rigid_offsets=True,provider='mock',model='zai-org/GLM-5.3-Flash'),db_session,1))
+ monkeypatch.setattr(gemini,'_request',forbidden)
+ saved=route.inputs(1,route.Save(model_revision_id=1,**q),db_session,1);p=asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,component_ids=q['component_ids'],allow_rigid_offsets=True,provider='mock',model='gemini-2.5-flash'),db_session,1))
  with pytest.raises(HTTPException):route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256='0'*64,authorize_solver=True),db_session,1)
  r=route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256=p['result']['proposal_sha256'],authorize_solver=True),db_session,1);assert r['status']=='VERIFIED';assert r['result']['uniform_load_verification_suite']['status']=='VERIFIED'
  assert 'eleLoad' in route.artifact(1,r['id'],'model.tcl',db_session,1,case_name='Gravity')['contents']

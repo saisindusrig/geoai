@@ -203,7 +203,7 @@ def configuration_errors(config, explicit_fields):
         errors.append('DEMO_MODE_FORBIDDEN')
     if (config.ASSISTANT_INFERENCE_APPROVED or config.ENGINEERING_AI_BUDGET_APPROVED) and not (
         staging_admitted
-        and bool(getattr(config, 'NEBIUS_API_KEY', '').strip())
+        and bool(getattr(config, 'GEMINI_API_KEY', '').strip() or getattr(config, 'GOOGLE_AI_STUDIO_API_KEY', '').strip())
         and float(getattr(config, 'ASSISTANT_BUDGET_USD', 0) or 0) > 0
     ):
         errors.append('PAID_INFERENCE_NOT_QUALIFIED')
@@ -252,8 +252,8 @@ def enforce_startup(config):
                 or config.ASSISTANT_INFERENCE_APPROVED or config.ENGINEERING_AI_BUDGET_APPROVED
                 or config.APP_SECRET in {'dev-secret-change-me', 'change-me-in-production'}
                 or len(config.APP_SECRET) < 32
-                or any(getattr(config, key, '') for key in ('NEBIUS_API_KEY','OPENAI_API_KEY',
-                    'ANTHROPIC_API_KEY','GEMINI_API_KEY','S3_ACCESS_KEY','S3_SECRET_KEY','SENTRY_DSN',
+                or any(getattr(config, key, '') for key in ('GEMINI_API_KEY','GOOGLE_AI_STUDIO_API_KEY','OPENAI_API_KEY',
+                    'ANTHROPIC_API_KEY','S3_ACCESS_KEY','S3_SECRET_KEY','SENTRY_DSN',
                     'FIREBASE_AUTH_CREDENTIALS_FILE','CESIUM_ION_TOKEN','CESIUM_ION_READ_TOKEN',
                     'CESIUM_ION_WRITE_TOKEN','GOOGLE_MAPS_API_KEY','MAPBOX_TOKEN'))):
             raise StartupSecurityError('LOCAL_SYNTHETIC_CONFIGURATION_REJECTED: explicit disposable paths, enforced JWT and inactive external services required.')

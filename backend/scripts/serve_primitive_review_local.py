@@ -8,13 +8,13 @@ from app.core.config import settings
 settings.DATABASE_URL='sqlite:///'+str(ISOLATED/'primitive-review.db')
 settings.LOCAL_STORAGE_DIR=str(ISOLATED/'storage')
 settings.ASSISTANT_HISTORY_DB=str(ISOLATED/'assistant-history.db')
-settings.AI_PROVIDER='nebius';settings.GEOAI_OFFLINE_PLATFORM_DEMO=False
+settings.AI_PROVIDER='gemini';settings.GEOAI_OFFLINE_PLATFORM_DEMO=False
 settings.ASSISTANT_INFERENCE_APPROVED=False;settings.ASSISTANT_BUDGET_USD=0
 settings.ENGINEERING_AI_MODE='disabled';settings.ENGINEERING_AI_BUDGET_APPROVED=False;settings.ENGINEERING_AI_BUDGET_USD=0
-settings.NEBIUS_ENFORCE_AGENT_BUDGET=True;settings.AUTH_REQUIRE_JWT=False;settings.USAGE_LIMITS_ENABLED=False
+settings.GEMINI_ENFORCE_AGENT_BUDGET=True;settings.AUTH_REQUIRE_JWT=False;settings.USAGE_LIMITS_ENABLED=False
 settings.CORS_ALLOWED_ORIGINS='http://127.0.0.1:3001,http://localhost:3001'
 settings.S3_ACCESS_KEY='';settings.S3_SECRET_KEY=''
-for name in ('NEBIUS_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','SENTRY_DSN'):setattr(settings,name,'')
+for name in ('GOOGLE_AI_STUDIO_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','SENTRY_DSN'):setattr(settings,name,'')
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.db.models import Project,DesignScenario,ModelRevision

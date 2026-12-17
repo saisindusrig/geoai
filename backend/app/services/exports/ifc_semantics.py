@@ -77,16 +77,78 @@ def resolve_ifc_schema(document: dict[str, Any], schema: str = "auto") -> str:
     return "IFC4"
 
 
+_SUPPORTED_VERTICAL_DATUMS = {"ellipsoidal", "MSL", "survey", "local", "unknown"}
+_SUPPORTED_GEOID_GRIDS = {"EGM96", "EGM2008", "IN_GEOID", "GEOID"}
+
+
+def _normalize_vertical_datum(raw: Any) -> str:
+    txt = str(raw or "").strip()
+    low = txt.lower()
+    if not low or low == "unknown":
+        return "unknown"
+    if low in ("ellipsoidal", "wgs84_ellipsoidal", "gps_ellipsoidal", "hae"):
+        return "ellipsoidal"
+    if low in ("msl", "orthometric", "egm96", "egm2008", "navd88", "gts_msl"):
+        return "MSL"
+    if low in ("survey", "benchmark", "site_survey"):
+        return "survey"
+    if low in ("local", "project_local"):
+        return "local"
+    return txt
+
+
 def resolve_crs_metadata(
     origin: dict[str, Any] | None = None,
     document: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute geospatial origin, EPSG code, UTM zone, and approximate IfcMapConversion offsets."""
+    """Compute Three-Frame CRS (WGS84 -> Projected UTM -> Local ENU) & Indian vertical datum metadata.
+
+    Enforces vertical-datum safety:
+    - Tags vertical datum explicitly (ellipsoidal, MSL, survey, local, unknown).
+    - Preserves 'unknown' as unverified and NEVER fabricates 0.0 m for missing elevation.
+    - Prohibits automatic conversion between ellipsoidal and MSL heights without a supported geoid grid.
+    """
     orig = origin or (document or {}).get("origin") or {}
     site_ctx = (document or {}).get("site_context") or {}
-    lat = float(orig.get("lat") or 0.0)
-    lng = float(orig.get("lng") or 0.0)
-    elev = float(orig.get("elevation_m") or site_ctx.get("ground_elevation_m") or 0.0)
+    gen_frame = ((document or {}).get("metadata") or {}).get("coordinate_frame") or {}
+    gen_vert = gen_frame.get("vertical") if isinstance(gen_frame.get("vertical"), dict) else {}
+
+    lat_raw = orig.get("lat")
+    lng_raw = orig.get("lng")
+    lat = float(lat_raw) if lat_raw is not None else 0.0
+    lng = float(lng_raw) if lng_raw is not None else 0.0
+    has_geo = lat_raw is not None and lng_raw is not None and (abs(lat) > 1e-6 or abs(lng) > 1e-6)
+
+    raw_vdatum = orig.get("vertical_datum") or site_ctx.get("vertical_datum") or gen_vert.get("kind")
+    vertical_datum = _normalize_vertical_datum(raw_vdatum) if raw_vdatum is not None else "unknown"
+
+    target_vdatum_raw = orig.get("target_vertical_datum") or site_ctx.get("target_vertical_datum")
+    geoid_grid = str(orig.get("geoid_grid") or site_ctx.get("geoid_grid") or "").strip().upper() or None
+    if target_vdatum_raw is not None:
+        target_vdatum = _normalize_vertical_datum(target_vdatum_raw)
+        if {vertical_datum, target_vdatum} == {"ellipsoidal", "MSL"} and geoid_grid not in _SUPPORTED_GEOID_GRIDS:
+            raise ValueError(
+                f"Prohibited vertical datum conversion from {vertical_datum!r} to {target_vdatum!r} "
+                "without an attached supported geoid grid (EGM96, EGM2008, IN_GEOID)."
+            )
+
+    raw_elev = orig.get("elevation_m")
+    if raw_elev is None:
+        raw_elev = site_ctx.get("ground_elevation_m")
+    if raw_elev is None and gen_vert.get("kind") != "unknown":
+        raw_elev = gen_vert.get("elevation_m")
+
+    if raw_elev is None or vertical_datum == "unknown" and orig.get("elevation_m") is None and site_ctx.get("ground_elevation_m") is None:
+        elev: float | None = None
+        orthogonal_height: float | None = None
+        vertical_verified = False
+    else:
+        elev = float(raw_elev)
+        if raw_vdatum is None:
+            vertical_datum = "MSL"
+        vertical_verified = vertical_datum != "unknown"
+        orthogonal_height = round(elev, 3) if vertical_verified else None
+
     heading_deg = float(orig.get("heading_deg") or 0.0)
     crs_raw = str(orig.get("crs") or site_ctx.get("crs") or "").strip()
 
@@ -97,38 +159,66 @@ def resolve_crs_metadata(
     epsg_match = re.search(r"EPSG\s*:\s*(\d+)", crs_raw, re.IGNORECASE)
     if epsg_match and int(epsg_match.group(1)) != 4326:
         projected_crs = f"EPSG:{epsg_match.group(1)}"
+        proj_epsg_num = int(epsg_match.group(1))
         map_proj = "UTM"
-    elif abs(lat) > 1e-6 or abs(lng) > 1e-6:
+    elif has_geo:
         projected_crs = f"EPSG:{default_epsg}"
+        proj_epsg_num = default_epsg
         map_proj = "UTM"
     else:
         projected_crs = crs_raw or "EPSG:3857"
+        proj_epsg_num = 3857
         map_proj = "LocalGrid"
 
-    # Planar UTM-style approximation (meters) for IfcMapConversion when full pyproj is absent
-    lon0 = (zone - 1) * 6.0 - 180.0 + 3.0
-    lat_r = math.radians(lat)
-    dlon_r = math.radians(lng - lon0)
-    a_wgs = 6378137.0
-    eastings = round(500000.0 + a_wgs * math.cos(lat_r) * dlon_r, 3) if (abs(lat) > 1e-6 or abs(lng) > 1e-6) else 0.0
-    northings = round(a_wgs * lat_r + (0.0 if lat >= 0.0 else 10_000_000.0), 3) if (abs(lat) > 1e-6 or abs(lng) > 1e-6) else 0.0
+    eastings = 0.0
+    northings = 0.0
+    if has_geo:
+        try:
+            from app.services.geospatial.crs import wgs84_to_project
+
+            ex, ny = wgs84_to_project(lat, lng, proj_epsg_num)
+            eastings = round(float(ex), 3)
+            northings = round(float(ny), 3)
+        except Exception:
+            lon0 = (zone - 1) * 6.0 - 180.0 + 3.0
+            lat_r = math.radians(lat)
+            dlon_r = math.radians(lng - lon0)
+            a_wgs = 6378137.0
+            eastings = round(500000.0 + a_wgs * math.cos(lat_r) * dlon_r, 3)
+            northings = round(a_wgs * lat_r + (0.0 if lat >= 0.0 else 10_000_000.0), 3)
+
+    addr_raw = orig.get("address") or site_ctx.get("address") or {}
+    postal_address = {
+        "street": str(addr_raw.get("street") or site_ctx.get("address_line") or "").strip(),
+        "city": str(addr_raw.get("city") or site_ctx.get("city") or "").strip(),
+        "region": str(addr_raw.get("state") or addr_raw.get("region") or site_ctx.get("state") or "").strip(),
+        "postal_code": str(addr_raw.get("postal_code") or "").strip(),
+        "country": str(addr_raw.get("country") or site_ctx.get("country") or "").strip(),
+    }
 
     head_rad = math.radians(heading_deg)
     return {
         "lat": lat,
         "lng": lng,
+        "has_geographic_origin": has_geo,
         "elevation_m": elev,
         "heading_deg": heading_deg,
         "projected_crs": projected_crs,
         "geodetic_datum": "WGS84",
-        "vertical_datum": str(site_ctx.get("vertical_datum") or "MSL"),
+        "vertical_datum": vertical_datum,
+        "vertical_verified": vertical_verified,
+        "geoid_grid": geoid_grid,
         "map_projection": map_proj,
         "map_zone": f"{zone}{hemi}",
         "eastings": eastings,
         "northings": northings,
-        "orthogonal_height": round(elev, 3),
+        "orthogonal_height": orthogonal_height,
         "x_axis_abscissa": round(math.cos(head_rad), 6),
         "x_axis_ordinate": round(math.sin(head_rad), 6),
+        "true_north_x": round(-math.sin(head_rad), 6),
+        "true_north_y": round(math.cos(head_rad), 6),
+        "postal_address": postal_address,
+        "prefer_rigid_operation": str(orig.get("coordinate_operation") or "").strip().lower() == "rigid",
     }
 
 
@@ -182,7 +272,15 @@ def resolve_facility_spec(document: dict[str, Any], schema: str) -> dict[str, An
             "object_type": None,
             "usage_type": "LONGITUDINAL",
         }
-    if sys_kind in ("tunnel", "dams_hydraulic", "water_treatment", "water", "geotechnical"):
+    if sys_kind == "tunnel":
+        return {
+            "entity": "IfcTunnel",
+            "part_entity": "IfcFacilityPartCommon",
+            "predefined_type": None,
+            "object_type": "TUNNEL",
+            "usage_type": "LONGITUDINAL",
+        }
+    if sys_kind in ("dams_hydraulic", "water_treatment", "water", "geotechnical"):
         return {
             "entity": "IfcFacility",
             "part_entity": "IfcFacilityPartCommon",

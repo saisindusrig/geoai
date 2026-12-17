@@ -34,7 +34,7 @@ def test_ollama_chat_connect_error():
 def test_retired_chat_never_calls_provider(client, suffix):
     project = client.post("/api/projects", json={"name":"Retired chat", "project_type":"flyover"})
     assert project.status_code == 201
-    with patch("app.services.ai.nebius._request", new_callable=AsyncMock) as provider:
+    with patch("app.services.ai.gemini._request", new_callable=AsyncMock) as provider:
         result = client.post(f"/api/projects/{project.json()['id']}/ai/{suffix}", json={"message":"make 4 lanes"})
     assert result.status_code == 410
     assert "retired" in result.text
@@ -55,7 +55,7 @@ def test_system_status_includes_ollama(client):
     assert "available" in ollama
     assert "model" in ollama
     assert "base_url" in ollama
-    assert body["ai"]["active_provider"] in ("mock", "openai", "anthropic", "ollama", "nebius", "unavailable")
+    assert body["ai"]["active_provider"] in ("mock", "openai", "anthropic", "ollama", "gemini", "unavailable")
 
 
 def test_ai_provider_chain_respects_mock():

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { componentObject, ENU_TO_GRID, releaseComponentObject } from "./sandbox-geometry";
+import { buildInstancedComponentsGroup, componentObject, ENU_TO_GRID, releaseComponentObject } from "./sandbox-geometry";
 import type { EditableModelComponent } from "./types";
 
 const box: EditableModelComponent = {
@@ -75,5 +75,63 @@ describe("sandbox geometry coordinate parity", () => {
     expect(size.y).toBeCloseTo(4);
     expect(size.z).toBeCloseTo(5);
     releaseComponentObject(ext);
+  });
+
+  it("uses THREE.InstancedMesh for multi-instance sub-parts (count >= 2), omits EdgesGeometry, and disposes buffers cleanly", () => {
+    const instancedComp: EditableModelComponent = {
+      ...box,
+      id: "bolts-cluster",
+      category: "bolts_fasteners",
+      geometry: { kind: "box", size: [0.04, 0.04, 0.12] },
+      transform: { position: [0, 0, 0], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+      metadata: {
+        instance_transforms: [
+          { position: [0, 0, 0] },
+          { position: [0.2, 0, 0] },
+          { position: [0.4, 0, 0] },
+        ],
+      },
+    };
+    const obj = componentObject(instancedComp);
+    const meshes: THREE.Mesh[] = [];
+    const instancedMeshes: THREE.InstancedMesh[] = [];
+    const edgeLines: THREE.Object3D[] = [];
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh) meshes.push(child);
+      if (child instanceof THREE.InstancedMesh) instancedMeshes.push(child);
+      if (child instanceof THREE.Line || child instanceof THREE.LineSegments) edgeLines.push(child);
+    });
+    expect(instancedMeshes).toHaveLength(1);
+    expect(meshes).toHaveLength(1);
+    expect(instancedMeshes[0].count).toBe(3);
+    expect(instancedMeshes[0].userData.omitEdges).toBe(true);
+    expect(edgeLines).toHaveLength(0);
+
+    const disposeInstanced = vi.spyOn(instancedMeshes[0], "dispose");
+    const disposeGeom = vi.spyOn(instancedMeshes[0].geometry, "dispose");
+    releaseComponentObject(obj);
+    expect(disposeInstanced).toHaveBeenCalledOnce();
+    expect(disposeGeom).toHaveBeenCalledOnce();
+  });
+
+  it("batches repeated document components (count >= 2) into THREE.InstancedMesh via buildInstancedComponentsGroup", () => {
+    const repeated: EditableModelComponent[] = [0, 1, 2].map((i) => ({
+      ...box,
+      id: `bolt-${i}`,
+      category: "bolts_fasteners",
+      geometry: { kind: "box", size: [0.03, 0.03, 0.08] },
+      transform: { position: [i * 0.25, 0, 0], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+    }));
+    const group = buildInstancedComponentsGroup(repeated);
+    const instancedMeshes: THREE.InstancedMesh[] = [];
+    group.traverse((child) => {
+      if (child instanceof THREE.InstancedMesh) instancedMeshes.push(child);
+    });
+    expect(instancedMeshes).toHaveLength(1);
+    expect(instancedMeshes[0].count).toBe(3);
+    expect(instancedMeshes[0] instanceof THREE.Mesh).toBe(true);
+    const disposeSpy = vi.spyOn(instancedMeshes[0], "dispose");
+    releaseComponentObject(group);
+    expect(disposeSpy).toHaveBeenCalledOnce();
   });
 });

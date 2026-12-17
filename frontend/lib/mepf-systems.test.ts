@@ -4,9 +4,9 @@ import { buildMepComponent, MEP_CATALOG_ITEMS, MEP_FAMILIES } from "./mep-catalo
 import { polylineElbowArcLengthM } from "./universal-component";
 
 describe("Plan 06 MEPF Catalog, Service Run Quantities & Impact Rollup", () => {
-  it("loads all 5 MEPF families and 10 items with exact duct/pipe lengths and masses", () => {
+  it("loads all 5 MEPF families and 15 items with exact duct/pipe lengths and masses", () => {
     expect(MEP_FAMILIES).toHaveLength(5);
-    expect(MEP_CATALOG_ITEMS).toHaveLength(10);
+    expect(MEP_CATALOG_ITEMS).toHaveLength(15);
 
     const duct = buildMepComponent({
       catalogId: "mep_hvac_duct_rect",

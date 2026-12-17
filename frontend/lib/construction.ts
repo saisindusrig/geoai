@@ -149,9 +149,9 @@ export function offlineConstructionPlan(
       "A qualified professional must validate site conditions, safety, structure, cost, permits, and construction details.",
     ],
     warnings: [
-      "Local concept preview shown. Configure Nebius Token Factory to use Nemotron planning.",
+      "Local concept preview shown. Configure Google AI Studio (GEMINI_API_KEY) to use Gemini planning.",
     ],
     explanation:
-      "The local preview produces a constrained, editable construction concept. The same fields are sent to Nemotron when the AI planner is available.",
+      "The local preview produces a constrained, editable construction concept. The same fields are sent to Gemini when the AI planner is available.",
   };
 }

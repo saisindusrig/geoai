@@ -12,7 +12,7 @@ from app.services.assistant.policy import evaluate
 from app.services.assistant.context import build_context
 from app.services.assistant.tools import execute, ToolContext
 from app.services.assistant.runtime import process, queue_run, retry_run
-from app.services.ai.nebius import AssistantProviderError
+from app.services.ai.gemini import AssistantProviderError
 from app.db.models import Project, ModelRevision
 from test_site_workspace import site_db, profile, api_client
 
@@ -206,29 +206,30 @@ def test_missing_selection_clarifies(site_db):
     assert policy["intent"]["needsClarification"] and policy["allowedEffect"]=="READ_ONLY"
 
 
-@pytest.mark.parametrize("status,body,expected",[(429,{},"RATE_LIMITED"),(500,{},"UNAVAILABLE"),(200,{"choices":[]},"INVALID_RESPONSE"),
-    (200,{"choices":[{"message":{"content":"not json"}}]},"INVALID_RESPONSE")])
+@pytest.mark.parametrize("status,body,expected",[(429,{},"RATE_LIMITED"),(500,{},"UNAVAILABLE"),(200,{"candidates":[]},"INVALID_RESPONSE"),
+    (200,{"candidates":[{"content":{"parts":[{"text":"not json"}]},"finishReason":"STOP"}]},"INVALID_RESPONSE")])
 def test_transport_errors(monkeypatch,status,body,expected):
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     from contextvars import ContextVar
-    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
+    monkeypatch.setattr(gemini, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     import httpx
     from app.core.config import settings
-    from app.services.ai.nebius import assistant_json
-    monkeypatch.setattr(settings,"NEBIUS_API_KEY","fixture-credential")
-    monkeypatch.setattr(settings,"NEBIUS_CHAT_MODEL","fixture-model")
+    from app.services.ai.gemini import assistant_json
+    monkeypatch.setattr(settings,"GEMINI_API_KEY","fixture-credential")
+    monkeypatch.setattr(settings,"GEMINI_CHAT_MODEL","fixture-model")
     original=httpx.AsyncClient
     monkeypatch.setattr(httpx,"AsyncClient",lambda **kwargs:original(transport=httpx.MockTransport(lambda request:httpx.Response(status,json=body)),**kwargs))
     with pytest.raises(AssistantProviderError) as e:asyncio.run(assistant_json("fixture",{}))
     assert e.value.code==expected
 
 
-@pytest.mark.parametrize("field,expected",[("NEBIUS_API_KEY","MISSING_CONFIGURATION"),("NEBIUS_CHAT_MODEL","MISSING_CONFIGURATION")])
+@pytest.mark.parametrize("field,expected",[("GEMINI_API_KEY","MISSING_CONFIGURATION"),("GEMINI_CHAT_MODEL","MISSING_CONFIGURATION")])
 def test_missing_configuration(monkeypatch,field,expected):
     from app.core.config import settings
-    from app.services.ai.nebius import assistant_json
-    monkeypatch.setattr(settings,"NEBIUS_API_KEY","fixture-credential")
-    monkeypatch.setattr(settings,"NEBIUS_CHAT_MODEL","fixture-model")
+    from app.services.ai.gemini import assistant_json
+    monkeypatch.setattr(settings,"GEMINI_API_KEY","fixture-credential")
+    monkeypatch.setattr(settings,"GOOGLE_AI_STUDIO_API_KEY","")
+    monkeypatch.setattr(settings,"GEMINI_CHAT_MODEL","fixture-model")
     monkeypatch.setattr(settings,field,"")
     with pytest.raises(AssistantProviderError) as e:asyncio.run(assistant_json("fixture",{}))
     assert e.value.code==expected

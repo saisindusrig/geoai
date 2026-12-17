@@ -22,10 +22,14 @@ from app.services.design.bim_coordination import (
     classify_bim_discipline,
     run_bim_clash_detection,
 )
+from app.services.design.iso19650_cde import evaluate_cde_transition
+from app.services.design.lod_sequencing_reality import set_viewport_resolution
 from app.services.exports.bcf_export import build_bcf21_zip, build_coordination_csv
+from app.services.exports.ids_validator import validate_ifc_against_ids
+from app.services.exports.ifc_export import generate_ifc
 from app.services.exports.ifc_import import parse_ifc_to_components
 
-router = APIRouter(prefix="/api/projects/{project_id}/bim-coordination", tags=["bim-coordination"])
+router = APIRouter(prefix="/api/projects/{project_id}", tags=["bim-coordination"])
 
 VALID_STATUSES = {"open", "in_review", "resolved", "approved_exception"}
 VALID_SEVERITIES = {"critical", "major", "minor"}
@@ -54,6 +58,20 @@ class ManualIssueCreateRequest(BaseModel):
     component_a_id: str = Field(default="", max_length=180)
     component_b_id: str = Field(default="", max_length=180)
     centroid_xyz: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+
+
+class ViewportResolutionRequest(BaseModel):
+    resolution: str = Field(pattern="^(simplified|standard|detailed)$")
+
+
+class CdeEvaluateRequest(BaseModel):
+    target_state: str
+    suitability_code: str | None = None
+    open_comments: list[dict[str, Any]] | None = None
+    container_id: str | None = None
+    revision_code: str | None = None
+    national_annex: str | None = None
+    intended_purpose: str | None = None
 
 
 class FederatedVisibilityPatch(BaseModel):
@@ -168,7 +186,7 @@ def _latest_revision(db: Session, project_id: int) -> ModelRevision | None:
     )
 
 
-@router.get("/summary")
+@router.get("/bim-coordination/summary")
 def get_bim_coordination_summary(
     project_id: int,
     db: Session = Depends(get_db),
@@ -221,7 +239,7 @@ def get_bim_coordination_summary(
     }
 
 
-@router.post("/run")
+@router.post("/bim-coordination/run")
 def run_project_bim_coordination(
     project_id: int,
     config: RunClashConfig | None = None,
@@ -396,7 +414,7 @@ def run_project_bim_coordination(
     }
 
 
-@router.get("/issues")
+@router.get("/bim-coordination/issues")
 def list_bim_coordination_issues(
     project_id: int,
     status: str | None = Query(default=None),
@@ -426,7 +444,7 @@ def list_bim_coordination_issues(
     }
 
 
-@router.post("/issues")
+@router.post("/bim-coordination/issues")
 def create_manual_coordination_issue(
     project_id: int,
     payload: ManualIssueCreateRequest,
@@ -483,7 +501,7 @@ def create_manual_coordination_issue(
     return _serialize_issue(iss)
 
 
-@router.patch("/issues/{issue_id}")
+@router.patch("/bim-coordination/issues/{issue_id}")
 def update_bim_coordination_issue(
     project_id: int,
     issue_id: int,
@@ -548,7 +566,7 @@ def update_bim_coordination_issue(
     }
 
 
-@router.post("/federate-ifc")
+@router.post("/bim-coordination/federate-ifc")
 async def federate_external_ifc_model(
     project_id: int,
     request: Request,
@@ -650,7 +668,7 @@ async def federate_external_ifc_model(
     return _serialize_federated_model(fm, include_components=True)
 
 
-@router.get("/federated")
+@router.get("/bim-coordination/federated")
 def list_federated_models(
     project_id: int,
     include_components: bool = Query(default=False),
@@ -672,7 +690,7 @@ def list_federated_models(
     }
 
 
-@router.patch("/federated/{model_id}")
+@router.patch("/bim-coordination/federated/{model_id}")
 def toggle_federated_model_visibility(
     project_id: int,
     model_id: int,
@@ -696,7 +714,7 @@ def toggle_federated_model_visibility(
     return _serialize_federated_model(fm)
 
 
-@router.delete("/federated/{model_id}")
+@router.delete("/bim-coordination/federated/{model_id}")
 def delete_federated_model(
     project_id: int,
     model_id: int,
@@ -718,7 +736,7 @@ def delete_federated_model(
     return {"deleted": True, "modelId": model_id}
 
 
-@router.get("/export.bcfzip")
+@router.get("/bim-coordination/export.bcfzip")
 def export_project_bcf21(
     project_id: int,
     status: str | None = Query(default=None),
@@ -743,7 +761,7 @@ def export_project_bcf21(
     )
 
 
-@router.get("/export.csv")
+@router.get("/bim-coordination/export.csv")
 def export_project_coordination_csv(
     project_id: int,
     status: str | None = Query(default=None),
@@ -766,3 +784,114 @@ def export_project_coordination_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/bim/validate-ifc")
+async def validate_project_ifc_ids(
+    project_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Validate an uploaded/inline IFC STEP file (or active project IFC export) against buildingSMART IDS 1.0."""
+    project = get_owned_project(project_id, db, user.id)
+    content_type = (request.headers.get("content-type") or "").lower()
+    ifc_input: str | bytes | None = None
+    ids_path: str | None = None
+    schema = "auto"
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "read"):
+            ifc_input = await upload.read()  # type: ignore[misc]
+        if form.get("ids_path"):
+            ids_path = str(form.get("ids_path"))
+        if form.get("schema"):
+            schema = str(form.get("schema"))
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if isinstance(body, dict):
+            if body.get("ifc_text"):
+                ifc_input = str(body["ifc_text"])
+            if body.get("ids_path"):
+                ids_path = str(body["ids_path"])
+            if body.get("schema"):
+                schema = str(body["schema"])
+
+    if ifc_input is None:
+        rev = _latest_revision(db, project_id)
+        if rev is None or not isinstance(rev.document_json, dict):
+            raise HTTPException(400, "No IFC content provided and project has no active model revision.")
+        ifc_input = generate_ifc(
+            rev.document_json,
+            project_name=project.name,
+            revision_id=rev.revision_number,
+            schema=schema,
+        )
+
+    try:
+        report = validate_ifc_against_ids(ifc_input, ids_path=ids_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(400, f"IDS validation error: {exc}") from exc
+
+    return {"projectId": project.id, **report}
+
+
+@router.post("/bim/viewport-resolution")
+@router.post("/bim-coordination/viewport-resolution")
+def update_project_viewport_resolution(
+    project_id: int,
+    payload: ViewportResolutionRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Switch viewport render resolution without mutating component LOD or engineering quantities."""
+    get_owned_project(project_id, db, user.id)
+    rev = _latest_revision(db, project_id)
+    if rev is None or not isinstance(rev.document_json, dict):
+        raise HTTPException(404, "No model revision found for project.")
+    try:
+        res = set_viewport_resolution(rev.document_json, payload.resolution)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "projectId": project_id,
+        "revisionId": rev.id,
+        "render_resolution": res["render_resolution"],
+        "lod_summary": res["lod_summary"],
+    }
+
+
+@router.post("/bim/cde-evaluate")
+@router.post("/bim-coordination/cde/evaluate")
+def evaluate_project_cde_transition(
+    project_id: int,
+    payload: CdeEvaluateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Evaluate ISO 19650 CDE transition eligibility for the active project revision."""
+    get_owned_project(project_id, db, user.id)
+    rev = _latest_revision(db, project_id)
+    doc = rev.document_json if (rev and isinstance(rev.document_json, dict)) else {"metadata": {}}
+    try:
+        result = evaluate_cde_transition(
+            doc,
+            payload.target_state,
+            suitability_code=payload.suitability_code,
+            open_comments=payload.open_comments,
+            actor=user.email or user.name or f"user:{user.id}",
+            container_id=payload.container_id,
+            revision_code=payload.revision_code,
+            national_annex=payload.national_annex,
+            intended_purpose=payload.intended_purpose,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"projectId": project_id, **result}

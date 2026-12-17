@@ -12,7 +12,7 @@ for (const width of [1280, 1600]) test(`availability and quota accuracy ${width}
     if (!["localhost", "127.0.0.1"].includes(url.hostname)) return route.abort();
     if (url.pathname.endsWith("/api/assistant/status")) return route.fulfill({ json: { enabled: availability === "AVAILABLE", state: availability, message: "Automated availability fixture; no live inference.", usage: { accounted_daily_tokens: 1234, accounted_usd: .001 }, dailyTokenAllowance: 200000 } });
     if (url.pathname.endsWith("/api/assistant/turn")) {
-      sends++; expect(req.postDataJSON().model).toBe("zai-org/GLM-5.3-Flash");
+      sends++; expect(req.postDataJSON().model).toBe("gemini-2.5-flash");
       availability = "RATE_LIMITED";
       return route.fulfill({ status: 429, json: { detail: { code: "TOKEN_LIMIT", availability, message: "This request exceeds remaining allowance. No inference requested." } } });
     }
@@ -55,7 +55,7 @@ for (const width of [1280, 1600]) {
     await page.getByRole("button", { name: "StruvoCivil Assistant", exact: true }).click();
     const assistant = page.getByRole("complementary", { name: "StruvoCivil Assistant" });
     await expect(assistant).toContainText("No offline AI fallback"); await expect(assistant.getByLabel("Assistant availability")).toHaveText("Awaiting spending approval");
-    await expect(assistant.getByLabel("Assistant model")).toHaveValue("zai-org/GLM-5.3-Flash");
+    await expect(assistant.getByLabel("Assistant model")).toHaveValue("gemini-2.5-flash");
     await assistant.getByLabel("Message StruvoCivil Assistant").fill("Explain what project tools are available.");
     await assistant.getByRole("button", { name: "Send", exact: true }).click();
     await expect(assistant.getByRole("alert")).toContainText("explicit spending approval required");

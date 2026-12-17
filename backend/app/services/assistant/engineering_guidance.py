@@ -12,7 +12,7 @@ from app.services.assistant.storage import error
 from app.services.assistant.policy import text_of
 from app.services.design.opensees_benchmark import digest as engineering_digest
 
-MODELS = ["zai-org/GLM-5.3-Flash", "zai-org/GLM-5.3"]
+MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"]
 GROUPS = ["Geometry and section", "Material properties", "Loads", "Supports and connections", "Engineering assumptions", "Analysis and results"]
 
 

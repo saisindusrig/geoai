@@ -7,11 +7,11 @@ import {
 
 describe("coverage-registry", () => {
   it("contains complete inventory counts across both lists and catalog", () => {
-    expect(COVERAGE_REGISTRY_SUMMARY.master_structures_count).toBe(479);
+    expect(COVERAGE_REGISTRY_SUMMARY.master_structures_count).toBe(476);
     expect(COVERAGE_REGISTRY_SUMMARY.master_categories_count).toBe(17);
     expect(COVERAGE_REGISTRY_SUMMARY.component_collections_count).toBe(12);
-    expect(COVERAGE_REGISTRY_SUMMARY.component_groups_count).toBe(84);
-    expect(COVERAGE_REGISTRY_SUMMARY.component_sub_items_count).toBe(685);
+    expect(COVERAGE_REGISTRY_SUMMARY.component_groups_count).toBe(87);
+    expect(COVERAGE_REGISTRY_SUMMARY.component_sub_items_count).toBe(688);
     expect(COVERAGE_REGISTRY_SUMMARY.asset_catalog_count).toBe(197);
     expect(COVERAGE_REGISTRY_SUMMARY.asset_catalog_supports_generation_count).toBe(14);
     expect(COVERAGE_REGISTRY_SUMMARY.archetypes_count).toBe(15);

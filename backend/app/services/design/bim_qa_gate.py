@@ -1,24 +1,13 @@
 """Pre-Save BIM QA Gate & Physical Validation Firewall.
 
-Enforces 4 deterministic quality gates before any generated or edited 3D model
+Enforces 6 deterministic quality gates before any generated or edited 3D model
 can be published as a saved revision or GLB/IFC artifact:
-  1. Strict Catalog Identity (`identity_and_catalog`):
-       Every component must carry a non-null top-level `identity` dict and a
-       registered Universal Component Library `catalog_id` (zero `identity: null`,
-       zero missing `catalog_id`, zero placeholder prefixes).
-  2. Structural Load-Path Connectivity (`structural_connectivity`):
-       Every primary structural element (`STR`) must connect through a continuous
-       3D load path (gap <= 0.48 m or explicit parent/host link) down to a
-       grounded support/foundation/`GEO` element — blocking floating beams, columns,
-       or detached structural islands.
-  3. Multi-Discipline BIM Clashes (`bim_clashes`):
-       Blocks critical/major hard penetrations (`STR×MEP`, `DET×MEP`,
-       `STR×ARCH(window/door)`, unmitigated `STR×STR`) and `STR`/`MEP` duplicates
-       via `run_bim_clash_detection`.
-  4. Code-Profiled Rebar Validation (`rebar_validation`):
-       Blocks cover violations, spacing violations, mandrel bend failures,
-       seismic hook/tie failures, PT-duct clashes, and opening encroachments via
-       `check_internal_rebar_clearances`.
+  1. Strict Catalog Identity (`identity_and_catalog`)
+  2. Structural Load-Path Connectivity (`structural_connectivity`)
+  3. Multi-Discipline BIM Clashes (`bim_clashes`)
+  4. Code-Profiled Rebar Validation (`rebar_validation`)
+  5. 4D Sequencing & Temporary Works (`4d_sequencing`)
+  6. Unverified Evidence & False-Pass Prevention (`evidence_and_false_pass`)
 """
 
 from __future__ import annotations
@@ -513,6 +502,235 @@ def _check_rebar(components: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
     return violations, audit
 
 
+_UNVERIFIED_EVIDENCE_TOKENS = {
+    "SOIL_BEARING_CAPACITY",
+    "SURVEY_DATUM",
+    "SURVEY_ACCURACY",
+    "ROAD_TIE_INS",
+    "DEMAND_FORCES",
+    "GROUNDWATER",
+    "UTILITIES",
+    "LOCAL_CODE",
+}
+
+
+def _check_4d_sequencing(components: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Gate 5: Validate temporary works 4D sequencing (install_day, duration_days, removal_day, acyclic predecessors)."""
+    violations: list[dict[str, Any]] = []
+    comp_ids = {str(c.get("id") or "") for c in components if isinstance(c, dict) and c.get("id")}
+    pred_map: dict[str, list[str]] = {}
+    temp_count = 0
+
+    for idx, comp in enumerate(components):
+        if not isinstance(comp, dict):
+            continue
+        cid = str(comp.get("id") or f"components[{idx}]")
+        univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        con = univ.get("construction") if isinstance(univ.get("construction"), dict) else {}
+
+        is_temp = bool(comp.get("is_temporary") or con.get("is_temporary"))
+        preds_raw = con.get("predecessor_ids") if con.get("predecessor_ids") is not None else comp.get("predecessor_ids")
+        preds = [str(p) for p in preds_raw] if isinstance(preds_raw, (list, tuple)) else []
+        pred_map[cid] = preds
+        for pid in preds:
+            if pid == cid:
+                violations.append({
+                    "gate": "4d_sequencing",
+                    "component_id": cid,
+                    "code": "SELF_PREDECESSOR_CYCLE",
+                    "message": f"Component {cid} lists itself as a 4D predecessor.",
+                })
+            elif pid not in comp_ids:
+                violations.append({
+                    "gate": "4d_sequencing",
+                    "component_id": cid,
+                    "code": "MISSING_4D_PREDECESSOR",
+                    "message": f"Component {cid} references unknown 4D predecessor {pid!r}.",
+                })
+
+        if not is_temp:
+            continue
+        temp_count += 1
+        install_day = con.get("install_day") if con.get("install_day") is not None else comp.get("install_day")
+        duration_days = con.get("duration_days") if con.get("duration_days") is not None else comp.get("duration_days")
+        removal_day = con.get("removal_day") if con.get("removal_day") is not None else comp.get("removal_day")
+
+        if install_day is None or float(install_day) < 0:
+            violations.append({
+                "gate": "4d_sequencing",
+                "component_id": cid,
+                "code": "TEMP_WORKS_INVALID_INSTALL_DAY",
+                "message": f"Temporary works {cid} requires non-negative install_day (got {install_day!r}).",
+            })
+        if duration_days is not None and float(duration_days) <= 0:
+            violations.append({
+                "gate": "4d_sequencing",
+                "component_id": cid,
+                "code": "TEMP_WORKS_INVALID_DURATION",
+                "message": f"Temporary works {cid} requires duration_days > 0 (got {duration_days!r}).",
+            })
+        if removal_day is None or (install_day is not None and float(removal_day) <= float(install_day)):
+            violations.append({
+                "gate": "4d_sequencing",
+                "component_id": cid,
+                "code": "TEMP_WORKS_INVALID_REMOVAL_DAY",
+                "message": (
+                    f"Temporary works {cid} requires removal_day > install_day "
+                    f"(install_day={install_day!r}, removal_day={removal_day!r})."
+                ),
+            })
+
+    # DFS cycle detection on predecessor graph
+    visit_state: dict[str, int] = {}
+
+    def _has_cycle(node: str) -> bool:
+        st = visit_state.get(node, 0)
+        if st == 1:
+            return True
+        if st == 2:
+            return False
+        visit_state[node] = 1
+        for p in pred_map.get(node, ()):
+            if p in pred_map and _has_cycle(p):
+                return True
+        visit_state[node] = 2
+        return False
+
+    for nid in pred_map:
+        if visit_state.get(nid, 0) == 0 and _has_cycle(nid):
+            violations.append({
+                "gate": "4d_sequencing",
+                "component_id": nid,
+                "code": "PREDECESSOR_CYCLE_DETECTED",
+                "message": f"Circular 4D dependency detected involving {nid}.",
+            })
+            break
+
+    schedule_summary: dict[str, Any] = {"temporary_count": temp_count, "total_duration_days": 0}
+    if temp_count > 0 or any(pred_map.values()):
+        try:
+            from app.services.design.lod_sequencing_reality import build_4d_construction_schedule
+
+            sched = build_4d_construction_schedule(components)
+            schedule_summary = {
+                "temporary_count": temp_count,
+                "total_duration_days": sched.get("total_duration_days", 0),
+                "critical_path_count": len(sched.get("critical_path_component_ids") or []),
+            }
+        except Exception as exc:
+            violations.append({
+                "gate": "4d_sequencing",
+                "component_id": None,
+                "code": "SCHEDULE_BUILD_FAILED",
+                "message": f"4D schedule computation failed: {exc}",
+            })
+    return violations, schedule_summary
+
+
+def _check_evidence_and_false_pass(
+    document: dict[str, Any],
+    components: list[dict[str, Any]],
+    rebar_audit: dict[str, Any] | None,
+    *,
+    require_verified_evidence: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    """Gate 6: Block false PASS / SIGNED_OFF / READY_FOR_ISSUE when site/demand evidence is unverified."""
+    blocking: list[dict[str, Any]] = []
+    advisory: list[dict[str, Any]] = []
+    unverified_tags: set[str] = set()
+
+    meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    origin = document.get("origin") if isinstance(document.get("origin"), dict) else {}
+    site_ctx = document.get("site_context") if isinstance(document.get("site_context"), dict) else {}
+
+    for key_container in (
+        document,
+        meta,
+        meta.get("engineering_brief"),
+        document.get("design_brief"),
+        document.get("universal_blueprint_verification"),
+        meta.get("universal_blueprint_verification"),
+    ):
+        if not isinstance(key_container, dict):
+            continue
+        for k in ("missing_evidence", "unknowns", "unknown_evidence"):
+            vals = key_container.get(k)
+            if isinstance(vals, (list, tuple, set)):
+                for item in vals:
+                    tok = str(item or "").strip().upper()
+                    if tok:
+                        unverified_tags.add(tok)
+        if str(key_container.get("soil_bearing_source") or "").strip().upper() == "ASSUMED_GEOTECH_DEFAULT":
+            unverified_tags.add("SOIL_BEARING_CAPACITY")
+
+    for ev_container in (document.get("engineering_evaluation"), meta.get("engineering_evaluation")):
+        if not isinstance(ev_container, dict):
+            continue
+        dbasis = ev_container.get("design_basis")
+        prov = dbasis.get("provenance") if isinstance(dbasis, dict) else None
+        if isinstance(prov, dict) and str(prov.get("soil_bearing_kpa") or "").strip().lower() == "missing":
+            unverified_tags.add("SOIL_BEARING_CAPACITY")
+
+    for comp in components:
+        if not isinstance(comp, dict):
+            continue
+        u_eng = (comp.get("universal") or {}).get("engineering") if isinstance(comp.get("universal"), dict) else {}
+        if isinstance(u_eng, dict):
+            for item in u_eng.get("missing_evidence") or []:
+                tok = str(item or "").strip().upper()
+                if tok:
+                    unverified_tags.add(tok)
+            if u_eng.get("assumed_geotech_default") or u_eng.get("ASSUMED_GEOTECH_DEFAULT"):
+                unverified_tags.add("SOIL_BEARING_CAPACITY")
+
+    cframe = meta.get("coordinate_frame") if isinstance(meta.get("coordinate_frame"), dict) else {}
+    vert = cframe.get("vertical") if isinstance(cframe.get("vertical"), dict) else {}
+    if vert.get("kind") == "unknown" or str(origin.get("vertical_datum") or "").lower() == "unknown" or str(site_ctx.get("vertical_datum") or "").lower() == "unknown":
+        unverified_tags.add("SURVEY_DATUM")
+
+    not_checked_domains: list[str] = []
+    if isinstance(rebar_audit, dict):
+        for res in rebar_audit.get("results") or rebar_audit.get("host_results") or []:
+            if not isinstance(res, dict):
+                continue
+            for dom in res.get("domains") or []:
+                if isinstance(dom, dict) and str(dom.get("status") or "").upper() == "NOT_CHECKED":
+                    not_checked_domains.append(str(dom.get("domain") or dom.get("rule_id") or "rebar_domain"))
+        if not_checked_domains:
+            unverified_tags.add("DEMAND_FORCES")
+
+    claimed_release = str(
+        meta.get("release_status")
+        or document.get("release_status")
+        or meta.get("signoff_status")
+        or ""
+    ).strip().upper()
+    claimed_cde = str(meta.get("cde_state") or "").strip()
+    claims_issue_ready = claimed_release in {"PASS", "SIGNED_OFF", "READY_FOR_ISSUE"} or claimed_cde == "Published"
+
+    if unverified_tags:
+        tag_list = sorted(unverified_tags)
+        is_blocking = claims_issue_ready or require_verified_evidence
+        finding = {
+            "gate": "evidence_and_false_pass",
+            "code": "FALSE_PASS_BLOCKED" if claims_issue_ready else "UNVERIFIED_EVIDENCE",
+            "severity": "critical" if is_blocking else "advisory",
+            "unverified_tags": tag_list,
+            "message": (
+                f"Blocked false {claimed_release or claimed_cde} release: unverified evidence ({', '.join(tag_list)})."
+                if claims_issue_ready
+                else f"Unverified site/engineering evidence prevents final PASS/SIGNED_OFF: {', '.join(tag_list)}."
+            ),
+        }
+        if is_blocking:
+            blocking.append(finding)
+            return blocking, advisory, "BLOCKED"
+        advisory.append(finding)
+        return blocking, advisory, "REVIEW_REQUIRED"
+
+    return blocking, advisory, "PASS"
+
+
 def evaluate_pre_save_bim_qa(
     document: dict[str, Any],
     *,
@@ -520,17 +738,27 @@ def evaluate_pre_save_bim_qa(
     check_connectivity: bool = True,
     check_clashes: bool = True,
     check_rebar: bool = True,
+    check_4d: bool = True,
+    require_verified_evidence: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate all Pre-Save BIM QA checks on a document or object list without mutating it."""
+    """Evaluate all 6 Pre-Save BIM QA gates on a document or object list without mutating it."""
     components = list(document.get("components") or document.get("objects") or [])
     if not components:
         return {
             "passed": False,
+            "release_status": "BLOCKED",
             "strict_catalog_identity": strict_catalog_identity,
             "violations": [{"gate": "empty_model", "code": "EMPTY_COMPONENTS", "message": "Model contains zero components."}],
-            "counts": {"identity_and_catalog": 0, "structural_connectivity": 0, "bim_clashes": 0, "rebar_validation": 0},
+            "counts": {
+                "identity_and_catalog": 0,
+                "structural_connectivity": 0,
+                "bim_clashes": 0,
+                "rebar_validation": 0,
+                "4d_sequencing": 0,
+                "evidence_and_false_pass": 0,
+            },
             "summary": "Pre-Save BIM QA Gate blocked empty model.",
         }
 
@@ -557,22 +785,40 @@ def evaluate_pre_save_bim_qa(
     connectivity_violations = _check_structural_connectivity(components) if check_connectivity else []
     clash_violations, clash_report = _check_bim_clashes(components) if check_clashes else ([], {})
     rebar_violations, rebar_audit = _check_rebar(components) if check_rebar else ([], None)
+    seq_4d_violations, seq_4d_summary = _check_4d_sequencing(components) if check_4d else ([], {"temporary_count": 0})
+    ev_blocking, ev_advisory, ev_release_status = _check_evidence_and_false_pass(
+        document,
+        components,
+        rebar_audit,
+        require_verified_evidence=require_verified_evidence,
+    )
 
     all_violations = [
         *identity_violations,
         *connectivity_violations,
         *clash_violations,
         *rebar_violations,
+        *seq_4d_violations,
+        *ev_blocking,
     ]
     counts = {
         "identity_and_catalog": len(identity_violations),
         "structural_connectivity": len(connectivity_violations),
         "bim_clashes": len(clash_violations),
         "rebar_validation": len(rebar_violations),
+        "4d_sequencing": len(seq_4d_violations),
+        "evidence_and_false_pass": len(ev_blocking),
     }
     passed = len(all_violations) == 0
+    if not passed:
+        release_status = "BLOCKED"
+    elif ev_release_status != "PASS":
+        release_status = ev_release_status
+    else:
+        release_status = "PASS"
+
     if passed:
-        summary = f"Pre-Save BIM QA Gate passed ({len(components)} components verified)."
+        summary = f"Pre-Save BIM QA Gate passed ({len(components)} components verified, release_status={release_status})."
     else:
         non_zero = [f"{k}={v}" for k, v in counts.items() if v > 0]
         first_msg = all_violations[0].get("message") or ""
@@ -580,13 +826,16 @@ def evaluate_pre_save_bim_qa(
 
     return {
         "passed": passed,
+        "release_status": release_status,
         "strict_catalog_identity": strict_catalog_identity,
         "component_count": len(components),
         "counts": counts,
         "violations": all_violations[:50],
+        "advisory_findings": ev_advisory,
         "total_violations": len(all_violations),
         "clash_readiness_score": clash_report.get("readiness_score") if isinstance(clash_report, dict) else None,
         "rebar_release_status": (rebar_audit or {}).get("release_status") if isinstance(rebar_audit, dict) else None,
+        "sequencing_4d_summary": seq_4d_summary,
         "summary": summary,
     }
 
@@ -598,6 +847,8 @@ def enforce_pre_save_bim_qa(
     check_connectivity: bool = True,
     check_clashes: bool = True,
     check_rebar: bool = True,
+    check_4d: bool = True,
+    require_verified_evidence: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
 ) -> dict[str, Any]:
@@ -608,9 +859,69 @@ def enforce_pre_save_bim_qa(
         check_connectivity=check_connectivity,
         check_clashes=check_clashes,
         check_rebar=check_rebar,
+        check_4d=check_4d,
+        require_verified_evidence=require_verified_evidence,
         exempt_cad_mesh=exempt_cad_mesh,
         exempt_conceptual_platform=exempt_conceptual_platform,
     )
     if not report["passed"]:
         raise BimQaGateError(report)
     return report
+
+
+def run_bim_qa_gate(
+    doc: dict[str, Any],
+    *,
+    check_4d: bool = True,
+    require_verified_evidence: bool = False,
+) -> dict[str, Any]:
+    """Run all 6 BIM QA gates and return structured status for autonomous agents and API callers."""
+    report = evaluate_pre_save_bim_qa(
+        doc,
+        check_4d=check_4d,
+        require_verified_evidence=require_verified_evidence,
+    )
+    counts = report.get("counts") or {}
+    violations = [
+        v if "severity" in v else {**v, "severity": "critical"}
+        for v in (report.get("violations") or [])
+    ]
+    advisory = [
+        a if "severity" in a else {**a, "severity": "advisory"}
+        for a in (report.get("advisory_findings") or [])
+    ]
+    gates: dict[str, dict[str, Any]] = {}
+    for gname in (
+        "identity_and_catalog",
+        "structural_connectivity",
+        "bim_clashes",
+        "rebar_validation",
+        "4d_sequencing",
+        "evidence_and_false_pass",
+    ):
+        g_viols = [v for v in violations if v.get("gate") == gname]
+        g_adv = [a for a in advisory if a.get("gate") == gname]
+        if g_viols:
+            g_status = "FAIL"
+        elif g_adv:
+            g_status = "REVIEW_REQUIRED"
+        else:
+            g_status = "PASS"
+        gates[gname] = {
+            "status": g_status,
+            "violation_count": int(counts.get(gname, len(g_viols))),
+            "findings": g_viols + g_adv,
+        }
+
+    findings = violations + advisory
+    blocked_reasons = [str(v.get("message") or v.get("code") or "") for v in violations]
+    return {
+        "passed": bool(report["passed"]),
+        "release_status": report["release_status"],
+        "gates": gates,
+        "findings": findings,
+        "blocked_reasons": blocked_reasons,
+        "counts": counts,
+        "component_count": report.get("component_count", 0),
+        "summary": report.get("summary", ""),
+    }

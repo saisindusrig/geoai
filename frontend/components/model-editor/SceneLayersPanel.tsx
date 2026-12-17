@@ -13,7 +13,8 @@ import {
   ENGINEERING_TIER_ORDER,
 } from "@/lib/component-presentation";
 import { cn } from "@/lib/utils";
-import { useProjectStore } from "@/stores/projectStore";
+import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
+import type { RenderResolution } from "@/lib/bim-lod-4d";
 
 export default function SceneLayersPanel({ editor, onClose }: { editor: EditableModelEditor; onClose?: () => void }) {
   const [query, setQuery] = useState("");
@@ -48,7 +49,17 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const setXrayMode = useProjectStore((s) => s.setXrayMode);
+  const renderResolution = useProjectStore((s) => s.renderResolution);
+  const setRenderResolution = useProjectStore((s) => s.setRenderResolution);
+  const componentVisibilityOverrides = useProjectStore((s) => s.componentVisibilityOverrides);
+  const setComponentVisibilityOverrides = useProjectStore((s) => s.setComponentVisibilityOverrides);
+  const replaceComponentVisibilityOverrides = useProjectStore((s) => s.replaceComponentVisibilityOverrides);
   const components = editor.document?.components;
+  const isVisible = useCallback(
+    (component: Pick<EditableModelComponent, "id" | "visible">) =>
+      isComponentDisplayVisible(component, componentVisibilityOverrides),
+    [componentVisibilityOverrides],
+  );
   const selectedId = editor.selectedIds.at(-1) ?? null;
   const [lastExpandedSelection, setLastExpandedSelection] = useState<string | null>(null);
   if (selectedId !== lastExpandedSelection) {
@@ -66,7 +77,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
   const groups = useMemo(() => {
     const result = new Map<string, EditableModelComponent[]>();
     for (const component of components ?? []) {
-      if(filter==='selected'&&!editor.selectedIds.includes(component.id)||filter==='hidden'&&component.visible||filter==='visible'&&!component.visible||filter==='locked'&&!component.locked)continue;
+      if(filter==='selected'&&!editor.selectedIds.includes(component.id)||filter==='hidden'&&isVisible(component)||filter==='visible'&&!isVisible(component)||filter==='locked'&&!component.locked)continue;
       if (!`${componentDisplayName(component)} ${component.id} ${component.category} ${JSON.stringify(component.metadata?.drawing_cad??{})}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
 
       const group = result.get(component.category) ?? [];
@@ -74,7 +85,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
       result.set(component.category, group);
     }
     return [...result.entries()].map(([category, items]) => [category, items.sort((a, b) => componentDisplayName(a).localeCompare(componentDisplayName(b), undefined, { numeric: true }))] as const);
-  }, [components, query,filter,editor.selectedIds]);
+  }, [components, query, filter, editor.selectedIds, isVisible]);
   const folders = useMemo(() => {
     const byTier = new Map<string, (typeof groups)[number][]>();
     for (const tier of ENGINEERING_TIER_ORDER) byTier.set(ENGINEERING_TIER_LABELS[tier], []);
@@ -86,29 +97,40 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
     return [...byTier.entries()].filter(([, list]) => list.length > 0);
   }, [groups]);
   useEffect(()=>{const listener=(event:Event)=>{const action=(event as CustomEvent<string>).detail;const doc=editor.document;if(!doc||editsBlocked)return;
-    if(action==='restore'&&visibilityBeforeIsolation){editor.commit({...doc,components:doc.components.map(c=>({...c,visible:visibilityBeforeIsolation[c.id]??c.visible}))});setVisibilityBeforeIsolation(null);}
-    if(action==='hide'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));editor.commit({...doc,components:doc.components.map(c=>editor.selectedIds.includes(c.id)?{...c,visible:false}:c)});}
-    if(action==='isolate'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));editor.commit({...doc,components:doc.components.map(c=>({...c,visible:editor.selectedIds.includes(c.id)}))});}
-  };window.addEventListener('geoai:layer-action',listener);return()=>window.removeEventListener('geoai:layer-action',listener);},[editor,visibilityBeforeIsolation,editsBlocked,setVisibilityBeforeIsolation]);
+    if(action==='restore'&&visibilityBeforeIsolation){replaceComponentVisibilityOverrides(visibilityBeforeIsolation);setVisibilityBeforeIsolation(null);}
+    if(action==='hide'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,isVisible(c)])));setComponentVisibilityOverrides(Object.fromEntries(editor.selectedIds.map(id=>[id,false])));}
+    if(action==='isolate'){if(!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,isVisible(c)])));replaceComponentVisibilityOverrides(Object.fromEntries(doc.components.map(c=>[c.id,editor.selectedIds.includes(c.id)])));}
+  };window.addEventListener('geoai:layer-action',listener);return()=>window.removeEventListener('geoai:layer-action',listener);},[editor,visibilityBeforeIsolation,editsBlocked,setVisibilityBeforeIsolation,isVisible,setComponentVisibilityOverrides,replaceComponentVisibilityOverrides]);
   if (!editor.document) return null;
   const doc = editor.document;
-  const visibleCount = doc.components.filter(component => component.visible).length;
+  const visibleCount = doc.components.filter(component => isVisible(component)).length;
   const changeGroup = (ids: Set<string>, changes: Partial<EditableModelComponent>) => {
     if(editsBlocked)return;
-    if (!doc.components.some(component => ids.has(component.id) && Object.entries(changes).some(([key, value]) => component[key as keyof EditableModelComponent] !== value))) return;
-    if(changes.visible!==undefined&&!visibilityBeforeIsolation)setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c=>[c.id,c.visible])));
-    editor.commit({ ...doc, components: doc.components.map(component => ids.has(component.id) ? { ...component, ...changes } : component) });
+    const { visible, ...docChanges } = changes;
+    if (visible !== undefined) {
+      const hasVisibilityDelta = doc.components.some(component => ids.has(component.id) && isVisible(component) !== visible);
+      if (hasVisibilityDelta) {
+        if (!visibilityBeforeIsolation) setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(c => [c.id, isVisible(c)])));
+        const patch: Record<string, boolean> = {};
+        for (const id of ids) patch[id] = visible;
+        setComponentVisibilityOverrides(patch);
+      }
+    }
+    if (Object.keys(docChanges).length > 0) {
+      if (!doc.components.some(component => ids.has(component.id) && Object.entries(docChanges).some(([key, value]) => component[key as keyof EditableModelComponent] !== value))) return;
+      editor.commit({ ...doc, components: doc.components.map(component => ids.has(component.id) ? { ...component, ...docChanges } : component) });
+    }
   };
   const showAll = () => changeGroup(new Set(doc.components.map(component => component.id)), { visible: true });
   const isolate = (ids: Set<string>) => {
     if(editsBlocked)return;
-    if (!visibilityBeforeIsolation) setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(component => [component.id, component.visible])));
-    editor.commit({ ...doc, components: doc.components.map(component => ({ ...component, visible: ids.has(component.id) })) });
+    if (!visibilityBeforeIsolation) setVisibilityBeforeIsolation(Object.fromEntries(doc.components.map(component => [component.id, isVisible(component)])));
+    replaceComponentVisibilityOverrides(Object.fromEntries(doc.components.map(component => [component.id, ids.has(component.id)])));
   };
   const restoreVisibility = () => {
     if(editsBlocked)return;
     if (!visibilityBeforeIsolation) return;
-    editor.commit({ ...doc, components: doc.components.map(component => ({ ...component, visible: visibilityBeforeIsolation[component.id] ?? component.visible })) });
+    replaceComponentVisibilityOverrides(visibilityBeforeIsolation);
     setVisibilityBeforeIsolation(null);
   };
   const selectRow = (id: string, shift: boolean, additive: boolean) => {
@@ -202,6 +224,17 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
             <ScanEye className="size-3" aria-hidden="true" />
             <span>X-Ray</span>
           </button>
+          <select
+            aria-label="Viewport render resolution"
+            title="Display-only mesh detail (preserves BIM LOD & saved model)"
+            value={renderResolution}
+            onChange={(event) => setRenderResolution(event.target.value as RenderResolution)}
+            className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium capitalize text-foreground"
+          >
+            <option value="simplified">Simplified</option>
+            <option value="standard">Standard</option>
+            <option value="detailed">Detailed</option>
+          </select>
           {onClose && <button type="button" aria-label="Close inspector" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>}
         </div>
       </header>
@@ -254,7 +287,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
                 <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">Isolate layer</div>
                 {ENGINEERING_TIER_ORDER.map(tier => {
                   const items = doc.components.filter(component => classifyComponentTier(component) === tier);
-                  const active = items.length > 0 && items.every(component => component.visible) && visibleCount === items.length;
+                  const active = items.length > 0 && items.every(component => isVisible(component)) && visibleCount === items.length;
                   return (
                     <button key={tier} type="button" disabled={!items.length || editsBlocked} aria-pressed={active} onClick={() => {
                       if (active) showAll();
@@ -287,7 +320,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
       {folders.map(([folder, folderGroups]) => {
         const isOpen = query.trim().length > 0 || (expandedFolders[folder] ?? true);
         const folderIds = new Set(folderGroups.flatMap(([, items]) => items.map(item => item.id)));
-        const folderHidden = folderGroups.flatMap(([, items]) => items).every(item => !item.visible);
+        const folderHidden = folderGroups.flatMap(([, items]) => items).every(item => !isVisible(item));
         return <section key={folder} aria-label={`${folder} folder`} className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex items-center gap-1 border-b border-border bg-muted/40 px-2 py-1.5">
             <button className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-label={`${isOpen ? "Collapse" : "Expand"} ${folder} folder`} aria-expanded={isOpen} onClick={() => setExpandedFolders(previous => ({ ...previous, [folder]: !isOpen }))}>
@@ -301,7 +334,7 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
           {isOpen && <div className="space-y-1 p-1.5">{folderGroups.map(([category, items]) => {
             const categoryOpen = query.trim().length > 0 || (expanded[category] ?? (groups.length <= 3 || items.some(item => editor.selectedIds.includes(item.id))));
             const ids = new Set(items.map(component => component.id));
-            const allHidden = items.every(component => !component.visible);
+            const allHidden = items.every(component => !isVisible(component));
             const allLocked = items.every(component => component.locked);
             return <section key={category} className="overflow-hidden rounded-lg border border-border bg-background" aria-label={`${category} layer`}>
               <div className="flex items-center gap-1 px-1.5 py-1">
@@ -310,11 +343,11 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
                 <button aria-label={`${allLocked ? "Unlock" : "Lock"} ${category} layer`} title={`${allLocked ? "Unlock" : "Lock"} layer`} className="rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-primary" onClick={() => changeGroup(ids, { locked: !allLocked })}>{allLocked ? <Lock className="size-3.5 text-amber-500" /> : <Unlock className="size-3.5" />}</button>
                 <button aria-label={`Isolate ${category} layer`} title="Isolate this layer" className="rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-primary" onClick={() => isolate(ids)}><ScanEye className="size-3.5" /></button>
               </div>
-              {categoryOpen && <div className="space-y-0.5 border-t border-border p-1">{items.map(component => <div id={`layer-row-${component.id}`} key={component.id} className={cn("flex items-center gap-1 rounded-md px-1.5 py-0.5", editor.selectedIds.includes(component.id) ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/30" : "hover:bg-muted/50", !component.visible && "opacity-50")}>
+              {categoryOpen && <div className="space-y-0.5 border-t border-border p-1">{items.map(component => { const visible = isVisible(component); return <div id={`layer-row-${component.id}`} key={component.id} className={cn("flex items-center gap-1 rounded-md px-1.5 py-0.5", editor.selectedIds.includes(component.id) ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/30" : "hover:bg-muted/50", !visible && "opacity-50")}>
                 <button className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs" aria-pressed={editor.selectedIds.includes(component.id)} onDoubleClick={() => window.dispatchEvent(new CustomEvent("geoai:locate-component", { detail: component.id }))} onClick={event => selectRow(component.id, event.shiftKey, event.ctrlKey || event.metaKey)} title={`${componentDisplayName(component)} · double-click to locate`}><Box className="size-3 shrink-0 text-muted-foreground" /><span className="truncate">{componentDisplayName(component)}</span></button>
-                <button aria-label={`${component.visible ? "Hide" : "Show"} ${componentDisplayName(component)}`} title={component.visible ? "Hide object" : "Show object"} className="rounded p-1 text-muted-foreground hover:text-primary" onClick={() => changeGroup(new Set([component.id]), { visible: !component.visible })}>{component.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}</button>
+                <button aria-label={`${visible ? "Hide" : "Show"} ${componentDisplayName(component)}`} title={visible ? "Hide object" : "Show object"} className="rounded p-1 text-muted-foreground hover:text-primary" onClick={() => changeGroup(new Set([component.id]), { visible: !visible })}>{visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}</button>
                 <button aria-label={`${component.locked ? "Unlock" : "Lock"} ${componentDisplayName(component)}`} title={component.locked ? "Unlock object" : "Lock object"} className="rounded p-1 text-muted-foreground hover:text-primary" onClick={() => editor.updateComponent(component.id, { locked: !component.locked })}>{component.locked ? <Lock className="size-3.5 text-amber-500" /> : <Unlock className="size-3.5" />}</button>
-              </div>)}</div>}
+              </div>; })}</div>}
             </section>;
           })}</div>}
         </section>;

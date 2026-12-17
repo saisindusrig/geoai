@@ -5,8 +5,8 @@ import json
 import time
 from pathlib import Path
 from datetime import datetime, timezone
-from app.services.ai.nebius_config import use_env_file, safe_loading_diagnostics
-from app.services.ai.nebius import available_assistant_models, assistant_json, assistant_diagnostics
+from app.services.ai.gemini_config import use_env_file, safe_loading_diagnostics
+from app.services.ai.gemini import available_assistant_models, assistant_json, assistant_diagnostics
 from app.services.ai.provider import AssistantProviderError
 from .run_geoai import load, ROOT
 from .reporting import redact
@@ -40,7 +40,7 @@ async def check(*, env_file=None):
         report['model_list']={'status':exc.code,'diagnostics':exc.diagnostics,'latency_seconds':round(time.monotonic()-started,3)}
         return report
     report['model_list']={'status':'AVAILABLE','httpStatus':200,'latency_seconds':round(time.monotonic()-started,3),
-        'relevant_ids':[item for item in ids if any(name in item.lower() for name in ('qwen','glm','nemotron','kimi'))]}
+        'relevant_ids':[item for item in ids if 'gemini' in item.lower()]}
     config,_=load()
     config=match_candidates(config,ids)
     config.catalogue_verification={'status':'VERIFIED_CATALOGUE','checked_at':report['checked_at'],'httpStatus':200}

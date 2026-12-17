@@ -18,12 +18,12 @@ from app.services.site_profiles.service import SiteProfileService
 from app.services.assistant.conversations import ConversationService
 from app.services.assistant.runtime import queue_run, process
 from app.services.assistant.storage import owned_row, rows
-from app.services.ai.provider import NebiusProvider
+from app.services.ai.provider import GeminiProvider
 from app.services.ai.response_metadata import validation_metadata
 from test_site_workspace import AREA, WGS84
 
 OUT = Path("live-results/universal-v1")
-MODEL = "Qwen/Qwen3.5-397B-A17B"
+MODEL = "gemini-2.5-pro"
 
 def save(path, value):
     temporary = path.with_suffix(".tmp")
@@ -40,7 +40,7 @@ def safe(value):
                 value=value.replace(secret,"[REDACTED]")
     return value
 
-class CapturedProvider(NebiusProvider):
+class CapturedProvider(GeminiProvider):
     def __init__(self, result, path):
         self.result, self.path = result, path
         super().__init__(usage_sink={})
@@ -86,7 +86,7 @@ class CapturedProvider(NebiusProvider):
             save(self.path,self.result)
 
 async def main():
-    if (settings.NEBIUS_PRIMARY_MODEL.strip() or settings.NEBIUS_CHAT_MODEL)!=MODEL or settings.NEBIUS_FAST_MODEL.strip():
+    if (settings.GEMINI_PRIMARY_MODEL.strip() or settings.GEMINI_CHAT_MODEL)!=MODEL or settings.GEMINI_FAST_MODEL.strip():
         raise RuntimeError("CONFIGURATION_GUARD")
     OUT.mkdir(parents=True,exist_ok=False)  # A used batch cannot be accidentally rerun.
     cases=[("A","AREA","Create a small warehouse with parking and an access road here."),

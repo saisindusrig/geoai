@@ -32,7 +32,7 @@ def main():
     from app.experimental.cad_contract import digest
     from app.experimental.bim_testing_budget import TestingBudget
     from app.experimental.bim_live_comparison import compare
-    from app.services.ai.nebius_config import resolve
+    from app.services.ai.gemini_config import resolve
     import httpx
     billing=json.loads(args.reviewed_billing_file.read_text())
     # No fabricated cost path: trusted reviewed JSON pointer + USD unit is mandatory.
@@ -53,7 +53,7 @@ def main():
     async def transport(body,timeout):
         config=resolve(model=body['model'],timeout=timeout)
         async with httpx.AsyncClient(timeout=timeout,follow_redirects=False) as client:
-            response=await client.post(config.url('chat/completions'),headers=config.headers(),json=body)
+            response=await client.post(config.url(f"models/{config.model}:generateContent"),headers=config.headers(),json=body)
         # Error bodies are never printed or persisted. Unknown billability halts.
         if response.status_code!=200:raise ValueError('PROVIDER_HTTP_ERROR')
         value=response.json();cost=value

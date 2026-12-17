@@ -45,7 +45,7 @@ def diagnostics(response: Response, project_id: int | None = Query(None, gt=0), 
         'Review database connectivity and existing migration logs. Never repair or migrate original data from diagnostics.' if not connected or database['schema'] != 'CURRENT' else 'No recovery action needed.'))
     checks.append(solver_status())
     offline = settings.AI_PROVIDER == 'mock' and settings.ENGINEERING_AI_MODE == 'mock' and not settings.ENGINEERING_AI_BUDGET_APPROVED and settings.ENGINEERING_AI_BUDGET_USD == 0
-    cloud_configured = any(bool(getattr(settings, key)) for key in ('NEBIUS_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'))
+    cloud_configured = any(bool(getattr(settings, key)) for key in ('GEMINI_API_KEY', 'GOOGLE_AI_STUDIO_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'))
     checks.append(check('AI controls', 'HEALTHY' if offline and not cloud_configured else 'BLOCKED',
         'Offline deterministic modes; engineering budget disabled; cloud credentials absent from this process.' if offline and not cloud_configured else 'Offline-only controls are not fully confirmed. Provider reachability and inference are not tested.',
         'No inference was requested.' if offline and not cloud_configured else 'Use the existing offline run-website.bat launcher. Do not test a provider or authorize spending from diagnostics.'))

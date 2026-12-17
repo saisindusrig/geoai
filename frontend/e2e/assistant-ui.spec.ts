@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-const model="zai-org/GLM-5.3-Flash";
+const model="gemini-2.5-flash";
 const reply="You can inspect **saved analysis results** without starting a calculation.\n\n1. Open **Analyze / Results**.\n2. Select a saved evidence record.\n3. Check whether the source is current.\n\n[Open diagnostics](/diagnostics) for existing service information.\n\nOpening a result does **not** run a solver or save a model.";
 const oldTask={id:"sanitized-ui-history",request:{message:"Where are my saved results?",project_id:805,revision_id:null,selected_ids:[],dirty:false,page:"/projects/805/workspace",model},status:"SUCCEEDED",reply,events:[{type:"delta",text:reply}],model};
 for(const width of [1280,1600]) test(`conversation, actions and blocked states ${width}`,async({page})=>{
@@ -15,8 +15,8 @@ for(const width of [1280,1600]) test(`conversation, actions and blocked states $
   if(u.pathname.endsWith('/api/assistant/turn')){
    sends++; const p=r.postDataJSON();expect(p.model).toBe(model);
    if(mode==='quota')return route.fulfill({status:429,json:{detail:{code:'DAILY_REQUEST_LIMIT',availability:'RATE_LIMITED',message:'Assistant daily request limit reached.'}}});
-   if(mode==='failure')return route.fulfill({status:503,json:{detail:{code:'PROVIDER_FAILURE',availability:'DISABLED',message:'Nebius connection failed. Retry manually.'}}});
-   const events=[{type:'progress',text:'Reading saved context and checking selected Nebius model availability'},{type:'tool_start',name:'read_context'},{type:'delta',text:reply},{type:'tool_result',name:'read_context',ok:true,result:{kind:'context',notice:'Sanitized recorded event shape; automated fixture.'}},{type:'tool_result',name:'navigate',ok:true,result:{kind:'navigation',projectId:805,href:'/projects/805/workspace',destination:'results'}}];
+   if(mode==='failure')return route.fulfill({status:503,json:{detail:{code:'PROVIDER_FAILURE',availability:'DISABLED',message:'Gemini connection failed. Retry manually.'}}});
+   const events=[{type:'progress',text:'Reading saved context and checking selected Gemini model availability'},{type:'tool_start',name:'read_context'},{type:'delta',text:reply},{type:'tool_result',name:'read_context',ok:true,result:{kind:'context',notice:'Sanitized recorded event shape; automated fixture.'}},{type:'tool_result',name:'navigate',ok:true,result:{kind:'navigation',projectId:805,href:'/projects/805/workspace',destination:'results'}}];
    const task={...oldTask,id:p.request_id,request:p,events};history=[...history,task];
    return route.fulfill({contentType:'text/event-stream',body:[...events,{type:'task',task}].map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')});
   }
@@ -63,7 +63,7 @@ for(const width of [1280,1600]) test(`conversation, actions and blocked states $
  await page.screenshot({path:`../docs/assistant-ui/quota-${width}.png`});
  expect(sends).toBe(2);await page.waitForTimeout(300);expect(sends).toBe(2);
  await panel.getByRole('button',{name:'Refresh availability',exact:true}).click();mode='failure';await panel.getByRole('textbox').fill('Manual service failure fixture');await panel.getByRole('button',{name:'Send',exact:true}).click();
- await expect(panel.getByLabel('Task status')).toHaveText('Connection error');await expect(panel.getByRole('alert')).toContainText('Nebius connection failed');
+ await expect(panel.getByLabel('Task status')).toHaveText('Connection error');await expect(panel.getByRole('alert')).toContainText('Gemini connection failed');
  await page.screenshot({path:`../docs/assistant-ui/failure-${width}.png`});expect(sends).toBe(3);
  await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);
  expect(writes).toEqual([]);expect(errors).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

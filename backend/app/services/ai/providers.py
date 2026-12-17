@@ -3,7 +3,7 @@ import asyncio
 import logging
 import httpx
 from app.core.config import settings
-from . import billing, nebius
+from . import billing, gemini
 from .provider import AssistantProviderError
 from .ollama_client import OllamaError, chat_completion as ollama_chat, parse_json_from_text
 from .strict_json import object_json
@@ -14,23 +14,29 @@ PLANNER_TIMEOUT_SECONDS = 120
 
 def normalize_ai_provider():
     raw = (settings.AI_PROVIDER or "mock").strip().lower()
-    return raw if raw in ("nebius", "ollama", "openai", "anthropic", "mock", "auto") else "mock"
+    return raw if raw in ("gemini", "ollama", "openai", "anthropic", "mock", "auto") else "mock"
 
 
 def model_for(provider):
     return {"openai":settings.OPENAI_PLANNER_MODEL, "anthropic":settings.ANTHROPIC_PLANNER_MODEL,
-            "nebius":settings.NEBIUS_CHAT_MODEL, "ollama":settings.OLLAMA_MODEL}.get(provider)
+            "gemini":settings.GEMINI_CHAT_MODEL, "ollama":settings.OLLAMA_MODEL}.get(provider)
+
+
+def _has_cloud_key(provider: str) -> bool:
+    if provider == "gemini":
+        return bool(settings.effective_gemini_api_key)
+    return bool(getattr(settings, provider.upper() + "_API_KEY").strip())
 
 
 def _provider_chain() -> list[str]:
     primary = normalize_ai_provider()
     if primary == "mock":
         return []
-    configured = [p for p in ("nebius", "openai", "anthropic") if getattr(settings, p.upper()+"_API_KEY").strip()]
+    configured = [p for p in ("gemini", "openai", "anthropic") if _has_cloud_key(p)]
     if primary == "auto":
         primary = configured[0] if configured else "ollama"
-    # Nebius-only plans must not substitute another service.
-    if primary == "nebius" or not settings.AI_ALLOW_CLOUD_FALLBACK:
+    # Gemini-only plans must not substitute another service.
+    if primary == "gemini" or not settings.AI_ALLOW_CLOUD_FALLBACK:
         return [primary]
     return [primary] + [p for p in configured if p != primary]
 
@@ -41,7 +47,7 @@ def active_provider(ollama):
             if ollama.get("available") and ollama.get("configured_model_ready"):
                 return provider
         elif (billing.approved() and billing.prices(provider, model_for(provider))
-              and getattr(settings, provider.upper()+"_API_KEY").strip()):
+              and _has_cloud_key(provider)):
             return provider
     return "mock" if normalize_ai_provider() == "mock" else "unavailable"
 
@@ -99,15 +105,15 @@ async def _ollama_generate_json(system, user):
 
 async def generate_plan_json(system: str, user: str, *, timeout: float = PLANNER_TIMEOUT_SECONDS):
     chain = _provider_chain()
-    functions = {"nebius": nebius.generate_json, "openai": _openai_generate,
+    functions = {"gemini": gemini.generate_json, "openai": _openai_generate,
                  "anthropic": _anthropic_generate, "ollama": _ollama_generate_json}
     async with asyncio.timeout(timeout):
         for name in chain:
-            attempts = 1 if name == "nebius" else min(2, max(1, settings.AI_PLANNER_ATTEMPTS))
+            attempts = 1 if name == "gemini" else min(2, max(1, settings.AI_PLANNER_ATTEMPTS))
             for attempt in range(attempts):
                 try:
                     return await functions[name](system, user), name, model_for(name)
-                except (AssistantProviderError, nebius.NebiusError):
+                except (AssistantProviderError, gemini.GeminiError):
                     raise
                 except (OllamaError, RuntimeError, httpx.ConnectError, httpx.ConnectTimeout):
                     logger.warning("Planner unavailable provider=%s attempt=%s", name, attempt + 1)

@@ -159,11 +159,15 @@ export interface SystemStatus {
     active_provider: string;
     mock_mode: boolean;
     openai_configured: boolean;
-    nebius_configured?: boolean;
-    nebius_model?: string;
     anthropic_configured: boolean;
     gemini_configured: boolean;
     gemini_implemented?: boolean;
+    gemini_models?: {
+      chat?: string;
+      fast?: string;
+      primary?: string;
+    };
+    gemini_base_url?: string;
     ollama: {
       primary: boolean;
       base_url: string;

@@ -13,7 +13,7 @@ from shapely.geometry import LineString, box, shape, mapping
 from shapely.ops import transform
 
 from app.db.models import ModelRevision, ModelPlacement, BuildingPlan
-from app.services.ai import nebius
+from app.services.ai import gemini
 
 from app.domain.building_primitives import (Number, Dimension, StrictModel, PlanValidationError, Rectangle, Room, Wall, Opening, Column, Beam)
 
@@ -199,7 +199,7 @@ async def propose(prompt, ctx, current=None, model=None):
                "current_plan": current, "current_saved_model": model,
                "schema": BuildingSpec.model_json_schema()}
     for attempt in range(2):
-        raw = await nebius.generate_json(system, json.dumps(payload))
+        raw = await gemini.generate_json(system, json.dumps(payload))
         try:
             spec = BuildingSpec.model_validate(raw)
             errors = validate_spec(spec, ctx)

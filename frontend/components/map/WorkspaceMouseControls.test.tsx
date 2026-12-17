@@ -123,4 +123,14 @@ describe("workspace gesture ownership",()=>{
     expect(s.camera.flyToBoundingSphere).toHaveBeenCalledWith(expect.objectContaining({center:C.Cartesian3.fromDegrees(0,0),radius:10}),expect.objectContaining({offset:expect.objectContaining({pitch:-Math.PI/2,range:34})}));
     expect(s.scene.globe.pick).not.toHaveBeenCalled();expect(s.editor.selectMany).not.toHaveBeenCalled();
   });
+  it("ignores display-hidden components during click and double-click picking while editor.document stays unchanged",()=>{
+    const s=setup();
+    act(()=>useProjectStore.getState().setComponentVisibilityOverrides({a:false}));
+    s.pointer("pointerdown",30,30);s.pointer("pointerup",30,30);
+    expect(s.editor.selectMany).toHaveBeenLastCalledWith([]);
+    vi.mocked(s.editor.selectMany).mockClear();
+    fireEvent.doubleClick(s.canvas,{clientX:30,clientY:30});
+    expect(s.editor.selectMany).not.toHaveBeenCalled();
+    expect(s.editor.document!.components[0].visible).toBe(true);
+  });
 });

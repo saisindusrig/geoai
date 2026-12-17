@@ -1084,6 +1084,566 @@
           "grade": "Hot-Dip Galv Steel + EN 795"
         }
       ]
+    },
+    {
+      "catalog_id": "arch.conv.traction_elevator",
+      "name": "MRL / Gearless Traction Passenger & Service Elevator Assembly",
+      "family": "arch_vertical_fitout",
+      "profile": "elevator_system",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C09-001"
+      ],
+      "standards": [
+        "EN 81-20/50",
+        "ASME A17.1",
+        "IS 14665"
+      ],
+      "ifc_entity": "IFCTRANSPORTELEMENT",
+      "ifc_predefined_type": "ELEVATOR",
+      "uniformat_code": "D1010",
+      "uniclass_code": "Ss_80_50_25",
+      "default_layer": "vertical_transport",
+      "default_category": "elevator",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "elevator_shaft_core",
+        "lobby_landing"
+      ],
+      "material": {
+        "material_id": "elevator-ss-truss",
+        "family": "steel",
+        "standard": "EN 81-20 Brushed SS304 + T89 Rails",
+        "density_kg_m3": 3200.0,
+        "finish": "brushed_ss304"
+      },
+      "appearance": {
+        "color": "#8ea2b6",
+        "roughness": 0.3,
+        "metalness": 0.8,
+        "finish": "brushed_ss304"
+      },
+      "variants": [
+        {
+          "variant_id": "ELEV-MRL-13P-1000KG",
+          "label": "13P (1000kg) MRL Traction Elevator + CWT & Guides",
+          "width_mm": 2100,
+          "height_mm": 12000,
+          "thickness_mm": 2100,
+          "length_mm": 2100,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": 1.5,
+          "headroom_m": 4.5,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 81-20 MRL"
+        },
+        {
+          "variant_id": "ELEV-SERVICE-2500KG",
+          "label": "2500kg Heavy Service / Bed Elevator Assembly",
+          "width_mm": 2600,
+          "height_mm": 15000,
+          "thickness_mm": 2800,
+          "length_mm": 2800,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": 1.8,
+          "headroom_m": 4.8,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 81-20 Heavy"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.conv.escalator_truss",
+      "name": "30-Deg Commercial Escalator & Moving Walk Truss Assembly",
+      "family": "arch_vertical_fitout",
+      "profile": "escalator_truss",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C09-002"
+      ],
+      "standards": [
+        "EN 115-1",
+        "ASME A17.1 Sec 6.1"
+      ],
+      "ifc_entity": "IFCTRANSPORTELEMENT",
+      "ifc_predefined_type": "ESCALATOR",
+      "uniformat_code": "D1020",
+      "uniclass_code": "Ss_80_50_28",
+      "default_layer": "vertical_transport",
+      "default_category": "escalator",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "structural_slab_opening",
+        "lobby_landing"
+      ],
+      "material": {
+        "material_id": "esc-truss-glass",
+        "family": "steel",
+        "standard": "Structural RHS Truss + 10mm Balustrade",
+        "density_kg_m3": 2900.0,
+        "finish": "brushed_ss304"
+      },
+      "appearance": {
+        "color": "#94A3B8",
+        "roughness": 0.26,
+        "metalness": 0.72,
+        "finish": "escalator_steel_glass"
+      },
+      "variants": [
+        {
+          "variant_id": "ESC-30DEG-1000MM-4.5M",
+          "label": "30-Deg Commercial Escalator (1000mm Step, 4.5m Rise)",
+          "width_mm": 1650,
+          "height_mm": 4500,
+          "thickness_mm": 9800,
+          "length_mm": 9800,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": 30.0,
+          "wall_layers": null,
+          "grade": "EN 115-1"
+        },
+        {
+          "variant_id": "TRAVEL-12DEG-1200MM-18M",
+          "label": "12-Deg Moving Walkway Travellator (1200mm, 18m Span)",
+          "width_mm": 1850,
+          "height_mm": 3800,
+          "thickness_mm": 18000,
+          "length_mm": 18000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": 12.0,
+          "wall_layers": null,
+          "grade": "EN 115-1"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.hw.mortise_closer_hinge",
+      "name": "Door Closer, Mortise Lockset & Fire-Rated Panic Hardware Kit",
+      "family": "arch_doors_windows",
+      "profile": "site_security_fixture",
+      "discipline": "ARCH",
+      "registry_ids": [
+        "COMP-C05-003"
+      ],
+      "standards": [
+        "EN 1154",
+        "EN 1125",
+        "ANSI/BHMA A156.4"
+      ],
+      "ifc_entity": "IFCDISCRETEACCESSORY",
+      "ifc_predefined_type": "USERDEFINED",
+      "uniformat_code": "C1020",
+      "uniclass_code": "Pr_30_36",
+      "default_layer": "hardware",
+      "default_category": "architectural_hardware",
+      "unit": "set",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "door_leaf",
+        "door_frame"
+      ],
+      "material": {
+        "material_id": "ss316-arch-hw",
+        "family": "steel",
+        "standard": "Brushed SS 316 / Diecast Al",
+        "density_kg_m3": 7850.0,
+        "finish": "satin_ss316"
+      },
+      "appearance": {
+        "color": "#CBD5E1",
+        "roughness": 0.25,
+        "metalness": 0.88,
+        "finish": "satin_stainless"
+      },
+      "variants": [
+        {
+          "variant_id": "HARDWARE-CLOSER-EN4",
+          "label": "Cam-Action Door Closer EN 3-6 + Concealed Slide Arm",
+          "width_mm": 260,
+          "height_mm": 70,
+          "thickness_mm": 60,
+          "length_mm": 460,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 1154 Grade 4"
+        },
+        {
+          "variant_id": "HARDWARE-PANIC-BAR",
+          "label": "UL/EN 1125 Rim Panic Exit Touchbar & External Trim",
+          "width_mm": 1050,
+          "height_mm": 140,
+          "thickness_mm": 85,
+          "length_mm": 1050,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 1125 Fire Rated"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.site.hydraulic_bollard",
+      "name": "PAS 68 / K12 Hydraulic Rising & Fixed Stainless Security Bollard",
+      "family": "arch_vertical_fitout",
+      "profile": "site_security_fixture",
+      "discipline": "SITE",
+      "registry_ids": [
+        "COMP-C11-001",
+        "COMP-C11-002"
+      ],
+      "standards": [
+        "ASTM F2656 K12/M50",
+        "BSI PAS 68",
+        "IWA 14-1"
+      ],
+      "ifc_entity": "IFCFURNISHINGELEMENT",
+      "ifc_predefined_type": "USERDEFINED",
+      "uniformat_code": "G2080",
+      "uniclass_code": "Pr_45_31_08",
+      "default_layer": "site_furniture",
+      "default_category": "siteworks",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "pavement_subbase",
+        "security_line"
+      ],
+      "material": {
+        "material_id": "ss316-k12-bollard",
+        "family": "steel",
+        "standard": "SS316 Sleeve / 25mm Core Tube",
+        "density_kg_m3": 7850.0,
+        "finish": "brushed_ss316"
+      },
+      "appearance": {
+        "color": "#94A3B8",
+        "roughness": 0.28,
+        "metalness": 0.85,
+        "finish": "ss_security_bollard"
+      },
+      "variants": [
+        {
+          "variant_id": "BOLLARD-HYD-K12-275",
+          "label": "Dia 275mm x 900mm H Retractable Hydraulic K12 Bollard",
+          "width_mm": 275,
+          "height_mm": 900,
+          "thickness_mm": 275,
+          "length_mm": 275,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "ASTM F2656 M50/K12"
+        },
+        {
+          "variant_id": "BOLLARD-FIXED-SS-220",
+          "label": "Dia 220mm x 1000mm H Fixed SS316 Security Bollard + LED Ring",
+          "width_mm": 220,
+          "height_mm": 1000,
+          "thickness_mm": 220,
+          "length_mm": 220,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "PAS 68 SS316"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.site.boom_barrier",
+      "name": "Automated Access Control Boom Gate & ANPR Pedestal",
+      "family": "arch_vertical_fitout",
+      "profile": "site_security_fixture",
+      "discipline": "SITE",
+      "registry_ids": [
+        "COMP-C10-003",
+        "COMP-C11-001"
+      ],
+      "standards": [
+        "EN 13241",
+        "UL 325"
+      ],
+      "ifc_entity": "IFCACTUATOR",
+      "ifc_predefined_type": "USERDEFINED",
+      "uniformat_code": "G2080",
+      "uniclass_code": "Pr_75_30",
+      "default_layer": "site_furniture",
+      "default_category": "siteworks",
+      "unit": "unit",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "security_island",
+        "anpr_controller"
+      ],
+      "material": {
+        "material_id": "steel-al-barrier",
+        "family": "steel",
+        "standard": "Powder-Coated Steel + Al Boom",
+        "density_kg_m3": 2800.0,
+        "finish": "safety_orange_al"
+      },
+      "appearance": {
+        "color": "#F97316",
+        "roughness": 0.4,
+        "metalness": 0.55,
+        "finish": "hi_vis_orange"
+      },
+      "variants": [
+        {
+          "variant_id": "BARRIER-BOOM-6M",
+          "label": "6.0 m Articulated Security Boom Gate + Induction Loop",
+          "width_mm": 6000,
+          "height_mm": 1100,
+          "thickness_mm": 420,
+          "length_mm": 6000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "IP54 Brushless 24V"
+        },
+        {
+          "variant_id": "BARRIER-TOLL-4M",
+          "label": "4.0 m High-Speed Toll Lane Carbon Boom Barrier (0.8s)",
+          "width_mm": 4000,
+          "height_mm": 1050,
+          "thickness_mm": 380,
+          "length_mm": 4000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "High-Speed Toll UL325"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.site.street_luminaire",
+      "name": "Exterior Solar / Grid LED Roadway & Campus Street Luminaire",
+      "family": "arch_vertical_fitout",
+      "profile": "bridge_light_mast",
+      "discipline": "SITE",
+      "registry_ids": [
+        "COMP-C11-002"
+      ],
+      "standards": [
+        "EN 40",
+        "IES RP-8",
+        "IP66 IK09"
+      ],
+      "ifc_entity": "IFCLIGHTFIXTURE",
+      "ifc_predefined_type": "STREETLIGHT",
+      "uniformat_code": "G4020",
+      "uniclass_code": "Pr_70_70_48",
+      "default_layer": "lighting",
+      "default_category": "lighting",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "site_footing",
+        "plaza_paving"
+      ],
+      "material": {
+        "material_id": "galv-al-luminaire",
+        "family": "steel",
+        "standard": "HDG Octagonal Pole + Diecast Al",
+        "density_kg_m3": 5400.0,
+        "finish": "charcoal_powdercoat"
+      },
+      "appearance": {
+        "color": "#475569",
+        "roughness": 0.38,
+        "metalness": 0.72,
+        "finish": "powdercoat_anthracite"
+      },
+      "variants": [
+        {
+          "variant_id": "LUMINAIRE-SOLAR-8M",
+          "label": "8m All-in-One Solar LED Campus Streetlight Column",
+          "width_mm": 1800,
+          "height_mm": 8000,
+          "thickness_mm": 280,
+          "length_mm": 1800,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "120W LiFePO4 Solar LED"
+        },
+        {
+          "variant_id": "LUMINAIRE-TWIN-10M",
+          "label": "10m Twin-Arm Boulevard LED Lighting Pole",
+          "width_mm": 3000,
+          "height_mm": 10000,
+          "thickness_mm": 320,
+          "length_mm": 3000,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 40 2x100W LED"
+        }
+      ]
+    },
+    {
+      "catalog_id": "arch.site.catch_basin_manhole",
+      "name": "Precast RCC Stormwater Manhole & Catch-Basin Grating Chamber",
+      "family": "arch_vertical_fitout",
+      "profile": "site_security_fixture",
+      "discipline": "SITE",
+      "registry_ids": [
+        "COMP-C11-002"
+      ],
+      "standards": [
+        "EN 124 D400",
+        "IS 12592",
+        "ASTM C478"
+      ],
+      "ifc_entity": "IFCDISTRIBUTIONCHAMBERELEMENT",
+      "ifc_predefined_type": "MANHOLE",
+      "uniformat_code": "G3030",
+      "uniclass_code": "Ss_50_30_45",
+      "default_layer": "manholes",
+      "default_category": "manholes",
+      "unit": "ea",
+      "included_in_qty": true,
+      "compatible_interfaces": [
+        "storm_drain_pipe",
+        "pavement_top"
+      ],
+      "material": {
+        "material_id": "rcc-di-manhole",
+        "family": "concrete",
+        "standard": "M35 Precast RCC + DI D400 Frame",
+        "density_kg_m3": 2450.0,
+        "finish": "precast_rcc_di"
+      },
+      "appearance": {
+        "color": "#64748B",
+        "roughness": 0.75,
+        "metalness": 0.12,
+        "finish": "precast_chamber"
+      },
+      "variants": [
+        {
+          "variant_id": "MANHOLE-RCC-1200",
+          "label": "DN1200 Precast Circular Inspection Manhole + D400 Cover",
+          "width_mm": 1500,
+          "height_mm": 2200,
+          "thickness_mm": 1500,
+          "length_mm": 1500,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "EN 124 D400 / ASTM C478"
+        },
+        {
+          "variant_id": "CATCH-BASIN-900",
+          "label": "900x900 Precast Roadway Catch Basin + Heavy DI Grating",
+          "width_mm": 1100,
+          "height_mm": 1500,
+          "thickness_mm": 1100,
+          "length_mm": 1100,
+          "opening_width_m": null,
+          "opening_height_m": null,
+          "sill_height_m": null,
+          "mullion_spacing_m": null,
+          "transom_spacing_m": null,
+          "pit_depth_m": null,
+          "headroom_m": null,
+          "clearance_envelope_m": null,
+          "roof_pitch_deg": null,
+          "wall_layers": null,
+          "grade": "IS 12592 HD-20"
+        }
+      ]
     }
   ]
 }

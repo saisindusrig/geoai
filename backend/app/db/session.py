@@ -8,6 +8,7 @@ import logging
 
 from sqlalchemy import create_engine, text, event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.core.config import BACKEND_DIR, settings
 from app.core.startup_security import enforce_startup, is_secure_environment
@@ -22,7 +23,8 @@ def _resolve_engine():
     # This selection has already passed enforce_startup. It must never enter
     # the historical PostgreSQL-to-development-file fallback branch.
     if settings.LOCAL_SYNTHETIC_DATA_ROOT and url.startswith('sqlite:'):
-        local_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10})
+        extra_kwargs = {"poolclass": StaticPool} if url in ("sqlite://", "sqlite:///:memory:") else {}
+        local_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10}, **extra_kwargs)
         @event.listens_for(local_engine, 'connect')
         def foreign_keys(connection, record):
             connection.execute('PRAGMA foreign_keys=ON')
@@ -46,7 +48,8 @@ def _resolve_engine():
             raise RuntimeError("Configured PostgreSQL is unavailable or mismatched; startup stopped. No SQLite fallback.") from None
     if not url.startswith('sqlite:'):
         raise RuntimeError('Explicit supported database URL required; no fallback.')
-    engine = create_engine(url, connect_args={"check_same_thread": False})
+    extra_kwargs = {"poolclass": StaticPool} if url in ("sqlite://", "sqlite:///:memory:") else {}
+    engine = create_engine(url, connect_args={"check_same_thread": False}, **extra_kwargs)
     return engine, False
 
 

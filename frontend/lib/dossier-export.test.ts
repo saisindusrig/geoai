@@ -70,14 +70,14 @@ describe("buildEngineeringDossierMarkdown", () => {
       {
         id: "t-1",
         status: "SUCCEEDED",
-        model: "moonshotai/Kimi-K3.1-Pro",
+        model: "gemini-2.5-pro",
         request: {
           page: "/projects/51/workspace",
           project_id: 51,
           revision_id: 1,
           selected_ids: [],
           dirty: false,
-          model: "moonshotai/Kimi-K3.1-Pro",
+          model: "gemini-2.5-pro",
           message: "Plan and verify",
         },
         reply: "Done.",
@@ -131,14 +131,14 @@ describe("buildEngineeringDossierMarkdown", () => {
       {
         id: "t-2",
         status: "SUCCEEDED",
-        model: "moonshotai/Kimi-K3.1-Pro",
+        model: "gemini-2.5-pro",
         request: {
           page: "/projects/51/workspace",
           project_id: 51,
           revision_id: 61,
           selected_ids: [],
           dirty: false,
-          model: "moonshotai/Kimi-K3.1-Pro",
+          model: "gemini-2.5-pro",
           message: "Generate 3d",
         },
         reply: "Verified.",

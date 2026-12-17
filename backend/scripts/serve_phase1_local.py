@@ -13,7 +13,7 @@ settings.CORS_ALLOWED_ORIGINS = ",".join(filter(None, [settings.CORS_ALLOWED_ORI
 settings.PUBLIC_API_URL = f"http://127.0.0.1:{os.environ.get('GEOAI_LOCAL_PORT', '8001')}"
 settings.S3_ACCESS_KEY = ""
 settings.S3_SECRET_KEY = ""
-for name in ("NEBIUS_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "SENTRY_DSN"):
+for name in ("GOOGLE_AI_STUDIO_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "SENTRY_DSN"):
     setattr(settings, name, "")
 if __name__ == "__main__":
     import uvicorn

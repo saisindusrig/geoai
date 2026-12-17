@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.db.models import ModelRevision
-from app.services.ai import design_planner as planner, providers, building_plan, orchestrator, nebius
+from app.services.ai import design_planner as planner, providers, building_plan, orchestrator, gemini
 from app.services.ai.provider import AssistantProviderError
 from app.services.ai.response_metadata import response_metadata
 from app.services.ai.strict_json import object_json
@@ -75,7 +75,8 @@ def test_beam_edges_and_connectivity(sample_boundary):
 def test_cloud_fallback_requires_consent(monkeypatch):
     monkeypatch.setattr(settings,"AI_PROVIDER","ollama")
     monkeypatch.setattr(settings,"OPENAI_API_KEY","fixture")
-    monkeypatch.setattr(settings,"NEBIUS_API_KEY","")
+    monkeypatch.setattr(settings,"GEMINI_API_KEY","")
+    monkeypatch.setattr(settings,"GOOGLE_AI_STUDIO_API_KEY","")
     monkeypatch.setattr(settings,"AI_ALLOW_CLOUD_FALLBACK",False)
     assert providers._provider_chain() == ["ollama"]
     cloud = AsyncMock(return_value=({"project_type":"road"}))
@@ -91,10 +92,10 @@ def test_cloud_fallback_requires_consent(monkeypatch):
 
 
 def test_public_concept_never_spends_and_cloud_needs_identity(client,monkeypatch):
-    monkeypatch.setattr(settings,"NEBIUS_API_KEY","fixture")
-    monkeypatch.setattr(settings,"AI_PROVIDER","nebius")
+    monkeypatch.setattr(settings,"GEMINI_API_KEY","fixture")
+    monkeypatch.setattr(settings,"AI_PROVIDER","gemini")
     send = AsyncMock(side_effect=AssertionError("unexpected dispatch"))
-    monkeypatch.setattr(nebius,"_send",send)
+    monkeypatch.setattr(gemini,"_send",send)
     body = {"prompt":"A concept bridge","site":_site().model_dump()}
     assert client.post("/api/geoai/plan",json=body).status_code==200
     assert client.post("/api/geoai/plan",json={**body,"cloud":True}).status_code==401
@@ -103,7 +104,7 @@ def test_public_concept_never_spends_and_cloud_needs_identity(client,monkeypatch
 
 def test_shared_planner_budget_is_reserved_before_dispatch(tmp_path,monkeypatch):
     from app.services.ai.civicspan import plan_bridge, _fallback_plan
-    for key,value in dict(NEBIUS_API_KEY="fixture",AI_PROVIDER="nebius",NEBIUS_BASE_URL="",
+    for key,value in dict(GEMINI_API_KEY="fixture",AI_PROVIDER="gemini",GEMINI_BASE_URL="https://generativelanguage.googleapis.com/v1beta",
             ASSISTANT_INFERENCE_APPROVED=True,ASSISTANT_BUDGET_USD=0.00001,
             ASSISTANT_HISTORY_DB=str(tmp_path/"ledger.db")).items():
         monkeypatch.setattr(settings,key,value)
@@ -111,16 +112,16 @@ def test_shared_planner_budget_is_reserved_before_dispatch(tmp_path,monkeypatch)
         state = site_store.snapshot(1)
         assert state["active_user"]==1 and state["accounted_usd"]>0
         plan = _fallback_plan("A concept bridge",_site())
-        return {"choices":[{"message":{"content":plan.model_dump_json()}}]}
+        return {"candidates":[{"content":{"parts":[{"text":plan.model_dump_json()}]},"finishReason":"STOP"}]}
     dispatch = AsyncMock(side_effect=fake)
-    monkeypatch.setattr(nebius,"_send",dispatch)
+    monkeypatch.setattr(gemini,"_send",dispatch)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(plan_bridge("A concept bridge",_site(),owner=1))
     assert exc.value.status_code==429
     dispatch.assert_not_awaited()
     monkeypatch.setattr(settings,"ASSISTANT_BUDGET_USD",1.0)
     _, provider = asyncio.run(plan_bridge("A concept bridge",_site(),owner=1))
-    assert provider=="nebius" and dispatch.await_count==1
+    assert provider=="gemini" and dispatch.await_count==1
     assert site_store.snapshot(1)["accounted_usd"]>0
     assert site_store.history(1)==[]
 

@@ -996,6 +996,69 @@ def evaluate_reinforcement_validation_matrix(
                     evidence_summary=f"Internal vibrator access pocket = {round(min_window_mm, 1)} mm vs probe allowance {round(req_vib_window, 1)} mm.",
                 )
 
+        # +25 mm radial coupler wrench clearance check when mechanical couplers are present
+        if host_couplers:
+            min_wrench_clr_mm: float | None = None
+            tight_coupler_ids: list[str] = []
+            coupler_items: list[tuple[str, tuple[float, float, float], float]] = []
+            for cp_comp in host_couplers:
+                cp_id = str(cp_comp.get("id") or cp_comp.get("name") or "coupler")
+                cp_ug = (cp_comp.get("universal") or {}).get("geometry") or {}
+                cp_pos_raw = (cp_comp.get("transform") or {}).get("position") or [0.0, 0.0, 0.0]
+                cp_pos = (float(cp_pos_raw[0]), float(cp_pos_raw[1]), float(cp_pos_raw[2]))
+                cp_od_mm = float(cp_ug.get("outer_diameter_mm") or (float(cp_ug.get("diameter_mm") or 20.0) * 1.5))
+                coupler_items.append((cp_id, cp_pos, cp_od_mm * 0.5 / 1000.0))
+
+            for idx_a in range(len(coupler_items)):
+                cid_a, pos_a, rad_a = coupler_items[idx_a]
+                for idx_b in range(idx_a + 1, len(coupler_items)):
+                    cid_b, pos_b, rad_b = coupler_items[idx_b]
+                    clr_mm = (math.dist(pos_a, pos_b) - rad_a - rad_b) * 1000.0
+                    if min_wrench_clr_mm is None or clr_mm < min_wrench_clr_mm:
+                        min_wrench_clr_mm = clr_mm
+                    if clr_mm + 0.5 < 25.0:
+                        tight_coupler_ids.extend([cid_a, cid_b])
+
+            # Check coupler radial clearance against adjacent non-parent reinforcing bars
+            for cid_a, pos_a, rad_a in coupler_items:
+                for nb in norm_bars:
+                    if nb["profile"] in ("stirrup", "spiral") or "tie" in nb["bar_role"] or "stirrup" in nb["bar_role"]:
+                        continue
+                    pts_w = nb["world_pts_m"]
+                    bar_r = (nb["diameter_mm"] * math.sqrt(nb["bundle_count"])) / 2000.0
+                    for k in range(len(pts_w) - 1):
+                        c_dist = _segment_to_segment_dist_3d(pos_a, pos_a, pts_w[k], pts_w[k + 1])
+                        # Ignore the host bar spliced inside the coupler (centerline coincidence)
+                        if c_dist <= max(rad_a * 0.5, 0.005):
+                            continue
+                        clr_mm = (c_dist - rad_a - bar_r) * 1000.0
+                        if min_wrench_clr_mm is None or clr_mm < min_wrench_clr_mm:
+                            min_wrench_clr_mm = clr_mm
+                        if clr_mm + 0.5 < 25.0:
+                            tight_coupler_ids.extend([cid_a, nb["bar_id"]])
+
+            if min_wrench_clr_mm is not None:
+                wrench_ok = min_wrench_clr_mm + 0.5 >= 25.0
+                if not wrench_ok:
+                    assembly_conflicts.append(
+                        f"{hid}: coupler radial wrench clearance {round(min_wrench_clr_mm, 1)} mm < 25.0 mm"
+                    )
+                add_finding(
+                    rule_id="CONSTRUCTABILITY.COUPLER_WRENCH_CLEARANCE",
+                    rule_group="coordination",
+                    member_id=hid,
+                    affected_bar_ids=sorted(set(tight_coupler_ids)) if not wrench_ok else [c[0] for c in coupler_items[:6]],
+                    status="PASS" if wrench_ok else "FAIL",
+                    severity="MAJOR",
+                    measured_value_mm=round(min_wrench_clr_mm, 1),
+                    required_value_mm=25.0,
+                    measurement_definition="Minimum radial clearance around coupler outer diameter for torque wrench engagement",
+                    source_clause="IS 16172:2023 / Handbook §7.3 Mechanical Coupler Wrench Clearance (+25 mm)",
+                    evidence_summary=(
+                        f"Coupler radial wrench clearance = {round(min_wrench_clr_mm, 1)} mm vs required ≥ 25.0 mm."
+                    ),
+                )
+
         # Stability supports check (slab top mat needs chairs; beams/columns should declare spacers or cover blocks)
         host_acc = accessories_by_host.get(hid, [])
         has_top_mat = any("top" in nb["bar_role"] and "slab" in nb["bar_role"] for nb in norm_bars)

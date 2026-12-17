@@ -198,6 +198,85 @@ def _assign_storey_index(comp: dict[str, Any], tier: str, storeys: list[tuple[st
     return best_idx
 
 
+def _enrich_logeoref_bytes(
+    ifc_bytes: bytes,
+    crs_meta: dict[str, Any],
+    eff_schema: str,
+    project_name: str,
+) -> bytes:
+    """Ensure LoGeoRef 10-50 entities on universal ifcopenshell-generated IFC4 / IFC4X3_ADD2 bytes."""
+    try:
+        import ifcopenshell
+    except Exception:
+        return ifc_bytes
+
+    text = ifc_bytes.decode("utf-8", errors="replace")
+    model = ifcopenshell.file.from_string(text)
+    sites = model.by_type("IfcSite")
+    contexts = [
+        c
+        for c in model.by_type("IfcGeometricRepresentationContext")
+        if c.is_a("IfcGeometricRepresentationContext") and not c.is_a("IfcGeometricRepresentationSubContext")
+    ]
+    if not sites or not contexts:
+        return ifc_bytes
+
+    site = sites[0]
+    context = contexts[0]
+    addr = crs_meta.get("postal_address") or {}
+    if site.SiteAddress is None:
+        street = addr.get("street") or f"{project_name} Site"
+        postal = model.create_entity(
+            "IfcPostalAddress",
+            Purpose="SITE",
+            AddressLines=[street] if street else None,
+            Town=addr.get("city") or None,
+            Region=addr.get("region") or None,
+            PostalCode=addr.get("postal_code") or None,
+            Country=addr.get("country") or None,
+        )
+        site.SiteAddress = postal
+
+    can_map_convert = (
+        bool(crs_meta.get("has_geographic_origin"))
+        and crs_meta.get("orthogonal_height") is not None
+        and crs_meta.get("vertical_datum") != "unknown"
+    )
+    if can_map_convert:
+        existing_proj = model.by_type("IfcProjectedCRS")
+        proj_crs = existing_proj[0] if existing_proj else model.create_entity(
+            "IfcProjectedCRS",
+            Name=crs_meta["projected_crs"],
+            GeodeticDatum=crs_meta["geodetic_datum"],
+            VerticalDatum=crs_meta["vertical_datum"],
+            MapProjection=crs_meta["map_projection"],
+            MapZone=crs_meta["map_zone"],
+        )
+        if not model.by_type("IfcCoordinateOperation"):
+            if eff_schema == "IFC4X3" and crs_meta.get("prefer_rigid_operation"):
+                model.create_entity(
+                    "IfcRigidOperation",
+                    SourceCRS=context,
+                    TargetCRS=proj_crs,
+                    FirstCoordinate=model.create_entity("IfcLengthMeasure", float(crs_meta["eastings"])),
+                    SecondCoordinate=model.create_entity("IfcLengthMeasure", float(crs_meta["northings"])),
+                    Height=float(crs_meta["orthogonal_height"]),
+                )
+            else:
+                model.create_entity(
+                    "IfcMapConversion",
+                    SourceCRS=context,
+                    TargetCRS=proj_crs,
+                    Eastings=float(crs_meta["eastings"]),
+                    Northings=float(crs_meta["northings"]),
+                    OrthogonalHeight=float(crs_meta["orthogonal_height"]),
+                    XAxisAbscissa=float(crs_meta["x_axis_abscissa"]),
+                    XAxisOrdinate=float(crs_meta["x_axis_ordinate"]),
+                    Scale=1.0,
+                )
+    return model.to_string().encode("utf-8")
+
+
 def generate_ifc(
     document: dict[str, Any],
     project_name: str = "StruvoCivil Project",
@@ -210,16 +289,20 @@ def generate_ifc(
 ) -> bytes:
     """Export an editable-model document to valid IFC4 or IFC4X3 (ISO-10303-21 STEP) bytes."""
     origin = document.get("origin") or {}
-    lat = float(origin.get("lat") or 0.0)
-    lng = float(origin.get("lng") or 0.0)
-    elev = float(origin.get("elevation_m") or 0.0)
+    site_ctx = document.get("site_context") or {}
+    lat_raw = origin.get("lat")
+    lng_raw = origin.get("lng")
+    lat: float | None = float(lat_raw) if lat_raw is not None else None
+    lng: float | None = float(lng_raw) if lng_raw is not None else None
+    has_geographic_origin = lat is not None and lng is not None and (abs(lat) > 1e-6 or abs(lng) > 1e-6)
 
-    if abs(lat) < 1e-6 and abs(lng) < 1e-6:
+    if not has_geographic_origin:
         if fallback_lat is not None and fallback_lng is not None and (
             abs(float(fallback_lat)) > 1e-6 or abs(float(fallback_lng)) > 1e-6
         ):
             lat = float(fallback_lat)
             lng = float(fallback_lng)
+            has_geographic_origin = True
         else:
             gp = document.get("generator_parameters") or {}
             if isinstance(gp, dict):
@@ -228,30 +311,41 @@ def generate_ifc(
                 if glat is not None and glng is not None:
                     try:
                         lat, lng = float(glat), float(glng)
+                        has_geographic_origin = abs(lat) > 1e-6 or abs(lng) > 1e-6
                     except (TypeError, ValueError):
                         pass
-    if abs(elev) < 1e-6 and fallback_elev_m is not None:
-        elev = float(fallback_elev_m)
+
+    raw_elev = origin.get("elevation_m")
+    if raw_elev is None:
+        raw_elev = site_ctx.get("ground_elevation_m")
+    if raw_elev is None and fallback_elev_m is not None:
+        raw_elev = float(fallback_elev_m)
+    absolute_elevation: float | None = float(raw_elev) if raw_elev is not None else None
 
     generation_frame = (document.get("metadata") or {}).get("coordinate_frame")
-    has_geographic_origin = True
-    absolute_elevation = elev
+    vertical_kind = origin.get("vertical_datum") or site_ctx.get("vertical_datum")
     if generation_frame is not None:
         # Unified geometry is local ENU. Map conversion requires a qualified
         # datum and a verified local-to-projected transformation for that model.
         lat, lng = generation_frame.get("origin_latitude"), generation_frame.get("origin_longitude")
         has_geographic_origin = lat is not None and lng is not None
         vertical = generation_frame.get("vertical") or {}
-        absolute_elevation = vertical.get("elevation_m") if vertical.get("kind") != "unknown" else None
+        vertical_kind = vertical.get("kind")
+        absolute_elevation = vertical.get("elevation_m") if vertical_kind != "unknown" else None
 
     eff_schema = resolve_ifc_schema(document, schema)
     crs_meta = resolve_crs_metadata(
         {
             "lat": lat,
             "lng": lng,
-            "elevation_m": elev,
+            "elevation_m": absolute_elevation,
+            "vertical_datum": vertical_kind,
+            "target_vertical_datum": origin.get("target_vertical_datum") or site_ctx.get("target_vertical_datum"),
+            "geoid_grid": origin.get("geoid_grid") or site_ctx.get("geoid_grid"),
             "heading_deg": float(origin.get("heading_deg") or 0.0),
             "crs": origin.get("crs"),
+            "address": origin.get("address") or site_ctx.get("address"),
+            "coordinate_operation": origin.get("coordinate_operation"),
         },
         document,
     )
@@ -308,11 +402,22 @@ def generate_ifc(
                     }
                 }
             items.append(item_payload)
-        return run_catalog_worker("ifc",{"components":items,"meshes":meshes,"name":project_name,
+        fac_for_native = (
+            {**fac_spec, "entity": "IfcFacility", "predefined_type": None, "object_type": "TUNNEL"}
+            if fac_spec.get("entity") == "IfcTunnel"
+            else fac_spec
+        )
+        can_map_convert = (
+            bool(has_geographic_origin)
+            and crs_meta.get("orthogonal_height") is not None
+            and crs_meta.get("vertical_datum") != "unknown"
+        )
+        raw_ifc = run_catalog_worker("ifc",{"components":items,"meshes":meshes,"name":project_name,
             "revision":revision_id,"project_id":document.get("project_id",project_name),
-            "schema":eff_schema,"crs":crs_meta,"facility":fac_spec,"alignment":align_payload,
+            "schema":eff_schema,"crs":crs_meta,"facility":fac_for_native,"alignment":align_payload,
             "origin":{"lat":lat,"lng":lng,"elevation_m":absolute_elevation,"heading_deg":float(origin.get("heading_deg") or 0)},
-            "map_conversion": generation_frame is None})
+            "map_conversion": can_map_convert})
+        return _enrich_logeoref_bytes(raw_ifc, crs_meta, eff_schema, project_name)
 
     lines: list[str] = []
     next_id = 1
@@ -339,8 +444,9 @@ def generate_ifc(
     dir_z = add("IFCDIRECTION((0.,0.,1.))")
     dir_x = add("IFCDIRECTION((1.,0.,0.))")
     world_axis = add(f"IFCAXIS2PLACEMENT3D(#{origin_pt},#{dir_z},#{dir_x})")
+    true_north = add(f"IFCDIRECTION(({crs_meta['true_north_x']:.6f},{crs_meta['true_north_y']:.6f}))")
     context = add(
-        f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#{world_axis},$)"
+        f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#{world_axis},#{true_north})"
     )
     sub_context = add(
         f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{context},$,.MODEL_VIEW.,$)"
@@ -356,23 +462,46 @@ def generate_ifc(
         f"IFCPROJECT('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)}','{desc}',$,$,$,(#{context}),#{units})"
     )
 
-    if eff_schema == "IFC4X3" and generation_frame is None:
+    can_map_convert = (
+        bool(has_geographic_origin)
+        and crs_meta.get("orthogonal_height") is not None
+        and crs_meta.get("vertical_datum") != "unknown"
+    )
+    if can_map_convert:
         proj_crs = add(
             f"IFCPROJECTEDCRS('{_escape_step(crs_meta['projected_crs'])}',$,"
             f"'{crs_meta['geodetic_datum']}','{crs_meta['vertical_datum']}',"
             f"'{crs_meta['map_projection']}','{crs_meta['map_zone']}',$)"
         )
-        add(
-            f"IFCMAPCONVERSION(#{context},#{proj_crs},{crs_meta['eastings']:.3f},{crs_meta['northings']:.3f},"
-            f"{crs_meta['orthogonal_height']:.3f},{crs_meta['x_axis_abscissa']:.6f},{crs_meta['x_axis_ordinate']:.6f},1.)"
-        )
+        if eff_schema == "IFC4X3" and crs_meta.get("prefer_rigid_operation"):
+            add(
+                f"IFCRIGIDOPERATION(#{context},#{proj_crs},"
+                f"IFCLENGTHMEASURE({crs_meta['eastings']:.3f}),"
+                f"IFCLENGTHMEASURE({crs_meta['northings']:.3f}),"
+                f"{crs_meta['orthogonal_height']:.3f})"
+            )
+        else:
+            add(
+                f"IFCMAPCONVERSION(#{context},#{proj_crs},{crs_meta['eastings']:.3f},{crs_meta['northings']:.3f},"
+                f"{crs_meta['orthogonal_height']:.3f},{crs_meta['x_axis_abscissa']:.6f},{crs_meta['x_axis_ordinate']:.6f},1.)"
+            )
+
+    addr = crs_meta.get("postal_address") or {}
+    street = _escape_step(addr.get("street") or f"{project_name} Site")
+    town = f"'{_escape_step(addr['city'])}'" if addr.get("city") else "$"
+    region = f"'{_escape_step(addr['region'])}'" if addr.get("region") else "$"
+    pcode = f"'{_escape_step(addr['postal_code'])}'" if addr.get("postal_code") else "$"
+    country = f"'{_escape_step(addr['country'])}'" if addr.get("country") else "$"
+    site_addr = add(
+        f"IFCPOSTALADDRESS(.SITE.,$,$,$,('{street}'),$,{town},{region},{pcode},{country})"
+    )
 
     site_placement = add(f"IFCLOCALPLACEMENT($,#{world_axis})")
-    ref_lat = _deg_to_ifc_dms(lat) if has_geographic_origin else "$"
-    ref_lng = _deg_to_ifc_dms(lng) if has_geographic_origin else "$"
-    ref_elev = f"{absolute_elevation:.3f}" if absolute_elevation is not None else "$"
+    ref_lat = _deg_to_ifc_dms(lat) if has_geographic_origin and lat is not None else "$"
+    ref_lng = _deg_to_ifc_dms(lng) if has_geographic_origin and lng is not None else "$"
+    ref_elev = f"{absolute_elevation:.3f}" if (absolute_elevation is not None and crs_meta.get("vertical_datum") != "unknown") else "$"
     ifc_site = add(
-        f"IFCSITE('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Site',$,$,#{site_placement},$,$,.ELEMENT.,{ref_lat},{ref_lng},{ref_elev},$,$)"
+        f"IFCSITE('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)} Site',$,$,#{site_placement},$,$,.ELEMENT.,{ref_lat},{ref_lng},{ref_elev},$,#{site_addr})"
     )
     bldg_placement = add(f"IFCLOCALPLACEMENT(#{site_placement},#{world_axis})")
     fac_entity_upper = fac_spec["entity"].upper()

@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from app.core.config import settings
 from app.api.routes import column_agent as route,physical_columns as columns
-from app.services.ai import column_agent as agent,nebius
+from app.services.ai import column_agent as agent,gemini
 from app.db.models import EngineeringAnalysis,ModelRevision
 from test_physical_column import seed,inputs,ID
 
@@ -16,11 +16,11 @@ def mock_only(monkeypatch):
     monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',False)
     monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',0)
     async def forbidden(*a,**k):raise AssertionError('Paid network request attempted')
-    original = nebius._request
-    monkeypatch.setattr(nebius,'_request',forbidden)
+    original = gemini._request
+    monkeypatch.setattr(gemini,'_request',forbidden)
     return original
 
-def prepare(db,provider='mock',model='zai-org/GLM-5.3'):
+def prepare(db,provider='mock',model='gemini-2.5-pro'):
     return asyncio.run(route.prepare(1,route.Prepare(model_revision_id=1,component_id=ID,provider=provider,model=model),db,1))
 
 def test_missing_explicit_inputs_and_budget_gate(db_session):
@@ -30,14 +30,14 @@ def test_missing_explicit_inputs_and_budget_gate(db_session):
     assert result['result']['usage']['actual_charged_usd']==0
     with pytest.raises(HTTPException) as exc:route.authorize(1,route.Authorize(proposal_id=result['id'],proposal_sha256=result['result']['proposal_sha256'],authorize_solver=True),db_session,1)
     assert exc.value.status_code==409
-    with pytest.raises(HTTPException) as exc:prepare(db_session,'nebius')
+    with pytest.raises(HTTPException) as exc:prepare(db_session,'gemini')
     assert exc.value.status_code==403
     assert not db_session.query(EngineeringAnalysis).filter_by(analysis_type=columns.RUN_TYPE).count()
 
 def test_mock_proposal_approval_actual_solver_explanation_and_history(db_session):
     original=seed(db_session)
     saved=columns.save_inputs(1,columns.Input(model_revision_id=1,component_id=ID,**inputs()),db_session,1)
-    proposal=prepare(db_session,model='zai-org/GLM-5.3-Flash')
+    proposal=prepare(db_session,model='gemini-2.5-flash')
     assert proposal['status']=='AWAITING_SOLVER_AUTHORIZATION'
     assert proposal['result']['engineering_inputs']==inputs()
     assert not db_session.query(EngineeringAnalysis).filter_by(analysis_type=columns.RUN_TYPE).count()
@@ -85,21 +85,21 @@ def test_ownership_hash_and_revision_guard(db_session):
     with pytest.raises(HTTPException):route.authorize(1,route.Authorize(proposal_id=p['id'],proposal_sha256=p['result']['proposal_sha256'],authorize_solver=True),db_session,1)
 
 def test_cloud_transport_mock_usage_and_budget(db_session,monkeypatch):
-    seed(db_session);monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','nebius');monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',True);monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.1);monkeypatch.setattr(settings,'NEBIUS_API_KEY','fake-unit-test-only');monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://api.tokenfactory.nebius.com/v1')
+    seed(db_session);monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','gemini');monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',True);monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.25);monkeypatch.setattr(settings,'GEMINI_API_KEY','fake-unit-test-only');monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://generativelanguage.googleapis.com/v1beta')
     calls=[]
     async def transport(method,endpoint,**kw):
-        calls.append((method,endpoint));assert endpoint in ['models','chat/completions']
-        if endpoint=='models':return {'data':[{'id':'zai-org/GLM-5.3'}]}
+        calls.append((method,endpoint));assert endpoint in ['models','models/gemini-2.5-pro:generateContent']
+        if endpoint=='models':return {'models':[{'name':'models/gemini-2.5-pro'}]}
         import json
-        payload=json.loads(kw['payload']['messages'][1]['content'])
+        payload=json.loads(kw['payload']['contents'][0]['parts'][0]['text'])
         answer={'summary':'Only the supported isolated axial proposal.','missing_properties':payload['missing'],'tool':{'name':'prepare_column_analysis','arguments':payload['arguments']}}
-        return {'model':'zai-org/GLM-5.3','usage':{'prompt_tokens':100,'completion_tokens':50},'choices':[{'finish_reason':'stop','message':{'content':json.dumps(answer)}}]}
-    monkeypatch.setattr(nebius,'_request',transport)
-    result=prepare(db_session,'nebius');assert result['result']['usage']['estimated_cost_usd']==pytest.approx(.00036)
-    assert calls==[('GET','models'),('POST','chat/completions')]
-    assert route.availability(1,db_session,1)['budget_accounted_usd']==pytest.approx(.00036)
-    monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.00036)
-    with pytest.raises(HTTPException) as exc:prepare(db_session,'nebius')
+        return {'modelVersion':'gemini-2.5-pro','usageMetadata':{'promptTokenCount':100,'candidatesTokenCount':50,'totalTokenCount':150},'candidates':[{'finishReason':'STOP','content':{'parts':[{'text':json.dumps(answer)}]}}]}
+    monkeypatch.setattr(gemini,'_request',transport)
+    result=prepare(db_session,'gemini');assert result['result']['usage']['estimated_cost_usd']==pytest.approx(.000625)
+    assert calls==[('GET','models'),('POST','models/gemini-2.5-pro:generateContent')]
+    assert route.availability(1,db_session,1)['budget_accounted_usd']==pytest.approx(.000625)
+    monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.000625)
+    with pytest.raises(HTTPException) as exc:prepare(db_session,'gemini')
     assert exc.value.status_code==403
 
 @pytest.mark.parametrize('summary',['The steel modulus should be 200 GPa.','This column is structurally safe.','This design is compliant.'])
@@ -111,15 +111,15 @@ def test_invented_quantities_and_approval_claims_rejected(db_session,monkeypatch
     assert exc.value.status_code==502
 
 def test_unknown_cloud_usage_reserves_budget_without_retry(db_session,monkeypatch):
-    seed(db_session);monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','nebius');monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',True);monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.1);monkeypatch.setattr(settings,'NEBIUS_API_KEY','fake-unit-test-only')
+    seed(db_session);monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','gemini');monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',True);monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',.25);monkeypatch.setattr(settings,'GEMINI_API_KEY','fake-unit-test-only')
     async def response(*args,**kwargs):raise ValueError('Ambiguous provider failure')
     monkeypatch.setattr(agent,'infer',response)
-    with pytest.raises(HTTPException) as exc:prepare(db_session,'nebius')
+    with pytest.raises(HTTPException) as exc:prepare(db_session,'gemini')
     assert exc.value.status_code==502
     reserved=route.availability(1,db_session,1)['budget_accounted_usd']
-    assert 0<reserved<.1
+    assert 0<reserved<.25
     monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_USD',reserved)
-    with pytest.raises(HTTPException) as exc:prepare(db_session,'nebius')
+    with pytest.raises(HTTPException) as exc:prepare(db_session,'gemini')
     assert exc.value.status_code==403
 
 def test_readonly_full_project_context_review_and_staleness(db_session):
@@ -127,24 +127,24 @@ def test_readonly_full_project_context_review_and_staleness(db_session):
     revision,context=route.project_context(1,1,db_session,1)
     assert context['component_count']==len(original['components'])
     assert len(context['components'])==context['component_count']
-    review=asyncio.run(route.project_review(1,route.ReviewRequest(model_revision_id=1,provider='mock',model='zai-org/GLM-5.3-Flash'),db_session,1))
+    review=asyncio.run(route.project_review(1,route.ReviewRequest(model_revision_id=1,provider='mock',model='gemini-2.5-flash'),db_session,1))
     assert review['status']=='REVIEW_UNVERIFIED'
     columns.save_inputs(1,columns.Input(model_revision_id=1,component_id=ID,**inputs()),db_session,1)
     assert route.project_reviews(1,db_session,1)['records'][0]['status']=='STALE'
     assert db_session.get(ModelRevision,1).document_json==original
 
 def test_long_explanation_redaction_preserves_complete_text(monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','synthetic-secret-for-redaction-test')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','synthetic-secret-for-redaction-test')
     text=('Independent equilibrium and verification limitations. '*20)+'synthetic-secret-for-redaction-test'
-    output=nebius.sanitized(text,max_length=3000)
+    output=gemini.sanitized(text,max_length=3000)
     assert len(output)>300
     assert 'synthetic-secret-for-redaction-test' not in output
     assert output.endswith('[REDACTED]')
 
 
-def test_unbudgeted_legacy_nebius_requests_blocked(monkeypatch, mock_only):
-    monkeypatch.setattr(settings,'NEBIUS_ENFORCE_AGENT_BUDGET',True)
+def test_unbudgeted_legacy_gemini_requests_blocked(monkeypatch, mock_only):
+    monkeypatch.setattr(settings,'GEMINI_ENFORCE_AGENT_BUDGET',True)
     from app.services.ai.provider import AssistantProviderError
     # Call actual helper (not the test fixture's mocked transport).
-    with pytest.raises(AssistantProviderError) as exc:asyncio.run(mock_only('POST','chat/completions'))
+    with pytest.raises(AssistantProviderError) as exc:asyncio.run(mock_only('POST','models/gemini-2.5-flash:generateContent'))
     assert exc.value.code=='BUDGET_REQUIRED'

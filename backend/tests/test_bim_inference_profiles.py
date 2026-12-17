@@ -15,7 +15,7 @@ def response(content=None, finish="stop", usage=None):
     return {"choices":[{"finish_reason":finish,"message":{"content":content or authoring_case("platform").intent.model_dump_json(by_alias=True), "reasoning_content":"PRIVATE_NOT_RETAINED"}}],"usage":usage or {}}
 
 
-@pytest.mark.parametrize("deployment,key",[("qwen-self-hosted","chat_template_kwargs"),("alibaba-model-studio","enable_thinking")])
+@pytest.mark.parametrize("deployment,key",[("gemini-self-hosted","chat_template_kwargs"),("google-vertex","enable_thinking")])
 def test_documented_deployment_serialization(deployment,key):
     original=body()
     result,timeout=proposed_request(original,stage="UNDERSTAND",deployment=deployment,enabled=True,nonthinking=True)
@@ -25,17 +25,17 @@ def test_documented_deployment_serialization(deployment,key):
 
 
 @pytest.mark.parametrize("options",[{"nonthinking":True},{"schema_mode":True}])
-def test_nebius_support_not_faked(options):
+def test_gemini_support_not_faked(options):
     with pytest.raises(ValueError,match="UNVERIFIED"):
-        proposed_request(body(),stage="UNDERSTAND",deployment="nebius",enabled=True,**options)
+        proposed_request(body(),stage="UNDERSTAND",deployment="gemini",enabled=True,**options)
 
 
 def test_default_off_and_client_options_rejected():
-    assert proposed_request(body(),stage="UNDERSTAND",deployment="nebius")== (body(),45)
+    assert proposed_request(body(),stage="UNDERSTAND",deployment="gemini")== (body(),45)
     with pytest.raises(ValueError,match="DISABLED"):
-        proposed_request(body(),stage="UNDERSTAND",deployment="nebius",nonthinking=True)
+        proposed_request(body(),stage="UNDERSTAND",deployment="gemini",nonthinking=True)
     with pytest.raises(ValueError,match="SELECTION_REJECTED"):
-        proposed_request(body(),stage="UNDERSTAND",deployment="nebius",client_options={"reasoning_effort":"none"})
+        proposed_request(body(),stage="UNDERSTAND",deployment="gemini",client_options={"reasoning_effort":"none"})
 
 
 @pytest.mark.parametrize("key",["reasoning_effort","thinking_budget","enable_thinking","chat_template_kwargs"])
@@ -43,17 +43,17 @@ def test_unreviewed_body_fields_rejected(key):
     value=body()
     value[key]=0
     with pytest.raises(ValueError,match="FIELDS_REJECTED"):
-        proposed_request(value,stage="UNDERSTAND",deployment="nebius")
+        proposed_request(value,stage="UNDERSTAND",deployment="gemini")
 
 
 @pytest.mark.parametrize("stage",["PLAN","EXPAND","RELATE"])
 def test_no_implicit_stage_mode(stage):
     with pytest.raises(ValueError,match="STAGE_UNSUPPORTED"):
-        proposed_request(body(),stage=stage,deployment="qwen-self-hosted",enabled=True,nonthinking=True)
+        proposed_request(body(),stage=stage,deployment="gemini-self-hosted",enabled=True,nonthinking=True)
 
 
 def test_schema_proposal_preserves_required_and_references():
-    result,_=proposed_request(body(),stage="UNDERSTAND",deployment="qwen-self-hosted",enabled=True,schema_mode=True)
+    result,_=proposed_request(body(),stage="UNDERSTAND",deployment="gemini-self-hosted",enabled=True,schema_mode=True)
     schema=result["response_format"]["json_schema"]["schema"]
     assert schema==AuthoringIntent.model_json_schema()
     assert schema["required"]==["requestedStructure","systems"]

@@ -21,8 +21,8 @@ def advance_once():
     from app.experimental.cad_contract import digest
     from app.experimental.cad_artifacts import PrivateStore
     from app.experimental import bim_orchestration as orchestration,cad_worker
-    from app.services.ai import nebius
-    from app.services.ai.provider import NebiusProvider,AssistantProviderError
+    from app.services.ai import gemini
+    from app.services.ai.provider import GeminiProvider,AssistantProviderError
     from app.core.security import get_current_user_id
     from app.services.assistant.storage import rows
     from app.main import app
@@ -41,7 +41,7 @@ def advance_once():
     before={str(r.id):digest(r.document_json) for r in db.query(ModelRevision).filter_by(project_id=PROJECT).all()}
     if before != {str(prepared["revisionId"]):prepared["originalDocumentHash"]}:
         raise RuntimeError("Isolated source changed: stop before model")
-    assert prepared["model"]=="Qwen/Qwen3.5-397B-A17B" and prepared["testProjectId"]==PROJECT==490001
+    assert prepared["model"]=="gemini-2.5-pro" and prepared["testProjectId"]==PROJECT==490001
     row=db.get(GeneratedFile,prepared["runId"])
     data=json.loads(PrivateStore().get(PROJECT,row.metadata_json["snapshotHash"]))
     stage,key,assembly_id,outputs=orchestration._state(data)
@@ -56,14 +56,14 @@ def advance_once():
         save();return
     usage={}
     metadata=[]
-    original_transport=nebius._request
-    original_provider=orchestration.NebiusProvider
+    original_transport=gemini._request
+    original_provider=orchestration.GeminiProvider
     original_compile=cad_worker.compile_batch
     async def guarded_transport(method,endpoint,**kwargs):
         payload=kwargs.get("payload") or {}
-        if (method!="POST" or endpoint!="chat/completions" or kwargs.get("model")!="Qwen/Qwen3.5-397B-A17B"
-                or payload.get("model")!="Qwen/Qwen3.5-397B-A17B" or kwargs.get("timeout")!=45
-                or payload.get("max_tokens")!=3500):
+        if (method!="POST" or endpoint!="models/gemini-2.5-pro:generateContent" or kwargs.get("model")!="gemini-2.5-pro"
+                or kwargs.get("timeout")!=45
+                or (payload.get("generationConfig") or {}).get("maxOutputTokens")!=3500):
             raise AssistantProviderError("UNAUTHORIZED_LIVE_CONFIGURATION")
         # One token per UTF-8 byte is a conservative content reservation; retain
         # 1024 tokens for message framing. Actual provider usage replaces it.
@@ -104,8 +104,8 @@ def advance_once():
             record["latencySeconds"]=round(time.perf_counter()-started,3)
             save()
     def forbidden_compile(*args,**kwargs):raise RuntimeError("Native compilation is forbidden in Phase 4C")
-    nebius._request=guarded_transport
-    orchestration.NebiusProvider=lambda:NebiusProvider(usage_sink=usage,metadata_sink=metadata)
+    gemini._request=guarded_transport
+    orchestration.GeminiProvider=lambda:GeminiProvider(usage_sink=usage,metadata_sink=metadata)
     cad_worker.compile_batch=forbidden_compile
     app.dependency_overrides[get_db]=lambda:db
     app.dependency_overrides[get_current_user_id]=lambda:ACTOR
@@ -149,8 +149,8 @@ def advance_once():
                 inputTokensCharged=ledger["inputBudgetCharged"],outputTokensCharged=ledger["outputBudgetCharged"],
                 modelMutationCount=ledger["modelMutationCount"],approvalCount=ledger["approvalCount"],proposalCount=ledger["proposalCount"]),indent=2))
     finally:
-        nebius._request=original_transport
-        orchestration.NebiusProvider=original_provider
+        gemini._request=original_transport
+        orchestration.GeminiProvider=original_provider
         cad_worker.compile_batch=original_compile
         app.dependency_overrides.clear()
         db.close()

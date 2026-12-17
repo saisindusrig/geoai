@@ -25,14 +25,14 @@ sync_send, async_send = httpx.Client.send, httpx.AsyncClient.send
 
 
 def guarded_sync(self, request, *args, **kwargs):
-    if "nebius" in request.url.host.lower():
-        raise RuntimeError("LIVE_NEBIUS_FORBIDDEN")
+    if "generativelanguage.googleapis.com" in request.url.host.lower():
+        raise RuntimeError("LIVE_GEMINI_FORBIDDEN")
     return sync_send(self, request, *args, **kwargs)
 
 
 async def guarded_async(self, request, *args, **kwargs):
-    if "nebius" in request.url.host.lower():
-        raise RuntimeError("LIVE_NEBIUS_FORBIDDEN")
+    if "generativelanguage.googleapis.com" in request.url.host.lower():
+        raise RuntimeError("LIVE_GEMINI_FORBIDDEN")
     return await async_send(self, request, *args, **kwargs)
 
 

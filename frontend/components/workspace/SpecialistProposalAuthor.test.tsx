@@ -27,37 +27,37 @@ it('warns before reload while authoring fields are unsent',async()=>{await enter
 it('ignores a canceled delayed validation without storing or applying',async()=>{await enter();let finish!:(value:ReturnType<typeof authoringReview>)=>void;api.post.mockImplementationOnce((_path,request)=>new Promise(resolve=>{finish=()=>resolve(authoringReview(doc,request));}));fireEvent.click(screen.getByRole('button',{name:'Validate and review geometry'}));fireEvent.click(screen.getByRole('button',{name:'Cancel request'}));await act(async()=>finish(authoringReview(doc)));expect(screen.queryByRole('button',{name:'Create proposal version'})).toBeNull();expect(screen.getByText('Draft component count: 1')).toBeVisible();expect(api.post).toHaveBeenCalledOnce();});
 
 async function enableAi(){
- fireEvent.click(screen.getByText('Optional Nebius-assisted review'));
+ fireEvent.click(screen.getByText('Optional Gemini-assisted review'));
  api.get.mockResolvedValueOnce({available:true,message:'Configured; provider health unverified'});
  fireEvent.click(screen.getByRole('button',{name:'Check specialist AI availability'}));
  await screen.findByText('Configured; provider health unverified');
  fireEvent.change(screen.getByLabelText('AI review instruction'),{target:{value:'Review these explicit conceptual column dimensions'}});
 }
 it('keeps unavailable AI separate from working deterministic authoring',async()=>{
- await enter();fireEvent.click(screen.getByText('Optional Nebius-assisted review'));
+ await enter();fireEvent.click(screen.getByText('Optional Gemini-assisted review'));
  api.get.mockResolvedValueOnce({available:false,message:'AI unavailable — awaiting activation'});
  fireEvent.click(screen.getByRole('button',{name:'Check specialist AI availability'}));await screen.findByText('AI unavailable — awaiting activation');
- expect(screen.getByRole('button',{name:'Request Nebius review'})).toBeDisabled();expect(api.post).not.toHaveBeenCalled();
+ expect(screen.getByRole('button',{name:'Request Gemini review'})).toBeDisabled();expect(api.post).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Validate and review geometry'}));await screen.findByRole('button',{name:'Create proposal version'});
  expect(api.post.mock.calls[0][0]).toMatch(/\/validate$/);
 });
-it('uses mocked Nebius review only on explicit request and leaves model/persistence untouched',async()=>{
+it('uses mocked Gemini review only on explicit request and leaves model/persistence untouched',async()=>{
  await enter();await enableAi();
- api.post.mockImplementationOnce((_path,body)=>({request:body.request,review:authoringReview(doc,body.request),provider:'nebius',model:'zai-org/GLM-5.3-Flash',persisted:false}));
- fireEvent.click(screen.getByRole('button',{name:'Request Nebius review'}));await screen.findByRole('button',{name:'Create proposal version'});
+ api.post.mockImplementationOnce((_path,body)=>({request:body.request,review:authoringReview(doc,body.request),provider:'gemini',model:'gemini-2.5-flash',persisted:false}));
+ fireEvent.click(screen.getByRole('button',{name:'Request Gemini review'}));await screen.findByRole('button',{name:'Create proposal version'});
  expect(api.post.mock.calls[0][0]).toMatch(/\/suggest$/);expect(api.post.mock.calls[0][1].request.boxes[0].dimensions).toEqual([300,400,3000]);
  expect(screen.getByText('Draft component count: 1')).toBeVisible();expect(screen.getByRole('button',{name:'Save reviewed draft'})).toBeDisabled();expect(api.post).toHaveBeenCalledOnce();
 });
 it('blocks a provider response for a different revision rather than falling back',async()=>{
- await enter();await enableAi();api.post.mockImplementationOnce((_path,body)=>({request:{...body.request,source_revision_id:999},review:authoringReview(doc,body.request),provider:'nebius',model:'zai-org/GLM-5.3-Flash',persisted:false}));
- fireEvent.click(screen.getByRole('button',{name:'Request Nebius review'}));expect(await screen.findByRole('alert')).toHaveTextContent('source identity');expect(api.post).toHaveBeenCalledOnce();expect(screen.queryByRole('button',{name:'Create proposal version'})).toBeNull();
+ await enter();await enableAi();api.post.mockImplementationOnce((_path,body)=>({request:{...body.request,source_revision_id:999},review:authoringReview(doc,body.request),provider:'gemini',model:'gemini-2.5-flash',persisted:false}));
+ fireEvent.click(screen.getByRole('button',{name:'Request Gemini review'}));expect(await screen.findByRole('alert')).toHaveTextContent('source identity');expect(api.post).toHaveBeenCalledOnce();expect(screen.queryByRole('button',{name:'Create proposal version'})).toBeNull();
 });
 it('preserves inputs after AI failure, permits explicit retry, and never silently invokes manual mode',async()=>{
  await enter();await enableAi();api.post.mockRejectedValueOnce(Error('AI unavailable — retry manually'));
- fireEvent.click(screen.getByRole('button',{name:'Request Nebius review'}));await screen.findByText('AI unavailable — retry manually');
+ fireEvent.click(screen.getByRole('button',{name:'Request Gemini review'}));await screen.findByText('AI unavailable — retry manually');
  expect(screen.getByText('AI review failed · inputs retained · no automatic retry, Apply or Save.')).toBeVisible();
  expect(screen.getByLabelText('Box 1 width')).toHaveValue('300');expect(api.post).toHaveBeenCalledOnce();
- api.post.mockImplementationOnce((_path,body)=>({request:body.request,review:authoringReview(doc,body.request),provider:'nebius',model:'zai-org/GLM-5.3-Flash',persisted:false}));
- fireEvent.click(screen.getByRole('button',{name:'Request Nebius review'}));await screen.findByRole('button',{name:'Create proposal version'});
+ api.post.mockImplementationOnce((_path,body)=>({request:body.request,review:authoringReview(doc,body.request),provider:'gemini',model:'gemini-2.5-flash',persisted:false}));
+ fireEvent.click(screen.getByRole('button',{name:'Request Gemini review'}));await screen.findByRole('button',{name:'Create proposal version'});
  expect(api.post.mock.calls[0][1].request.client_request_id).not.toBe(api.post.mock.calls[1][1].request.client_request_id);expect(api.post.mock.calls.every(([p])=>String(p).endsWith('/suggest'))).toBe(true);
 });

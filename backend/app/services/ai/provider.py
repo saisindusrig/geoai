@@ -46,13 +46,13 @@ class ModelRouter:
             metadata.engineering_sensitive or metadata.uncertain or 'CUSTOM' in metadata.asset_families or
             metadata.complexity == "COMPLEX" or (metadata.tool_requirement and metadata.tool_count != 1) or
             (metadata.tool_count or 0)>1 or metadata.retry_state or metadata.context_size > 16000)
-        primary = primary or not settings.NEBIUS_FAST_MODEL.strip()
+        primary = primary or not settings.GEMINI_FAST_MODEL.strip()
         tier = "PRIMARY" if primary else "FAST"
-        primary_model=settings.NEBIUS_PRIMARY_MODEL.strip() or settings.NEBIUS_CHAT_MODEL
-        model = primary_model if primary else settings.NEBIUS_FAST_MODEL.strip()
-        timeout = settings.NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS if primary else settings.NEBIUS_TIMEOUT_SECONDS
+        primary_model = settings.GEMINI_PRIMARY_MODEL.strip() or settings.GEMINI_CHAT_MODEL
+        model = primary_model if primary else settings.GEMINI_FAST_MODEL.strip()
+        timeout = settings.GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS if primary else settings.GEMINI_TIMEOUT_SECONDS
         if not 0 < timeout <= 600: raise ValueError("INVALID_COMPLETION_TIMEOUT")
-        return ModelRoute("nebius", model, tier, metadata.tool_requirement, 3500, timeout)
+        return ModelRoute("gemini", model, tier, metadata.tool_requirement, 3500, timeout)
 
 
 def request_routing_hints(text):
@@ -68,14 +68,14 @@ class AIProvider(Protocol):
     async def complete(self, system: str, payload: dict, route: ModelRoute) -> dict: ...
 
 
-class NebiusProvider:
+class GeminiProvider:
     def __init__(self, usage_sink=None, metadata_sink=None, *, owner=None):
         self.owner = owner
         self.usage_sink = usage_sink
         self.metadata_sink = metadata_sink if metadata_sink is not None else []
 
     async def complete(self, system, payload, route):
-        from app.services.ai.nebius import assistant_json
+        from app.services.ai.gemini import assistant_json
         options = {"usage_sink": self.usage_sink} if self.usage_sink is not None else {}
         options["metadata_sink"] = self.metadata_sink
         before = len(self.metadata_sink)

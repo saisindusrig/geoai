@@ -29,7 +29,7 @@ def preflight(directory):
     manifest["database"]=str(mock/"acceptance.db")
     (mock/"prepared.json").write_text(json.dumps(manifest,indent=2))
     os.environ["DATABASE_URL"]="sqlite:///"+(mock/"acceptance.db").as_posix()
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     from app.experimental.canary_execution import CanaryError,require
     from app.experimental.bim_authoring_fixtures import authoring_case
     import httpx
@@ -48,7 +48,7 @@ def preflight(directory):
             authoring_case("platform").intent.model_dump(mode="json",by_alias=True))}}],
             "usage":{"prompt_tokens":2000,"completion_tokens":200,"total_tokens":2200,
                 "completion_tokens_details":{"reasoning_tokens":80}}}
-    nebius._request=fake_transport
+    gemini._request=fake_transport
     from run_understand_canary import execute
     with contextlib.redirect_stdout(io.StringIO()):execute(mock,"OFFLINE_MOCK_ONLY_NOT_PAID_AUTHORIZATION")
     evidence=json.loads((mock/"canary-execution.json").read_text())

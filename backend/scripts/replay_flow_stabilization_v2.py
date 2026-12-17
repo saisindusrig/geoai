@@ -7,7 +7,7 @@ from live_ai3d_acceptance import save, safe
 from app.db.session import SessionLocal
 from app.db.models import ModelRevision
 from app.domain.assistant_runtime import ProposalToolArguments, ProviderResponse
-from app.services.ai.provider import NebiusProvider, AssistantProviderError
+from app.services.ai.provider import GeminiProvider, AssistantProviderError
 from app.services.assistant.context import build_context, compact
 from app.services.assistant.storage import owned_row
 from app.services.assistant.ai3d_validation import site_summary, AI3DDesignValidator
@@ -28,7 +28,7 @@ async def forbidden(*args,**kwargs):raise RuntimeError('NO_PROVIDER_CALLS_AUTHOR
 
 def main():
     result={'providerRequests':0,'replays':{},'sizeMeasurements':{}}
-    with patch.object(NebiusProvider,'complete',forbidden),SessionLocal() as db:
+    with patch.object(GeminiProvider,'complete',forbidden),SessionLocal() as db:
         a,b,c=[json.loads((SOURCE/f'case-{case}.json').read_text(encoding='utf-8')) for case in 'ABC']
         a_design=a['completions'][2]['visibleStructuredResponse']['assets'][0]['ai3dDesign']
         summary=site_summary(db,577,a['runContext']['context'])

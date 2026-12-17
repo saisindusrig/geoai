@@ -353,7 +353,7 @@ export function LegacyDashboardPage() {
                 </div>
                 <CardTitle>New bridge concept</CardTitle>
                 <CardDescription>
-                  Open the workspace, place endpoints, and plan with Nemotron
+                  Open the workspace, place endpoints, and plan with Gemini
                 </CardDescription>
               </CardHeader>
             </Card>
@@ -403,7 +403,7 @@ export function LegacyDashboardPage() {
                     <p className="font-semibold text-foreground mb-1">
                       3. Save
                     </p>
-                    Generate a Nemotron concept, then save it to this dashboard.
+                    Generate a Gemini concept, then save it to this dashboard.
                   </div>
                 </div>
                 <Link href="/projects/new">

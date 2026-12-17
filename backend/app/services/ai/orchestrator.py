@@ -133,13 +133,13 @@ async def _resolve_design(
         design = providers._mock_generate("building", params)
         design["summary"] = spec["summary"]
         design["assumptions"] = list(spec["assumptions"]) + ["Concept only; structural members require engineering validation.", "Missing survey elevation remains unknown."]
-        meta = {"planning_mode": "approved_plan", "llm_provider": "nebius", "llm_model": params.get("approved_building_model"),
+        meta = {"planning_mode": "approved_plan", "llm_provider": "gemini", "llm_model": params.get("approved_building_model"),
                 "approved_building_plan_id": params["approved_building_plan_id"], "final_parameters": params,
                 "design_assumptions": design["assumptions"], "design_warnings": [], "missing_inputs": []}
         meta.update(geometry_source="approved_building_generator", parameter_source="approved_building_spec")
         design = safety_guardrails.enforce(DesignOutput.model_validate(design).model_dump())
-        design.update(ai_provider="nebius", planning=meta)
-        return design, "nebius", meta, params
+        design.update(ai_provider="gemini", planning=meta)
+        return design, "gemini", meta, params
     chain = providers._provider_chain()
     plan_key = scenario_input_hash(project.id, site_ctx, elevation_meta, {
         "inputs":cache_key, "type":project.project_type, "mode":mode, "length":alignment_length_m,

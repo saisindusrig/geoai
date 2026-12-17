@@ -4,7 +4,7 @@ In a saved **building** project, draw and save a plot boundary, then open **AI B
 
 ## Backend configuration
 
-Set `NEBIUS_API_KEY`, `NEBIUS_CHAT_MODEL`, and `NEBIUS_TOKEN_FACTORY_BASE_URL` in the backend environment. Existing endpoint/model settings are preserved; the standard endpoint is `https://api.tokenfactory.nebius.com/v1/`. Keys never go to the frontend. The building assistant always uses Nebius; optionally set `AI_PROVIDER=nebius` to use it for the main provider too. Provider failures are visible and do not generate mock building plans.
+Set `GEMINI_API_KEY`, `GEMINI_CHAT_MODEL`, and `GEMINI_BASE_URL` in the backend environment. Existing endpoint/model settings are preserved; the standard Google AI Studio endpoint is `https://generativelanguage.googleapis.com/v1beta`. Keys never go to the frontend. The building assistant always uses Google AI Studio (Gemini); optionally set `AI_PROVIDER=gemini` to use it for the main provider too. Provider failures are visible and do not generate mock building plans.
 
 Restart the backend after configuring it. Apply `alembic upgrade head` from `backend` for production; migration 007 adds `building_plans`. The existing development initializer also creates the table. No prior scenarios or revisions are rewritten.
 

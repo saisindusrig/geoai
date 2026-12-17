@@ -19,17 +19,17 @@ def main():
     if not 10000<=args.daily_tokens<=200000:
         parser.error('Controlled acceptance daily token allowance must be between 10,000 and 200,000.')
     from app.core.config import settings
-    from app.services.ai.nebius_config import resolve
-    config=resolve(model='zai-org/GLM-5.3-Flash')
-    if not config.api_key or config.base_url!='https://api.tokenfactory.nebius.com/v1':
-        parser.error('Configure backend credentials and official Nebius endpoint first. No inference enabled.')
+    from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
+    config=resolve(model='gemini-2.5-flash')
+    if not config.api_key or config.base_url!=DEFAULT_BASE_URL:
+        parser.error('Configure backend credentials and official Google AI Studio endpoint first. No inference enabled.')
     # This acceptance approval is Flash-only, regardless of the browser selection.
     # request_body rejects any model absent from this process-local allowlist.
     from app.services.assistant import site_provider
-    site_provider.MODELS = {'zai-org/GLM-5.3-Flash': site_provider.MODELS['zai-org/GLM-5.3-Flash']}
+    site_provider.MODELS = {'gemini-2.5-flash': site_provider.MODELS['gemini-2.5-flash']}
     # Disable all legacy inference routes; the new assistant uses its own ledger.
-    settings.NEBIUS_ENFORCE_AGENT_BUDGET=True
-    settings.AI_PROVIDER='nebius'  # Legacy helpers fail on their budget gate, with no provider chain.
+    settings.GEMINI_ENFORCE_AGENT_BUDGET=True
+    settings.AI_PROVIDER='gemini'  # Legacy helpers fail on their budget gate, with no provider chain.
     settings.GEOAI_OFFLINE_PLATFORM_DEMO=False
     settings.ENGINEERING_AI_BUDGET_APPROVED=False
     settings.ENGINEERING_AI_BUDGET_USD=0

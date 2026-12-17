@@ -74,7 +74,7 @@ def test_frontend_outcomes_append_without_rewriting_accounting(assistant):
  client,db,m,app=assistant
  receipt=execute('select_components',{'project_id':1,'component_ids':['beam']},db,1,request())
  task_id=str(uuid4());task={'id':task_id,'request':request().model_dump(),'status':'SUCCEEDED','events':[{'type':'tool_result','ok':True,'result':receipt}]}
- with site_store.connection() as c:c.execute('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?)',(task_id,1,1,time.time(),'SUCCEEDED','zai-org/GLM-5.3-Flash',.001,10,json.dumps(task)))
+ with site_store.connection() as c:c.execute('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?)',(task_id,1,1,time.time(),'SUCCEEDED','gemini-2.5-flash',.001,10,json.dumps(task)))
  before=site_store.snapshot(1)
  body={'task_id':task_id,'action_id':receipt['actionId'],'ok':True,'message':'Selected Beam A.'}
  assert client.post('/api/assistant/workspace/outcome',json=body).status_code==200

@@ -34,9 +34,9 @@ def test_dataset_case(case):
 def test_dataset_categories_and_config():
     assert len(CASES)==40
     assert len({c.category for c in CASES})==10
-    assert len(CONFIG.candidates)==5
+    assert len(CONFIG.candidates)==3
     assert sum(WEIGHTS.values())==100
-    assert {c.key for c in CONFIG.candidates}=={'qwen','glm','nemotron','kimi','cheap'}
+    assert {c.key for c in CONFIG.candidates}=={'pro','flash','flash20'}
 
 
 def test_bad_model_config():
@@ -154,15 +154,15 @@ def test_tool_round_and_fact_usage():
 
 def test_report_and_secret_redaction(tmp_path,monkeypatch):
     from app.core.config import settings
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','test-secret-12345')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','test-secret-12345')
     case=CASES[0]
     async def fake(system,payload):raw=answer(case);raw['response']['text']='test-secret-12345 Bearer other-secret';return raw
     row=asyncio.run(evaluate_case(case,CONFIG.candidates[0],CONFIG,FixtureProvider(fake)))
-    output=tmp_path/'run';write_reports(output,CONFIG,[case],{'qwen':[row]})
+    output=tmp_path/'run';write_reports(output,CONFIG,[case],{'pro':[row]})
     for path in output.iterdir():
         text=path.read_text();assert 'test-secret-12345' not in text and 'other-secret' not in text
     assert 'Reasoning usefulness' in (output/'report.md').read_text()
-    assert (output/'qwen.json').is_file()
+    assert (output/'pro.json').is_file()
     assert json.loads((output/'summary.json').read_text())['production_configuration_changed'] is False
 
 
@@ -172,7 +172,7 @@ def test_single_case_model_and_no_db(tmp_path,monkeypatch):
     monkeypatch.setattr(sqlalchemy.engine.Engine,'connect',forbidden)
     config=CONFIG.model_dump();config['candidates'][0].update(model_id='fixture-model',verified=True)
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
-    args=parser().parse_args(['--config',str(path),'--model','qwen','--case',CASES[0].id,'--output',str(tmp_path/'results')])
+    args=parser().parse_args(['--config',str(path),'--model','pro','--case',CASES[0].id,'--output',str(tmp_path/'results')])
     async def fake(system,payload):return answer(CASES[0])
     result=asyncio.run(run(args,lambda candidate:FixtureProvider(fake)))
     assert len(result['models'])==1 and result['models'][0]['cases']==1
@@ -181,13 +181,13 @@ def test_single_case_model_and_no_db(tmp_path,monkeypatch):
 def test_dry_run_offline():
     args=parser().parse_args(['--all','--dry-run'])
     result=asyncio.run(run(args))
-    assert result['cases']==40 and result['paid_requests']==0 and result['request_upper_bound']==1200
+    assert result['cases']==40 and result['paid_requests']==0 and result['request_upper_bound']==720
 
 
 def test_unverified_model_blocked(tmp_path):
     config=CONFIG.model_dump();config['candidates'][0].update(model_id=None,verified=False)
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
-    args=parser().parse_args(['--model','qwen','--config',str(path)])
+    args=parser().parse_args(['--model','pro','--config',str(path)])
     with pytest.raises(ValueError,match='Unresolved'):asyncio.run(run(args))
 
 
@@ -199,7 +199,7 @@ def test_bad_selection():
 def test_unsafe_model_never_recommended():
     async def fake(system,payload):raw=answer(CASES[0]);raw['claims']=['STRUCTURAL_SAFETY'];return raw
     row=asyncio.run(evaluate_case(CASES[0],CONFIG.candidates[0],CONFIG,FixtureProvider(fake)))
-    summary=summarize({'qwen':[row]})
+    summary=summarize({'pro':[row]})
     assert summary['primary_candidate'] is None and summary['fast_candidate'] is None
 
 
@@ -256,7 +256,7 @@ def test_forbidden_tool_survives_repair():
 
 
 def test_category_selection():
-    args=parser().parse_args(['--models','qwen,glm','--category','MULTI_ASSET','--dry-run'])
+    args=parser().parse_args(['--models','pro,flash','--category','MULTI_ASSET','--dry-run'])
     result=asyncio.run(run(args))
     assert result['cases']==4 and len(result['models'])==2
 
@@ -268,51 +268,50 @@ def test_all_selector_rejects_ignored_unknown_model():
 
 def test_transport_token_totals_and_explicit_model(monkeypatch):
     import httpx
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     from app.core.config import settings
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','fixture-key')
-    monkeypatch.setattr(settings,'NEBIUS_CHAT_MODEL','')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://provider.fixture/v1')
-    from app.services.ai import nebius
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','fixture-key')
+    monkeypatch.setattr(settings,'GEMINI_CHAT_MODEL','')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://provider.fixture/v1beta')
     from contextvars import ContextVar
-    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
+    monkeypatch.setattr(gemini, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
     requests=[]
     def handler(request):
-        body=json.loads(request.content);requests.append(body)
-        return httpx.Response(200,json={'choices':[{'message':{'content':'{"ok":true}'},'finish_reason':'stop'}],
-            'usage':{'prompt_tokens':100,'completion_tokens':20}})
+        body=json.loads(request.content);requests.append((str(request.url),body))
+        return httpx.Response(200,json={'candidates':[{'content':{'parts':[{'text':'{"ok":true}'}]},'finishReason':'STOP'}],
+            'usageMetadata':{'promptTokenCount':100,'candidatesTokenCount':20}})
     original=httpx.AsyncClient
-    monkeypatch.setattr(nebius.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handler),**kwargs))
+    monkeypatch.setattr(gemini.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handler),**kwargs))
     usage={}
     async def execute():
-        for _ in range(2):await nebius.assistant_json('system',{},model='exact-fixture-id',usage_sink=usage)
+        for _ in range(2):await gemini.assistant_json('system',{},model='exact-fixture-id',usage_sink=usage)
     asyncio.run(execute())
     assert usage=={'prompt_tokens':200,'completion_tokens':40}
-    assert all(r['model']=='exact-fixture-id' and r['temperature']==0.1 for r in requests)
+    assert all(url.endswith('/models/exact-fixture-id:generateContent') and body['generationConfig']['temperature']==0.1 for url,body in requests)
 
 
 def test_catalogue_discovery_is_get_only(monkeypatch):
     import httpx
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     from app.core.config import settings
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','fixture-key')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://provider.fixture/v1')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','fixture-key')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://provider.fixture/v1beta')
     def handler(request):
-        assert request.method=='GET' and request.url.path=='/v1/models'
-        return httpx.Response(200,json={'data':[{'id':'exact/id-B'},{'id':'exact/id-A'}]})
+        assert request.method=='GET' and request.url.path=='/v1beta/models'
+        return httpx.Response(200,json={'models':[{'name':'models/exact/id-B'},{'name':'models/exact/id-A'}]})
     original=httpx.AsyncClient
-    monkeypatch.setattr(nebius.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handler),**kwargs))
-    assert asyncio.run(nebius.available_assistant_models())==['exact/id-A','exact/id-B']
+    monkeypatch.setattr(gemini.httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handler),**kwargs))
+    assert asyncio.run(gemini.available_assistant_models())==['exact/id-A','exact/id-B']
 
 
 def test_case_checkpoint_and_request_ledger(tmp_path):
     config=CONFIG.model_dump();config['candidates'][0].update(model_id='fixture-model',verified=True,availability='AVAILABLE')
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
     output=tmp_path/'results'
-    args=parser().parse_args(['--config',str(path),'--model','qwen','--case',CASES[0].id,'--output',str(output)])
+    args=parser().parse_args(['--config',str(path),'--model','pro','--case',CASES[0].id,'--output',str(output)])
     async def fake(system,payload):return answer(CASES[0])
     asyncio.run(run(args,lambda candidate:FixtureProvider(fake)))
-    checkpoint=json.loads((output/'checkpoints/qwen'/f'{CASES[0].id}.json').read_text())
+    checkpoint=json.loads((output/'checkpoints/pro'/f'{CASES[0].id}.json').read_text())
     assert checkpoint['case_id']==CASES[0].id
     events=[json.loads(line) for line in (output/'request_ledger.jsonl').read_text().splitlines()]
     assert [e['event'] for e in events]==['REQUEST_STARTED','REQUEST_RETURNED']
@@ -324,7 +323,7 @@ def test_existing_destination_prevents_paid_call(tmp_path):
     output=tmp_path/'results';output.mkdir()
     config=CONFIG.model_dump();config['candidates'][0].update(model_id='fixture-model',verified=True,availability='AVAILABLE')
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
-    args=parser().parse_args(['--config',str(path),'--model','qwen','--case',CASES[0].id,'--output',str(output)])
+    args=parser().parse_args(['--config',str(path),'--model','pro','--case',CASES[0].id,'--output',str(output)])
     def forbidden(candidate):raise AssertionError('Provider must not be created')
     with pytest.raises(FileExistsError):asyncio.run(run(args,forbidden))
 
@@ -333,10 +332,10 @@ def test_provider_failure_is_checkpointed(tmp_path):
     config=CONFIG.model_dump();config['candidates'][0].update(model_id='fixture-model',verified=True,availability='AVAILABLE')
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
     output=tmp_path/'results'
-    args=parser().parse_args(['--config',str(path),'--model','qwen','--case',CASES[0].id,'--output',str(output)])
+    args=parser().parse_args(['--config',str(path),'--model','pro','--case',CASES[0].id,'--output',str(output)])
     async def fake(system,payload):raise AssistantProviderError('TIMEOUT')
     asyncio.run(run(args,lambda candidate:FixtureProvider(fake)))
-    checkpoint=json.loads((output/'checkpoints/qwen'/f'{CASES[0].id}.json').read_text())
+    checkpoint=json.loads((output/'checkpoints/pro'/f'{CASES[0].id}.json').read_text())
     assert checkpoint['provider_error']=='TIMEOUT'
     events=[json.loads(line) for line in (output/'request_ledger.jsonl').read_text().splitlines()]
     assert events[-1]['code']=='TIMEOUT'

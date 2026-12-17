@@ -37,22 +37,23 @@ domain=runpy.run_path(str(ROOT/'backend/app/domain/specialist_preview.py'))
 from fastapi import HTTPException
 source=ast.parse((ROOT/'backend/app/services/assistant/specialist_suggestions.py').read_text())
 nodes=[n for n in source.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) or isinstance(n,ast.Assign)]
-MODEL='zai-org/GLM-5.3-Flash'
+MODEL='gemini-2.5-flash'
 raw={'client_request_id':'synthetic-request','scenario_id':2,'source_revision_id':3,
      'site_selection_version_id':'selection','site_profile_version_id':'profile','title':'Synthetic boxes','units':'mm',
      'boxes':[{'id':'column','role':'BOX','dimensions':[350,450,3000],'center':[5000,0,1500],'heading_deg':20}]}
 
 
 def environment():
- settings=SimpleNamespace(SPECIALIST_AI_ENABLED=True,AI_PROVIDER='nebius',ASSISTANT_INFERENCE_APPROVED=True,
+ settings=SimpleNamespace(SPECIALIST_AI_ENABLED=True,AI_PROVIDER='gemini',ASSISTANT_INFERENCE_APPROVED=True,
    ASSISTANT_BUDGET_USD=.01,ASSISTANT_DAILY_REQUESTS=1,ASSISTANT_DAILY_TOKENS=30000)
- config=SimpleNamespace(api_key='SYNTHETIC NOT A CREDENTIAL',base_url='https://api.tokenfactory.nebius.com/v1')
+ config=SimpleNamespace(api_key='SYNTHETIC NOT A CREDENTIAL',base_url='https://generativelanguage.googleapis.com/v1beta')
  store=SimpleNamespace(reserve=Mock(return_value=None),settle=Mock(),finish=Mock())
  answer={'title':'Reviewed conceptual column','boxes':copy.deepcopy(raw['boxes'])};answer['boxes'][0]['role']='COLUMN'
  async def stream(*_):
   yield {'type':'completion','returned_model':MODEL,'message':{'content':json.dumps(answer)},'usage':{'prompt_tokens':100,'completion_tokens':100}}
- provider=SimpleNamespace(reservation=Mock(return_value={'tokens':30000,'reserved_usd':.005}),stream=stream)
+ provider=SimpleNamespace(reservation=Mock(return_value={'tokens':30000,'reserved_usd':.005}),stream=stream,_model_matches=lambda req,ret:req==ret)
  scope=dict(asyncio=asyncio,json=json,math=math,uuid=uuid,HTTPException=HTTPException,settings=settings,
+   DEFAULT_BASE_URL='https://generativelanguage.googleapis.com/v1beta',
    SpecialistAuthoringRequest=domain['SpecialistAuthoringRequest'],resolve=lambda **_:config,
    site_provider=provider,site_store=store,reject_secrets=Mock(),validate_authoring=Mock(return_value={'persisted':False}))
  exec(compile(ast.Module(body=nodes,type_ignores=[]),'<specialist provider source>','exec'),scope)

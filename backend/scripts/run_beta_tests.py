@@ -14,7 +14,7 @@ os.environ.update(DATABASE_URL=f'sqlite:///{(RUN / "tests.db").as_posix()}',
                   GEOAI_ENGINEERING_ARTIFACT_ROOT=str(RUN/'solver'),
                   AI_PROVIDER='mock', ENGINEERING_AI_MODE='mock',
                   ENGINEERING_AI_BUDGET_APPROVED='false', ENGINEERING_AI_BUDGET_USD='0',
-                  NEBIUS_ENFORCE_AGENT_BUDGET='false', SENTRY_DSN='',
+                  GEMINI_ENFORCE_AGENT_BUDGET='false', SENTRY_DSN='',
                   S3_ACCESS_KEY='', S3_SECRET_KEY='')
 os.environ['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
 sys.path.insert(0, str(ROOT/'backend'))

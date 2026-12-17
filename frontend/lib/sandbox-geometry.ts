@@ -84,38 +84,86 @@ function buildBatchedSegmentsGeometry(
   return mergeNonIndexedGeometries(parts);
 }
 
-/** Component meshes retain the document's east/north/up axes. */
-export function componentObject(
+export type InstanceTransformEntry =
+  | number[]
+  | {
+      position?: [number, number, number];
+      rotation_deg?: [number, number, number];
+      scale?: [number, number, number];
+      matrix?: number[];
+    };
+
+function resolveInstanceMatrix(entry: InstanceTransformEntry): THREE.Matrix4 | null {
+  if (Array.isArray(entry) && entry.length === 16 && entry.every(Number.isFinite)) {
+    return new THREE.Matrix4().fromArray(entry);
+  }
+  if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+    if (Array.isArray(entry.matrix) && entry.matrix.length === 16 && entry.matrix.every(Number.isFinite)) {
+      return new THREE.Matrix4().fromArray(entry.matrix);
+    }
+    const pos = Array.isArray(entry.position) && entry.position.length === 3 ? entry.position : [0, 0, 0];
+    const rot = Array.isArray(entry.rotation_deg) && entry.rotation_deg.length === 3 ? entry.rotation_deg : [0, 0, 0];
+    const scl = Array.isArray(entry.scale) && entry.scale.length === 3 ? entry.scale : [1, 1, 1];
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        THREE.MathUtils.degToRad(Number(rot[0]) || 0),
+        THREE.MathUtils.degToRad(Number(rot[1]) || 0),
+        THREE.MathUtils.degToRad(Number(rot[2]) || 0),
+        "ZYX",
+      ),
+    );
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0),
+      q,
+      new THREE.Vector3(Number(scl[0]) || 1, Number(scl[1]) || 1, Number(scl[2]) || 1),
+    );
+  }
+  return null;
+}
+
+function extractInstanceTransforms(component: EditableModelComponent): THREE.Matrix4[] {
+  const metaRaw = component.metadata?.instance_transforms ?? component.metadata?.instances;
+  const geomRaw = (component.universal?.geometry as Record<string, unknown> | undefined)?.instance_transforms;
+  const rawList = Array.isArray(metaRaw) ? metaRaw : Array.isArray(geomRaw) ? geomRaw : null;
+  if (!rawList || rawList.length < 2) return [];
+  const matrices: THREE.Matrix4[] = [];
+  for (const item of rawList) {
+    const m = resolveInstanceMatrix(item as InstanceTransformEntry);
+    if (m) matrices.push(m);
+  }
+  return matrices.length >= 2 ? matrices : [];
+}
+
+function isMicroHardwareOrInstanced(component: EditableModelComponent, instanceCount = 1): boolean {
+  if (instanceCount >= 2) return true;
+  const cid = component.universal?.identity?.catalog_id ?? "";
+  if (cid.startsWith("hw.")) return true;
+  return /bolt|fastener|nut|washer|anchor|rivet|screw|nail|stud|coupler/i.test(component.category || "");
+}
+
+function resolveComponentBufferGeometry(
   component: EditableModelComponent,
-  options?: { detail?: HardwareGeometryDetail },
-): THREE.Group {
-  const group = new THREE.Group();
-  group.userData.componentId = component.id;
-  group.position.fromArray(component.transform.position);
-  group.rotation.order = componentRotationOrder(component);
-  group.rotation.set(...component.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]);
-  group.scale.fromArray(component.transform.scale);
+  detail: HardwareGeometryDetail,
+): { bufferGeometry: THREE.BufferGeometry; localTransform?: THREE.Matrix4 } | null {
   const geometry = component.geometry;
-  const material = new THREE.MeshStandardMaterial({ color: component.material.color, roughness: component.material.roughness, metalness: component.material.metalness });
-  const native = nativeGeometry(component, options?.detail ?? "detailed");
-  // Native geometry already includes the instance scale.
-  if (native) group.scale.setScalar(1);
+  const native = nativeGeometry(component, detail);
   const sharedHardwareGeom = native ??
     catalogPartGeometry(component) ??
-    getSharedTempWorksGeometry(component, options?.detail ?? "detailed") ??
-    getSharedSpecialInfraGeometry(component, options?.detail ?? "detailed") ??
-    getSharedTransportGeometry(component, options?.detail ?? "detailed") ??
-    getSharedMepGeometry(component, options?.detail ?? "detailed") ??
-    getSharedArchGeometry(component, options?.detail ?? "detailed") ??
-    getSharedStructuralGeometry(component, options?.detail ?? "detailed") ??
-    getSharedGeotechGeometry(component, options?.detail ?? "detailed") ??
-    getSharedDetailingGeometry(component, options?.detail ?? "detailed") ??
-    getSharedHardwareGeometry(component, options?.detail ?? "detailed");
-  const batchedRaw = component.metadata?.batched_segments ?? component.metadata?.segments;
-  let mesh: THREE.Mesh;
+    getSharedTempWorksGeometry(component, detail) ??
+    getSharedSpecialInfraGeometry(component, detail) ??
+    getSharedTransportGeometry(component, detail) ??
+    getSharedMepGeometry(component, detail) ??
+    getSharedArchGeometry(component, detail) ??
+    getSharedStructuralGeometry(component, detail) ??
+    getSharedGeotechGeometry(component, detail) ??
+    getSharedDetailingGeometry(component, detail) ??
+    getSharedHardwareGeometry(component, detail);
+
   if (sharedHardwareGeom) {
-    mesh = new THREE.Mesh(sharedHardwareGeom, material);
-  } else if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
+    return { bufferGeometry: sharedHardwareGeom };
+  }
+  const batchedRaw = component.metadata?.batched_segments ?? component.metadata?.segments;
+  if (Array.isArray(batchedRaw) && batchedRaw.length > 0) {
     const layer = String(component.layer_group ?? component.category ?? "");
     const batchedRadial =
       layer === "rebar_cages"
@@ -129,13 +177,18 @@ export function componentObject(
       component.transform.rotation_deg,
       batchedRadial,
     );
-    mesh = new THREE.Mesh(
-      merged ?? new THREE.BoxGeometry(...(geometry.kind === "box" || geometry.kind === "extrusion" ? geometry.size : [0.5, 0.5, 0.5])),
-      material,
-    );
-  } else if (geometry.kind === "cad_mesh") {
-    mesh = new THREE.Mesh(cadBufferGeometry(geometry), material);
-  } else if (geometry.kind === "extrusion" && Array.isArray(geometry.footprint_xy) && geometry.footprint_xy.length >= 3) {
+    return {
+      bufferGeometry:
+        merged ??
+        new THREE.BoxGeometry(
+          ...(geometry.kind === "box" || geometry.kind === "extrusion" ? geometry.size : [0.5, 0.5, 0.5]),
+        ),
+    };
+  }
+  if (geometry.kind === "cad_mesh") {
+    return { bufferGeometry: cadBufferGeometry(geometry) };
+  }
+  if (geometry.kind === "extrusion" && Array.isArray(geometry.footprint_xy) && geometry.footprint_xy.length >= 3) {
     const shape = new THREE.Shape();
     geometry.footprint_xy.forEach(([x, y], index) => {
       if (index === 0) shape.moveTo(x, y);
@@ -145,28 +198,190 @@ export function componentObject(
     const depth = Math.max(0.02, Number(geometry.height_m ?? geometry.size?.[2] ?? 1));
     const extruded = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 24 });
     extruded.translate(0, 0, -depth / 2);
-    mesh = new THREE.Mesh(extruded, material);
-  } else if (geometry.kind === "box" || geometry.kind === "extrusion") {
-    mesh = new THREE.Mesh(new THREE.BoxGeometry(...geometry.size), material);
-  } else if (geometry.kind === "cylinder" || geometry.kind === "sweep") {
+    return { bufferGeometry: extruded };
+  }
+  if (geometry.kind === "box" || geometry.kind === "extrusion") {
+    return { bufferGeometry: new THREE.BoxGeometry(...geometry.size) };
+  }
+  if (geometry.kind === "cylinder" || geometry.kind === "sweep") {
     const start = new THREE.Vector3().fromArray(geometry.start);
     const end = new THREE.Vector3().fromArray(geometry.end);
     const direction = end.clone().sub(start);
-    mesh = new THREE.Mesh(new THREE.CylinderGeometry(geometry.radius_m, geometry.radius_m, direction.length(), 40), material);
-    mesh.position.copy(start.add(end).multiplyScalar(0.5));
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
-  } else {
+    const cyl = new THREE.CylinderGeometry(geometry.radius_m, geometry.radius_m, direction.length(), 40);
+    const localTransform = new THREE.Matrix4().compose(
+      start.add(end).multiplyScalar(0.5),
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize()),
+      new THREE.Vector3(1, 1, 1),
+    );
+    return { bufferGeometry: cyl, localTransform };
+  }
+  return null;
+}
+
+/** Component meshes retain the document's east/north/up axes. */
+export function componentObject(
+  component: EditableModelComponent,
+  options?: { detail?: HardwareGeometryDetail },
+): THREE.Group {
+  const detail = options?.detail ?? "detailed";
+  const group = new THREE.Group();
+  group.userData.componentId = component.id;
+  group.position.fromArray(component.transform.position);
+  group.rotation.order = componentRotationOrder(component);
+  group.rotation.set(...component.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]);
+  group.scale.fromArray(component.transform.scale);
+  const material = new THREE.MeshStandardMaterial({ color: component.material.color, roughness: component.material.roughness, metalness: component.material.metalness });
+  const native = nativeGeometry(component, detail);
+  // Native geometry already includes the instance scale.
+  if (native) group.scale.setScalar(1);
+  const resolved = resolveComponentBufferGeometry(component, detail);
+  if (!resolved) {
     material.dispose();
     throw new Error("External model assets are not supported in the sandbox.");
+  }
+
+  const instanceMatrices = extractInstanceTransforms(component);
+  let mesh: THREE.Mesh;
+  if (instanceMatrices.length >= 2) {
+    const instanced = new THREE.InstancedMesh(resolved.bufferGeometry, material, instanceMatrices.length);
+    for (let i = 0; i < instanceMatrices.length; i++) {
+      const m = resolved.localTransform
+        ? instanceMatrices[i].clone().multiply(resolved.localTransform)
+        : instanceMatrices[i];
+      instanced.setMatrixAt(i, m);
+    }
+    instanced.instanceMatrix.needsUpdate = true;
+    instanced.computeBoundingBox();
+    instanced.computeBoundingSphere();
+    instanced.userData.isInstancedHardware = true;
+    instanced.userData.omitEdges = true;
+    mesh = instanced;
+  } else {
+    mesh = new THREE.Mesh(resolved.bufferGeometry, material);
+    if (resolved.localTransform) {
+      mesh.applyMatrix4(resolved.localTransform);
+    }
+    if (isMicroHardwareOrInstanced(component, 1)) {
+      mesh.userData.omitEdges = true;
+    }
   }
   mesh.castShadow = true; mesh.receiveShadow = true;
   group.add(mesh);
   return group;
 }
 
+function componentBatchSignature(component: EditableModelComponent): string | null {
+  if (extractInstanceTransforms(component).length >= 2) return null;
+  const u = component.universal;
+  if (u?.identity?.catalog_id) {
+    return [
+      "u",
+      u.identity.catalog_id,
+      u.identity.variant ?? "",
+      component.material.color,
+      component.material.roughness,
+      component.material.metalness,
+    ].join("|");
+  }
+  if (component.geometry.kind === "box") {
+    return [
+      "box",
+      component.category,
+      component.geometry.size.join("x"),
+      component.material.color,
+      component.material.roughness,
+      component.material.metalness,
+    ].join("|");
+  }
+  return null;
+}
+
+/**
+ * Build a Three.js scene group for multiple document components, batching identical repeated
+ * components (count >= 2) into THREE.InstancedMesh draw calls without EdgesGeometry on micro-hardware.
+ */
+export function buildInstancedComponentsGroup(
+  components: EditableModelComponent[],
+  options?: { detail?: HardwareGeometryDetail },
+): THREE.Group {
+  const detail = options?.detail ?? "detailed";
+  const root = new THREE.Group();
+  const buckets = new Map<string, EditableModelComponent[]>();
+  const unbatched: EditableModelComponent[] = [];
+
+  for (const comp of components) {
+    const sig = componentBatchSignature(comp);
+    if (!sig) {
+      unbatched.push(comp);
+      continue;
+    }
+    const list = buckets.get(sig) ?? [];
+    list.push(comp);
+    buckets.set(sig, list);
+  }
+
+  for (const [, groupComps] of buckets) {
+    if (groupComps.length < 2) {
+      unbatched.push(...groupComps);
+      continue;
+    }
+    const proto = groupComps[0];
+    const resolved = resolveComponentBufferGeometry(proto, detail);
+    if (!resolved) {
+      unbatched.push(...groupComps);
+      continue;
+    }
+    const material = new THREE.MeshStandardMaterial({
+      color: proto.material.color,
+      roughness: proto.material.roughness,
+      metalness: proto.material.metalness,
+    });
+    const instanced = new THREE.InstancedMesh(resolved.bufferGeometry, material, groupComps.length);
+    const hasNative = Boolean(nativeGeometry(proto, detail));
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < groupComps.length; i++) {
+      const c = groupComps[i];
+      dummy.position.fromArray(c.transform.position);
+      dummy.rotation.order = componentRotationOrder(c);
+      dummy.rotation.set(
+        ...(c.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]),
+      );
+      if (hasNative) dummy.scale.setScalar(1);
+      else dummy.scale.fromArray(c.transform.scale);
+      dummy.updateMatrix();
+      const mat = resolved.localTransform
+        ? dummy.matrix.clone().multiply(resolved.localTransform)
+        : dummy.matrix;
+      instanced.setMatrixAt(i, mat);
+    }
+    instanced.instanceMatrix.needsUpdate = true;
+    instanced.computeBoundingBox();
+    instanced.computeBoundingSphere();
+    instanced.userData.componentIds = groupComps.map((c) => c.id);
+    instanced.userData.isInstancedHardware = true;
+    instanced.userData.omitEdges = true;
+    instanced.castShadow = true;
+    instanced.receiveShadow = true;
+    root.add(instanced);
+  }
+
+  for (const comp of unbatched) {
+    root.add(componentObject(comp, options));
+  }
+  return root;
+}
+
 export function releaseComponentObject(root: THREE.Object3D) {
   root.traverse((object) => {
     if (object instanceof THREE.Sprite) { object.material.map?.dispose(); object.material.dispose(); }
+    if (object instanceof THREE.Line || object instanceof THREE.LineSegments) {
+      object.geometry?.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material?.dispose());
+    }
+    if (object instanceof THREE.InstancedMesh) {
+      object.dispose();
+    }
     if (object instanceof THREE.Mesh) {
       if (!object.geometry.userData?.sharedHardware) {
         object.geometry.dispose();

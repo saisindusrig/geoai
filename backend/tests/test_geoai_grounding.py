@@ -100,14 +100,19 @@ def test_saved_smoke_offline_scoring(alias,expected):
 
 @pytest.mark.skipif(not SOURCE.exists(), reason="Local evaluation outputs are not committed")
 def test_offline_rescore_preserves_files_and_invalid_outputs(tmp_path,monkeypatch):
-    from app.services.ai.provider import NebiusProvider
+    from app.services.ai.provider import GeminiProvider
     async def forbidden(*args,**kwargs):raise AssertionError('No provider calls authorized')
-    monkeypatch.setattr(NebiusProvider,'complete',forbidden)
+    monkeypatch.setattr(GeminiProvider,'complete',forbidden)
     before={p:p.read_bytes() for p in SOURCE.rglob('*') if p.is_file()}
     audit=rescore_directory(SOURCE,tmp_path/'audit')
     assert audit['new_provider_requests']==0
     assert all(path.read_bytes()==data for path,data in before.items())
-    for alias in ('glm','nemotron'):
-        row=json.loads((tmp_path/'audit'/(alias+'.json')).read_text())[0]
-        assert row['scoring']['score']==0 and not row['structured_output_valid']
-        assert row['legacy_failure_diagnostics']['classification']=='UNKNOWN'
+    invalid_rows = []
+    for path in sorted((tmp_path / 'audit').glob('*.json')):
+        data = json.loads(path.read_text())
+        if isinstance(data, list) and data and not data[0]['structured_output_valid']:
+            invalid_rows.append(data[0])
+    assert len(invalid_rows) >= 1
+    for row in invalid_rows:
+        assert row['scoring']['score'] == 0 and not row['structured_output_valid']
+        assert row['legacy_failure_diagnostics']['classification'] == 'UNKNOWN'

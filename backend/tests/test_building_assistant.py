@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.core.config import settings
 from app.db.models import BuildingPlan, DesignScenario, ModelRevision, Project, User, ModelPlacement
-from app.services.ai import building_plan, nebius, providers
+from app.services.ai import building_plan, gemini, providers
 from app.services.design.planned_building import generate
 
 
@@ -115,7 +115,7 @@ def test_new_revision_invalidates_plan(client, db_session, building):
 
 def test_provider_errors_and_invalid_plan_are_visible(client, db_session, building, monkeypatch):
     url = f"/api/projects/{building.id}/ai/building-plans"
-    monkeypatch.setattr(building_plan, "propose", AsyncMock(side_effect=nebius.NebiusError("Nebius timed out")))
+    monkeypatch.setattr(building_plan, "propose", AsyncMock(side_effect=gemini.GeminiError("Gemini timed out")))
     response = client.post(url, json={"prompt": "Build a house"})
     assert response.status_code == 503 and "timed out" in response.text
     monkeypatch.setattr(building_plan, "propose", AsyncMock(side_effect=ValueError("invalid")))
@@ -123,29 +123,30 @@ def test_provider_errors_and_invalid_plan_are_visible(client, db_session, buildi
     assert db_session.query(BuildingPlan).count() == 0
 
 
-def test_nebius_missing_key_timeout_and_invalid_json(monkeypatch):
-    from app.services.ai import nebius
+def test_gemini_missing_key_timeout_and_invalid_json(monkeypatch):
+    from app.services.ai import gemini
     from contextvars import ContextVar
-    monkeypatch.setattr(nebius, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
-    monkeypatch.setattr(settings, "NEBIUS_API_KEY", "")
-    with pytest.raises(nebius.NebiusError, match="Configure"):
-        asyncio.run(nebius.completion("system", "request"))
-    monkeypatch.setattr(settings, "NEBIUS_API_KEY", "test-only")
+    monkeypatch.setattr(gemini, "AGENT_BUDGET_RESERVED", ContextVar("mock_transport", default=True))
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "GOOGLE_AI_STUDIO_API_KEY", "")
+    with pytest.raises(gemini.GeminiError, match="Configure"):
+        asyncio.run(gemini.completion("system", "request"))
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-only")
     original = httpx.AsyncClient
     def timeout_handler(request): raise httpx.ReadTimeout("timeout", request=request)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(timeout_handler), **kwargs))
-    with pytest.raises(nebius.NebiusError, match="timed out"):
-        asyncio.run(nebius.completion("system", "request"))
-    monkeypatch.setattr(nebius, "completion", AsyncMock(return_value="not json"))
-    with pytest.raises(nebius.NebiusError, match="invalid JSON"):
-        asyncio.run(nebius.generate_json("system", "request"))
+    with pytest.raises(gemini.GeminiError, match="timed out"):
+        asyncio.run(gemini.completion("system", "request"))
+    monkeypatch.setattr(gemini, "completion", AsyncMock(return_value="not json"))
+    with pytest.raises(gemini.GeminiError, match="invalid JSON"):
+        asyncio.run(gemini.generate_json("system", "request"))
 
 
-def test_nebius_provider_is_supported_without_fallback(monkeypatch):
-    monkeypatch.setattr(settings, "AI_PROVIDER", "nebius")
-    monkeypatch.setattr(nebius, "generate_json", AsyncMock(side_effect=nebius.NebiusError("unavailable")))
-    assert providers.normalize_ai_provider() == "nebius"
-    with pytest.raises(nebius.NebiusError): asyncio.run(providers.generate_plan_json("system", "request"))
+def test_gemini_provider_is_supported_without_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(gemini, "generate_json", AsyncMock(side_effect=gemini.GeminiError("unavailable")))
+    assert providers.normalize_ai_provider() == "gemini"
+    with pytest.raises(gemini.GeminiError): asyncio.run(providers.generate_plan_json("system", "request"))
 
 
 def test_generation_uses_approved_spec_and_saves_editable_revision(client, db_session, building, monkeypatch, tmp_path):
@@ -200,13 +201,13 @@ def test_one_bounded_repair_of_provider_geometry(db_session, sample_boundary, mo
     ctx = building_plan.context(db_session, project)
     invalid = specification(); invalid["rooms"][1]["x"] = -1
     response = AsyncMock(side_effect=[invalid, specification()])
-    monkeypatch.setattr(nebius, "generate_json", response)
+    monkeypatch.setattr(gemini, "generate_json", response)
     result = asyncio.run(building_plan.propose("Build a house", ctx))
     assert result.rooms[1].x == 0
     assert response.await_count == 2
     assert "validation_errors" in response.call_args.args[1]
     response = AsyncMock(return_value=invalid)
-    monkeypatch.setattr(nebius, "generate_json", response)
+    monkeypatch.setattr(gemini, "generate_json", response)
     with pytest.raises(building_plan.PlanValidationError): asyncio.run(building_plan.propose("Build a house", ctx))
     assert response.await_count == 2
 

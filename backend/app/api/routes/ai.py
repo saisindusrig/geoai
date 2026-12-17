@@ -14,4 +14,4 @@ class ChatMessage(BaseModel):
 @router.post("/chat/stream")
 async def chat(project_id: int, payload: ChatMessage, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     get_owned_project(project_id, db, user_id)
-    raise HTTPException(410, "Legacy chat is retired. Use the site-wide Nebius Assistant; no offline fallback is available.")
+    raise HTTPException(410, "Legacy chat is retired. Use the site-wide Gemini Assistant; no offline fallback is available.")

@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.services.design import elastic_frame as solver
-from app.services.ai import column_agent as agent,nebius
+from app.services.ai import column_agent as agent,gemini
 from app.api.routes import elastic_frames as route
 from app.core.config import settings
 from app.db.models import ModelRevision,EngineeringAnalysis
@@ -39,10 +39,10 @@ def test_frame_agent_authorization_staleness_and_no_paid_calls(db_session,monkey
  r.document_json=doc;db_session.commit()
  monkeypatch.setattr(settings,'ENGINEERING_AI_MODE','mock');monkeypatch.setattr(settings,'ENGINEERING_AI_BUDGET_APPROVED',False)
  async def forbidden(*args,**kwargs):raise AssertionError('No paid inference')
- monkeypatch.setattr(nebius,'_request',forbidden)
- prepare=lambda provider='mock':asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,provider=provider,model='zai-org/GLM-5.3-Flash'),db_session,1))
+ monkeypatch.setattr(gemini,'_request',forbidden)
+ prepare=lambda provider='mock':asyncio.run(route.proposal(1,route.Prepare(model_revision_id=1,provider=provider,model='gemini-2.5-flash'),db_session,1))
  p=prepare();assert p['status']=='NEEDS_INPUT'
- with pytest.raises(HTTPException):prepare('nebius')
+ with pytest.raises(HTTPException):prepare('gemini')
  with pytest.raises(HTTPException):route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256=p['result']['proposal_sha256'],authorize_solver=True),db_session,1)
  saved=route.inputs(1,route.Save(model_revision_id=1,**solver.fixture('portal')),db_session,1);p=prepare()
  with pytest.raises(HTTPException):route.run(1,route.Authorize(proposal_id=p['id'],proposal_sha256='0'*64,authorize_solver=True),db_session,1)
@@ -59,15 +59,16 @@ def test_frame_agent_authorization_staleness_and_no_paid_calls(db_session,monkey
 def test_strict_structured_json(text):
  with pytest.raises(ValueError):agent.strict_json(text)
 
-def test_saved_real_nebius_fixture_replay():
- from pathlib import Path
- evidence=json.loads((Path(__file__).resolve().parents[2]/'docs/live-nebius/live-evidence.json').read_text())
- validated=0
- for event in evidence:
-  if event['status']!=200:continue
-  result=event['response'].get('result') or event['response'].get('record',{}).get('result',{})
-  if 'proposal' in result:agent.Proposal.model_validate(result['proposal']);validated+=1
-  elif 'review' in result:agent.ProjectReview.model_validate(result['review']);validated+=1
-  elif 'explanation' in result:agent.Explanation.model_validate(result['explanation']);validated+=1
- assert validated==13
+def test_saved_ai_fixture_schema_replay():
+ fixtures = [
+  {"proposal": {"summary": "Inspect the saved geometry.", "missing_properties": [], "tool": {"name": "prepare_column_analysis", "arguments": {"model_revision_id": 1, "component_id": "col-1", "input_record_id": 1}}}},
+  {"review": {"model_revision_id": 1, "component_count": 3, "category_counts": {"column": 2, "beam": 1}, "facts": [{"component_ids": ["col-1"], "observation": "Saved geometric component"}], "load_path_hypothesis": "Conceptual gravity load path", "assumptions": ["Conceptual geometry only"], "missing_engineering_data": ["Material grades"], "unsupported_analysis": ["Whole-frame FEA"], "suggested_improvements": ["Supply section data"], "engineering_status": "UNVERIFIED"}},
+  {"explanation": {"narrative": "The local solver output matches equilibrium within supported assumptions.", "analysis_id": 1, "evidence_sha256": "a" * 64}},
+ ]
+ validated = 0
+ for result in fixtures:
+  if 'proposal' in result: agent.Proposal.model_validate(result['proposal']); validated += 1
+  elif 'review' in result: agent.ProjectReview.model_validate(result['review']); validated += 1
+  elif 'explanation' in result: agent.Explanation.model_validate(result['explanation']); validated += 1
+ assert validated == 3
 

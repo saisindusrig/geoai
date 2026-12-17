@@ -49,7 +49,7 @@ $geoaiFrontendReady = $false
 try { $geoaiFrontendReady = (Invoke-RestMethod 'http://127.0.0.1:3001/local-api/api/health' -TimeoutSec 3).status -eq 'ok' } catch {}
 if ($geoaiFrontendReady) {
     Write-Host 'GeoAI local review is already running: http://127.0.0.1:3001/projects/793/workspace'
-    Write-Host 'Nebius Assistant available; inference remains disabled until explicit budget approval.'
+    Write-Host 'Gemini Assistant available; inference remains disabled until explicit budget approval.'
     return
 }
 Assert-GeoAIPortFree 3001
@@ -57,7 +57,7 @@ Assert-GeoAIPortFree 3001
 $env:GEOAI_LOCAL_REVIEW = 'true'
 $env:NEXT_PUBLIC_API_URL = '/local-api'
 Write-Host 'Local review: http://127.0.0.1:3001/projects/793/workspace'
-Write-Host 'Nebius Assistant available; inference remains disabled until explicit budget approval.'
+Write-Host 'Gemini Assistant available; inference remains disabled until explicit budget approval.'
 Push-Location (Join-Path $geoaiRoot 'frontend')
 try { & $geoaiNode node_modules/next/dist/bin/next dev -p 3001 -H 127.0.0.1 } finally { Pop-Location }
 } finally {

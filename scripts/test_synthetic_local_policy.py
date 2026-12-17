@@ -64,7 +64,7 @@ class Policy(unittest.TestCase):
   self.assertEqual(fn(None),[])
  def test_valid(self):policy['enforce_startup'](SimpleNamespace(**values))
  def test_rejects_unsafe_selectors(self):
-  for key,value in [('DATABASE_URL','sqlite:///:memory:'),('AUTH_REQUIRE_JWT',False),('FIREBASE_AUTH_ENABLED',True),('ENVIRONMENT','staging'),('ASSISTANT_INFERENCE_APPROVED',True),('APP_SECRET','dev-secret-change-me'),('LOCAL_STORAGE_DIR',str(root.parent/'other-store')),('NEBIUS_API_KEY','synthetic-not-a-real-key')]:
+  for key,value in [('DATABASE_URL','sqlite:///:memory:'),('AUTH_REQUIRE_JWT',False),('FIREBASE_AUTH_ENABLED',True),('ENVIRONMENT','staging'),('ASSISTANT_INFERENCE_APPROVED',True),('APP_SECRET','dev-secret-change-me'),('LOCAL_STORAGE_DIR',str(root.parent/'other-store')),('GEMINI_API_KEY','synthetic-not-a-real-key')]:
    with self.subTest(key=key):
     changed=copy.deepcopy(values);changed[key]=value
     with self.assertRaises(policy['StartupSecurityError']):policy['enforce_startup'](SimpleNamespace(**changed))

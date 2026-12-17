@@ -71,7 +71,6 @@ import {
 } from "@/lib/temp-works-catalog";
 import {
   type RenderResolution,
-  setComponentsRenderResolution,
   summarizeLodDistribution,
 } from "@/lib/bim-lod-4d";
 import {
@@ -384,7 +383,8 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
     );
   }, [activeSiItem, selectedSiVariantId]);
 
-  const [renderResolution, setRenderResolution] = useState<RenderResolution>("detailed");
+  const renderResolution = useProjectStore((s) => s.renderResolution);
+  const setRenderResolution = useProjectStore((s) => s.setRenderResolution);
   const [simDay4d, setSimDay4d] = useState<number>(30);
   const [selectedTwId, setSelectedTwId] = useState<string>("tw.formwork.mivan_wall_panel");
   const [selectedTwVariantId, setSelectedTwVariantId] = useState<string>("MIVAN-2400x600");
@@ -1163,10 +1163,6 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
 
   const handleViewportResolutionChange = (res: RenderResolution) => {
     setRenderResolution(res);
-    if (editor.document?.components?.length) {
-      const updated = setComponentsRenderResolution(editor.document.components, res);
-      editor.insertUniversalComponents(updated);
-    }
     setStatusMessage(`Viewport resolution set to '${res}' (LOD & quantities unchanged)`);
   };
 

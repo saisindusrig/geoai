@@ -9,7 +9,7 @@ import SpecialistProposalAuthor from './SpecialistProposalAuthor';
 
 type Props = { projectId: number; selectedIds: string[]; revisionId: number | null; dirty: boolean; editor?:EditableModelEditor;siteGeometry?: import("@/lib/types").GeoJSONGeometry | null };
 
-/** All previous entry points open the one root-mounted Nebius assistant. */
+/** All previous entry points open the one root-mounted StruvoCivil Gemini assistant. */
 export default function PersistentAssistant({ projectId, selectedIds, revisionId, dirty,editor }: Props) {
   const [input,setInput]=useState(''),[version,setVersion]=useState<{scope:string;id:string}|null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);

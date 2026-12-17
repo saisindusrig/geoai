@@ -12,7 +12,7 @@ from app.services.assistant.proposals import ProposalService
 import time
 
 async def main():
-    if (settings.NEBIUS_PRIMARY_MODEL.strip() or settings.NEBIUS_CHAT_MODEL)!=MODEL or settings.NEBIUS_FAST_MODEL.strip():raise RuntimeError('CONFIGURATION_GUARD')
+    if (settings.GEMINI_PRIMARY_MODEL.strip() or settings.GEMINI_CHAT_MODEL)!=MODEL or settings.GEMINI_FAST_MODEL.strip():raise RuntimeError('CONFIGURATION_GUARD')
     out=Path('live-results/universal-v2')
     originals=[json.loads((Path('live-results/universal-v1')/f'case-{case}.json').read_text(encoding='utf-8')) for case in 'ABC']
     out.mkdir(parents=True,exist_ok=False)

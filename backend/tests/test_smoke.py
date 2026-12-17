@@ -70,7 +70,7 @@ def test_system_status():
     assert "survey_mode_available" in body
     assert "production" in body
     assert "production_ready" in body["production"]
-    assert body["ai"]["active_provider"] in ("nebius", "mock", "openai", "anthropic", "gemini", "ollama")
+    assert body["ai"]["active_provider"] in ("mock", "openai", "anthropic", "gemini", "ollama")
     assert "ollama" in body["ai"]
 
 

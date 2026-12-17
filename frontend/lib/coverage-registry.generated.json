@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "summary": {
-    "master_structures_count": 479,
+    "master_structures_count": 476,
     "master_categories_count": 17,
-    "component_groups_count": 84,
+    "component_groups_count": 87,
     "component_collections_count": 12,
-    "component_sub_items_count": 685,
+    "component_sub_items_count": 688,
     "asset_catalog_count": 197,
     "asset_catalog_supports_generation_count": 14,
     "archetypes_count": 15,
@@ -11376,78 +11376,6 @@
       ]
     },
     {
-      "registry_id": "STRUC-17-017",
-      "source_document": "master_structures",
-      "source_line": 544,
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "category_slug": "defense_emergency_specialized",
-      "sub_heading": null,
-      "raw_label": "mber chamfer strip (45\u00b0 concrete edge bevel)",
-      "canonical_name": "mber_chamfer_strip_45_concrete_edge_bevel",
-      "discipline": "DET",
-      "family": "defense_emergency_specialized",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null,
-      "code_refs": [
-        "rebar_catalog.py",
-        "structure_assembly_catalog.py"
-      ],
-      "target_plan": "PLAN_02",
-      "lod_range": [
-        100,
-        400
-      ]
-    },
-    {
-      "registry_id": "STRUC-17-018",
-      "source_document": "master_structures",
-      "source_line": 545,
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "category_slug": "defense_emergency_specialized",
-      "sub_heading": null,
-      "raw_label": "Trapezoidal drip-groove form strip & Architectural rustication strip",
-      "canonical_name": "trapezoidal_drip_groove_form_strip_architectural_rustication_str",
-      "discipline": "DET",
-      "family": "defense_emergency_specialized",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null,
-      "code_refs": [
-        "rebar_catalog.py",
-        "structure_assembly_catalog.py"
-      ],
-      "target_plan": "PLAN_02",
-      "lod_range": [
-        100,
-        400
-      ]
-    },
-    {
-      "registry_id": "STRUC-17-019",
-      "source_document": "master_structures",
-      "source_line": 546,
-      "category_number": 17,
-      "category_title": "Defense, Emergency & Specialized Structures",
-      "category_slug": "defense_emergency_specialized",
-      "sub_heading": null,
-      "raw_label": "Textured elastomeric / polyurethane architectural concrete form liner",
-      "canonical_name": "textured_elastomeric_polyurethane_architectural_concrete_form_li",
-      "discipline": "DET",
-      "family": "defense_emergency_specialized",
-      "implementation_status": "implemented_generator",
-      "duplicate_of": null,
-      "code_refs": [
-        "rebar_catalog.py",
-        "structure_assembly_catalog.py"
-      ],
-      "target_plan": "PLAN_02",
-      "lod_range": [
-        100,
-        400
-      ]
-    },
-    {
       "registry_id": "COMP-C01-001",
       "source_document": "component_list",
       "source_line": 40,
@@ -12181,7 +12109,7 @@
       "source_document": "component_list",
       "source_line": 65,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Reinforcement Bars",
@@ -12219,7 +12147,7 @@
       "source_document": "component_list",
       "source_line": 66,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Rebar Splicing & Continuity",
@@ -12255,14 +12183,14 @@
       "source_document": "component_list",
       "source_line": 67,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Concrete Cover & Positioning Accessories",
-      "raw_label": "Concrete Cover & Positioning Accessories: Cement-mortar cover blocks (15\u201375 mm) with embedded tie wire, circular PVC wheel spacers, plastic/steel top-mesh slab bar chairs, continuous high-chair bolsters, S-hooks & Z-spacers",
+      "raw_label": "Concrete Cover & Positioning Accessories: Cement-mortar cover blocks (15–75 mm) with embedded tie wire, circular PVC wheel spacers, plastic/steel top-mesh slab bar chairs, continuous high-chair bolsters, S-hooks & Z-spacers",
       "canonical_name": "concrete_cover_positioning_accessories",
       "sub_items": [
-        "Cement-mortar cover blocks (15\u201375 mm) with embedded tie wire",
+        "Cement-mortar cover blocks (15–75 mm) with embedded tie wire",
         "circular PVC wheel spacers",
         "plastic/steel top-mesh slab bar chairs",
         "continuous high-chair bolsters",
@@ -12290,7 +12218,7 @@
       "source_document": "component_list",
       "source_line": 68,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Post-Tensioning (PT) Assemblies",
@@ -12330,7 +12258,7 @@
       "source_document": "component_list",
       "source_line": 69,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Waterproofing Joints & Dowels",
@@ -12369,7 +12297,7 @@
       "source_document": "component_list",
       "source_line": 70,
       "collection_number": 2,
-      "collection_title": "Internal Concrete Core \u2014 Rebar, Prestressing & Joints (Inner X-Ray Layer)",
+      "collection_title": "Internal Concrete Core — Rebar, Prestressing & Joints (Inner X-Ray Layer)",
       "collection_slug": "internal_concrete_rebar_pt_joints",
       "sub_heading": null,
       "group_label": "Precast Embeds",
@@ -12656,8 +12584,8 @@
       "collection_title": "Primary Structural Skeleton (Load-Bearing Frame)",
       "collection_slug": "primary_structural_skeleton",
       "sub_heading": null,
-      "group_label": "Steel Connection Assemblies (LOD 350\u2013400)",
-      "raw_label": "Steel Connection Assemblies (LOD 350\u2013400): Column base plates with anchor bolts, leveling nuts & non-shrink grout beds, truss gusset plates, web & flange splice plates, bolted moment end plates & haunches, shear tabs/fin plates, web bearing & continuity stiffeners, double-angle beam cleats, column cap plates, batten/lacing plates, pin-and-clevis bridge/tension joints",
+      "group_label": "Steel Connection Assemblies (LOD 350–400)",
+      "raw_label": "Steel Connection Assemblies (LOD 350–400): Column base plates with anchor bolts, leveling nuts & non-shrink grout beds, truss gusset plates, web & flange splice plates, bolted moment end plates & haunches, shear tabs/fin plates, web bearing & continuity stiffeners, double-angle beam cleats, column cap plates, batten/lacing plates, pin-and-clevis bridge/tension joints",
       "canonical_name": "steel_connection_assemblies_lod_350_400",
       "sub_items": [
         "Column base plates with anchor bolts",
@@ -14211,6 +14139,93 @@
       ]
     },
     {
+      "registry_id": "COMP-C08-004",
+      "source_document": "component_list",
+      "source_line": 544,
+      "collection_number": 8,
+      "collection_title": "Temporary Construction Works & Site Logistics (4D Construction Simulation Layer)",
+      "collection_slug": "temporary_construction_works_4d",
+      "sub_heading": "Formwork Accessories & Surface Liners",
+      "group_label": "Concrete Chamfer Strips",
+      "raw_label": "Timber chamfer strip (45° concrete edge bevel)",
+      "canonical_name": "concrete_chamfer_strips",
+      "sub_items": [
+        "Timber chamfer strip (45° concrete edge bevel)"
+      ],
+      "sub_item_count": 1,
+      "discipline": "BIM",
+      "family": "temporary_construction_works_4d",
+      "implementation_status": "implemented_generator",
+      "duplicate_of": null,
+      "code_refs": [
+        "temp_works_catalog.py",
+        "lod_sequencing_reality.py"
+      ],
+      "target_plan": "PLAN_09",
+      "lod_range": [
+        300,
+        400
+      ]
+    },
+    {
+      "registry_id": "COMP-C08-005",
+      "source_document": "component_list",
+      "source_line": 545,
+      "collection_number": 8,
+      "collection_title": "Temporary Construction Works & Site Logistics (4D Construction Simulation Layer)",
+      "collection_slug": "temporary_construction_works_4d",
+      "sub_heading": "Formwork Accessories & Surface Liners",
+      "group_label": "Drip-Groove & Rustication Strips",
+      "raw_label": "Trapezoidal drip-groove form strip & Architectural rustication strip",
+      "canonical_name": "drip_groove_rustication_strips",
+      "sub_items": [
+        "Trapezoidal drip-groove form strip & Architectural rustication strip"
+      ],
+      "sub_item_count": 1,
+      "discipline": "BIM",
+      "family": "temporary_construction_works_4d",
+      "implementation_status": "implemented_generator",
+      "duplicate_of": null,
+      "code_refs": [
+        "temp_works_catalog.py",
+        "lod_sequencing_reality.py"
+      ],
+      "target_plan": "PLAN_09",
+      "lod_range": [
+        300,
+        400
+      ]
+    },
+    {
+      "registry_id": "COMP-C08-006",
+      "source_document": "component_list",
+      "source_line": 546,
+      "collection_number": 8,
+      "collection_title": "Temporary Construction Works & Site Logistics (4D Construction Simulation Layer)",
+      "collection_slug": "temporary_construction_works_4d",
+      "sub_heading": "Formwork Accessories & Surface Liners",
+      "group_label": "Architectural Concrete Form Liners",
+      "raw_label": "Textured elastomeric / polyurethane architectural concrete form liner",
+      "canonical_name": "architectural_concrete_form_liners",
+      "sub_items": [
+        "Textured elastomeric / polyurethane architectural concrete form liner"
+      ],
+      "sub_item_count": 1,
+      "discipline": "BIM",
+      "family": "temporary_construction_works_4d",
+      "implementation_status": "implemented_generator",
+      "duplicate_of": null,
+      "code_refs": [
+        "temp_works_catalog.py",
+        "lod_sequencing_reality.py"
+      ],
+      "target_plan": "PLAN_09",
+      "lod_range": [
+        300,
+        400
+      ]
+    },
+    {
       "registry_id": "COMP-C09-001",
       "source_document": "component_list",
       "source_line": 130,
@@ -14365,12 +14380,12 @@
       "collection_slug": "smart_infrastructure_bms_shm",
       "sub_heading": null,
       "group_label": "Smart Infrastructure, BMS, Security & Structural Health Monitoring (SHM)",
-      "raw_label": "Building Management System (BMS) & Field Controls: Direct Digital Control (DDC) panels, wall thermostats, CO\u2082/VOC air-quality sensors, differential pressure switches, motorized valve & damper actuators, smart digital electrical/water/BTU utility sub-meters",
+      "raw_label": "Building Management System (BMS) & Field Controls: Direct Digital Control (DDC) panels, wall thermostats, CO₂/VOC air-quality sensors, differential pressure switches, motorized valve & damper actuators, smart digital electrical/water/BTU utility sub-meters",
       "canonical_name": "smart_infrastructure_bms_security_structural_health_monitoring_s",
       "sub_items": [
         "Building Management System (BMS) & Field Controls: Direct Digital Control (DDC) panels",
         "wall thermostats",
-        "CO\u2082/VOC air-quality sensors",
+        "CO₂/VOC air-quality sensors",
         "differential pressure switches",
         "motorized valve & damper actuators",
         "smart digital electrical/water/BTU utility sub-meters"

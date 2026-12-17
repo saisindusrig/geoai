@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
+import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
 import { compareDocuments } from "@/lib/revision-comparison";
 
 export default function RevisionsPanel({ editor }: { editor: EditableModelEditor }) {
@@ -65,7 +66,7 @@ function ScopedRevisionsPanel({ editor }: { editor: EditableModelEditor }) {
       <div className="flex gap-2">{(["previous","current","overlay"] as const).map(mode=><button key={mode} type="button" aria-pressed={editor.comparison?.mode===mode} className="text-[10px] capitalize text-primary" onClick={()=>editor.setComparison({...editor.comparison!,mode})}>{mode}</button>)}<button type="button" className="ml-auto text-[10px]" onClick={()=>editor.setComparison(null)}>Close compare</button></div>
       <p className="text-[10px] text-muted-foreground">{differences.filter(x=>x.status==="ADDED").length} added · {differences.filter(x=>x.status==="REMOVED").length} removed · {differences.filter(x=>x.status==="MODIFIED").length} modified</p>
       {JSON.stringify(editor.comparison.previous.origin)!==JSON.stringify(editor.comparison.current.origin)&&<p className="text-xs">Document origin / placement differs. Component deltas use local coordinates.</p>}
-      {differences.filter(x=>x.status!=="UNCHANGED").map(x=><div key={x.id} className="border-b border-white/10 py-2 text-[10px]"><button type="button" disabled={!editor.document?.components.some(c=>c.id===x.id&&c.visible)} onClick={()=>editor.select(x.id)}>{x.name} · {x.status}</button>{x.changes.length>0&&<p>{x.changes.join(" · ")}</p>}{x.position&&<p>Δ East / North / Up: {x.position.map(v=>v.toFixed(3)).join(" / ")} m · Δ rotation: {x.rotation?.map(v=>v.toFixed(2)).join(" / ")}° · Δ scale: {x.scale?.map(v=>v.toFixed(3)).join(" / ")} (unitless)</p>}</div>)}
+      {differences.filter(x=>x.status!=="UNCHANGED").map(x=><div key={x.id} className="border-b border-white/10 py-2 text-[10px]"><button type="button" disabled={!editor.document?.components.some(c=>c.id===x.id&&isComponentDisplayVisible(c,useProjectStore.getState().componentVisibilityOverrides,useProjectStore.getState().hiddenComponentIds))} onClick={()=>editor.select(x.id)}>{x.name} · {x.status}</button>{x.changes.length>0&&<p>{x.changes.join(" · ")}</p>}{x.position&&<p>Δ East / North / Up: {x.position.map(v=>v.toFixed(3)).join(" / ")} m · Δ rotation: {x.rotation?.map(v=>v.toFixed(2)).join(" / ")}° · Δ scale: {x.scale?.map(v=>v.toFixed(3)).join(" / ")} (unitless)</p>}</div>)}
     </>}
     {editor.revisions.length > 0 && <section className="space-y-2" aria-label="Saved versions">
       <h3 className="text-sm font-semibold">Saved versions</h3>

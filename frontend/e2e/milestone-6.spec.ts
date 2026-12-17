@@ -18,7 +18,7 @@ for (const width of [1280, 1600]) {
     await page.getByRole("button", { name: "StruvoCivil Assistant", exact: true }).click();
     const assistant = page.getByRole("complementary", { name: "StruvoCivil Assistant" });
     await expect(assistant).toContainText("No offline AI fallback");
-    await expect(assistant.getByLabel("Assistant model")).toHaveValue("zai-org/GLM-5.3-Flash");
+    await expect(assistant.getByLabel("Assistant model")).toHaveValue("gemini-2.5-flash");
     await assistant.getByLabel("Message StruvoCivil Assistant").fill("Explain what project tools are available.");
     await assistant.getByRole("button", { name: "Send", exact: true }).click();
     await expect(assistant.getByRole("alert")).toContainText("explicit spending approval required");

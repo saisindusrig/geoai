@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from app.domain.stage1 import CivilIntent
 from app.domain.assistant_runtime import ProviderResponse
-from app.services.ai.provider import AIProvider, NebiusProvider, FixtureProvider, ModelRouter, RoutingMetadata, AssistantProviderError, request_routing_hints
+from app.services.ai.provider import AIProvider, GeminiProvider, FixtureProvider, ModelRouter, RoutingMetadata, AssistantProviderError, request_routing_hints
 from app.services.assistant.storage import owned_row, rows, table, identity, insert, update, lock_project, now, error
 from app.services.assistant.conversations import reject_secrets
 from app.services.assistant.policy import evaluate, text_of
@@ -108,9 +108,9 @@ async def process(db,p,run_id,provider=None):
             provider = provider_for_request(db, p, message)
             if provider is None:
                 from app.core.config import settings
-                if settings.AI_PROVIDER.strip().lower() not in ("nebius", "auto"):
+                if settings.AI_PROVIDER.strip().lower() not in ("gemini", "auto"):
                     raise AssistantProviderError("AI_PROVIDER_UNAVAILABLE")
-                provider = NebiusProvider(owner=run["context_snapshot"]["actorId"])
+                provider = GeminiProvider(owner=run["context_snapshot"]["actorId"])
         async with asyncio.timeout(FLOW_TIMEOUT_SECONDS):
             preliminary=evaluate(message)
             from app.services.assistant.context_preflight import assert_current_model
@@ -201,7 +201,7 @@ async def process(db,p,run_id,provider=None):
             parts=[]
             if response.text:
                 import re
-                text=re.sub(r"\b(?:Qwen(?:/[\w.-]+)?|Nebius|ModelRouter)\b","StruvoCivil Assistant",response.text,flags=re.I)
+                text=re.sub(r"\b(?:Gemini(?:/[\w.-]+)?|ModelRouter)\b","StruvoCivil Assistant",response.text,flags=re.I)
                 if re.search(r"\b(?:I|we|GeoAI|Struvo Civil|Struvo Assistant|StruvoCivil|StruvoCivil Assistant) (?:have |has |successfully )?(?:moved|generated|deleted|modified|translated|built)\b(?!\s+(?:a |the )?(?:proposal|plan|concept)\b)",text,re.I):
                     raise AssistantProviderError("UNAUTHORIZED_MUTATION_CLAIM")
                 if text.lstrip().startswith(("{","[")):text="StruvoCivil Assistant prepared a response for review."

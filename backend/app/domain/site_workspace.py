@@ -270,7 +270,7 @@ class MessageInput(Contract):
     parts: Annotated[list[MessagePart], Field(min_length=1, max_length=20)]
     context: SubmitContext
     assistant_mode: Literal["EXISTING", "ENGINEERING_OFFLINE"] = "EXISTING"
-    requested_model: Literal["zai-org/GLM-5.3-Flash", "zai-org/GLM-5.3"] = "zai-org/GLM-5.3-Flash"
+    requested_model: Literal["gemini-2.5-flash", "gemini-2.5-pro"] = "gemini-2.5-flash"
 
 
 class ConversationInput(Contract):

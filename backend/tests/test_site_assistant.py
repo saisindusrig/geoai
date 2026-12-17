@@ -23,13 +23,13 @@ def assistant(site_db, tmp_path, monkeypatch):
     monkeypatch.setattr(settings,'ASSISTANT_INFERENCE_APPROVED',True)
     monkeypatch.setattr(settings,'ASSISTANT_BUDGET_USD',1.)
     monkeypatch.setattr(settings,'ASSISTANT_DAILY_TOKENS',1000000)
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','test-only-no-network')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://api.tokenfactory.nebius.com/v1')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','test-only-no-network')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://generativelanguage.googleapis.com/v1beta')
     app=FastAPI();app.include_router(route.router)
     app.dependency_overrides[get_db]=lambda:site_db
     app.dependency_overrides[get_current_user_id]=lambda:1
     async def catalogue():return list(site_provider.MODELS)
-    monkeypatch.setattr(route.nebius,'available_assistant_models',catalogue)
+    monkeypatch.setattr(route.gemini,'available_assistant_models',catalogue)
     def network_forbidden(*a,**k):raise AssertionError('Unmocked network forbidden')
     monkeypatch.setattr(httpx,'AsyncClient',network_forbidden)
     with TestClient(app) as client:yield client,site_db,monkeypatch,app
@@ -192,37 +192,38 @@ def test_legacy_chat_is_retired_not_offline_fallback(assistant):
 
 
 def test_transport_native_sse_contract(monkeypatch):
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','test-only')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://api.tokenfactory.nebius.com/v1')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','test-only')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://generativelanguage.googleapis.com/v1beta')
     original=httpx.AsyncClient
     def handle(request):
         body=json.loads(request.content)
-        assert request.url== 'https://api.tokenfactory.nebius.com/v1/chat/completions'
-        assert body['stream'] is True and body['model']=='zai-org/GLM-5.3-Flash'
-        assert body['max_tokens']==4096 and 'tools' in body
-        chunks=[{'model':body['model'],'choices':[{'index':0,'delta':{'content':'Genuine delta'},'finish_reason':None}]},
-                {'choices':[{'index':0,'delta':{},'finish_reason':'stop'}],'usage':{'prompt_tokens':3,'completion_tokens':2}}]
-        return httpx.Response(200,text=''.join('data: '+json.dumps(v)+'\n\n' for v in chunks)+'data: [DONE]\n\n')
+        assert str(request.url) == 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse'
+        assert body['generationConfig']['maxOutputTokens']==8192 and 'tools' in body
+        chunks=[{'modelVersion':'gemini-2.5-flash','candidates':[{'index':0,'content':{'parts':[{'text':'Genuine delta'}]}}]},
+                {'candidates':[{'index':0,'content':{'parts':[]},'finishReason':'STOP'}],'usageMetadata':{'promptTokenCount':3,'candidatesTokenCount':2,'totalTokenCount':5}}]
+        return httpx.Response(200,text=''.join('data: '+json.dumps(v)+'\n\n' for v in chunks))
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handle),**kwargs))
-    async def run():return [e async for e in site_provider.stream([{'role':'user','content':'test'}],'zai-org/GLM-5.3-Flash',site_tools.definitions())]
+    async def run():return [e async for e in site_provider.stream([{'role':'user','content':'test'}],'gemini-2.5-flash',site_tools.definitions())]
     result=asyncio.run(run());assert result[0]['text']=='Genuine delta' and result[-1]['usage']['prompt_tokens']==3
 
 
 @pytest.mark.parametrize('mode',['split_native_tool','wrong_model','truncated','quota','timeout'])
 def test_streamed_native_arguments_and_provider_failures(monkeypatch,mode):
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','test-only')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://api.tokenfactory.nebius.com/v1')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','test-only')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://generativelanguage.googleapis.com/v1beta')
     original=httpx.AsyncClient;seen=[]
     def handle(request):
         seen.append(1)
         if mode=='timeout':raise httpx.ReadTimeout('mock timeout')
         if mode=='quota':return httpx.Response(429,json={'error':'mock quota'})
-        model='zai-org/GLM-5.3' if mode=='wrong_model' else 'zai-org/GLM-5.3-Flash'
-        chunks=[{'model':model,'choices':[{'delta':{'tool_calls':[{'index':0,'id':'call-1','type':'function','function':{'name':'read_context','arguments':'{'}}]}}]},
-                {'choices':[{'delta':{'tool_calls':[{'index':0,'function':{'arguments':'}'}}]},'finish_reason':'tool_calls'}]}]
-        return httpx.Response(200,text=''.join('data: '+json.dumps(v)+'\n\n' for v in chunks)+('' if mode=='truncated' else 'data: [DONE]\n\n'))
+        model='gemini-2.5-pro' if mode=='wrong_model' else 'gemini-2.5-flash'
+        chunks=[{'modelVersion':model,'candidates':[{'content':{'parts':[{'functionCall':{'name':'read_context','args':{}}}]}}]},
+                {'candidates':[{'content':{'parts':[]},'finishReason':'STOP'}]}]
+        if mode=='truncated':
+            chunks=[{'modelVersion':model,'candidates':[{'content':{'parts':[{'text':'partial'}]}}]}]
+        return httpx.Response(200,text=''.join('data: '+json.dumps(v)+'\n\n' for v in chunks))
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(handle),**kwargs))
-    async def run():return [e async for e in site_provider.stream([{'role':'user','content':'test'}],'zai-org/GLM-5.3-Flash',site_tools.definitions())]
+    async def run():return [e async for e in site_provider.stream([{'role':'user','content':'test'}],'gemini-2.5-flash',site_tools.definitions())]
     if mode=='split_native_tool':
         result=asyncio.run(run());assert result[-1]['message']['tool_calls'][0]['function']=={'name':'read_context','arguments':'{}'}
     else:
@@ -230,35 +231,34 @@ def test_streamed_native_arguments_and_provider_failures(monkeypatch,mode):
     assert seen==[1]
 
 
-@pytest.mark.parametrize('kimi_case', ['stop_with_tool_calls', 'http_400_reasoning_fallback'])
-def test_kimi_sse_tool_calls_with_stop_finish_and_http_400_reasoning_fallback(monkeypatch, kimi_case):
-    monkeypatch.setattr(settings, 'NEBIUS_API_KEY', 'test-only')
-    monkeypatch.setattr(settings, 'NEBIUS_BASE_URL', 'https://api.tokenfactory.nebius.com/v1')
+@pytest.mark.parametrize('gemini_case', ['stop_with_tool_calls', 'http_400_reasoning_fallback'])
+def test_gemini_sse_tool_calls_with_stop_finish_and_http_400_reasoning_fallback(monkeypatch, gemini_case):
+    monkeypatch.setattr(settings, 'GEMINI_API_KEY', 'test-only')
+    monkeypatch.setattr(settings, 'GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta')
     original = httpx.AsyncClient
     bodies = []
 
     def handle(request):
         body = json.loads(request.content)
         bodies.append(body)
-        if kimi_case == 'http_400_reasoning_fallback' and len(bodies) == 1:
-            assert 'reasoning_effort' in body
-            return httpx.Response(400, json={'error': 'reasoning_effort unsupported'})
-        if kimi_case == 'http_400_reasoning_fallback':
-            assert 'reasoning_effort' not in body
-            assert 'frequency_penalty' not in body
+        if gemini_case == 'http_400_reasoning_fallback' and len(bodies) == 1:
+            assert 'thinkingConfig' in body['generationConfig']
+            return httpx.Response(400, json={'error': 'thinkingConfig unsupported'})
+        if gemini_case == 'http_400_reasoning_fallback':
+            assert 'thinkingConfig' not in body['generationConfig']
         chunks = [
-            {'model': body['model'], 'choices': [{'index': 0, 'delta': {'reasoning_content': 'Evaluating parcel and brief...'}}]},
-            {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 0, 'id': 'call-kimi-1', 'type': 'function', 'function': {'name': 'generate_3d_model', 'arguments': '{"prompt_notes":"Courtyard office"}'}}]}}]},
-            {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 8}},
+            {'modelVersion': 'gemini-2.5-pro', 'candidates': [{'index': 0, 'content': {'parts': [{'thought': True, 'text': 'Evaluating parcel and brief...'}]}}]},
+            {'candidates': [{'index': 0, 'content': {'parts': [{'functionCall': {'name': 'generate_3d_model', 'args': {'prompt_notes': 'Courtyard office'}}}]}}]},
+            {'candidates': [{'index': 0, 'content': {'parts': []}, 'finishReason': 'STOP'}], 'usageMetadata': {'promptTokenCount': 12, 'candidatesTokenCount': 8, 'totalTokenCount': 20}},
         ]
-        return httpx.Response(200, text=''.join('data: ' + json.dumps(v) + '\n\n' for v in chunks) + 'data: [DONE]\n\n')
+        return httpx.Response(200, text=''.join('data: ' + json.dumps(v) + '\n\n' for v in chunks))
 
     monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
 
     async def run():
         return [e async for e in site_provider.stream(
             [{'role': 'user', 'content': 'Design a 4-story courtyard office'}],
-            'moonshotai/Kimi-K3.1-Pro',
+            'gemini-2.5-pro',
             site_tools.definitions(),
         )]
 
@@ -266,4 +266,4 @@ def test_kimi_sse_tool_calls_with_stop_finish_and_http_400_reasoning_fallback(mo
     assert events[-1]['type'] == 'completion'
     tool_calls = events[-1]['message']['tool_calls']
     assert len(tool_calls) == 1 and tool_calls[0]['function']['name'] == 'generate_3d_model'
-    assert len(bodies) == (2 if kimi_case == 'http_400_reasoning_fallback' else 1)
+    assert len(bodies) == (2 if gemini_case == 'http_400_reasoning_fallback' else 1)

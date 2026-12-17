@@ -57,11 +57,11 @@ it("restores saved plans and blocks stale approval", async () => {
 });
 
 it("shows provider errors without generating a model", async () => {
-  vi.mocked(api.post).mockRejectedValue(new Error("Nebius timed out"));
+  vi.mocked(api.post).mockRejectedValue(new Error("Gemini timed out"));
   render(<BuildingAssistant {...props} />);
   await waitFor(() => expect(screen.queryByText("Loading saved plans…")).not.toBeInTheDocument());
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Build a house" } });
   fireEvent.click(screen.getByRole("button", { name: "Create plan" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Nebius timed out");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Gemini timed out");
   expect(props.onStarted).not.toHaveBeenCalled();
 });

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any, Literal
+
+logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -228,8 +231,24 @@ def evaluate_project_engineering(
             )
             if not audit_ok:
                 any_failed = True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.exception("Code Clause Compliance Audit failed during evaluate_project_engineering")
+            calculations.append(
+                {
+                    "discipline": "Code Clause Compliance Audit",
+                    "method": f"Full Multi-Code Engineering Audit ({jur['concrete_code']})",
+                    "governing_code": jur["concrete_code"],
+                    "status": "AUDIT_ERROR",
+                    "error_code": "AUDIT_ERROR",
+                    "error": str(exc),
+                    "metrics": {
+                        "governing_utilization": None,
+                        "checks_count": 0,
+                        "failed_checks": ["AUDIT_ERROR"],
+                    },
+                }
+            )
+            any_failed = True
 
     # 1c. Rebar Cover, Spacing, Anchorage, Seismic & Constructability Check when modeled rebar bars exist
     rebar_comps = [c for c in comps if "rebar" in str(c.get("category") or "").lower()]

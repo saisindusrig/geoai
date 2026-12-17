@@ -2,8 +2,8 @@ import asyncio
 import json
 import pytest
 from app.services.ai.response_metadata import response_metadata, validation_metadata
-from app.services.ai.provider import NebiusProvider, FixtureProvider, AssistantProviderError
-from app.services.ai import nebius
+from app.services.ai.provider import GeminiProvider, FixtureProvider, AssistantProviderError
+from app.services.ai import gemini
 from evals.run_geoai import load
 from evals.runner import evaluate_case
 from evals.contracts import EvaluationResponse
@@ -40,24 +40,24 @@ def test_validation_path_redacts_input_and_extra_field():
 
 
 @pytest.mark.parametrize('reason,text,expected',[
-    ('length','{"a":','LIKELY_TRUNCATED'),('stop','','EMPTY_RESPONSE'),
-    ('stop','bad','INVALID_STRUCTURED_OUTPUT'),('stop','{}',None)])
+    ('MAX_TOKENS','{"a":','LIKELY_TRUNCATED'),('STOP','','EMPTY_RESPONSE'),
+    ('STOP','bad','INVALID_STRUCTURED_OUTPUT'),('STOP','{}',None)])
 def test_provider_retains_safe_metadata(monkeypatch,reason,text,expected):
     from app.core.config import settings
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','fixture-credential')
-    monkeypatch.setattr(settings,'NEBIUS_CHAT_MODEL','fixture-model')
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','fixture-credential')
+    monkeypatch.setattr(settings,'GEMINI_CHAT_MODEL','fixture-model')
     async def request(*args,**kwargs):
-        return {'choices':[{'finish_reason':reason,'message':{'content':text,'reasoning_content':'HIDDEN'}}],
-                'usage':{'completion_tokens':3500,'prompt_tokens':10}}
-    monkeypatch.setattr(nebius,'_request',request)
+        return {'candidates':[{'finishReason':reason,'content':{'parts':[{'thought':True,'text':'HIDDEN'},{'text':text}]}}],
+                'usageMetadata':{'candidatesTokenCount':3500,'promptTokenCount':10,'totalTokenCount':3510}}
+    monkeypatch.setattr(gemini,'_request',request)
     sink=[];usage={}
     if expected:
         with pytest.raises(AssistantProviderError) as exc:
-            asyncio.run(nebius.assistant_json('system',{},metadata_sink=sink,usage_sink=usage))
+            asyncio.run(gemini.assistant_json('system',{},metadata_sink=sink,usage_sink=usage))
         assert exc.value.code=='INVALID_RESPONSE'
         assert exc.value.diagnostics['responseMetadata']['failure_class']==expected
     else:
-        assert asyncio.run(nebius.assistant_json('system',{},metadata_sink=sink,usage_sink=usage))=={}
+        assert asyncio.run(gemini.assistant_json('system',{},metadata_sink=sink,usage_sink=usage))=={}
     assert len(sink)==1 and sink[0]['failure_class']==expected
     assert usage['completion_tokens']==3500 and 'HIDDEN' not in json.dumps(sink)
 

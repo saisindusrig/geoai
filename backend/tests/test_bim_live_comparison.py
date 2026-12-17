@@ -31,10 +31,10 @@ def test_five_sequential_paths_and_replay_rejection(tmp_path):
         calls.append(request['model']);assert timeout==45 and request['max_tokens']==3500
         return dict(body=body(),actualUsd='0.001')
     result=asyncio.run(compare(**options,transport=fake))
-    assert calls==list(CANDIDATES) and len(result)==5
+    assert calls==list(CANDIDATES) and len(result)==len(CANDIDATES)
     assert all(r['serverAccepted'] and r['engineeringReview']=='PENDING_REQUIRED_RUBRIC_REVIEW' for r in result)
     with pytest.raises(Exception):asyncio.run(compare(**options,transport=fake))
-    assert len(calls)==5 and options['budget'].snapshot()['requests']==5
+    assert len(calls)==len(CANDIDATES) and options['budget'].snapshot()['requests']==len(CANDIDATES)
 
 
 @pytest.mark.parametrize('outcome',['truncated','invalid','uncertain','missing_cost','provider_error','stale'])
@@ -59,12 +59,12 @@ def test_failures_never_retry(tmp_path,outcome):
         assert len(calls)==1
     else:
         result=asyncio.run(compare(**options,transport=fake))
-        assert len(calls)==(1 if outcome=='missing_cost' else 5)
+        assert len(calls)==(1 if outcome=='missing_cost' else len(CANDIDATES))
         if outcome in {'truncated','invalid'}:assert not any(r['serverAccepted'] for r in result)
 
 
 def test_unverified_billing_zero_dispatch(tmp_path):
-    options=setup(tmp_path);options['contracts'][CANDIDATES[3]]['accountPricingVerified']=False
+    options=setup(tmp_path);options['contracts'][CANDIDATES[-1]]['accountPricingVerified']=False
     async def fake(*args):pytest.fail('No dispatch')
     with pytest.raises(ValueError,match='UNVERIFIED'):asyncio.run(compare(**options,transport=fake))
     assert options['budget'].snapshot()['requests']==0

@@ -5,7 +5,7 @@ is not authority to dispatch and is not registered in application routes.
 """
 from dataclasses import replace
 
-MODEL='nvidia/nemotron-3-super-120b-a12b'
+MODEL='gemini-2.5-flash'
 
 
 class PlatformDemoProvider:

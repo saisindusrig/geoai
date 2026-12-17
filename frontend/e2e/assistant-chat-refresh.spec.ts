@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const projectId = 5;
-const model = "moonshotai/Kimi-K3.1-Pro";
+const model = "gemini-2.5-pro";
 const workspace = `/projects/${projectId}/workspace`;
 const context = { project_id: projectId, revision_id: 17, selected_ids: [], dirty: false };
 const reply = [

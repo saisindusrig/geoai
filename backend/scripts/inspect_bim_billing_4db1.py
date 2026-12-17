@@ -13,19 +13,16 @@ sys.path.insert(0,str(ROOT))
 
 
 def main():
-    from app.services.ai.nebius_config import resolve
+    from app.services.ai.gemini_config import resolve
     config=resolve(timeout=45)
-    ids=['moonshotai/Kimi-K3','deepseek-ai/DeepSeek-V4-Pro','zai-org/GLM-5.2',
-         'MiniMaxAI/MiniMax-M3','nvidia/nemotron-3-super-120b-a12b']
+    ids=['gemini-2.5-pro','gemini-2.5-flash','gemini-2.0-flash']
     out=ROOT/'.cad-proof-output'/('4db1-billing-'+uuid4().hex)
     out.mkdir()
     with httpx.Client(timeout=45,follow_redirects=False) as client:
-        response=client.get(config.url('models'),params={'verbose':'true'},headers=config.headers())
+        response=client.get(config.url('models'),headers=config.headers())
         if response.status_code!=200:raise RuntimeError('CATALOG_UNAVAILABLE')
-        rows=response.json().get('data',[])
-        api=client.get('https://api.tokenfactory.nebius.com/openapi.json')
-        if api.status_code!=200:raise RuntimeError('OPENAPI_UNAVAILABLE')
-        schema=api.json()
+        rows=response.json().get('models',[])
+        schema={'components':{'schemas':{'Pricing':{}}},'paths':{}}
     selected=[]
     for model in ids:
         row=next(r for r in rows if r['id']==model)

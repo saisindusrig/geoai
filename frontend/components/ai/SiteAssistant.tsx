@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 
@@ -19,39 +19,32 @@ import AssistantMarkdown from "./AssistantMarkdown";
 import DesktopProjectAgent from "./DesktopProjectAgent";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
-import ToolActivityGroup, { PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
+import ToolActivityGroup, { AutonomousAgentPanel, PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
 import { EngineeringPlanCard, VerificationSummaryCard } from "./UniversalEngineeringCards";
 import {isPrimitive,type PrimitiveStatus} from '@/lib/primitive-status';
 import { activityLabel, availabilityReason, availabilityLabel, canSendAssistant, formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import "./site-assistant.css";
 
-const DEFAULT_NEBIUS_MODEL = "moonshotai/Kimi-K3.1-Pro";
-const DEFAULT_NEBIUS_MODELS = [
-  DEFAULT_NEBIUS_MODEL,
-  "zai-org/GLM-5.3-Flash",
-  "zai-org/GLM-5.4",
-  "zai-org/GLM-5.3",
-  "deepseek-ai/DeepSeek-V4-Pro-0813",
-  "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-  "nvidia/Nemotron-3.5-Super-VL",
-  "nvidia/Nemotron-3-Ultra-550b-a55b",
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODELS = [
+  DEFAULT_GEMINI_MODEL,
+  "gemini-2.5-pro",
+  "gemini-2.0-flash",
 ];
 
-function formatNebiusModel(id: string): { label: string; tag: string } {
+function formatGeminiModel(id: string): { label: string; tag: string } {
   const short = id.includes("/") ? id.split("/", 2)[1] : id;
-  if (id === DEFAULT_NEBIUS_MODEL) return { label: "Kimi K3.1 Pro", tag: "Flagship" };
-  if (id === "zai-org/GLM-5.4") return { label: "GLM-5.4", tag: "Flagship" };
-  if (id === "zai-org/GLM-5.3-Flash") return { label: "GLM-5.3-Flash", tag: "Fast" };
-  if (id === "zai-org/GLM-5.3") return { label: "GLM-5.3", tag: "Pro" };
-  if (short.includes("-VL")) return { label: short, tag: "Vision" };
+  if (id === "gemini-2.5-flash") return { label: "Gemini 2.5 Flash", tag: "Fast" };
+  if (id === "gemini-2.5-pro") return { label: "Gemini 2.5 Pro", tag: "Pro" };
+  if (id === "gemini-2.0-flash") return { label: "Gemini 2.0 Flash", tag: "Fast" };
   const lower = short.toLowerCase();
-  if (lower.includes("flash") || lower.includes("lightning") || lower.includes("nano") || lower.includes("small")) {
+  if (lower.includes("flash") || lower.includes("lite")) {
     return { label: short, tag: "Fast" };
   }
-  if (lower.includes("pro") || lower.includes("ultra") || lower.includes("405b")) {
+  if (lower.includes("pro") || lower.includes("ultra")) {
     return { label: short, tag: "Pro" };
   }
-  return { label: short, tag: "Nebius" };
+  return { label: short, tag: "Gemini" };
 }
 
 const SELF_CORRECTABLE_TOOLS = new Set([
@@ -121,8 +114,9 @@ export default function SiteAssistant() {
   const desktopProject = process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true" ? projectId : null;
   const [editorContext, setEditorContext] = useState<AssistantContext>(emptyContext);
   const context = editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
-  const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_NEBIUS_MODEL);
+  const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
   const [reasoningMode, setReasoningMode] = useState<"balanced" | "deep">("deep");
+  const [autonomousMode, setAutonomousMode] = useState(false);
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
   const [triggerSlot, setTriggerSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -445,7 +439,7 @@ export default function SiteAssistant() {
     }
     const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const activeThread = threadId;
-    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
+    const body = retry && frozen.current ? frozen.current : { ...context, page: path, request_id: crypto.randomUUID(), message: messageText, model, reasoning_mode: reasoningMode, autonomous_mode: autonomousMode, ...(activeThread ? { thread_id: activeThread } : {}), ...(capturedView ? { viewport_image: capturedView } : {}), ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}), ...(attachedFile ? { attached_file: attachedFile } : {}) };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing((body as {message:string}).message); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
     controller.current = new AbortController();
@@ -883,6 +877,7 @@ export default function SiteAssistant() {
     const isTransientSelfCorrection = (ev: AssistantEvent) =>
       !ev.ok && !!ev.name && SELF_CORRECTABLE_TOOLS.has(ev.name) && succeededTools.has(ev.name);
     const simEventsCount = toolResults.filter(e => e.name === "simulate_universal_blueprint").length;
+    const autonomousTrace = parseAutonomousEvents(items, scope === "active" && busy);
 
     const useUnifiedWorkflowTrace =
       mergedSteps.length > 0 ||
@@ -918,6 +913,10 @@ export default function SiteAssistant() {
 
       return (
         <>
+          <AutonomousAgentPanel
+            trace={autonomousTrace}
+            onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
+          />
           <WorkflowTracePanel
             steps={mergedSteps}
             toolEvents={traceToolEvents}
@@ -968,6 +967,10 @@ export default function SiteAssistant() {
     }
 
     return <>
+      <AutonomousAgentPanel
+        trace={autonomousTrace}
+        onOpenProject={(pid, href) => router.push(href || `/projects/${pid}/workspace`)}
+      />
       {text && <AssistantMarkdown text={text} />}
       {segmentToolEvents(toolResults).map((seg) =>
         seg.kind === "group" ? (
@@ -1289,17 +1292,17 @@ export default function SiteAssistant() {
                         <span>{task.status !== "SUCCEEDED" ? "Retry turn" : "Retry"}</span>
                       </button>
                     )}
-                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && model !== "moonshotai/Kimi-K3.1-Pro" && (
+                    {task.status !== "SUCCEEDED" && canSendAssistant(status) && isDegeneration && model !== "gemini-2.5-pro" && (
                       <button
                         type="button"
                         className="assistant-turn-btn !border-primary/40 !text-primary"
                         onClick={() => {
-                          setModel("moonshotai/Kimi-K3.1-Pro");
+                          setModel("gemini-2.5-pro");
                           setInput(task.request.message);
                           inputRef.current?.focus();
                         }}
                       >
-                        <span>Switch to Kimi K3.1 Pro</span>
+                        <span>Switch to Gemini 2.5 Pro</span>
                       </button>
                     )}
                   </div>
@@ -1497,7 +1500,7 @@ export default function SiteAssistant() {
               </div>
               <div ref={modelMenuRef} className="relative min-w-0">
                 <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => setModel(e.target.value)} className="sr-only" tabIndex={-1}>
-                  {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map(m => <option key={m} value={m}>{formatNebiusModel(m).label}</option>)}
+                  {(status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS).map(m => <option key={m} value={m}>{formatGeminiModel(m).label}</option>)}
                 </select>
                 <button
                   ref={modelButtonRef}
@@ -1510,13 +1513,13 @@ export default function SiteAssistant() {
                   title={model}
                   className="assistant-compose-control assistant-model-trigger"
                 >
-                  <span className="truncate">{formatNebiusModel(model).label}</span>
+                  <span className="truncate">{formatGeminiModel(model).label}</span>
                   <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-muted-foreground" />
                 </button>
                 {modelMenuOpen && (
                   <div id="assistant-model-options" role="listbox" aria-label="Model options" className="assistant-compose-menu assistant-model-menu">
-                    {(status?.models?.length ? status.models : DEFAULT_NEBIUS_MODELS).map((m) => {
-                      const { label, tag } = formatNebiusModel(m);
+                    {(status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS).map((m) => {
+                      const { label, tag } = formatGeminiModel(m);
                       const active = model === m;
                       return (
                         <button
@@ -1550,6 +1553,17 @@ export default function SiteAssistant() {
               >
                 <Sparkles size={11} aria-hidden="true" />
                 <span>{reasoningMode === "deep" ? "Deep" : "Standard"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={autonomousMode}
+                aria-label="Toggle autonomous mode"
+                title={autonomousMode ? "Autonomous Mode: plan, create project, build, validate, and self-fix" : "Enable Autonomous Multi-Step & Self-Fix Mode"}
+                onClick={() => setAutonomousMode((a) => !a)}
+                className="assistant-compose-control assistant-reasoning-trigger"
+              >
+                <span>Autonomous</span>
               </button>
             </div>
             <button

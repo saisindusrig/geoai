@@ -3,7 +3,7 @@ import { readPlatform, platformMembers } from "./parametric-platform";
 import type * as CesiumTypes from "cesium";
 import type { EditableModelComponent, EditableModelDocument } from "@/lib/types";
 import type { XrayMode } from "@/stores/projectStore";
-import { useProjectStore } from "@/stores/projectStore";
+import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
 import { componentObject, releaseComponentObject, utilizationHeatmapHex } from "@/lib/sandbox-geometry";
 import { nativeKey } from "@/lib/native-catalog";
 import { hardwareGeometrySignature } from "@/lib/hardware-geometry";
@@ -330,11 +330,12 @@ export function buildSandboxMapPrimitives(
         ]
       : doc.components;
 
-  // Identify repeated identical-geometry groups (count >= 4) for single-draw-call GPU instancing
+  // Identify repeated identical-geometry groups (count >= 4, or >= 2 for universal) for single-draw-call GPU instancing
+  const detailMode = storeState.renderResolution === "simplified" ? "simplified" : "detailed";
   const signatureCounts = new Map<string, number>();
   if (!ghost && planes.length === 0) {
     for (const component of renderComponents) {
-      if (!component.visible || component.geometry.kind === "asset_instance") continue;
+      if (!isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds) || component.geometry.kind === "asset_instance") continue;
       const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
       if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
       const sig = componentInstanceSignature(component);
@@ -361,13 +362,13 @@ export function buildSandboxMapPrimitives(
   };
 
   for (const component of renderComponents) {
-    if (!component.visible || component.geometry?.kind === "asset_instance") continue;
+    if (!isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds) || component.geometry?.kind === "asset_instance") continue;
     let object: THREE.Group | null = null;
     try {
     const tierIndex = ENGINEERING_TIER_ORDER.indexOf(classifyComponentTier(component)) + 1;
     if (typeof sim4dPhase === "number" && tierIndex > sim4dPhase) continue;
     const isActive4dFront = typeof sim4dPhase === "number" && tierIndex === sim4dPhase;
-    object = componentObject(component);
+    object = componentObject(component, { detail: detailMode });
     object.updateMatrixWorld(true);
     const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
     if (!mesh || !mesh.geometry || !mesh.geometry.getAttribute("position")) {
@@ -423,6 +424,69 @@ export function buildSandboxMapPrimitives(
       ? Cesium.Color.lerp(base, safeCssColor("#f59e0b"), 0.28, new Cesium.Color())
       : base;
     const color = (selected.includes(component.id) && !ghost && !clashFocus ? Cesium.Color.lerp(activeBase, safeCssColor("#74b7dc"), 0.10, new Cesium.Color()) : activeBase).withAlpha(alpha);
+
+    if (!ghost && planes.length === 0 && mesh instanceof THREE.InstancedMesh && mesh.count >= 2) {
+      const unitGeometry = buildLocalCesiumGeometry(Cesium, mesh);
+      const bucketKey = `subinst:${component.id}|alpha:${alpha < 1 ? "t" : "o"}`;
+      let bucket = instancedBuckets.get(bucketKey);
+      if (!bucket) {
+        bucket = {
+          unitGeometry,
+          instances: [],
+          visualMetal,
+          visualGlazed,
+          translucent: alpha < 1,
+        };
+        instancedBuckets.set(bucketKey, bucket);
+      }
+      const sourcePositions = mesh.geometry.getAttribute("position");
+      const localExtents = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      const pt = new THREE.Vector3();
+      const instMat = new THREE.Matrix4();
+      const firstWorldMat = heading.clone().multiply(mesh.matrixWorld);
+      let firstCenter = new Cesium.Cartesian3();
+      for (let idx = 0; idx < mesh.count; idx++) {
+        mesh.getMatrixAt(idx, instMat);
+        const local = firstWorldMat.clone().multiply(instMat);
+        const localCesiumMat = toCesiumMatrix4(Cesium, local);
+        const modelMatrix = Cesium.Matrix4.multiply(enu, localCesiumMat, new Cesium.Matrix4());
+        if (idx === 0) firstCenter = Cesium.Matrix4.getTranslation(modelMatrix, new Cesium.Cartesian3());
+        for (let i = 0; i < sourcePositions.count; i++) {
+          pt.fromBufferAttribute(sourcePositions, i).applyMatrix4(local);
+          localExtents[0] = Math.min(localExtents[0], pt.x); localExtents[3] = Math.max(localExtents[3], pt.x);
+          localExtents[1] = Math.min(localExtents[1], pt.y); localExtents[4] = Math.max(localExtents[4], pt.y);
+          localExtents[2] = Math.min(localExtents[2], pt.z); localExtents[5] = Math.max(localExtents[5], pt.z);
+        }
+        bucket.instances.push(
+          new Cesium.GeometryInstance({
+            geometry: bucket.unitGeometry,
+            modelMatrix,
+            id: `editable:${component.id}:inst:${idx}`,
+            attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+          }),
+        );
+      }
+      const previewCorners = Array.from({ length: 8 }, (_, index) => {
+        const p = [0, 1, 2].map((a) => localExtents[a + ((index >> a) & 1) * 3]);
+        const v = Cesium.Matrix4.multiplyByPoint(enu, new Cesium.Cartesian3(...(p as [number, number, number])), new Cesium.Cartesian3());
+        return [v.x, v.y, v.z];
+      });
+      const radius = Math.max(0.12, Math.hypot(localExtents[3] - localExtents[0], localExtents[4] - localExtents[1], localExtents[5] - localExtents[2]) * 0.5);
+      const sphere = new Cesium.BoundingSphere(firstCenter, radius);
+      spheres.push(sphere);
+      const entity = entities.add({
+        show: true,
+        id: `editable:${component.id}`,
+        name: componentDisplayName(component),
+        position: sphere.center,
+        properties: { editableComponentId: component.id, previewRadiusM: sphere.radius, previewCorners, structuralPresentation: false, layer: component.category, objectType: component.geometry.kind, instancedGroup: `subinst:${component.id}` },
+      });
+      for (const gi of bucket.instances) {
+        gi.id = entity;
+      }
+      releaseComponentObject(object);
+      continue;
+    }
 
     const sig = !ghost && planes.length === 0 && !selected.includes(component.id) && !isClashA && !isClashB && resolvedDcr === null
       ? componentInstanceSignature(component)
@@ -538,8 +602,18 @@ export function buildSandboxMapPrimitives(
     }));
     solid.componentId = component.id;
     // Real silhouette edges from the existing mesh; identity and picking remain on the solid.
-    // Skip expensive edge-loop generation on internal batched detail layers (rebar_cages/pt_ducts/gusset_plates) to maintain 60 FPS.
-    const skipEdges = component.structural_tier === "internal_structural_detail" || INTERNAL_LAYERS.has(component.category.toLowerCase()) || Array.isArray(component.metadata?.batched_segments);
+    // Skip expensive edge-loop generation on internal batched detail layers (rebar_cages/pt_ducts/gusset_plates),
+    // micro-hardware, instanced elements, or simplified viewport resolution to maintain 60 FPS.
+    const isInstancedOrMicro =
+      object.children.some((c) => c instanceof THREE.InstancedMesh) ||
+      Boolean(component.universal?.identity?.catalog_id?.startsWith("hw.")) ||
+      /bolt|fastener|nut|washer|anchor|rivet|screw|nail|stud|coupler/i.test(component.category || "") ||
+      detailMode === "simplified";
+    const skipEdges =
+      component.structural_tier === "internal_structural_detail" ||
+      INTERNAL_LAYERS.has(component.category.toLowerCase()) ||
+      Array.isArray(component.metadata?.batched_segments) ||
+      isInstancedOrMicro;
     if (!ghost && !fullyClipped && !skipEdges) {
       const edges = new THREE.EdgesGeometry(mesh.geometry, 30);
       const vertices = edges.getAttribute("position");

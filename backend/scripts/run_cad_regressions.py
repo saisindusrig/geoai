@@ -1,4 +1,4 @@
-"""Offline regression runner: no real Nebius HTTP or configured S3 clients.
+"""Offline regression runner: no real Google AI Studio HTTP or configured S3 clients.
 
 Tests retain settings for source/redaction assertions. Explicit mock transports
 and mocked storage clients remain available to fixtures; live clients do not.
@@ -16,18 +16,18 @@ async_send = httpx.AsyncClient.send
 
 
 def blocked(request,client):
-    return "nebius" in request.url.host.lower() and isinstance(client._transport,(httpx.HTTPTransport,httpx.AsyncHTTPTransport))
+    return "generativelanguage.googleapis.com" in request.url.host.lower() and isinstance(client._transport,(httpx.HTTPTransport,httpx.AsyncHTTPTransport))
 
 
 def guarded_sync(self,request,*args,**kwargs):
     if blocked(request,self):
-        raise AssertionError("LIVE_NEBIUS_FORBIDDEN")
+        raise AssertionError("LIVE_GEMINI_FORBIDDEN")
     return sync_send(self,request,*args,**kwargs)
 
 
 async def guarded_async(self,request,*args,**kwargs):
     if blocked(request,self):
-        raise AssertionError("LIVE_NEBIUS_FORBIDDEN")
+        raise AssertionError("LIVE_GEMINI_FORBIDDEN")
     return await async_send(self,request,*args,**kwargs)
 
 

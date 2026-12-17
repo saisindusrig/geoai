@@ -19,12 +19,12 @@ def prepare():
     preparation.OUT.mkdir()
     preparation.DATABASE = preparation.OUT / "acceptance.db"
     os.environ["DATABASE_URL"] = "sqlite:///" + preparation.DATABASE.as_posix()
-    from app.services.ai import nebius
+    from app.services.ai import gemini
 
     async def forbidden_transport(*args, **kwargs):
         raise RuntimeError("Paid requests prohibited during canary preparation")
 
-    nebius._request = forbidden_transport
+    gemini._request = forbidden_transport
     with contextlib.redirect_stdout(io.StringIO()):
         preparation.prepare()
 
@@ -40,7 +40,7 @@ def prepare():
     path = preparation.OUT / "prepared.json"
     manifest = json.loads(path.read_text())
     route = ModelRouter().route(RoutingMetadata(intent="DESIGN_REQUEST", requested_effect="PROPOSAL_ONLY", complexity="COMPLEX", engineering_sensitive=True))
-    require((route.model, route.tier, route.max_output_tokens, route.timeout) == ("Qwen/Qwen3.5-397B-A17B", "PRIMARY", 3500, 45), "CANARY_ROUTE_MISMATCH")
+    require((route.model, route.tier, route.max_output_tokens, route.timeout) == ("gemini-2.5-pro", "PRIMARY", 3500, 45), "CANARY_ROUTE_MISMATCH")
     with SessionLocal() as db:
         row = db.get(GeneratedFile, manifest["runId"])
         data = json.loads(PrivateStore().get(preparation.PROJECT, row.metadata_json["snapshotHash"]))

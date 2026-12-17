@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS"
+         xmlns:xs="http://www.w3.org/2001/XMLSchema"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+  <ids:info>
+    <ids:title>StruvoCivil Preliminary BIM IDS 1.0 Governance Ruleset</ids:title>
+    <ids:copyright>StruvoCivil Engineering Platform</ids:copyright>
+    <ids:version>1.0</ids:version>
+    <ids:description>
+      Authoritative buildingSMART IDS 1.0 semantic, property, classification, and spatial containment
+      ruleset covering IFC4 and IFC4X3_ADD2 deliverables. Enforces explicit concrete IFC subclasses,
+      non-empty required attributes, SI meter numeric bounds, xs:enumeration/xs:pattern bans on
+      placeholder strings (never prohibited cardinality), and zero geometry checks.
+    </ids:description>
+    <ids:author>bim-governance@struvocivil.local</ids:author>
+    <ids:date>2026-04-01</ids:date>
+    <ids:purpose>Preliminary Engineering Coordination and OpenBIM Delivery Gate</ids:purpose>
+  </ids:info>
+  <ids:specifications>
+
+    <ids:specification name="S01_Project_Identity_And_Disclaimer" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="1" maxOccurs="1">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IFCPROJECT</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="IfcProject.Name must be non-empty and free of TBD/N/A/UNKNOWN placeholders.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|UNSPECIFIED|NONE)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:attribute cardinality="required" instructions="IfcProject.Description must preserve revision or preliminary planning context.">
+          <ids:name>
+            <ids:simpleValue>Description</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S02_Structural_And_Envelope_Explicit_Subclasses" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IFCWALL" />
+              <xs:enumeration value="IFCWALLSTANDARDCASE" />
+              <xs:enumeration value="IFCCOLUMN" />
+              <xs:enumeration value="IFCBEAM" />
+              <xs:enumeration value="IFCSLAB" />
+              <xs:enumeration value="IFCSLABSTANDARDCASE" />
+              <xs:enumeration value="IFCMEMBER" />
+              <xs:enumeration value="IFCFOOTING" />
+              <xs:enumeration value="IFCPILE" />
+              <xs:enumeration value="IFCRAILING" />
+              <xs:enumeration value="IFCSTAIR" />
+              <xs:enumeration value="IFCRAMP" />
+              <xs:enumeration value="IFCBEARING" />
+              <xs:enumeration value="IFCPLATE" />
+              <xs:enumeration value="IFCDOOR" />
+              <xs:enumeration value="IFCWINDOW" />
+              <xs:enumeration value="IFCCURTAINWALL" />
+              <xs:enumeration value="IFCROOF" />
+              <xs:enumeration value="IFCCOVERING" />
+            </xs:restriction>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="Every modeled element must carry a non-empty Name without placeholder text.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|UNNAMED)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="CatalogId (when universal pset is attached) must reference a registered SKU without placeholder text.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CatalogId</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCINTEGER" cardinality="optional" instructions="RequestedLOD must fall within BIMForum LOD 100-500.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>RequestedLOD</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:integer">
+              <xs:minInclusive value="100" />
+              <xs:maxInclusive value="500" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCINTEGER" cardinality="optional" instructions="AchievedLOD must fall within BIMForum LOD 100-500.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>AchievedLOD</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:integer">
+              <xs:minInclusive value="100" />
+              <xs:maxInclusive value="500" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:material cardinality="required" instructions="Every structural or envelope component must associate an IfcMaterial." />
+        <ids:partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required" instructions="Component must be contained inside a spatial storey or facility part.">
+          <ids:entity>
+            <ids:name>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="IFCBUILDINGSTOREY" />
+                <xs:enumeration value="IFCFACILITYPART" />
+                <xs:enumeration value="IFCFACILITYPARTCOMMON" />
+                <xs:enumeration value="IFCBRIDGEPART" />
+                <xs:enumeration value="IFCROADPART" />
+                <xs:enumeration value="IFCRAILWAYPART" />
+                <xs:enumeration value="IFCMARINEPART" />
+                <xs:enumeration value="IFCBUILDING" />
+                <xs:enumeration value="IFCSITE" />
+              </xs:restriction>
+            </ids:name>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S03_Reinforcement_CodeProfile_And_SI_Cover" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IFCREINFORCINGBAR" />
+              <xs:enumeration value="IFCREINFORCINGMESH" />
+              <xs:enumeration value="IFCTENDON" />
+            </xs:restriction>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="Reinforcing bar must have a non-empty Name/BarMark identifier.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:property dataType="IFCLENGTHMEASURE" cardinality="optional" instructions="CoverM (if exported) must be encoded in SI meters [0.015 m, 0.250 m].">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CoverM</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="0.015" />
+              <xs:maxInclusive value="0.250" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCLENGTHMEASURE" cardinality="optional" instructions="CutLengthM (if exported) must be encoded in SI meters (0.05 m to 12.0 m stock bar length).">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CutLengthM</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="0.05" />
+              <xs:maxInclusive value="12.0" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="optional" instructions="CodeProfileId must match one of the four isolated StruvoCivil standard stacks.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CodeProfileId</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IN_IS456_2000_IS13920_2016" />
+              <xs:enumeration value="US_ACI318_25_CRSI_31" />
+              <xs:enumeration value="UK_BS_EN1992_BS8666_2020" />
+              <xs:enumeration value="EU_EN1992_ISO3766_2003" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:material cardinality="required" instructions="Reinforcing steel must associate an explicit IfcMaterial grade." />
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S04_MEPF_Services_Explicit_Subclasses_And_Containment" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IFCFLOWSEGMENT" />
+              <xs:enumeration value="IFCFLOWFITTING" />
+              <xs:enumeration value="IFCFLOWTERMINAL" />
+              <xs:enumeration value="IFCPIPESEGMENT" />
+              <xs:enumeration value="IFCDUCTSEGMENT" />
+              <xs:enumeration value="IFCCABLECARRIERSEGMENT" />
+            </xs:restriction>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="MEPF component Name must be non-empty and free of placeholder text.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required" instructions="MEPF elements must belong to a spatial container.">
+          <ids:entity>
+            <ids:name>
+              <xs:restriction base="xs:string">
+                <xs:enumeration value="IFCBUILDINGSTOREY" />
+                <xs:enumeration value="IFCFACILITYPART" />
+                <xs:enumeration value="IFCFACILITYPARTCOMMON" />
+                <xs:enumeration value="IFCBUILDING" />
+                <xs:enumeration value="IFCSITE" />
+              </xs:restriction>
+            </ids:name>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+
+  </ids:specifications>
+</ids:ids>

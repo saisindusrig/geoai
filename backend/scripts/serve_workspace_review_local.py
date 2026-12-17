@@ -4,12 +4,12 @@ import sys
 import serve_phase1_local
 from app.core.config import settings
 
-settings.AI_PROVIDER = 'nebius'
+settings.AI_PROVIDER = 'gemini'
 settings.GEOAI_OFFLINE_PLATFORM_DEMO = False
 settings.ENGINEERING_AI_MODE = 'disabled'
 settings.ENGINEERING_AI_BUDGET_APPROVED = False
 settings.ENGINEERING_AI_BUDGET_USD = 0
-settings.NEBIUS_ENFORCE_AGENT_BUDGET = True
+settings.GEMINI_ENFORCE_AGENT_BUDGET = True
 settings.ASSISTANT_INFERENCE_APPROVED = False
 settings.ASSISTANT_BUDGET_USD = 0
 

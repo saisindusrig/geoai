@@ -15,7 +15,7 @@ import { evaluatedComponent, resolveNativeQuantities, syncHostedOpenings } from 
 import { syncUniversalComponentEdits } from "@/lib/hardware-catalog";
 import { regenerateBoltedPlateAssembliesInDoc } from "@/lib/hardware-assemblies";
 import { defaultTransformSettings, type TransformSettings } from "@/lib/editor-transform";
-import { nextWorkspaceEditOrder, useProjectStore } from "@/stores/projectStore";
+import { isComponentDisplayVisible, nextWorkspaceEditOrder, useProjectStore } from "@/stores/projectStore";
 import { COMPONENT_SIZES, emptySandboxDocument, readSandboxLayout, sandboxPayload, writeSandboxLayout, type SandboxView, type LocalSandboxDraft } from "@/lib/local-sandbox";
 import type {
   DesignScenario,
@@ -317,7 +317,8 @@ export function useEditableModelEditor({
     }
     if (undoRef.current.length > 60) undoRef.current.shift();
     setDocument(next);
-    setSelectedIds(ids => ids.filter(id => next.components.some(component => component.id === id && component.visible)));
+    const storeState = useProjectStore.getState();
+    setSelectedIds(ids => ids.filter(id => next.components.some(component => component.id === id && isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
     redoRef.current = [];
     setDirty(true);
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
@@ -374,7 +375,8 @@ export function useEditableModelEditor({
     let changed = false;
     for (const patch of changes) {
       const component = next.components.find((c) => c.id === patch.id);
-      if (!component || component.locked || !component.visible || component.geometry.kind === "asset_instance") continue;
+      const storeState = useProjectStore.getState();
+      if (!component || component.locked || !isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds) || component.geometry.kind === "asset_instance") continue;
       if (component.geometry.kind === "cad_mesh" && patch.transform.scale.some(v => v !== 1)) { setEditError("CAD scaling requires reviewed parametric regeneration."); return; }
       if (!patch.transform.position.every(Number.isFinite) || !patch.transform.rotation_deg.every(Number.isFinite) || !patch.transform.scale.every((n) => Number.isFinite(n) && n > 0)) continue;
       if (JSON.stringify(component.transform) !== JSON.stringify(patch.transform)) { component.transform = clone(patch.transform); changed = true; }
@@ -398,8 +400,9 @@ export function useEditableModelEditor({
   const nudgeSelected = useCallback((axis: 0 | 1 | 2, amount: number) => {
     if (!document || !selectedIds.length) return;
     const next = clone(document);
+    const storeState = useProjectStore.getState();
     for (const component of next.components) {
-      if (!selectedIds.includes(component.id) || component.locked || !component.visible || component.geometry.kind === "asset_instance") continue;
+      if (!selectedIds.includes(component.id) || component.locked || !isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds) || component.geometry.kind === "asset_instance") continue;
       const position = component.transform.position[axis] + amount;
       const snapped = snapMeters > 0 ? Math.round(position / snapMeters) * snapMeters : position;
       component.transform.position[axis] = Number(snapped.toFixed(3));
@@ -412,8 +415,9 @@ export function useEditableModelEditor({
     if (!document || !selectedIds.length) return;
     if (kind === "scale" && document.components.some(c => selectedIds.includes(c.id) && c.geometry.kind === "cad_mesh")) { setEditError("CAD scaling requires reviewed parametric regeneration."); return; }
     const next = clone(document);
+    const storeState = useProjectStore.getState();
     for (const component of next.components) {
-      if (!selectedIds.includes(component.id) || component.locked || !component.visible || component.geometry.kind === "asset_instance") continue;
+      if (!selectedIds.includes(component.id) || component.locked || !isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds) || component.geometry.kind === "asset_instance") continue;
       if (kind === "rotate") component.transform.rotation_deg[2] += amount;
       else component.transform.scale = component.transform.scale.map((v) => Math.max(0.05, Number((v * amount).toFixed(3)))) as [number, number, number];
     }
@@ -437,7 +441,8 @@ export function useEditableModelEditor({
     }
     if (document) redoRef.current.push({ order: previous.order, document: clone(document) });
     setDocument(previous.document);
-    setSelectedIds((ids) => ids.filter((id) => previous.document.components.some((c) => c.id === id && c.visible)));
+    const storeState = useProjectStore.getState();
+    setSelectedIds((ids) => ids.filter((id) => previous.document.components.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
     setDirty(!baseRevision?.document || JSON.stringify(previous.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     refreshHistory();
@@ -456,7 +461,8 @@ export function useEditableModelEditor({
     setAiPreview(null);
     if (document) undoRef.current.push({ order: next.order, document: clone(document) });
     setDocument(next.document);
-    setSelectedIds((ids) => ids.filter((id) => next.document.components.some((c) => c.id === id && c.visible)));
+    const storeState = useProjectStore.getState();
+    setSelectedIds((ids) => ids.filter((id) => next.document.components.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
     setDirty(!baseRevision?.document || JSON.stringify(next.document) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     refreshHistory();
@@ -647,7 +653,7 @@ export function useEditableModelEditor({
       let raw:AuthoringReview,confirmed=request;
       if(instruction!==undefined){
         const reply=await boundedSpecialistRequest(api.post<{request:AuthoringRequest;review:AuthoringReview;provider:string;model:string;persisted:boolean}>(`/api/projects/${projectId}/specialist-proposals/suggest`,{request,instruction}),55000,'AI review timed out. Inputs retained; no model applied or saved. Inspect the request before retrying.');
-        if(reply.provider!=='nebius'||reply.model!=='zai-org/GLM-5.3-Flash'||reply.persisted!==false||!reply.request)throw Error('AI review identity was not confirmed. Nothing applied.');
+        if(reply.provider!=='gemini'||reply.model!=='gemini-2.5-flash'||reply.persisted!==false||!reply.request)throw Error('AI review identity was not confirmed. Nothing applied.');
         const stable=(r:AuthoringRequest)=>[r.client_request_id,r.scenario_id,r.source_revision_id,r.site_selection_version_id,r.site_profile_version_id,r.units,r.boxes.map(b=>[b.id,b.dimensions,b.center,b.heading_deg])];
         if(JSON.stringify(stable(request))!==JSON.stringify(stable(reply.request)))throw Error('AI changed explicit geometry or source identity. Nothing applied.');
         confirmed=reply.request;raw=reply.review;
@@ -675,7 +681,8 @@ export function useEditableModelEditor({
     // primary object just as selecting another object does.
     if ((id !== selectedIds[0] || additive && id === selectedIds[0]) && inspectorPendingRef.current && !window.confirm("Discard pending component fields and change selection?")) return;
     if (!id) return setSelectedIds([]);
-    if (!document?.components.some(c => c.id === id && c.visible)) return;
+    const storeState = useProjectStore.getState();
+    if (!document?.components.some(c => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))) return;
     setSelectedIds((current) => additive
       ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
       : [id]);

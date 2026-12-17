@@ -5,6 +5,7 @@ import logging
 import math
 import re
 from contextlib import aclosing
+from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,10 +16,15 @@ from app.core.config import settings
 from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.domain.routing_errors import UnifiedRoutingError
-from app.services.ai import nebius
+from app.services.ai import gemini
+from app.services.assistant.auto_verify import findings_from_tool_result
+from app.services.assistant.autonomous_agent import (
+    AutonomousAgentController,
+    ValidationFindingEvent,
+)
 from app.services.assistant.cad_evidence import Inspection
 from app.services.ai.strict_json import object_json
-from app.services.ai.nebius_config import resolve
+from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
 from app.services.assistant import site_store, site_tools, site_provider
 from app.services.assistant.drawing_brief import extract_latest_drawing_brief, format_drawing_brief_for_prompt
 from app.services.assistant.conversations import reject_secrets
@@ -49,6 +55,8 @@ class Turn(Context):
     message: str = Field(min_length=1,max_length=6000)
     model: str = Field(default=DEFAULT_SITE_ASSISTANT_MODEL, min_length=3, max_length=120)
     reasoning_mode: Literal['balanced','deep'] = 'balanced'
+    autonomous_mode: bool = False
+    max_self_fix_iterations: int = Field(default=4, ge=0, le=4)
     thread_id: str | None = Field(default=None, min_length=1, max_length=64)
     viewport_image: str | None = Field(default=None, max_length=350000)
     attached_image: str | None = Field(default=None, max_length=1800000)
@@ -61,7 +69,7 @@ class Turn(Context):
     @classmethod
     def _validate_supported_model(cls, value: str) -> str:
         if value not in site_provider.MODELS:
-            raise ValueError('Unsupported Nebius model')
+            raise ValueError('Unsupported Gemini model')
         return value
 
 
@@ -179,7 +187,7 @@ Model changes and checks are proposals only. Summarize the exact scope, cite ful
 def enabled():
     try:
         config = resolve(model=DEFAULT_SITE_ASSISTANT_MODEL)
-        return bool(settings.ASSISTANT_INFERENCE_APPROVED and math.isfinite(settings.ASSISTANT_BUDGET_USD) and settings.ASSISTANT_BUDGET_USD>0 and config.api_key and config.base_url=='https://api.tokenfactory.nebius.com/v1')
+        return bool(settings.ASSISTANT_INFERENCE_APPROVED and math.isfinite(settings.ASSISTANT_BUDGET_USD) and settings.ASSISTANT_BUDGET_USD>0 and config.api_key and config.base_url==DEFAULT_BASE_URL)
     except ValueError:
         return False
 
@@ -191,7 +199,7 @@ def status(user: int = Depends(get_current_user_id)):
     usage=site_store.snapshot(user)
     try:
         config=resolve(model=DEFAULT_SITE_ASSISTANT_MODEL)
-        configuration={'credentialsConfigured':bool(config.api_key),'officialEndpoint':config.base_url=='https://api.tokenfactory.nebius.com/v1'}
+        configuration={'credentialsConfigured':bool(config.api_key),'officialEndpoint':config.base_url==DEFAULT_BASE_URL}
     except ValueError:
         configuration={'credentialsConfigured':False,'officialEndpoint':False}
     if not settings.ASSISTANT_INFERENCE_APPROVED:
@@ -200,7 +208,7 @@ def status(user: int = Depends(get_current_user_id)):
     elif not enabled():
         state='DISABLED';code='CONFIGURATION_REQUIRED'
         message='AI assistant is not configured yet.'
-    elif not settings.is_nebius_local_unlimited:
+    elif not settings.is_gemini_local_unlimited:
         if usage['accounting_blocked']:
             state='DISABLED';code='ACCOUNTING_REVIEW_REQUIRED';message='AI assistant is temporarily paused.'
         elif usage['active_global']>=2 or usage['active_user']:
@@ -214,8 +222,8 @@ def status(user: int = Depends(get_current_user_id)):
             state='RATE_LIMITED';code='TOKEN_LIMIT';message='The configured token allowance has been reached.'
         elif usage['accounted_usd']>=settings.ASSISTANT_BUDGET_USD:
             state='RATE_LIMITED';code='BUDGET_LIMIT';message='The cumulative application budget, including reservations, has been reached. Estimates are not actual charges.'
-    max_rounds = 100 if settings.is_nebius_local_unlimited else 12
-    return {'provider':'nebius','enabled':enabled(),'canSend':state=='AVAILABLE','state':state,'code':code,
+    max_rounds = 100 if settings.is_gemini_local_unlimited else 12
+    return {'provider':'gemini','enabled':enabled(),'canSend':state=='AVAILABLE','state':state,'code':code,
             'models':list(site_provider.MODELS),'defaultModel':DEFAULT_SITE_ASSISTANT_MODEL,'message':message,
             'usage':usage,'configuration':configuration,'actualCharges':'UNKNOWN','dailyTokenAllowance':settings.ASSISTANT_DAILY_TOKENS,
             'requestAllowance':settings.ASSISTANT_DAILY_REQUESTS,'maxToolCalls':max_rounds,'maxProviderRequests':max_rounds,'automaticRetries':0}
@@ -429,6 +437,8 @@ def provider_context(value, maximum=40000):
 def turn_tools(payload):
     """Keep simple read turns small and exclude write proposals from their allowlist while keeping site-planning tools available."""
     tools = site_tools.definitions()
+    if getattr(payload, "autonomous_mode", False) or payload.message.lstrip().lower().startswith("/autonomous"):
+        return tools
     if getattr(payload, "attached_image", None):
         return tools
     if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
@@ -507,7 +517,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
     tokens=initial_quote['tokens'];amount=initial_quote['reserved_usd']
     persisted_request = _persisted_request_dict(payload)
     resolved_tid = payload.thread_id or f'legacy-{payload.project_id or 0}'
-    task = {'id':payload.request_id,'thread_id':resolved_tid,'request':persisted_request,'context':current,'status':'RUNNING','events':[],'reply':'','provider':'nebius','model':payload.model,
+    task = {'id':payload.request_id,'thread_id':resolved_tid,'request':persisted_request,'context':current,'status':'RUNNING','events':[],'reply':'','provider':'gemini','model':payload.model,
             'reserved_usd':amount,'budget_accounted_usd':amount,'requests':[initial_quote],
             'actual_charge':'UNKNOWN','engineeringApproval':'DISABLED'}
     old = site_store.reserve(user,payload.project_id or 0,payload.request_id,payload.model,amount,tokens,task)
@@ -521,15 +531,51 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             return 'data: '+json.dumps(event,default=str)+'\n\n'
         invoked=set()
         try:
-            yield record({'type':'progress','text':'Reading saved context and checking selected Nebius model availability'})
-            catalogue = await nebius.available_assistant_models()
+            yield record({'type':'progress','text':'Reading saved context and checking selected Gemini model availability'})
+            catalogue = await gemini.available_assistant_models()
             if payload.model not in catalogue:
-                raise ValueError('Selected Nebius model is unavailable to this account')
+                raise ValueError('Selected Gemini model is unavailable to this account')
             site_store.finish(user, payload.request_id, task)
             summarize = False
+            is_autonomous = bool(payload.autonomous_mode or payload.message.lstrip().lower().startswith('/autonomous'))
+            controller = (
+                AutonomousAgentController(
+                    prompt=payload.message,
+                    project_id=payload.project_id,
+                    revision_id=payload.revision_id,
+                    max_steps=min(site_store.MAX_ROUNDS, 12),
+                    max_self_fix_iterations=payload.max_self_fix_iterations,
+                )
+                if is_autonomous
+                else None
+            )
+            exec_context = (
+                SimpleNamespace(
+                    page=payload.page,
+                    project_id=payload.project_id,
+                    revision_id=payload.revision_id,
+                    selected_ids=list(payload.selected_ids),
+                    dirty=payload.dirty,
+                    request_id=payload.request_id,
+                    autonomous_mode=True,
+                    _active_drawing_brief=payload._active_drawing_brief,
+                    _in_autonomous_self_fix=False,
+                )
+                if is_autonomous
+                else payload
+            )
+            if controller is not None:
+                yield record({
+                    'type': 'agent_phase',
+                    'phase': controller.state.phase,
+                    'step_index': controller.state.step_index,
+                    'plan': [s.model_dump(mode='json') for s in controller.state.plan],
+                    'message': 'Initialized autonomous 6-phase engineering workflow',
+                })
             step_items: list[dict] = []
             _STEP_TITLES = {
                 'read_context': 'Inspect saved project context',
+                'create_project': 'Create project with CRS, code profile & WIP container',
                 'record_drawing_brief': 'Extract & persist drawing brief',
                 'analyze_site_context': 'Analyze site geometry & constraints',
                 'explore_architecture_options': 'Explore architectural massing options',
@@ -537,13 +583,21 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 'audit_reinforcement': 'Audit reinforcement & BBS compliance',
                 'propose_engineering_plan': 'Draft Engineering Plan Artifact',
                 'simulate_universal_blueprint': 'Run 3D FEA verification & auto-sizing',
-                'synthesize_universal_structure': 'Prepare verified 3D synthesis proposal',
-                'build_master_structure': 'Prepare master structure proposal',
-                'generate_3d_model': 'Prepare 3D model proposal',
+                'synthesize_universal_structure': 'Synthesize verified 3D structure',
+                'build_master_structure': 'Build master structure (WIP ModelRevision)',
+                'generate_3d_model': 'Generate 3D model (WIP ModelRevision)',
+                'run_bim_qa_gate': 'Run Pre-Save BIM QA Gate (Gates 1-6)',
+                'validate_ifc_ids': 'Validate IFC4/IFC4X3 & buildingSMART IDS 1.0',
+                'audit_bim_coordination': 'Audit BIM clashes & MEPF node-port graph',
+                'evaluate_cde_status': 'Evaluate ISO 19650 CDE container status',
+                'set_viewport_resolution': 'Update viewport render resolution',
+                'apply_autonomous_self_fix': 'Apply autonomous self-fix & persist WIP revision',
             }
             last_round_note = ''
-            for round_index in range(site_store.MAX_ROUNDS):
-                tools=available_tools if round_index < site_store.MAX_ROUNDS - 1 and not summarize else []
+            max_loop_rounds = min(site_store.MAX_ROUNDS, controller.state.max_steps) if controller is not None else site_store.MAX_ROUNDS
+            for round_index in range(max_loop_rounds):
+                should_cut_tools = summarize or (controller is not None and controller.should_finalize())
+                tools=available_tools if round_index < max_loop_rounds - 1 and not should_cut_tools else []
                 round_effort = reasoning_effort
                 if round_index:
                     quote = (
@@ -552,7 +606,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         else site_provider.reservation(messages, payload.model, tools)
                     )
                     site_store.reserve_next(user,payload.request_id,quote,task)
-                yield record({'type':'progress','text':'Planning and preparing tools' if round_index==0 else f'Reasoning & engineering round {round_index+1}/{site_store.MAX_ROUNDS}…'})
+                yield record({'type':'progress','text':'Planning and preparing tools' if round_index==0 else f'Reasoning & engineering round {round_index+1}/{max_loop_rounds}…'})
                 complete = None
                 reported=[]
                 try:
@@ -588,7 +642,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 if task.get('accounting_blocked'):
                     raise site_provider.ProviderFailure('ACCOUNTING_REVIEW_REQUIRED','Provider usage exceeded reservation assumptions. Further inference is blocked pending accounting review.')
                 if complete is None:
-                    raise ValueError('Incomplete Nebius response')
+                    raise ValueError('Incomplete Gemini response')
                 response = complete['message']
                 chunk_text = response.get('content') or ''
                 calls = response.get('tool_calls') or []
@@ -635,10 +689,13 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             f"Do NOT repeat instructions or apologize: {details[:600]}"
                         )
                     parsed.append((call,name,args,validation_err))
-                summarize = any(
-                    verr is None and (name in site_tools.REVIEW_REQUIRED or name.startswith("prepare_") or name == "propose_engineering_plan")
-                    for _,name,_,verr in parsed
-                )
+                if is_autonomous:
+                    summarize = any(verr is None and name.startswith("prepare_") for _, name, _, verr in parsed)
+                else:
+                    summarize = any(
+                        verr is None and (name in site_tools.REVIEW_REQUIRED or name.startswith("prepare_") or name == "propose_engineering_plan")
+                        for _,name,_,verr in parsed
+                    )
                 messages.append(response)
                 batch_step_indices: list[int] = []
                 for _, name, _, _ in parsed:
@@ -649,18 +706,26 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         'status': 'pending',
                     })
                     batch_step_indices.append(len(step_items) - 1)
-                yield record({'type':'step_plan','round':round_index+1,'maxRounds':site_store.MAX_ROUNDS,'steps':[dict(s) for s in step_items]})
+                yield record({'type':'step_plan','round':round_index+1,'maxRounds':max_loop_rounds,'steps':[dict(s) for s in step_items]})
                 yield record({'type':'plan','steps':[site_tools.REGISTRY[name][1] for _,name,_,_ in parsed],
-                              'text':'Planned tools from the validated model request. Saving, file operations and analyses still require your explicit review in existing application tools.'})
+                              'text':('Autonomous multi-step engineering execution active.' if is_autonomous else 'Planned tools from the validated model request. Saving, file operations and analyses still require your explicit review in existing application tools.')})
+                if controller is not None:
+                    controller.begin_validation_round()
                 for idx_call, (call,name,args,validation_err) in enumerate(parsed):
                     step_idx = batch_step_indices[idx_call]
                     step_items[step_idx]['status'] = 'in_progress'
-                    yield record({'type':'step_plan','round':round_index+1,'maxRounds':site_store.MAX_ROUNDS,'steps':[dict(s) for s in step_items]})
+                    yield record({'type':'step_plan','round':round_index+1,'maxRounds':max_loop_rounds,'steps':[dict(s) for s in step_items]})
+                    if controller is not None:
+                        target_phase = controller.classify_tool_phase(name, args)
+                        if target_phase != controller.state.phase:
+                            phase_ev = controller.transition_to(target_phase, message=f'Executing {name}')
+                            yield record(phase_ev.model_dump(mode='json'))
+                        exec_context._in_autonomous_self_fix = (target_phase == 'self_fix')
                     yield record({'type':'tool_start','name':name})
                     try:
                         if validation_err is not None:
                             raise ValueError(validation_err)
-                        raw=site_tools.dispatch_model_tool(name,args,db,user,payload)
+                        raw=site_tools.dispatch_model_tool(name,args,db,user,exec_context)
                         if name=='build_master_structure' and isinstance(raw,dict):
                             for stage in raw.get('buildStages') or []:
                                 yield record({'type':'progress','text':f"[{stage.get('progress_pct',0)}%] {stage.get('title','Building layer')} ({stage.get('lod_range','LOD 300')}) — {stage.get('component_count',0)} parts"})
@@ -669,7 +734,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         expanded_limit = (
                             160000 if name == "synthesize_universal_structure"
                             else 120000 if name == "simulate_universal_blueprint"
-                            else 48000 if name == "search_universal_library"
+                            else 48000 if name in ("search_universal_library", "run_bim_qa_gate", "audit_bim_coordination", "validate_ifc_ids", "apply_autonomous_self_fix")
                             else 40000 if name == "propose_engineering_plan"
                             else 24000 if name in site_tools.REVIEW_REQUIRED or name in ("analyze_site_context", "explore_architecture_options", "generate_site_tradeoffs", "prepare_design_brief")
                             else 12000
@@ -687,11 +752,13 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         tool_result = {'type':'tool_result','name':name,'ok':False,'error':str(exc) if isinstance(exc,WorkspaceRejected) else (safe_val_msg or 'Tool rejected or saved context unavailable. Review current selection, permissions and evidence in the existing tool.')}
                         step_items[step_idx]['status'] = 'failed'
                     yield record(tool_result)
-                    yield record({'type':'step_plan','round':round_index+1,'maxRounds':site_store.MAX_ROUNDS,'steps':[dict(s) for s in step_items]})
+                    yield record({'type':'step_plan','round':round_index+1,'maxRounds':max_loop_rounds,'steps':[dict(s) for s in step_items]})
                     if tool_result.get('ok') and isinstance(tool_result.get('result'), dict):
                         res_obj = tool_result['result']
                         if name == 'record_drawing_brief' and res_obj.get('kind') == 'drawing_brief' and isinstance(res_obj.get('brief'), dict):
                             payload._active_drawing_brief = res_obj['brief']
+                            if is_autonomous:
+                                exec_context._active_drawing_brief = res_obj['brief']
                             yield record({'type':'drawing_brief','brief':res_obj['brief']})
                         elif name == 'propose_engineering_plan' and res_obj.get('kind') == 'engineering_plan':
                             yield record({'type':'engineering_plan','plan':res_obj})
@@ -699,10 +766,91 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             yield record({'type':'verification_report','report':res_obj})
                         elif name == 'synthesize_universal_structure' and isinstance(res_obj.get('verificationReport'), dict):
                             yield record({'type':'verification_report','report':res_obj['verificationReport']})
+                        if controller is not None:
+                            if name == 'create_project' and (res_obj.get('project_id') or res_obj.get('projectId')):
+                                controller.record_project_created(res_obj)
+                                exec_context.project_id = controller.state.active_project_id
+                                exec_context.revision_id = None
+                                exec_context.dirty = False
+                                yield record({
+                                    'type': 'project_created',
+                                    'project_id': res_obj.get('project_id') or res_obj.get('projectId'),
+                                    'name': res_obj.get('name'),
+                                    'crs': res_obj.get('crs'),
+                                    'code_profile': res_obj.get('code_profile') or res_obj.get('code_profile_id'),
+                                    'cde_state': res_obj.get('cde_state', 'WIP'),
+                                })
+                            elif name in ('generate_3d_model', 'build_master_structure', 'synthesize_universal_structure', 'edit_3d_model', 'patch_selected_zone', 'add_local_civil_feature', 'insert_universal_component', 'explode_rebar_cage'):
+                                controller.record_execution(name, res_obj)
+                                if controller.state.active_revision_id is not None:
+                                    exec_context.revision_id = controller.state.active_revision_id
+                                    exec_context.dirty = False
+                            elif name == 'apply_autonomous_self_fix':
+                                sf_ev = controller.record_self_fix(res_obj)
+                                if controller.state.active_revision_id is not None:
+                                    exec_context.revision_id = controller.state.active_revision_id
+                                    exec_context.dirty = False
+                                yield record(sf_ev.model_dump(mode='json'))
+                            elif name == 'verify_and_repair_3d_model' and res_obj.get('repairsTriggered'):
+                                sf_ev = controller.record_self_fix({
+                                    'revisionId': res_obj.get('revisionId'),
+                                    'root_cause': '; '.join(res_obj.get('issues') or []) or 'Preliminary verification defect',
+                                    'target_action': 'verify_and_repair_3d_model',
+                                    'before_failures': res_obj.get('issues') or [],
+                                    'after_failures': [],
+                                    'changes': [{'action': a} for a in (res_obj.get('repairActions') or [])],
+                                    'resolved': res_obj.get('overallVerdict') in ('AUTO_REPAIR_APPLIED', 'VERIFIED_PASS'),
+                                })
+                                if controller.state.active_revision_id is not None:
+                                    exec_context.revision_id = controller.state.active_revision_id
+                                yield record(sf_ev.model_dump(mode='json'))
+                            if name in ('run_bim_qa_gate', 'validate_ifc_ids', 'audit_bim_coordination', 'evaluate_cde_status', 'verify_and_repair_3d_model', 'audit_reinforcement', 'run_structural_check', 'inspect_3d_model'):
+                                extracted = findings_from_tool_result(name, res_obj)
+                                for f in extracted:
+                                    yield record(ValidationFindingEvent(**f.model_dump(mode='json')).model_dump(mode='json'))
+                                controller.record_validation(
+                                    extracted,
+                                    revision_id=exec_context.revision_id,
+                                    report=res_obj if name == 'run_bim_qa_gate' else None,
+                                    accumulate_round=True,
+                                )
                     site_store.finish(user,payload.request_id,task)
-                    messages.append({'role':'tool','tool_call_id':call['id'],'content':json.dumps(_compact_tool_result_for_llm(tool_result),default=str,ensure_ascii=False)})
+                    llm_tool_payload = _compact_tool_result_for_llm(tool_result)
+                    if controller is not None and controller.state.escalated:
+                        llm_tool_payload = {
+                            **llm_tool_payload,
+                            'autonomousEscalation': {
+                                'escalated': True,
+                                'stagnated': controller.state.stagnated,
+                                'reason': controller.state.escalation_reason,
+                                'instruction': 'Stop retrying and clearly escalate the unresolved blocker(s) to the user without claiming PASS.',
+                            },
+                        }
+                    messages.append({'role':'tool','tool_call_id':call['id'],'content':json.dumps(llm_tool_payload,default=str,ensure_ascii=False)})
+            if controller is not None:
+                if (
+                    controller.state.has_executed_mutation
+                    and controller.state.last_validated_revision_id != controller.state.active_revision_id
+                    and not controller.state.escalated
+                ):
+                    post_events = controller.run_post_execute_validation_and_fix(db, user, exec_context)
+                    for pev in post_events:
+                        yield record(pev)
+                complete_ev = controller.transition_to(
+                    'complete',
+                    message=(
+                        controller.state.escalation_reason
+                        if controller.state.escalated
+                        else 'Autonomous multi-step engineering workflow complete.'
+                    ),
+                )
+                yield record(complete_ev.model_dump(mode='json'))
+                task['autonomousState'] = controller.state.model_dump(mode='json')
             if not task['reply'].strip() and last_round_note.strip():
                 task['reply'] = last_round_note
+            if controller is not None and controller.state.escalated and controller.state.escalation_reason:
+                if controller.state.escalation_reason not in task['reply']:
+                    task['reply'] = (task['reply'] + '\n\nEscalated Blocker: ' + controller.state.escalation_reason).strip()
             task['status'] = 'SUCCEEDED'
             yield record({'type':'progress','text':'Completed. Review tool results; previews and navigation do not save or run analysis.'})
         except (asyncio.CancelledError,GeneratorExit):
@@ -714,7 +862,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             task['status']='FAILED'
             detail=exc.detail if isinstance(exc,HTTPException) and isinstance(exc.detail,dict) else {}
             task['error_code']=detail.get('code') or getattr(exc,'code',None) or ('TIMEOUT' if isinstance(exc,(TimeoutError,__import__('httpx').TimeoutException)) else 'INVALID_RESPONSE')
-            task['error']=detail.get('message') or (str(exc) if isinstance(exc,site_provider.ProviderFailure) else 'Nebius timed out. Retry manually.' if task['error_code']=='TIMEOUT' else 'Nebius or tool response failed validation or is unavailable. No fallback response was generated. Retry manually.')
+            task['error']=detail.get('message') or (str(exc) if isinstance(exc,site_provider.ProviderFailure) else 'Gemini timed out. Retry manually.' if task['error_code']=='TIMEOUT' else 'Gemini or tool response failed validation or is unavailable. No fallback response was generated. Retry manually.')
             yield record({'type':'error','message':task['error'],'code':task['error_code'],
                           'availability':'RATE_LIMITED' if task['error_code'] in ('PROVIDER_RATE_LIMITED','TOKEN_LIMIT','BUDGET_LIMIT','RATE_LIMITED','DAILY_REQUEST_LIMIT','CONCURRENCY_LIMIT') else 'DISABLED'})
         finally:

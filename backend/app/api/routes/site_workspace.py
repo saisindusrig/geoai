@@ -172,7 +172,7 @@ def list_messages(project_id:int,conversation_id:str,before:int|None=Query(None,
 @router.post("/conversations/{conversation_id}/messages",status_code=202)
 def send_message(project_id:int,conversation_id:str,body:MessageInput,background:BackgroundTasks,access=Depends(scope)):
     from fastapi import HTTPException
-    raise HTTPException(410, "Use /api/assistant/turn for Nebius-only chat. Earlier conversations remain read-only; offline chat generation is retired.")
+    raise HTTPException(410, "Use /api/assistant/turn for Gemini-only chat. Earlier conversations remain read-only; offline chat generation is retired.")
 
 
 @router.get("/assistant/runs/{run_id}",response_model=RunSummary)
@@ -286,8 +286,8 @@ def offline_platform_mode(project_id: int, access=Depends(scope)):
     active = enabled()
     from app.core.config import settings
     return {"enabled": active, "label": LABEL if active else None, "example": EXAMPLE if active else None,
-            "chatAvailable": settings.AI_PROVIDER != "mock" and bool(settings.NEBIUS_API_KEY),
-            "chatProvider": "nebius" if settings.AI_PROVIDER != "mock" and settings.NEBIUS_API_KEY else None}
+            "chatAvailable": settings.AI_PROVIDER != "mock" and bool(settings.effective_gemini_api_key),
+            "chatProvider": "gemini" if settings.AI_PROVIDER != "mock" and settings.effective_gemini_api_key else None}
 
 
 @router.get("/assistant/engineering-context")

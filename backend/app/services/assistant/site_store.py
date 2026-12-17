@@ -310,7 +310,7 @@ def snapshot(owner):
 
 
 def _enforce(db,owner,amount,tokens,*,new_turn):
-    if settings.is_nebius_local_unlimited:
+    if settings.is_gemini_local_unlimited:
         return
     state=_snapshot(db,owner)
     code=None
@@ -336,7 +336,7 @@ def reserve_next(owner,task_id,quote,task):
         row=db.execute('SELECT * FROM tasks WHERE id=? AND owner=?',(task_id,owner)).fetchone()
         if not row or row['status']!='RUNNING':raise HTTPException(409,{'code':'TASK_NOT_ACTIVE','message':'Task expired due to inactivity or is no longer active.'})
         stored=json.loads(row['payload'])
-        max_rounds = 100 if settings.is_nebius_local_unlimited else MAX_ROUNDS
+        max_rounds = 100 if settings.is_gemini_local_unlimited else MAX_ROUNDS
         if len(stored.get('requests',[]))>=max_rounds:raise HTTPException(409,'Continuation limit reached')
         _enforce(db,owner,quote['reserved_usd'],quote['tokens'],new_turn=False)
         task['requests'].append(quote)

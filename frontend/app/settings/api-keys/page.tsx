@@ -25,7 +25,7 @@ const PROVIDERS = [
   { env: "MAPBOX_TOKEN", label: "Mapbox", use: "Geocoding + HD satellite imagery" },
   { env: "OPENAI_API_KEY", label: "OpenAI", use: "AI design generation" },
   { env: "ANTHROPIC_API_KEY", label: "Anthropic", use: "AI design generation" },
-  { env: "GEMINI_API_KEY", label: "Google Gemini", use: "Not implemented yet — key stored for future use" },
+  { env: "GEMINI_API_KEY", label: "Google AI Studio (Gemini)", use: "Active primary AI provider (gemini-2.5-flash, gemini-2.5-pro)" },
 ];
 
 export default function ProviderStatusPage() {

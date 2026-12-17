@@ -1207,8 +1207,8 @@ def test_assistant_end_to_end_plan_simulate_synthesize_and_approval_boundary(
         monkeypatch.setattr(settings, "ASSISTANT_INFERENCE_APPROVED", True)
         monkeypatch.setattr(settings, "ASSISTANT_BUDGET_USD", 2.0)
         monkeypatch.setattr(settings, "ASSISTANT_DAILY_TOKENS", 2_000_000)
-        monkeypatch.setattr(settings, "NEBIUS_API_KEY", "test-only-no-network")
-        monkeypatch.setattr(settings, "NEBIUS_BASE_URL", "https://api.tokenfactory.nebius.com/v1")
+        monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-only-no-network")
+        monkeypatch.setattr(settings, "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
         monkeypatch.setattr(settings, "S3_BUCKET", "")
         monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path / "local_files"))
         from app.services import storage as storage_svc
@@ -1222,7 +1222,7 @@ def test_assistant_end_to_end_plan_simulate_synthesize_and_approval_boundary(
         async def fake_catalogue():
             return list(site_provider.MODELS)
 
-        monkeypatch.setattr(route.nebius, "available_assistant_models", fake_catalogue)
+        monkeypatch.setattr(route.gemini, "available_assistant_models", fake_catalogue)
         monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: (_ for _ in ()).throw(AssertionError("No network")))
 
         def parse_sse(resp):

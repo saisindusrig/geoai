@@ -100,14 +100,14 @@ def test_cesium_checks_read_token_and_status_excludes_write_token(monkeypatch):
 
 def test_dependency_probe_observes_failed_redis_worker_and_storage(monkeypatch):
     from app.core.infrastructure import dependency_status
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     redis=Mock();redis.ping.side_effect=RuntimeError("unavailable")
     s3=Mock();s3.head_bucket.side_effect=RuntimeError("unavailable")
     monkeypatch.setattr("app.services.jobs._get_redis",lambda:redis)
     monkeypatch.setattr("app.services.storage._get_s3",lambda:s3)
     monkeypatch.setattr("app.core.infrastructure.database_status",lambda:healthy()["database"])
     monkeypatch.setattr(settings,"USE_ARQ_WORKER",True)
-    monkeypatch.setattr(nebius,"LAST_ASSISTANT_RESULT",None)
+    monkeypatch.setattr(gemini,"LAST_ASSISTANT_RESULT",None)
     result=dependency_status()
     assert result["redis"]["status"]==result["worker"]["status"]==result["storage"]["status"]=="UNAVAILABLE"
     assert result["ai"]["status"] in {"UNVERIFIED","MISSING_CONFIGURATION"}

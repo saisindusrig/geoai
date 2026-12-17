@@ -10,7 +10,21 @@ export function availabilityReason(status: AssistantAvailability | null) {
 }
 export function activityLabel(busy: boolean, events: AssistantEvent[]) {
   if (!busy) return null;
-  const last = [...events].reverse().find(e => ["delta","thinking","tool_start","step_plan","plan","progress"].includes(e.type));
+  const last = [...events].reverse().find(e => ["delta","thinking","tool_start","step_plan","plan","progress","agent_phase","self_fix_attempt"].includes(e.type));
+  if (last?.type === "agent_phase") {
+    const phaseLabels: Record<string, string> = {
+      plan: "Planning engineering workflow",
+      project_setup: "Setting up project workspace",
+      execute: "Executing 3D model synthesis",
+      validate: "Validating BIM & QA gates",
+      self_fix: "Applying autonomous self-fix",
+      complete: "Completed autonomous workflow",
+    };
+    return last.label || phaseLabels[String(last.phase || "").toLowerCase()] || "Running autonomous workflow";
+  }
+  if (last?.type === "self_fix_attempt") {
+    return `Self-fixing (${last.attempt ?? 1}/${last.max_attempts ?? 4})`;
+  }
   if (last?.type === "step_plan" && Array.isArray(last.steps)) {
     const active = last.steps.find((s): s is Exclude<typeof s, string> => typeof s !== "string" && s.status === "in_progress");
     if (active?.title) return active.title.slice(0, 44);
@@ -71,6 +85,13 @@ export const toolLabels: Record<string,string> = {
   switch_workspace_view:"Switched workspace view",
   show_saved_result:"Displayed saved analysis result",
   navigate:"Prepared workspace navigation",
+  create_project:"Created project workspace",
+  run_bim_qa_gate:"Ran Pre-Save BIM QA Gate",
+  validate_ifc_ids:"Validated IFC against IDS 1.0",
+  audit_bim_coordination:"Audited BIM & MEPF coordination",
+  evaluate_cde_status:"Evaluated ISO 19650 CDE status",
+  set_viewport_resolution:"Updated viewport display resolution",
+  apply_autonomous_self_fix:"Applied autonomous engineering self-fix",
 };
 
 export function formatToolBadgeLabel(name?: string) {

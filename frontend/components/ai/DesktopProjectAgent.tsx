@@ -135,7 +135,7 @@ export default function DesktopProjectAgent({ projectId, context, workspace, onP
     <div className="shrink-0 border-b border-border px-3 py-2 text-xs">
       {state ? <>
         <p className="font-medium">Cloud planning {state.consent ? "allowed" : "off"} for this project</p>
-        {!state.consent && <p className="py-1 text-muted-foreground">Allow StruvoCivil’s managed AI service and Nebius to receive your task text and component counts by type. Follow-ups can share an excerpt of your earlier task, the planner’s question, and which tools found evidence. Project files, model geometry, and engineering results stay on this PC.</p>}
+        {!state.consent && <p className="py-1 text-muted-foreground">Allow StruvoCivil’s managed AI service and Google AI Studio (Gemini) to receive your task text and component counts by type. Follow-ups can share an excerpt of your earlier task, the planner’s question, and which tools found evidence. Project files, model geometry, and engineering results stay on this PC.</p>}
         <button type="button" className="assistant-link" disabled={pending} onClick={() => void change(async () => {
           if (state.consent) await api.delete(`${endpoint}/consent`);
           else await api.put(`${endpoint}/consent`, {});

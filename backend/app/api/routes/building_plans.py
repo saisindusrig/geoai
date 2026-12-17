@@ -12,7 +12,7 @@ from app.db.models import BuildingPlan, DesignScenario, ModelRevision, User, Usa
 from app.db.session import get_db
 from app.services import jobs
 from app.services.ai import building_plan as planner
-from app.services.ai.nebius import NebiusError
+from app.services.ai.gemini import GeminiError
 from app.services.ai.billing import planner_actor
 from app.services.rate_limit import enforce_rate_limit
 from app.services.usage import enforce_usage_limit
@@ -58,7 +58,7 @@ def output(plan, db, project):
     return {"id": plan.id, "parent_id": plan.parent_id, "prompt": plan.prompt, "spec": plan.spec_json,
             "base_revision_id": plan.context_json.get("base_revision_id"), "stale": stale,
             "approved_at": plan.approved_at, "job_id": plan.job_id, "scenario_id": plan.scenario_id,
-            "provider": "nebius", "model": plan.provider_model, "created_at": plan.created_at,
+            "provider": "gemini", "model": plan.provider_model, "created_at": plan.created_at,
             "elevation_known": plan.context_json["origin"].get("elevation_m") is not None}
 
 
@@ -88,7 +88,7 @@ async def create(project_id, payload, request, db, user, parent_id=None):
         with planner_actor(user.id):
             spec = await planner.propose(payload.prompt, ctx, parent.spec_json if parent else None,
                                      revision.document_json if revision else None)
-    except NebiusError as exc:
+    except GeminiError as exc:
         raise HTTPException(503, str(exc)) from exc
     except planner.PlanValidationError as exc:
         raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
@@ -102,10 +102,10 @@ async def create(project_id, payload, request, db, user, parent_id=None):
         raise HTTPException(409, "The plot or model changed while planning. Please create a new plan.")
     plan = BuildingPlan(project_id=project_id, user_id=user.id, parent_id=parent_id,
                         prompt=payload.prompt, spec_json=spec.model_dump(), context_json=ctx,
-                        context_hash=planner.fingerprint(ctx), provider_model=settings.NEBIUS_CHAT_MODEL)
+                        context_hash=planner.fingerprint(ctx), provider_model=settings.GEMINI_CHAT_MODEL)
     db.add(plan)
     db.add(UsageEvent(user_id=user.id, project_id=project_id, event_type="llm.plan", units=1,
-                      metadata_json={"provider": "nebius", "feature": "building_assistant"}))
+                      metadata_json={"provider": "gemini", "feature": "building_assistant"}))
     db.commit()
     db.refresh(plan)
     return output(plan, db, project)

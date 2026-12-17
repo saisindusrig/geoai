@@ -25,8 +25,8 @@ import {
 } from "./universal-math";
 import type { EditableModelComponent } from "./types";
 
-describe("Universal Precision Geometry & Analytical Math across ALL 124 Catalog Items", () => {
-  it("builds finite Three.js CAD meshes in both detailed and simplified modes for all 124 items and key variants", () => {
+describe("Universal Precision Geometry & Analytical Math across ALL 155 Catalog Items", () => {
+  it("builds finite Three.js CAD meshes in both detailed and simplified modes for all 155 items and key variants", () => {
     const built: Array<[string, EditableModelComponent]> = [];
 
     for (const item of HARDWARE_CATALOG_ITEMS) {
@@ -75,7 +75,7 @@ describe("Universal Precision Geometry & Analytical Math across ALL 124 Catalog 
       TRANSPORT_CATALOG_ITEMS.length +
       SPECIAL_INFRA_CATALOG_ITEMS.length +
       TEMP_WORKS_CATALOG_ITEMS.length;
-    expect(totalCatalogCount).toBe(124);
+    expect(totalCatalogCount).toBe(155);
 
     for (const [label, comp] of built) {
       for (const detail of ["detailed", "simplified"] as const) {

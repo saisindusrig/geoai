@@ -68,7 +68,7 @@ export function offlinePlan(site: SiteContext, prompt: string): BridgePlan {
       "Map endpoints and span are visual context, not survey data.",
       "A qualified engineer must validate foundation, accessibility, hydraulic, and structural requirements.",
     ],
-    warnings: ["Local demo preview shown. Start the API with NEBIUS_API_KEY to invoke Nemotron."],
-    explanation: "The local preview uses the same constrained BridgeSpec that the Nemotron planner returns, so every geometry change remains editable and safe to render.",
+    warnings: ["Local demo preview shown. Start the API with GEMINI_API_KEY to invoke Google AI Studio (Gemini)."],
+    explanation: "The local preview uses the same constrained BridgeSpec that the Gemini planner returns, so every geometry change remains editable and safe to render.",
   };
 }

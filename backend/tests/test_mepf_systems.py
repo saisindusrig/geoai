@@ -69,7 +69,7 @@ def _wrap_doc(components: list[dict]) -> dict:
 def test_mep_catalog_and_coverage_registry():
     cat = list_mep_catalog()
     assert len(cat["families"]) == 5
-    assert cat["count"] == 10
+    assert cat["count"] == 15
     profiles = {it["profile"] for it in cat["items"]}
     assert {"mep_equipment", "mep_duct_rect", "mep_pipe", "mep_cable_tray", "mep_terminal"}.issubset(profiles)
 
@@ -173,7 +173,7 @@ def test_mep_glb_ifc_export_and_api_routes():
     client = TestClient(app)
     r_cat = client.get("/api/catalog/mep")
     assert r_cat.status_code == 200
-    assert r_cat.json()["count"] == 10
+    assert r_cat.json()["count"] == 15
 
     r_gen = client.post("/api/catalog/mep/generate", json={"spec": {"floors": 2}})
     assert r_gen.status_code == 200

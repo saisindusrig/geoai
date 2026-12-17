@@ -53,7 +53,7 @@ def run(repo,root,engine,sessions):
     def store(*,budget=1000,admission=False):
         return SQLRecoveryStore(sessions,'struvocivil_recovery_'+uuid.uuid4().hex[:10],dict(budget_usd=budget,daily_requests=100,daily_tokens=10000000),schema=schema,
             authorize=authorize,clock=lambda:clock[0],operator=lambda actor:actor=='synthetic-reviewed-operator',operator_sessions=sessions,require_admission=admission)
-    model='zai-org/GLM-5.3-Flash';q=site_provider.reservation([{'role':'user','content':'SYNTHETIC no provider call'}],model,[])
+    model='gemini-2.5-flash';q=site_provider.reservation([{'role':'user','content':'SYNTHETIC no provider call'}],model,[])
     def payload(scope):return dict(status='RUNNING',request={'message':'SYNTHETIC','project_id':scope},requests=[deepcopy(q)],reserved_usd=q['reserved_usd'],budget_accounted_usd=q['reserved_usd'])
     def reserve(s,user,scope,key):return s.reserve(user,scope,key,model,q['reserved_usd'],q['tokens'],payload(scope))
     class FakeRedis:

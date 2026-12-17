@@ -1,20 +1,22 @@
-"""Nebius-only streaming transport. No fallback, retries, or model escalation."""
+"""Google AI Studio (Gemini) streaming transport. No fallback, retries, or model escalation."""
 import asyncio
-import json
-from app.services.ai.strict_json import object_json
-import hashlib
 import codecs
+import hashlib
+import json
 import logging
 import httpx
 
 logger = logging.getLogger(__name__)
-from app.services.ai.nebius_config import resolve
+from app.services.ai import gemini
+from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
+from app.services.ai.strict_json import object_json
 from app.services.assistant.accounting import MODELS, estimate_usd, reported_accounting
 
 MAX_INPUT_BYTES = 900000
 MAX_TOTAL_PAYLOAD_BYTES = 3_200_000
 VISION_TOKENS_PER_IMAGE = 3200
 MAX_OUTPUT = 24576
+FLASH_MAX_OUTPUT = 8192
 
 
 class ProviderFailure(ValueError):
@@ -52,125 +54,167 @@ def _strip_base64_images(messages):
 
 def request_body(messages, model, tools, reasoning_effort='medium', *, include_reasoning_options=True):
     if model not in MODELS:
-        raise ValueError('Unsupported Nebius model')
+        raise ValueError('Unsupported Gemini model')
     effort = reasoning_effort if reasoning_effort in ('low', 'medium', 'high') else 'medium'
-    is_kimi = model.startswith('moonshotai/')
-    body = {'model':model,'messages':messages,'max_tokens':4096 if model=='zai-org/GLM-5.3-Flash' else MAX_OUTPUT,'stream':True,
-            'stream_options':{'include_usage':True},'temperature':.25 if is_kimi else .1}
-    if include_reasoning_options:
-        # Kimi K3 and GLM-5.4 can degenerate into synonym/{comma} loops under positive frequency_penalty
-        use_zero_penalties = is_kimi or model == 'zai-org/GLM-5.4'
-        body.update(frequency_penalty=0.0 if use_zero_penalties else 0.2, presence_penalty=0.0 if use_zero_penalties else 0.1, reasoning_effort=effort)
-    if tools:
-        body.update(tools=tools,tool_choice='auto')
-    encoded=json.dumps(body,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')
+    max_out = FLASH_MAX_OUTPUT if model in ('gemini-2.5-flash', 'gemini-2.0-flash') else MAX_OUTPUT
+    system_instruction, contents = gemini.openai_messages_to_gemini(messages)
+    gen_cfg = {
+        'temperature': 0.1,
+        'maxOutputTokens': max_out,
+    }
+    if include_reasoning_options and model.startswith('gemini-2.5'):
+        budget = 1024 if effort == 'low' else 8192 if effort == 'high' else 2048
+        gen_cfg['thinkingConfig'] = {'thinkingBudget': budget}
+    body = {
+        'contents': contents,
+        'generationConfig': gen_cfg,
+    }
+    if system_instruction:
+        body['systemInstruction'] = system_instruction
+    gemini_tools = gemini.openai_tools_to_gemini(tools)
+    if gemini_tools:
+        body['tools'] = gemini_tools
+        body['toolConfig'] = {'functionCallingConfig': {'mode': 'AUTO'}}
+    encoded = json.dumps(body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     sanitized_messages, image_count = _strip_base64_images(messages)
     if image_count > 0:
-        text_body = {**body, 'messages': sanitized_messages}
+        sys_san, contents_san = gemini.openai_messages_to_gemini(sanitized_messages)
+        text_body = {**body, 'contents': contents_san}
+        if sys_san:
+            text_body['systemInstruction'] = sys_san
         text_encoded = json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     else:
         text_encoded = encoded
-    text_limit = 80000 if model=="zai-org/GLM-5.3-Flash" else MAX_INPUT_BYTES
+    text_limit = 160000 if model in ('gemini-2.5-flash', 'gemini-2.0-flash') else MAX_INPUT_BYTES
     if len(text_encoded) > text_limit or len(encoded) > MAX_TOTAL_PAYLOAD_BYTES:
         raise ValueError('Context exceeds the bounded provider request size')
-    return body,encoded
+    return body, encoded
 
 
 def reservation(messages, model, tools, reasoning_effort='medium'):
-    body,encoded=request_body(messages,model,tools,reasoning_effort=reasoning_effort)
-    # Byte-level tokenizer ceiling plus explicit chat/tool-format allowance.
-    # Base64 image data URIs are priced via a realistic per-image vision-token allowance
-    # instead of raw base64 byte length so HD 1600px drawings do not falsely trip token/USD quotas.
+    body, encoded = request_body(messages, model, tools, reasoning_effort=reasoning_effort)
     sanitized_messages, image_count = _strip_base64_images(messages)
     if image_count > 0:
-        text_body = {**body, 'messages': sanitized_messages}
+        sys_san, contents_san = gemini.openai_messages_to_gemini(sanitized_messages)
+        text_body = {**body, 'contents': contents_san}
+        if sys_san:
+            text_body['systemInstruction'] = sys_san
         text_bytes = len(json.dumps(text_body, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8'))
     else:
         text_bytes = len(encoded)
-    overhead=1024+64*len(messages)+256*len(tools)
-    input_bound=text_bytes+overhead+(image_count*VISION_TOKENS_PER_IMAGE)
-    return {'request_sha256':hashlib.sha256(encoded).hexdigest(),'input_bytes':len(encoded),
-            'input_token_bound':input_bound,'output_token_cap':body['max_tokens'],
-            'tokens':input_bound+body['max_tokens'],
-            'reserved_usd':estimate_usd(model,input_bound,body['max_tokens']),
-            'model':model,'input_usd_per_million':MODELS[model][0],'output_usd_per_million':MODELS[model][1],
-            'state':'RESERVED','actual_charge':'UNKNOWN'}
+    overhead = 1024 + 64 * len(messages) + 256 * len(tools)
+    input_bound = text_bytes + overhead + (image_count * VISION_TOKENS_PER_IMAGE)
+    max_out = body['generationConfig']['maxOutputTokens']
+    return {
+        'request_sha256': hashlib.sha256(encoded).hexdigest(),
+        'input_bytes': len(encoded),
+        'input_token_bound': input_bound,
+        'output_token_cap': max_out,
+        'tokens': input_bound + max_out,
+        'reserved_usd': estimate_usd(model, input_bound, max_out),
+        'model': model,
+        'input_usd_per_million': MODELS[model][0],
+        'output_usd_per_million': MODELS[model][1],
+        'state': 'RESERVED',
+        'actual_charge': 'UNKNOWN',
+    }
 
 
 async def sse_lines(response):
-    decoder=codecs.getincrementaldecoder('utf-8')()
-    buffer='';received=0
+    decoder = codecs.getincrementaldecoder('utf-8')()
+    buffer = ''
+    received = 0
     async for chunk in response.aiter_bytes():
-        received+=len(chunk)
-        if received>4000000:raise ValueError('Nebius response exceeds size limit')
-        buffer+=decoder.decode(chunk)
+        received += len(chunk)
+        if received > 4000000:
+            raise ValueError('Gemini response exceeds size limit')
+        buffer += decoder.decode(chunk)
         while '\n' in buffer:
-            line,buffer=buffer.split('\n',1)
-            if len(line)>512000:raise ValueError('Nebius SSE line exceeds size limit')
+            line, buffer = buffer.split('\n', 1)
+            if len(line) > 512000:
+                raise ValueError('Gemini SSE line exceeds size limit')
             yield line.rstrip('\r')
-        if len(buffer)>512000:raise ValueError('Nebius SSE line exceeds size limit')
-    buffer+=decoder.decode(b'',final=True)
-    if buffer:yield buffer.rstrip('\r')
+        if len(buffer) > 512000:
+            raise ValueError('Gemini SSE line exceeds size limit')
+    buffer += decoder.decode(b'', final=True)
+    if buffer:
+        yield buffer.rstrip('\r')
 
 
-async def _read_nebius_sse(response, model, calls, state):
+def _model_matches(requested: str, returned: str) -> bool:
+    clean_ret = returned[len('models/'):] if returned.startswith('models/') else returned
+    clean_req = requested[len('models/'):] if requested.startswith('models/') else requested
+    return clean_ret == clean_req or clean_ret.startswith(clean_req + '-')
+
+
+async def _read_gemini_sse(response, model, calls, state):
     async for line in sse_lines(response):
         if not line.startswith('data:'):
             continue
         data = line[5:].strip()
+        if not data:
+            continue
         if data == '[DONE]':
             state['done'] = True
             break
         event = object_json(data)
-        if event.get('model') is not None:
-            if event['model'] != model:
-                raise ProviderFailure('MODEL_MISMATCH', 'Nebius returned a different model. Inference blocked pending provider/accounting review.')
-            state['returned_model'] = event['model']
-        if event.get('usage'):
-            state['usage'] = event['usage']
-            yield {'type': 'usage', 'usage': state['usage'], 'actual_charge': 'UNKNOWN'}
-        for choice in event.get('choices', []):
-            if choice.get('index', 0) != 0:
-                raise ValueError('Unexpected completion choice')
-            delta = choice.get('delta') or {}
-            reasoning = delta.get('reasoning_content')
-            if reasoning and isinstance(reasoning, str):
-                if not state['thinking_sent']:
-                    state['thinking_sent'] = True
-                    yield {'type': 'progress', 'text': 'Reviewing the request…'}
-            content = delta.get('content')
-            if content:
-                if not isinstance(content, str):
-                    raise ValueError('Invalid provider text')
-                state['text'] += content
-                if len(state['text']) > 48000:
-                    raise ValueError('Response text limit reached')
-                yield {'type': 'delta', 'text': content}
-            for part in delta.get('tool_calls') or []:
-                index = part['index']
-                if not isinstance(index, int) or index < 0 or index > 11:
-                    raise ValueError('Tool count limit exceeded')
-                call = calls.setdefault(index, {'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
-                if part.get('type', 'function') != 'function':
-                    raise ValueError('Unsupported tool type')
-                call['id'] += part.get('id', '')
-                call['function']['name'] += part.get('function', {}).get('name', '')
-                call['function']['arguments'] += part.get('function', {}).get('arguments', '')
-            if choice.get('finish_reason'):
-                state['finish'] = choice['finish_reason']
+        returned_version = event.get('modelVersion')
+        if returned_version is not None:
+            if not isinstance(returned_version, str) or not _model_matches(model, returned_version):
+                raise ProviderFailure('MODEL_MISMATCH', 'Gemini returned a different model. Inference blocked pending provider/accounting review.')
+            state['returned_model'] = returned_version
+        if isinstance(event.get('usageMetadata'), dict):
+            _, _, _, parsed_usage = gemini.extract_gemini_text_and_calls(event)
+            if parsed_usage:
+                state['usage'] = parsed_usage
+                yield {'type': 'usage', 'usage': state['usage'], 'actual_charge': 'UNKNOWN'}
+        for cand in event.get('candidates', []):
+            if cand.get('index', 0) != 0:
+                raise ValueError('Unexpected completion candidate')
+            content_obj = cand.get('content') or {}
+            for part in content_obj.get('parts') or []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get('thought') and isinstance(part.get('text'), str) and part['text']:
+                    if not state['thinking_sent']:
+                        state['thinking_sent'] = True
+                        yield {'type': 'progress', 'text': 'Reviewing the request…'}
+                elif isinstance(part.get('text'), str) and part['text']:
+                    text_chunk = part['text']
+                    state['text'] += text_chunk
+                    if len(state['text']) > 48000:
+                        raise ValueError('Response text limit reached')
+                    yield {'type': 'delta', 'text': text_chunk}
+                if isinstance(part.get('functionCall'), dict):
+                    fc = part['functionCall']
+                    idx = len(calls)
+                    if idx > 11:
+                        raise ValueError('Tool count limit exceeded')
+                    calls[idx] = {
+                        'id': f'call_{idx}',
+                        'type': 'function',
+                        'function': {
+                            'name': str(fc.get('name') or ''),
+                            'arguments': json.dumps(fc.get('args') if isinstance(fc.get('args'), dict) else {}, ensure_ascii=False, separators=(',', ':')),
+                        },
+                    }
+            raw_finish = cand.get('finishReason')
+            if raw_finish:
+                finish_map = {'STOP': 'stop', 'MAX_TOKENS': 'length', 'SAFETY': 'content_filter', 'RECITATION': 'content_filter'}
+                state['finish'] = finish_map.get(raw_finish, raw_finish.lower() if isinstance(raw_finish, str) else None)
+                state['done'] = True
 
 
 async def stream(messages, model, tools, reasoning_effort='medium'):
     read_timeout = 180.0 if reasoning_effort == 'high' else 120.0
     timeout_budget = 240 if reasoning_effort == 'high' else 150
     config = resolve(model=model, timeout=read_timeout)
-    if config.base_url != 'https://api.tokenfactory.nebius.com/v1' or not config.api_key:
-        raise ValueError('Nebius backend credentials or official endpoint unavailable')
+    if config.base_url != DEFAULT_BASE_URL or not config.api_key:
+        raise ValueError('Gemini backend credentials or official endpoint unavailable')
     _, encoded = request_body(messages, model, tools, reasoning_effort=reasoning_effort)
     calls = {}
     state = {'text': '', 'finish': None, 'usage': None, 'done': False, 'returned_model': None, 'thinking_sent': False}
     http_timeout = httpx.Timeout(connect=20.0, read=read_timeout, write=30.0, pool=20.0)
-    done = False
     async with asyncio.timeout(timeout_budget):
         async with httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as client:
             for allow_reasoning in (True, False):
@@ -179,15 +223,20 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
                     if allow_reasoning
                     else request_body(messages, model, tools, reasoning_effort=reasoning_effort, include_reasoning_options=False)
                 )
-                async with client.stream('POST', config.url('chat/completions'), headers={**config.headers(), 'Content-Type': 'application/json'}, content=req_bytes) as response:
+                async with client.stream(
+                    'POST',
+                    config.url(f'models/{config.model}:streamGenerateContent?alt=sse'),
+                    headers={**config.headers(), 'Content-Type': 'application/json'},
+                    content=req_bytes,
+                ) as response:
                     if response.status_code == 400 and allow_reasoning:
                         err_body = (await response.aread()).decode('utf-8', 'ignore')[:240]
-                        logger.warning("Nebius request returned 400 with reasoning options (%s); retrying without reasoning options", err_body)
+                        logger.warning('Gemini request returned 400 with thinkingConfig (%s); retrying without thinkingConfig', err_body)
                         continue
                     if response.status_code != 200:
-                        logger.warning("Nebius request failed status=%s", response.status_code)
-                        raise ProviderFailure("PROVIDER_RATE_LIMITED" if response.status_code == 429 else "PROVIDER_UNAVAILABLE", "Inference unavailable. Retry manually.")
-                    async for event in _read_nebius_sse(response, model, calls, state):
+                        logger.warning('Gemini request failed status=%s', response.status_code)
+                        raise ProviderFailure('PROVIDER_RATE_LIMITED' if response.status_code == 429 else 'PROVIDER_UNAVAILABLE', 'Inference unavailable. Retry manually.')
+                    async for event in _read_gemini_sse(response, model, calls, state):
                         yield event
                     break
     done = state['done']
@@ -196,14 +245,19 @@ async def stream(messages, model, tools, reasoning_effort='medium'):
     text = state['text']
     usage = state['usage']
     if done and returned_model is None:
-        raise ProviderFailure('MODEL_UNCONFIRMED','Nebius did not identify the returned model. Inference blocked pending provider/accounting review.')
+        raise ProviderFailure('MODEL_UNCONFIRMED', 'Gemini did not identify the returned model. Inference blocked pending provider/accounting review.')
     if done and finish == 'length' and text.strip() and not calls:
         text = text.rstrip() + '\n\n*(Response reached output token limit.)*'
         finish = 'stop'
-    if not done or finish not in ('stop','tool_calls') or (not text.strip() and not calls):
-        raise ValueError('Nebius response incomplete or empty. Retry manually.')
+    if not done or finish not in ('stop', 'tool_calls') or (not text.strip() and not calls):
+        raise ValueError('Gemini response incomplete or empty. Retry manually.')
     ordered = [calls[i] for i in sorted(calls)]
     valid_tool_finish = finish == 'tool_calls' or (done and finish == 'stop')
-    if (finish=='tool_calls' and not ordered) or (ordered and (not valid_tool_finish or any(not c['id'] or len(c['id'])>128 for c in ordered) or len({c['id'] for c in ordered})!=len(ordered))):
+    if (finish == 'tool_calls' and not ordered) or (ordered and (not valid_tool_finish or any(not c['id'] or len(c['id']) > 128 for c in ordered) or len({c['id'] for c in ordered}) != len(ordered))):
         raise ValueError('Invalid native tool response')
-    yield {'type':'completion','message':{'role':'assistant','content':text or None,**({'tool_calls':ordered} if ordered else {})},'usage':usage,'returned_model':returned_model}
+    yield {
+        'type': 'completion',
+        'message': {'role': 'assistant', 'content': text or None, **({'tool_calls': ordered} if ordered else {})},
+        'usage': usage,
+        'returned_model': returned_model,
+    }

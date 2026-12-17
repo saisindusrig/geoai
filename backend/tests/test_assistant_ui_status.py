@@ -16,6 +16,6 @@ def test_status_exact_limit(monkeypatch,field,value,code):
  result=route.status(1)
  assert result['code']==code and result['state']=='RATE_LIMITED'
  assert result['requestAllowance']==3
- assert result['defaultModel']=='moonshotai/Kimi-K3.1-Pro'
+ assert result['defaultModel']=='gemini-2.5-flash'
  assert result['defaultModel'] in result['models']
  if code=='DAILY_REQUEST_LIMIT':assert '3 of 3 turns' in result['message']

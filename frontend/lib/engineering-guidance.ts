@@ -7,7 +7,7 @@ export type EngineeringContext = {
   analyses:{id:number;type:string;revisionId:number;status:string;stale:boolean;selectionMatch?:boolean;memberIds?:string[];evidenceHash:string;[key:string]:unknown}[];
 };
 export type EngineeringReply={mode:string;requestedModel:string;actualModel:string|null;producer:string;evidence:EngineeringContext;actions:string[]};
-export const GUIDANCE_MODELS=["zai-org/GLM-5.3-Flash","zai-org/GLM-5.3"] as const;
+export const GUIDANCE_MODELS=["gemini-2.5-flash","gemini-2.5-pro"] as const;
 
 export type ResultNavigation={analysisId:number;revisionId:number;mode:"moment"|"results"};
 let pending:ResultNavigation|null=null;

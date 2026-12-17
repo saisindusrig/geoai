@@ -242,9 +242,9 @@ def api_client(site_db,monkeypatch):
     from app.db.session import get_db
     from app.core.security import get_current_user_id
     async def unavailable(*args, **kwargs):
-        from app.services.ai.nebius import AssistantProviderError
+        from app.services.ai.gemini import AssistantProviderError
         raise AssistantProviderError("MISSING_KEY")
-    monkeypatch.setattr("app.services.ai.nebius.assistant_json",unavailable)
+    monkeypatch.setattr("app.services.ai.gemini.assistant_json",unavailable)
     app.dependency_overrides[get_db]=lambda:site_db
     app.dependency_overrides[get_current_user_id]=lambda:1
     client=TestClient(app)
@@ -351,7 +351,7 @@ def test_memory_idempotence_and_foreign_scope(site_db):
 def test_credential_message_rejected_without_persistence(site_db):
     c=conversation(site_db)
     with pytest.raises(HTTPException) as e:
-        ConversationService().submit(site_db,1,1,c["id"],MessageInput(client_request_id="secret",parts=[{"kind":"TEXT","text":"NEBIUS_API_KEY=example-secret-credential"}],context={}))
+        ConversationService().submit(site_db,1,1,c["id"],MessageInput(client_request_id="secret",parts=[{"kind":"TEXT","text":"GEMINI_API_KEY=example-secret-credential"}],context={}))
     assert e.value.detail["code"]=="SENSITIVE_CONTENT"
     assert not rows(site_db,"conversation_messages",1)
 

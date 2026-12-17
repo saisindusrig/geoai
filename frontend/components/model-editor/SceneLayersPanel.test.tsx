@@ -170,3 +170,53 @@ it("renders safely when a component omits material metadata", () => {
   );
   expect(screen.getByRole("button", { name: "Bracing 1" })).toBeVisible();
 });
+
+it("keeps editor.dirty === false and never calls commit on display-only visibility toggles or renderResolution changes", () => {
+  const commit = vi.fn();
+  const doc: EditableModelDocument = {
+    schema_version: 1,
+    project_id: 1,
+    scenario_id: 1,
+    project_type: "building",
+    units: "metric",
+    origin: { lng: 0, lat: 0, elevation_m: 0, heading_deg: 0 },
+    generator_parameters: {},
+    metadata: { source: "test", frame: "local_enu_meters" },
+    components: [
+      mkComp("a", "column-nw", "columns", true),
+      mkComp("b", "beam-1", "beams", true),
+    ],
+  };
+  render(
+    <SceneLayersPanel
+      editor={{
+        document: doc,
+        inspectorPending: false,
+        selectedIds: ["a"],
+        commit,
+        selectMany: vi.fn(),
+        select: vi.fn(),
+        dirty: false,
+      } as unknown as EditableModelEditor}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Hide Column NW" }));
+  expect(useProjectStore.getState().hiddenComponentIds).toContain("a");
+  expect(useProjectStore.getState().componentVisibilityOverrides.a).toBe(false);
+  expect(commit).not.toHaveBeenCalled();
+
+  fireEvent(window, new CustomEvent("geoai:layer-action", { detail: "isolate" }));
+  expect(useProjectStore.getState().componentVisibilityOverrides).toEqual({ a: true, b: false });
+  expect(commit).not.toHaveBeenCalled();
+
+  fireEvent(window, new CustomEvent("geoai:layer-action", { detail: "restore" }));
+  expect(commit).not.toHaveBeenCalled();
+
+  const resSelect = screen.getByLabelText("Viewport render resolution");
+  fireEvent.change(resSelect, { target: { value: "simplified" } });
+  expect(useProjectStore.getState().renderResolution).toBe("simplified");
+  fireEvent.change(resSelect, { target: { value: "standard" } });
+  expect(useProjectStore.getState().renderResolution).toBe("standard");
+  expect(commit).not.toHaveBeenCalled();
+});

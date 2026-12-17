@@ -21,6 +21,11 @@ from app.domain.universal_component import (
     validate_universal_block,
 )
 from app.services.design.catalog_identity import ensure_component_identity
+from app.services.design.iso19650_cde import (
+    CDE_SUITABILITY_CODES,
+    CDE_VALID_STATES,
+    transition_cde_state,
+)
 from app.services.design.layer_taxonomy import LAYER_SPECS, classify_layer
 from app.services.design.parametric_primitives import polygon_area_xy
 
@@ -483,6 +488,8 @@ def _compute_revision_impact_with_rates(document: dict[str, Any], rates: dict[st
             concrete += volume
             if str(obj.get("name") or "") not in concrete_with_modeled_rebar:
                 concrete_unmodeled_rebar += volume
+    if rebar_modeled_kg > 0.0 and concrete > 0.0:
+        concrete = max(0.0, concrete - (rebar_modeled_kg / STEEL_DENSITY_KG_M3))
     rebar = rebar_modeled_kg + (concrete_unmodeled_rebar * 110.0)
     cement_bags = (concrete + blinding) * 7.2
     total = (
@@ -705,33 +712,35 @@ def _recompute_component_metrics(component: dict[str, Any], patched_keys: set[st
             }
 
 
-CDE_VALID_STATES: tuple[str, ...] = ("WIP", "Shared", "Published", "Archived")
-CDE_SUITABILITY_CODES: dict[str, str] = {
-    "WIP": "S0",
-    "Shared": "S1",
-    "Published": "A1",
-    "Archived": "CR",
-}
-
-
 def set_cde_state(
     document: dict[str, Any],
     state: str,
     suitability_code: str | None = None,
     *,
     reviewer: str | None = None,
+    open_comments: list[dict[str, Any]] | None = None,
+    container_id: str | None = None,
+    revision_code: str | None = None,
+    national_annex: str | None = None,
+    intended_purpose: str | None = None,
+    iso12006_2: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Transition ISO 19650 CDE container state (WIP -> Shared -> Published -> Archived)."""
-    if state not in CDE_VALID_STATES:
-        raise ModelDocumentError(f"Unsupported ISO 19650 CDE state: {state!r}; expected one of {CDE_VALID_STATES}")
-    updated = deepcopy(document)
-    meta = updated.setdefault("metadata", {})
-    meta["cde_state"] = state
-    meta["cde_suitability"] = suitability_code or CDE_SUITABILITY_CODES[state]
-    meta["cde_locked"] = state in ("Published", "Archived")
-    if reviewer:
-        meta["cde_reviewer"] = reviewer
-    return updated
+    """Transition ISO 19650 CDE container state (WIP -> Shared -> Submitted -> Published -> Archived)."""
+    try:
+        return transition_cde_state(
+            document,
+            state,
+            suitability_code=suitability_code,
+            open_comments=open_comments,
+            actor=reviewer or "system",
+            container_id=container_id,
+            revision_code=revision_code,
+            national_annex=national_annex,
+            intended_purpose=intended_purpose,
+            iso12006_2=iso12006_2,
+        )
+    except ValueError as exc:
+        raise ModelDocumentError(str(exc)) from exc
 
 
 def apply_component_patch(document: dict[str, Any], patch: list[dict[str, Any]]) -> dict[str, Any]:

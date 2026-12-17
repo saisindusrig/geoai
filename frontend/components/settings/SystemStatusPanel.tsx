@@ -95,10 +95,17 @@ export default function SystemStatusPanel() {
     );
   }
 
-  const aiReady = !status.ai.mock_mode || Boolean(status.ai.nebius_configured);
-  const aiDisplayName = status.ai.nebius_configured && status.ai.mock_mode ? "nebius" : status.ai.active_provider;
-  const aiDetail = status.ai.nebius_configured && status.ai.mock_mode
-    ? `Configured: nebius${status.ai.nebius_model ? ` (${status.ai.nebius_model})` : ""}`
+  const geminiModels = status.ai.gemini_models
+    ? [status.ai.gemini_models.fast, status.ai.gemini_models.primary]
+        .filter((m): m is string => Boolean(m))
+        .join(", ")
+    : "";
+  const aiReady = !status.ai.mock_mode || Boolean(status.ai.gemini_configured && status.ai.gemini_implemented !== false);
+  const aiDisplayName = status.ai.active_provider === "gemini" || (status.ai.gemini_configured && status.ai.mock_mode)
+    ? "Google AI Studio (Gemini)"
+    : status.ai.active_provider;
+  const aiDetail = status.ai.gemini_configured
+    ? `Configured: Google AI Studio${geminiModels ? ` (${geminiModels})` : ""}`
     : status.ai.mock_mode
       ? "No provider configured — deterministic mock"
       : status.ai.configured_provider

@@ -16,14 +16,14 @@ from test_site_workspace import site_db
 
 def test_size_sensitive_reservation_and_unicode_wire_bytes():
     messages=[{'role':'user','content':'Help me navigate GeoAI'}]
-    short=provider.reservation(messages,'zai-org/GLM-5.3-Flash',[])
-    long=provider.reservation([{'role':'user','content':'地理'*10000}],'zai-org/GLM-5.3-Flash',[])
-    assert short['tokens']<6000 and long['tokens']>60000
-    body,encoded=provider.request_body(messages,'zai-org/GLM-5.3-Flash',[])
+    short=provider.reservation(messages,'gemini-2.5-flash',[])
+    long=provider.reservation([{'role':'user','content':'地理'*10000}],'gemini-2.5-flash',[])
+    assert short['tokens']<15000 and long['tokens']>60000
+    body,encoded=provider.request_body(messages,'gemini-2.5-flash',[])
     assert short['input_bytes']==len(encoded)
-    assert short['input_token_bound']>len(encoded) and short['output_token_cap']==4096
+    assert short['input_token_bound']>len(encoded) and short['output_token_cap']==8192
     assert short['reserved_usd']<long['reserved_usd']
-    with pytest.raises(ValueError):provider.reservation([{'role':'user','content':'a'*90000}],'zai-org/GLM-5.3-Flash',[])
+    with pytest.raises(ValueError):provider.reservation([{'role':'user','content':'a'*170000}],'gemini-2.5-flash',[])
 
 
 def test_eight_short_conversations_fit_explicit_allowance(assistant):
@@ -35,7 +35,7 @@ def test_eight_short_conversations_fit_explicit_allowance(assistant):
     m.setattr(provider,'stream',short_reply)
     rows=[]
     for index in range(8):
-        response=client.post('/api/assistant/turn',json=payload(model='zai-org/GLM-5.3-Flash',message=f'How do I inspect saved evidence? {index}'))
+        response=client.post('/api/assistant/turn',json=payload(model='gemini-2.5-flash',message=f'How do I inspect saved evidence? {index}'))
         assert response.status_code==200
         task=frames(response)[-1]['task'];assert task['status']=='SUCCEEDED'
         assert len(task['requests'])==1 and task['requests'][0]['tokens']<50000
@@ -90,7 +90,7 @@ def test_short_conversations_with_unknown_usage_also_fit(assistant):
         yield {'type':'completion','message':{'role':'assistant','content':'Mock short help'},'usage':None}
     m.setattr(provider,'stream',mock)
     for _ in range(6):
-        task=frames(client.post('/api/assistant/turn',json=payload(model='zai-org/GLM-5.3-Flash')))[-1]['task']
+        task=frames(client.post('/api/assistant/turn',json=payload(model='gemini-2.5-flash')))[-1]['task']
         assert task['status']=='SUCCEEDED' and task['requests'][0]['state']=='USAGE_UNKNOWN'
     assert store.snapshot(1)['accounted_daily_tokens']<=260000
     assert store.snapshot(1)['accounted_usd']<=.06
@@ -143,7 +143,7 @@ def test_cancellation_closes_transport_and_retains_unknown_reservation(assistant
 def test_catalogue_failure_never_sent_is_not_billed_estimate(assistant):
     client,db,m,app=assistant
     async def missing():raise ValueError('Mock catalogue unavailable')
-    m.setattr(route.nebius,'available_assistant_models',missing)
+    m.setattr(route.gemini,'available_assistant_models',missing)
     task=frames(client.post('/api/assistant/turn',json=payload()))[-1]['task']
     assert task['status']=='FAILED' and task['requests'][0]['state']=='NOT_SENT'
     assert store.snapshot(1)['accounted_usd']==0 and store.snapshot(1)['accounted_daily_tokens']==0
@@ -178,9 +178,9 @@ def test_availability_states_and_rate_limit(assistant):
     assert client.get('/api/assistant/status').json()['state']=='AVAILABLE'
     m.setattr(settings,'ASSISTANT_INFERENCE_APPROVED',False)
     assert client.get('/api/assistant/status').json()['state']=='AWAITING_SPENDING_APPROVAL'
-    m.setattr(settings,'ASSISTANT_INFERENCE_APPROVED',True);m.setattr(settings,'NEBIUS_API_KEY','')
+    m.setattr(settings,'ASSISTANT_INFERENCE_APPROVED',True);m.setattr(settings,'GEMINI_API_KEY','');m.setattr(settings,'GOOGLE_AI_STUDIO_API_KEY','')
     assert client.get('/api/assistant/status').json()['state']=='DISABLED'
-    m.setattr(settings,'NEBIUS_API_KEY','test-only');m.setattr(provider,'stream',success)
+    m.setattr(settings,'GEMINI_API_KEY','test-only');m.setattr(provider,'stream',success)
     for _ in range(10):assert client.post('/api/assistant/turn',json=payload()).status_code==200
     assert client.get('/api/assistant/status').json()['state']=='RATE_LIMITED'
     assert client.post('/api/assistant/turn',json=payload()).status_code==429
@@ -188,19 +188,19 @@ def test_availability_states_and_rate_limit(assistant):
 
 @pytest.mark.parametrize('kind',['unicode_crlf','oversized_line','invalid_utf8','missing_model'])
 def test_sse_incremental_byte_parser(monkeypatch,kind):
-    monkeypatch.setattr(settings,'NEBIUS_API_KEY','test-only')
-    monkeypatch.setattr(settings,'NEBIUS_BASE_URL','https://api.tokenfactory.nebius.com/v1')
-    message={'model':'zai-org/GLM-5.3-Flash','choices':[{'delta':{'content':'GeoAI 地理'},'finish_reason':'stop'}]}
-    if kind=='missing_model':message.pop('model')
-    data=('data: '+json.dumps(message,ensure_ascii=False)+'\r\n\r\ndata: [DONE]\r\n\r\n').encode()
-    if kind=='oversized_line':data=b'data: '+b'x'*256001
+    monkeypatch.setattr(settings,'GEMINI_API_KEY','test-only')
+    monkeypatch.setattr(settings,'GEMINI_BASE_URL','https://generativelanguage.googleapis.com/v1beta')
+    message={'modelVersion':'gemini-2.5-flash','candidates':[{'content':{'parts':[{'text':'GeoAI 地理'}]},'finishReason':'STOP'}]}
+    if kind=='missing_model':message.pop('modelVersion')
+    data=('data: '+json.dumps(message,ensure_ascii=False)+'\r\n\r\n').encode()
+    if kind=='oversized_line':data=b'data: '+b'x'*512001
     if kind=='invalid_utf8':data=b'data: \xff\n'
     class Wire(httpx.AsyncByteStream):
         async def __aiter__(self):
             for index in range(0,len(data),17):yield data[index:index+17]
     original=httpx.AsyncClient
     monkeypatch.setattr(httpx,'AsyncClient',lambda **kwargs:original(transport=httpx.MockTransport(lambda request:httpx.Response(200,stream=Wire())),**kwargs))
-    async def run():return [e async for e in provider.stream([{'role':'user','content':'test'}],'zai-org/GLM-5.3-Flash',[])]
+    async def run():return [e async for e in provider.stream([{'role':'user','content':'test'}],'gemini-2.5-flash',[])]
     if kind=='unicode_crlf':assert asyncio.run(run())[0]['text']=='GeoAI 地理'
     else:
         with pytest.raises(ValueError):asyncio.run(run())
@@ -217,10 +217,10 @@ def test_unconfirmed_model_does_not_refund_reported_usage(assistant):
     assert task['budget_accounted_usd']==task['requests'][0]['reserved_usd']
 
 
-def test_nebius_local_unlimited_bypasses_limits_only_in_development(assistant):
+def test_gemini_local_unlimited_bypasses_limits_only_in_development(assistant):
     client, db, m, app = assistant
     m.setattr(settings, 'ENVIRONMENT', 'development')
-    m.setattr(settings, 'NEBIUS_LOCAL_UNLIMITED', True)
+    m.setattr(settings, 'GEMINI_LOCAL_UNLIMITED', True)
     m.setattr(settings, 'ASSISTANT_DAILY_REQUESTS', 0)
     m.setattr(settings, 'ASSISTANT_DAILY_TOKENS', 1)
     m.setattr(settings, 'ASSISTANT_BUDGET_USD', 0.0001)
@@ -231,4 +231,4 @@ def test_nebius_local_unlimited_bypasses_limits_only_in_development(assistant):
     task = frames(client.post('/api/assistant/turn', json=payload()))[-1]['task']
     assert task['status'] == 'SUCCEEDED'
     m.setattr(settings, 'ENVIRONMENT', 'production')
-    assert settings.is_nebius_local_unlimited is False
+    assert settings.is_gemini_local_unlimited is False

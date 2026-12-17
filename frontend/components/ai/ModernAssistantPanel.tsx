@@ -10,5 +10,5 @@ interface Props {
   currentParameters?: Record<string, unknown> | null;
 }
 export default function ModernAssistantPanel(_props: Props) {
-  return <div className="p-4 text-sm"><p>Use the site-wide Nebius Assistant for project {_props.projectId}.</p><button className="mt-3 underline" onClick={() => window.dispatchEvent(new Event("geoai:open-site-assistant"))}>Open StruvoCivil Assistant</button></div>;
+  return <div className="p-4 text-sm"><p>Use the site-wide StruvoCivil Gemini Assistant for project {_props.projectId}.</p><button className="mt-3 underline" onClick={() => window.dispatchEvent(new Event("geoai:open-site-assistant"))}>Open StruvoCivil Assistant</button></div>;
 }

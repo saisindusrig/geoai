@@ -6,9 +6,9 @@ import { buildStructuralComponent } from "./structural-catalog";
 import { computeHardwareVolumeAndMass } from "./universal-component";
 
 describe("Plan 05 Architectural Catalog, Net Wall Cutouts & Envelope X-Ray", () => {
-  it("loads all 5 families and 11 architectural items and deducts hosted openings cleanly", () => {
+  it("loads all 5 families and 18 architectural items and deducts hosted openings cleanly", () => {
     expect(ARCH_FAMILIES).toHaveLength(5);
-    expect(ARCH_CATALOG_ITEMS).toHaveLength(11);
+    expect(ARCH_CATALOG_ITEMS).toHaveLength(18);
 
     const wall = buildArchComponent({
       catalogId: "arch_masonry_cavity_wall",

@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from app.services.ai.provider import NebiusProvider
+from app.services.ai.provider import GeminiProvider
 from .contracts import Case, ModelConfig
 from .fixtures import FixtureTools
 from .runner import evaluate_case
@@ -33,7 +33,7 @@ def load(config_path=ROOT/"geoai_models.json", cases_path=ROOT/"geoai_cases.json
 async def run(args, provider_factory=None):
     config,cases=load(args.config,args.dataset)
     if getattr(args, 'env_file', None):
-        from app.services.ai.nebius_config import use_env_file
+        from app.services.ai.gemini_config import use_env_file
         use_env_file(args.env_file)
     if args.all and (args.model or args.models) or args.model and args.models:
         raise ValueError("Use one model selector: --model, --models, or --all")
@@ -82,7 +82,7 @@ async def run(args, provider_factory=None):
         records=[]
         for case in cases:
             usage={}
-            provider=provider_factory(candidate) if provider_factory else NebiusProvider(usage_sink=usage)
+            provider=provider_factory(candidate) if provider_factory else GeminiProvider(usage_sink=usage)
             def event(entry):
                 entry={**entry,'model_alias':candidate.key,'case_id':case.id,'time':datetime.now(timezone.utc).isoformat()}
                 with (output/'request_ledger.jsonl').open('a',encoding='utf-8') as handle:

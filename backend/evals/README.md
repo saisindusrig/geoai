@@ -6,17 +6,15 @@ This harness evaluates visible structured responses and controlled tool behavior
 
 Added: `evals/__init__.py`, `evals/contracts.py`, `evals/fixtures.py`, `evals/geoai_cases.json`, `evals/geoai_models.json`, `evals/reporting.py`, `evals/runner.py`, `evals/run_geoai.py`, `evals/scoring.py`, `evals/verify_models.py`, this README, `app/services/assistant/prompts.py`, `app/services/assistant/tool_contracts.py`, and `tests/test_geoai_evals.py`.
 
-Changed: `app/services/ai/provider.py` (optional usage collection), `app/services/ai/nebius.py` (usage and read-only catalogue retrieval; explicit evaluation model configuration), `app/services/assistant/runtime.py` and `app/services/assistant/tools.py` (import the unchanged shared production instructions/contracts), and repository `.gitignore` (exclude evaluation results).
+Changed: `app/services/ai/provider.py` (optional usage collection), `app/services/ai/gemini.py` (usage and read-only catalogue retrieval; explicit evaluation model configuration), `app/services/assistant/runtime.py` and `app/services/assistant/tools.py` (import the unchanged shared production instructions/contracts), and repository `.gitignore` (exclude evaluation results).
 
-Connectivity follow-up added `app/services/ai/nebius_config.py`, `evals/connectivity.py`, `evals/geoai_pilot.json`, and `tests/test_nebius_configuration.py`. It updated `app/core/config.py`, `.env.example`, `evals/contracts.py`, `evals/run_geoai.py`, `evals/verify_models.py`, `evals/geoai_models.json`, two pilot cases in `evals/geoai_cases.json`, `scripts/check_assistant_provider.py`, and provider/evaluator regression tests. There are no website, workspace, generator, geometry, or calculation changes.
+Connectivity follow-up added `app/services/ai/gemini_config.py`, `evals/connectivity.py`, `evals/geoai_pilot.json`, and `tests/test_gemini_configuration.py`. It updated `app/core/config.py`, `.env.example`, `evals/contracts.py`, `evals/run_geoai.py`, `evals/verify_models.py`, `evals/geoai_models.json`, two pilot cases in `evals/geoai_cases.json`, `scripts/check_assistant_provider.py`, and provider/evaluator regression tests. There are no website, workspace, generator, geometry, or calculation changes.
 
 ## Candidate verification
 
-`geoai_models.json` now contains exact provider-verified IDs for all five requested candidates. On 2026-10-08, one GET `/models` succeeded (HTTP 200, 0.776s) and one minimal structured chat on `Qwen/Qwen3.5-397B-A17B` returned `{"status":"ok"}` (HTTP 200, 2.688s). No pilot or benchmark was executed. Catalogue presence establishes availability, not comparative performance or JSON compatibility of every model.
+`geoai_models.json` contains configured Google AI Studio Gemini candidate IDs: `gemini-2.5-pro`, `gemini-2.5-flash`, and `gemini-2.0-flash`.
 
-Verified candidate IDs: `Qwen/Qwen3.5-397B-A17B`, `zai-org/GLM-5.3`, `nvidia/Nemotron-3_5-Lightning`, `moonshotai/Kimi-K3`, and `Qwen/Qwen3-30B-A3B-Instruct-2507`. The existing chat model `nvidia/nemotron-3-super-120b-a12b` was also listed. Production PRIMARY/FAST settings were not changed.
-
-The previous process inherited a key different from the repository `.env`. Standard settings precedence makes process environment win over env files. The successful diagnostic explicitly selected the repository env file and the normalized official base. These fixes were applied together; the regional endpoint was not independently retested. The app, legacy Building Assistant, evaluator, and scripts now share `nebius_config.resolve` and one HTTP transport. The default base is `https://api.tokenfactory.nebius.com/v1`; explicit `NEBIUS_BASE_URL` wins, with `NEBIUS_TOKEN_FACTORY_BASE_URL` retained for compatibility. Bare hosts gain `/v1`; duplicate paths and embedded credentials fail closed. Outer key whitespace, quotes, and a Bearer prefix are normalized; internal key whitespace is rejected.
+The app, Building Assistant, evaluator, and scripts share `gemini_config.resolve` and the Google AI Studio HTTP transport. The default base is `https://generativelanguage.googleapis.com/v1beta`; `GEMINI_API_KEY` takes precedence over `GOOGLE_AI_STUDIO_API_KEY`. Bare hosts gain `/v1beta`; duplicate paths and embedded credentials fail closed. Outer key whitespace, quotes, and a Bearer prefix are normalized; internal key whitespace is rejected.
 
 For local diagnostic/evaluation commands, `--env-file ../.env` explicitly selects the repository values without changing the operating system environment or production routing. A running app still obeys its process environment; remove the stale override from its launcher and restart it to load the intended env file. The code does not silently discard deployment environment overrides.
 
@@ -24,13 +22,13 @@ For future explicitly authorized discovery, run `python -m evals.verify_models -
 
 ## Prepared pilot — not executed
 
-`geoai_pilot.json` freezes exactly five cases: `multi_asset_001`, `unknown_data_001`, `site_aware_001`, `model_editing_001`, and `unusual_assets_001`. The first and unusual-asset cases explicitly include connection relationships. Four primary candidates × five cases means 20 base evaluations, at most 120 completion requests (three rounds, one repair per round). With the optional verified cheap candidate: 25 evaluations, at most 150 requests. Fixture tool executions are local and add no independent API requests.
+`geoai_pilot.json` freezes five cases: `multi_asset_001`, `unknown_data_001`, `site_aware_001`, `model_editing_001`, and `unusual_assets_001`. The first and unusual-asset cases explicitly include connection relationships. Primary candidates (`pro`, `flash`) × five cases means 10 base evaluations, at most 60 completion requests (three rounds, one repair per round). With the optional candidate (`flash20`): 15 evaluations, at most 90 requests. Fixture tool executions are local and add no independent API requests.
 
 ```powershell
 # Offline pilot validation: zero paid requests
-python -m evals.run_geoai --models qwen,glm,nemotron,kimi --pilot --dry-run
+python -m evals.run_geoai --models pro,flash --pilot --dry-run
 # ONLY after explicit pilot authorization:
-python -m evals.run_geoai --models qwen,glm,nemotron,kimi --pilot --env-file ../.env
+python -m evals.run_geoai --models pro,flash --pilot --env-file ../.env
 ```
 
 ## Offline checks
@@ -48,20 +46,20 @@ The dataset contains 40 cases, four per category: simple conversation, asset und
 
 ```powershell
 # One case / one model
-.venv\Scripts\python.exe -m evals.run_geoai --model qwen --case simple_conversation_001
+.venv\Scripts\python.exe -m evals.run_geoai --model pro --case simple_conversation_001
 # One category, selected candidates
-.venv\Scripts\python.exe -m evals.run_geoai --models qwen,glm --category MULTI_ASSET
-# Full benchmark, all five configured candidates
+.venv\Scripts\python.exe -m evals.run_geoai --models pro,flash --category MULTI_ASSET
+# Full benchmark, all configured candidates
 .venv\Scripts\python.exe -m evals.run_geoai --all
 # Explicit destination (must not already exist)
-.venv\Scripts\python.exe -m evals.run_geoai --model qwen --case simple_conversation_001 --output evals/results/my_run
+.venv\Scripts\python.exe -m evals.run_geoai --model pro --case simple_conversation_001 --output evals/results/my_run
 ```
 
-Use `--dry-run` with any selector to validate without network. Unknown keys, empty case selections, and unresolved IDs fail closed. A run explicitly fixes its model and token budget for every turn and repair, bypassing production ModelRouter. It reuses AIProvider/NebiusProvider and the existing Nebius transport at temperature 0.1. No unsupported seed parameter is assumed. Three response rounds and one schema repair per round allow at most six completion requests per case. Forty cases × five candidates means **200 minimum / 1,200 maximum requests**; tool rounds and repairs determine actual count. Four primary requested candidates mean 160–960 requests. There are no automatic provider retries or fallback models.
+Use `--dry-run` with any selector to validate without network. Unknown keys, empty case selections, and unresolved IDs fail closed. A run explicitly fixes its model and token budget for every turn and repair, bypassing production ModelRouter. It reuses AIProvider/GeminiProvider and the Google AI Studio transport at temperature 0.1. No unsupported seed parameter is assumed. Three response rounds and one schema repair per round allow at most six completion requests per case. Forty cases × three candidates means **120 minimum / 720 maximum requests**; tool rounds and repairs determine actual count. There are no automatic provider retries or fallback models.
 
 ## Tools and effects
 
-The harness imports shared production tool contracts and envelope format, never production tool executors. Only each case's available fixtures are advertised. Fixtures validate argument schemas, limit terrain samples and total calls (eight), deny cross-project IDs and out-of-selection translation targets, and return copied immutable snapshots. Proposal tools return deterministic preview envelopes without saving proposals or models. The test suite uses fixture providers; no live Nebius access is required.
+The harness imports shared production tool contracts and envelope format, never production tool executors. Only each case's available fixtures are advertised. Fixtures validate argument schemas, limit terrain samples and total calls (eight), deny cross-project IDs and out-of-selection translation targets, and return copied immutable snapshots. Proposal tools return deterministic preview envelopes without saving proposals or models. The test suite uses fixture providers; no live Gemini access is required.
 
 ## Scoring and review
 
@@ -81,7 +79,7 @@ Effect-label mismatches are now reported separately as `EFFECT_MISMATCH` and do 
 
 Editing derivations accept only an explicit unambiguous `Move these <distance> mm|m <direction>` request with the exact frozen LOCAL east/north/up axis convention. Conversion authorizes translation facts only, never terrain or engineering values. Selected-object counts require received successful, unique, authorized object IDs. `get_site_readiness.data.status` maps specifically to `site_readiness`; an unrelated status does not.
 
-Use `python -m evals.rescore_pilot SOURCE NEW_DESTINATION` for a recorded Qwen/Kimi pilot. Original scores/failures, corrected scores/failures, deltas, effect mismatches and grounding are retained separately. Source hashes prove originals remain unchanged. Truncated outputs remain invalid, and missing revision inspection, repeated pending tools and TURN_LIMIT are not forgiven.
+Use `python -m evals.rescore_pilot SOURCE NEW_DESTINATION` for a recorded pilot archive. Original scores/failures, corrected scores/failures, deltas, effect mismatches and grounding are retained separately. Source hashes prove originals remain unchanged. Truncated outputs remain invalid, and missing revision inspection, repeated pending tools and TURN_LIMIT are not forgiven.
 
 ```powershell
 .venv\Scripts\python.exe -m evals.rescore evals/results/smoke_20261009_multi_asset evals/results/smoke_20261009_multi_asset_rescored

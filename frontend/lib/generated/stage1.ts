@@ -583,7 +583,7 @@ export type MessageInput = {
   "parts": Array<(TextPart | AttachmentPart | ProposalPart | QuestionPart | EvidencePart | AssumptionPart)>;
   "context": SubmitContext;
   "assistantMode"?: "EXISTING" | "ENGINEERING_OFFLINE";
-  "requestedModel"?: "zai-org/GLM-5.3-Flash" | "zai-org/GLM-5.3";
+  "requestedModel"?: "gemini-2.5-flash" | "gemini-2.5-pro";
 };
 
 export type MessageView = {

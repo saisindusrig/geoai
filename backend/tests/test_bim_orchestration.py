@@ -177,17 +177,17 @@ def test_corrupt_checkpoint_fails_closed(authorized):
     assert not provider.calls
 
 
-def test_existing_nebius_provider_seam(authorized,monkeypatch):
+def test_existing_gemini_provider_seam(authorized,monkeypatch):
     _,run=started(authorized)
     calls=[]
     async def mocked(system,payload,**options):
         calls.append(options)
         assert payload["stage"]=="UNDERSTAND"
         return authoring_case("platform").intent.model_dump(mode="json",by_alias=True)
-    monkeypatch.setattr("app.services.ai.nebius.assistant_json",mocked)
+    monkeypatch.setattr("app.services.ai.gemini.assistant_json",mocked)
     run=asyncio.run(orchestration.advance(authorized,project_id=1,user_id=1,run_id=run["runId"]))
     from app.core.config import settings
-    assert calls[0]["model"]==(settings.NEBIUS_PRIMARY_MODEL.strip() or settings.NEBIUS_CHAT_MODEL)
+    assert calls[0]["model"]==(settings.GEMINI_PRIMARY_MODEL.strip() or settings.GEMINI_CHAT_MODEL)
     assert calls[0]["max_output_tokens"]==3500 and run["completedStages"]==["UNDERSTAND"]
 
 

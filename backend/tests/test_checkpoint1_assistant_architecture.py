@@ -328,9 +328,9 @@ def test_hd_image_quota_reservation_uses_vision_token_allowance():
             ],
         },
     ]
-    body, encoded = site_provider.request_body(messages, "moonshotai/Kimi-K3.1-Pro", [])
+    body, encoded = site_provider.request_body(messages, "gemini-2.5-pro", [])
     assert len(encoded) > 1_250_000
-    quote = site_provider.reservation(messages, "moonshotai/Kimi-K3.1-Pro", [])
+    quote = site_provider.reservation(messages, "gemini-2.5-pro", [])
     assert quote["input_bytes"] == len(encoded)
     # Realistic vision token allowance (~3200 tokens + tiny text overhead), NOT ~1.25M tokens!
     assert 3_200 <= quote["input_token_bound"] < 15_000

@@ -2,18 +2,27 @@
 
 import React, { useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Circle,
+  ExternalLink,
+  FolderPlus,
   Loader2,
   MessageSquareText,
+  ShieldAlert,
   Sparkles,
   Wrench,
   XCircle,
 } from "lucide-react";
 import { formatToolBadgeLabel } from "@/lib/assistant-presentation";
-import type { AssistantEvent, StepPlanItem } from "@/lib/site-assistant";
+import type {
+  AssistantEvent,
+  ParsedAutonomousTrace,
+  StepPlanItem,
+  ValidationFindingItem,
+} from "@/lib/site-assistant";
 
 export const PASSIVE_READ_TOOLS = new Set([
   "read_context",
@@ -361,6 +370,246 @@ export function WorkflowTracePanel({
             </details>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+function severityBadgeStyle(severity: string): string {
+  const s = severity.toUpperCase();
+  if (s === "BLOCKER" || s === "ERROR" || s === "FAIL" || s === "CRITICAL") {
+    return "bg-rose-100 text-rose-800 ring-1 ring-rose-300";
+  }
+  if (s === "MAJOR" || s === "WARNING" || s === "WARN" || s === "MINOR") {
+    return s === "MAJOR"
+      ? "bg-orange-100 text-orange-800 ring-1 ring-orange-300"
+      : "bg-amber-100 text-amber-800 ring-1 ring-amber-300";
+  }
+  return "bg-sky-100 text-sky-800 ring-1 ring-sky-300";
+}
+
+export function AutonomousAgentPanel({
+  trace,
+  onOpenProject,
+}: {
+  trace: ParsedAutonomousTrace;
+  onOpenProject?: (projectId: number, href?: string) => void;
+}) {
+  if (!trace.hasAutonomousData) return null;
+
+  const groupedFindings = new Map<string, ValidationFindingItem[]>();
+  for (const f of trace.findings) {
+    const key = f.gate || "QA Gate";
+    const list = groupedFindings.get(key) ?? [];
+    list.push(f);
+    groupedFindings.set(key, list);
+  }
+
+  return (
+    <div className="my-2 space-y-2" aria-label="Autonomous engineering execution">
+      <div
+        className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-xs text-[#0F172A]"
+        aria-label="Autonomous agent workflow phases"
+      >
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="font-semibold text-[#0F172A]">Autonomous Agent Loop</span>
+          <span className="font-mono text-[10px] text-[#64748B]">
+            {trace.phases.filter((p) => p.status === "done").length}/{trace.phases.length} phases
+          </span>
+        </div>
+        <ol className="flex flex-wrap items-center gap-1.5">
+          {trace.phases.map((p, idx) => (
+            <li
+              key={p.key}
+              data-phase={p.key}
+              data-status={p.status}
+              title={p.detail || p.label}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                p.status === "done"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : p.status === "active"
+                    ? "bg-[#CCFBF1] text-[#0F766E] ring-1 ring-[#0F766E]/40"
+                    : p.status === "error"
+                      ? "bg-rose-100 text-rose-800"
+                      : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {p.status === "done" ? (
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+              ) : p.status === "active" ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+              ) : p.status === "error" ? (
+                <XCircle className="h-3 w-3 shrink-0" />
+              ) : (
+                <Circle className="h-3 w-3 shrink-0" />
+              )}
+              <span>{p.label}</span>
+              {idx < trace.phases.length - 1 && (
+                <span aria-hidden="true" className="ml-0.5 text-slate-400">
+                  →
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {trace.createdProject && (
+        <section
+          aria-label="Project Created"
+          className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs text-[#0F172A]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
+              <FolderPlus className="h-4 w-4 shrink-0 text-emerald-700" />
+              <span>
+                Project Created · #{trace.createdProject.project_id}
+                {trace.createdProject.name ? ` (${trace.createdProject.name})` : ""}
+              </span>
+            </div>
+            {onOpenProject && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenProject(trace.createdProject!.project_id, trace.createdProject!.href)
+                }
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+              >
+                <span>Open project</span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10.5px]">
+            {trace.createdProject.crs && (
+              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[#334155] ring-1 ring-emerald-200">
+                CRS: {trace.createdProject.crs}
+              </span>
+            )}
+            {trace.createdProject.vertical_datum && (
+              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[#334155] ring-1 ring-emerald-200">
+                Datum: {trace.createdProject.vertical_datum}
+              </span>
+            )}
+            {trace.createdProject.code_profile && (
+              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[#334155] ring-1 ring-emerald-200">
+                Code: {trace.createdProject.code_profile}
+              </span>
+            )}
+            {trace.createdProject.cde_state && (
+              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[#334155] ring-1 ring-emerald-200">
+                CDE: {trace.createdProject.cde_state}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      {groupedFindings.size > 0 && (
+        <section
+          aria-label="Validation Findings"
+          className="rounded-lg border border-[#E2E8F0] bg-white p-2.5 text-xs text-[#0F172A]"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+              Validation Findings
+            </span>
+            <span className="font-mono text-[10px] text-[#64748B]">
+              {trace.findings.length} {trace.findings.length === 1 ? "finding" : "findings"}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {[...groupedFindings.entries()].map(([gate, items]) => (
+              <div key={gate} className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-1.5">
+                <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#334155]">
+                  <span>{gate}</span>
+                  <span className="font-mono text-[10px] text-[#64748B]">{items.length}</span>
+                </div>
+                <ul className="space-y-1">
+                  {items.map((f, idx) => (
+                    <li
+                      key={`${f.code}-${idx}`}
+                      className="flex items-start gap-1.5 text-[11px] leading-snug text-[#334155]"
+                    >
+                      <span
+                        className={`mt-0.5 shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-bold uppercase ${severityBadgeStyle(
+                          f.severity,
+                        )}`}
+                      >
+                        {f.severity}
+                      </span>
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] text-[#475569]">{f.code}</span>{" "}
+                        <span>{f.message}</span>
+                        {f.repairable && (
+                          <span className="ml-1.5 rounded bg-amber-50 px-1 py-0.2 text-[9.5px] font-medium text-amber-700 ring-1 ring-amber-200">
+                            auto-fixable
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {trace.selfFixAttempts.length > 0 && (
+        <section aria-label="Self-Fix Iterations" className="space-y-1.5">
+          {trace.selfFixAttempts.map((att) => {
+            const deltaText =
+              typeof att.after_failures === "number"
+                ? `${att.before_failures} → ${att.after_failures} failures`
+                : `${att.before_failures} failures`;
+            const improved =
+              typeof att.after_failures === "number" && att.after_failures < att.before_failures;
+            return (
+              <details
+                key={att.attempt}
+                open={att.attempt === trace.selfFixAttempts.length}
+                className="rounded-lg border border-amber-200 bg-amber-50/50 px-2.5 py-1.5 text-xs text-[#0F172A]"
+              >
+                <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Wrench className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                    <span>
+                      Self-Fix Attempt {att.attempt}/{att.max_attempts}
+                    </span>
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      improved
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {deltaText}
+                  </span>
+                </summary>
+                <div className="mt-1.5 space-y-1 border-t border-amber-200/70 pt-1.5 text-[11px] text-[#334155]">
+                  <p>
+                    <strong className="font-semibold">Root cause:</strong> {att.root_cause}
+                  </p>
+                  {(att.applied_fix || att.target_action) && (
+                    <p>
+                      <strong className="font-semibold">Applied fix:</strong>{" "}
+                      {att.applied_fix || att.target_action}
+                    </p>
+                  )}
+                  {att.status && (
+                    <p className="flex items-center gap-1 text-[10.5px] text-[#64748B]">
+                      <AlertTriangle className="h-3 w-3 text-amber-600" />
+                      <span>Status: {att.status}</span>
+                    </p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </section>
       )}
     </div>
   );

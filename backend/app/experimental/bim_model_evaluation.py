@@ -11,8 +11,7 @@ from app.experimental.bim_inference_profiles import safe_diagnostics
 from app.experimental.cad_contract import digest
 
 CANDIDATES = (
-    'moonshotai/Kimi-K3', 'deepseek-ai/DeepSeek-V4-Pro', 'zai-org/GLM-5.2',
-    'MiniMaxAI/MiniMax-M3', 'nvidia/nemotron-3-super-120b-a12b')
+    'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash')
 REQUESTS = {
     'platform': 'Design a conceptual elevated industrial maintenance platform, 5 m by 3 m at 3 m height, organized into three assemblies: columns, primary and secondary steel beams, and platform slab. Preserve these metre dimensions as preview assumptions, not structural sizing. Use supported sections and materials only.',
     'bridge': 'Design a conceptual two-span bridge: each span 6 m long, deck 3 m wide, supports 3 m high. Decompose beams, deck, three support lines of piers and conceptual bearing blocks. Use repeated straight supported members and deck solids, not curved alignments or prestressing.',

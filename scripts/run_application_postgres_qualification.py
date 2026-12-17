@@ -156,7 +156,7 @@ try:
         if scope:files.get_owned_project(scope,db,owner)
     clock=[10000.]
     def new_store():return SQLRecoveryStore(SessionLocal,'struvocivil_app_'+uuid.uuid4().hex[:12],dict(budget_usd=1,daily_requests=20,daily_tokens=100000000),authorize=authorize,clock=lambda:clock[0],require_admission=False)
-    quote=dict(state='RESERVED',model='zai-org/GLM-5.3-Flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
+    quote=dict(state='RESERVED',model='gemini-2.5-flash',reserved_usd=.1,tokens=1000,input_token_bound=500,output_token_cap=500)
     def payload():return dict(status='RUNNING',request={'message':'SYNTHETIC'},requests=[dict(quote)],reserved_usd=.1)
     def reserve(s,owner=a,scope=pa,key='one'):return s.reserve(owner,scope,key,quote['model'],.1,1000,payload())
     def rejected(fn,status):

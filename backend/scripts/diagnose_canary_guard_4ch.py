@@ -28,10 +28,10 @@ def diagnose():
     settings.LOCAL_STORAGE_DIR = str(FAILED / "public")
     from app.services import storage
     storage._s3_configured = lambda: False
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     async def blocked(*args, **kwargs):
         raise RuntimeError("LIVE_TRANSPORT_FORBIDDEN")
-    nebius._request = blocked
+    gemini._request = blocked
     from app.db.session import SessionLocal
     from app.db.models import GeneratedFile
     from app.experimental.bim_orchestration import frozen
@@ -60,7 +60,7 @@ def diagnose():
         prefix.append(node)
     guard.body = prefix
     module = ast.Module(body=[guard], type_ignores=[])
-    namespace = dict(json=json, ledger={"requestCount":0}, MODEL="Qwen/Qwen3.5-397B-A17B",
+    namespace = dict(json=json, ledger={"requestCount":0}, MODEL="gemini-2.5-pro",
         expected=dict(system=prepared["system"], payload=prepared["payload"]))
     exec(compile(module, str(source_path), "exec"), namespace)
     actual_messages = [dict(role="system", content=system), dict(role="user", content=json.dumps(packet, separators=(",", ":"), default=str))]
@@ -73,8 +73,8 @@ def diagnose():
         actualMessageBytes=sum(len(m["content"].encode()) for m in actual_messages),
         expectedMessageBytes=sum(len(m["content"].encode()) for m in expected_messages))
     try:
-        asyncio.run(namespace["guarded"]("POST", "chat/completions", model="Qwen/Qwen3.5-397B-A17B", timeout=45,
-            payload=dict(model="Qwen/Qwen3.5-397B-A17B", max_tokens=3500, messages=actual_messages)))
+        asyncio.run(namespace["guarded"]("POST", "models/gemini-2.5-pro:generateContent", model="gemini-2.5-pro", timeout=45,
+            payload=dict(model="gemini-2.5-pro", max_tokens=3500, messages=actual_messages)))
         result["reproduced"] = False
     except AssertionError as exc:
         frames = traceback.extract_tb(exc.__traceback__)

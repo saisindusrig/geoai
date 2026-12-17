@@ -10,7 +10,7 @@ for(const width of [1280,1600])test(`confirmed workspace inspection ${width}`,as
  const tasks:unknown[]=[],outcomes:unknown[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async route=>{const r=route.request(),u=new URL(r.url());if(!['localhost','127.0.0.1'].includes(u.hostname))return route.abort();
   if(u.pathname.endsWith('/api/geocode/map-runtime-config'))return route.fulfill({json:{cesium_ion_token:null,google_maps_api_key:null}});
-  if(u.pathname.endsWith('/api/assistant/status'))return route.fulfill({json:{enabled:true,state:'AVAILABLE',message:'Automated mock only; real inference is disabled.',models:['zai-org/GLM-5.3-Flash']}});
+  if(u.pathname.endsWith('/api/assistant/status'))return route.fulfill({json:{enabled:true,state:'AVAILABLE',message:'Automated mock only; real inference is disabled.',models:['gemini-2.5-flash']}});
   if(u.pathname.endsWith('/api/assistant/history'))return route.fulfill({json:{tasks}});
   if(u.pathname.endsWith('/api/assistant/workspace/history'))return route.fulfill({json:{outcomes}});
   if(u.pathname.endsWith('/api/assistant/workspace/outcome')){const p=r.postDataJSON();outcomes.push({...p,taskId:p.task_id,actionId:p.action_id});return route.fulfill({json:{retained:true}});}

@@ -236,7 +236,7 @@ def test_site_store_allows_four_provider_rounds_for_think_first(monkeypatch, tmp
 
     quote = {"reserved_usd": 0.01, "tokens": 500, "state": "RESERVED"}
     task = {"id": "t1", "status": "RUNNING", "request": {"q": 1}, "requests": [dict(quote)], "reserved_usd": 0.01}
-    assert site_store.reserve(1, 1, "t1", "zai-org/GLM-5.3", 0.01, 500, task) is None
+    assert site_store.reserve(1, 1, "t1", "gemini-2.5-pro", 0.01, 500, task) is None
     assert site_store.MAX_ROUNDS >= 4
     for _ in range(site_store.MAX_ROUNDS - 1):
         site_store.reserve_next(1, "t1", dict(quote), task)

@@ -153,7 +153,7 @@ def test_provider_degeneration_guard(assistant):
         1,
         1,
         legacy_bad_id,
-        "zai-org/GLM-5.3-Flash",
+        "gemini-2.5-flash",
         0.001,
         100,
         {
@@ -587,13 +587,13 @@ def test_multi_round_active_task_survives_past_300s_when_recently_active(assista
                 "reserved_usd": 0.1,
                 "tokens": 100,
                 "state": "RESERVED",
-                "model": "moonshotai/Kimi-K3.1-Pro",
-                "input_usd_per_million": 2.0,
+                "model": "gemini-2.5-pro",
+                "input_usd_per_million": 1.25,
                 "output_usd_per_million": 10.0,
             }
         ],
     }
-    site_store.reserve(1, 1, "active-long-run", "moonshotai/Kimi-K3.1-Pro", 0.1, 100, active_task)
+    site_store.reserve(1, 1, "active-long-run", "gemini-2.5-pro", 0.1, 100, active_task)
     with site_store.connection() as conn:
         conn.execute("UPDATE tasks SET started=? WHERE id=?", (now - 400, "active-long-run"))
 
@@ -601,8 +601,8 @@ def test_multi_round_active_task_survives_past_300s_when_recently_active(assista
         "reserved_usd": 0.1,
         "tokens": 120,
         "state": "RESERVED",
-        "model": "moonshotai/Kimi-K3.1-Pro",
-        "input_usd_per_million": 2.0,
+        "model": "gemini-2.5-pro",
+        "input_usd_per_million": 1.25,
         "output_usd_per_million": 10.0,
     }
     site_store.reserve_next(1, "active-long-run", next_quote, active_task)

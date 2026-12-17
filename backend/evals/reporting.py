@@ -1,7 +1,7 @@
 import json
 from collections import defaultdict
 from statistics import mean
-from app.services.ai.nebius import sanitized
+from app.services.ai.gemini import sanitized
 
 
 def redact(value):
@@ -60,7 +60,7 @@ def write_reports(output, config, cases, results, *, existing_run=False, system_
     summary=summarize(results)
     summary["evaluation_configuration"]=config.model_dump()
     summary["case_ids"]=[c.id for c in cases]
-    summary["sampling"]={"temperature":0.1,"seed":None,"note":"Existing Nebius transport; seed not assumed supported."}
+    summary["sampling"]={"temperature":0.1,"seed":None,"note":"Google AI Studio (Gemini) transport; seed not assumed supported."}
     from .runner import SYSTEM
     import hashlib
     summary["system_instructions"]=SYSTEM if system_instructions is None else system_instructions

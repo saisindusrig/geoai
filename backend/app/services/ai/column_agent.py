@@ -1,16 +1,16 @@
-"""Restricted Nebius JSON agent. No model-generated engineering inputs or scripts."""
+"""Restricted Gemini JSON agent. No model-generated engineering inputs or scripts."""
 from pydantic import BaseModel,ConfigDict,Field
 from typing import Literal
 from app.core.config import settings
-from app.services.ai import nebius
+from app.services.ai import gemini
 from app.services.ai.strict_json import object_json as strict_json
 import math
 import json
-from app.services.assistant.accounting import MODELS as ALL_NEBIUS_MODELS
+from app.services.assistant.accounting import MODELS as ALL_GEMINI_MODELS
 from app.services.design.opensees_benchmark import digest
 
-MODELS=dict(ALL_NEBIUS_MODELS)
-PRICE_SOURCE='https://nebius.com/services/token-factory/models/glm-models-inference'
+MODELS=dict(ALL_GEMINI_MODELS)
+PRICE_SOURCE='https://ai.google.dev/gemini-api/docs/pricing'
 LIMITATIONS=['Isolated linear axial column only','Explicit declared solid rectangular section only','Prescribed axial spring, not soil or footing design','Connections, foundations, bending, buckling and code checks unsupported','No safety approval or automatic model modifications']
 FIELDS=['material_name','material_source','elastic_modulus_pa','section_kind','section_width_m','section_depth_m','section_source','compression_n','load_source','support_kind','support_stiffness_n_per_m','support_source','isolated_axial_only']
 
@@ -92,12 +92,26 @@ def system_prompt(stage):
 def request_body(stage, payload, model):
     system = system_prompt(stage)
     encoded = json.dumps(payload, default=str, allow_nan=False)
-    request={'model':model,'messages':[{'role':'system','content':system},{'role':'user','content':encoded}],'max_tokens':MAX_OUTPUT,'temperature':.1,'reasoning_effort':'low'}
-    if stage in ('proposal','frame_proposal'):
-        tool_name='prepare_frame_analysis' if stage=='frame_proposal' else 'prepare_column_analysis'
-        native_schema=NativeFrameProposal if stage=='frame_proposal' else NativeProposal
-        request.update(tools=[{'type':'function','function':{'name':tool_name,'description':'Prepare a bounded reviewable verification proposal only; never run a solver.','parameters':native_schema.model_json_schema()}}],tool_choice={'type':'function','function':{'name':tool_name}})
-    else:request['response_format']={'type':'json_object'}
+    gen_cfg = {'maxOutputTokens': MAX_OUTPUT, 'temperature': 0.1}
+    if model.startswith('gemini-2.5'):
+        gen_cfg['thinkingConfig'] = {'thinkingBudget': 1024}
+    request = {
+        'systemInstruction': {'parts': [{'text': system}]},
+        'contents': [{'role': 'user', 'parts': [{'text': encoded}]}],
+        'generationConfig': gen_cfg,
+    }
+    if stage in ('proposal', 'frame_proposal'):
+        tool_name = 'prepare_frame_analysis' if stage == 'frame_proposal' else 'prepare_column_analysis'
+        native_schema = NativeFrameProposal if stage == 'frame_proposal' else NativeProposal
+        openai_tools = [{'type': 'function', 'function': {
+            'name': tool_name,
+            'description': 'Prepare a bounded reviewable verification proposal only; never run a solver.',
+            'parameters': native_schema.model_json_schema(),
+        }}]
+        request['tools'] = gemini.openai_tools_to_gemini(openai_tools)
+        request['toolConfig'] = {'functionCallingConfig': {'mode': 'ANY', 'allowedFunctionNames': [tool_name]}}
+    else:
+        request['generationConfig']['responseMimeType'] = 'application/json'
     return request
 
 
@@ -110,9 +124,9 @@ def reservation(stage, payload, model):
 
 
 def availability():
-    return {'provider':'nebius','mode':settings.ENGINEERING_AI_MODE,
-        'status':'MOCK_AVAILABLE' if settings.ENGINEERING_AI_MODE=='mock' else 'BUDGET_LOCKED' if not settings.ENGINEERING_AI_BUDGET_APPROVED or settings.ENGINEERING_AI_BUDGET_USD<=0 else nebius.assistant_configuration(),
-        'cloud_inference_enabled':settings.ENGINEERING_AI_MODE=='nebius' and settings.ENGINEERING_AI_BUDGET_APPROVED and math.isfinite(settings.ENGINEERING_AI_BUDGET_USD) and settings.ENGINEERING_AI_BUDGET_USD>0 and nebius.assistant_configuration()=='CONFIGURED',
+    return {'provider':'gemini','mode':settings.ENGINEERING_AI_MODE,
+        'status':'MOCK_AVAILABLE' if settings.ENGINEERING_AI_MODE=='mock' else 'BUDGET_LOCKED' if not settings.ENGINEERING_AI_BUDGET_APPROVED or settings.ENGINEERING_AI_BUDGET_USD<=0 else gemini.assistant_configuration(),
+        'cloud_inference_enabled':settings.ENGINEERING_AI_MODE=='gemini' and settings.ENGINEERING_AI_BUDGET_APPROVED and math.isfinite(settings.ENGINEERING_AI_BUDGET_USD) and settings.ENGINEERING_AI_BUDGET_USD>0 and gemini.assistant_configuration()=='CONFIGURED',
         'models':[{'id':m,'input_usd_per_million':p[0],'output_usd_per_million':p[1]} for m,p in MODELS.items()],
         'price_source':PRICE_SOURCE,'price_checked_date':'2026-10-11','budget_usd':settings.ENGINEERING_AI_BUDGET_USD if settings.ENGINEERING_AI_BUDGET_APPROVED else 0}
 
@@ -128,48 +142,48 @@ async def infer(stage,payload,model,provider,spent=0,usage_sink=None):
         fixture={'model_revision_id':payload['model_revision_id'],'component_count':payload['component_count'],'category_counts':payload['category_counts'],'facts':[{'component_ids':[payload['components'][0]['id']],'observation':'Saved geometric component; not structural approval'}],'load_path_hypothesis':'Possible gravity transfer from deck to beams and columns; interface force transfer is unverified.','assumptions':['Geometry is conceptual; connectivity is not stiffness or capacity'],'missing_engineering_data':['Member material properties, sections, loads, supports and soil data'],'unsupported_analysis':['Whole-frame FEA, foundations, buckling and code checks'],'suggested_improvements':['Have an engineer define a connected analytical idealization'],'engineering_status':'UNVERIFIED'}
     if provider=='mock':
         if settings.ENVIRONMENT.lower()!='development' or settings.ENGINEERING_AI_MODE!='mock':raise ValueError('Mock provider is enabled only in explicit development mock mode')
-        return fixture,{'provider':'mock-nebius','requested_model':model,'returned_model':None,'mock':True,'prompt_tokens':None,'completion_tokens':None,'estimated_cost_usd':0,'actual_charged_usd':0,'usage_status':'NO_INFERENCE'}
+        return fixture,{'provider':'mock-gemini','requested_model':model,'returned_model':None,'mock':True,'prompt_tokens':None,'completion_tokens':None,'estimated_cost_usd':0,'actual_charged_usd':0,'usage_status':'NO_INFERENCE'}
     # Check before ANY catalogue or inference network call. No UI/API can approve a budget.
     if not availability()['cloud_inference_enabled']:raise ValueError('Cloud inference blocked: explicit testing-budget approval and backend configuration required')
-    from app.services.ai.nebius_config import resolve
-    if resolve().base_url!='https://api.tokenfactory.nebius.com/v1':raise ValueError('Engineering AI requires the official Nebius endpoint')
-    if not nebius.AGENT_BUDGET_RESERVED.get():
+    from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
+    if resolve().base_url!=DEFAULT_BASE_URL:raise ValueError('Engineering AI requires the official Google AI Studio endpoint')
+    if not gemini.AGENT_BUDGET_RESERVED.get():
         raise ValueError("Missing engineering ledger reservation")
     prices=MODELS[model]
     # Conservative upper bound: UTF-8 bytes per input token plus bounded output. Reserve before requesting.
     reserve=reservation(stage,payload,model)
     if spent+reserve>settings.ENGINEERING_AI_BUDGET_USD:raise ValueError('Approved testing budget cannot cover this bounded request')
-    catalogue=await nebius.available_assistant_models()
+    catalogue=await gemini.available_assistant_models()
     if model not in catalogue:raise ValueError('Selected model is not available to this account')
     request = request_body(stage,payload,model)
     if stage in ("proposal", "frame_proposal"):
-        tool_name = request["tool_choice"]["function"]["name"]
+        tool_name = request["toolConfig"]["functionCallingConfig"]["allowedFunctionNames"][0]
         native_schema = NativeFrameProposal if stage=="frame_proposal" else NativeProposal
     import time
     start=time.monotonic()
     if usage_sink is not None:usage_sink.append({'inference_requested':True,'requested_model':model,'estimated_cost_usd':reserve,'usage_status':'REQUEST_STARTED_USAGE_UNKNOWN'})
-    body = await nebius._request("POST", "chat/completions", model=model, timeout=180, payload=request, limit=1000000)
-    if body.get("model") != model:
+    body = await gemini._request("POST", f"models/{model}:generateContent", model=model, timeout=180, payload=request, limit=1000000)
+    returned_model = body.get("modelVersion")
+    if isinstance(returned_model, str) and returned_model != model and not returned_model.startswith(model + "-"):
         raise ValueError("Provider model mismatch")
-    choice=body['choices'][0];usage=body.get('usage') if isinstance(body.get('usage'),dict) else {}
+    text_out, calls, finish_reason, usage = gemini.extract_gemini_text_and_calls(body)
     counts=[usage.get(k) for k in ('prompt_tokens','completion_tokens')]
     if any(not isinstance(n,int) or isinstance(n,bool) or n<0 for n in counts) or counts[0] == 0 or usage.get('total_tokens',sum(counts)) != sum(counts):
         cost=reserve;usage_status='UNKNOWN_RESERVED_UPPER_BOUND'
     else:cost=(counts[0]*prices[0]+counts[1]*prices[1])/1e6;usage_status='PROVIDER_REPORTED_ESTIMATE'
-    metadata={'provider':'nebius','requested_model':model,'returned_model':nebius.sanitized(body.get('model')) or None,'mock':False,'prompt_tokens':counts[0],'completion_tokens':counts[1],'estimated_cost_usd':cost,'actual_charged_usd':None,'reserved_upper_bound_usd':reserve,'usage_status':usage_status,'price_source':PRICE_SOURCE,'elapsed_seconds':time.monotonic()-start,'finish_reason':choice.get('finish_reason'),'response_id':body.get('id'),'http_status':200,'native_tool_calls':len(choice['message'].get('tool_calls') or []),'inference_requested':True,'reasoning_tokens':(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')}
+    metadata={'provider':'gemini','requested_model':model,'returned_model':gemini.sanitized(returned_model or model) or None,'mock':False,'prompt_tokens':counts[0],'completion_tokens':counts[1],'estimated_cost_usd':cost,'actual_charged_usd':None,'reserved_upper_bound_usd':reserve,'usage_status':usage_status,'price_source':PRICE_SOURCE,'elapsed_seconds':time.monotonic()-start,'finish_reason':finish_reason,'response_id':body.get('responseId'),'http_status':200,'native_tool_calls':len(calls),'inference_requested':True,'reasoning_tokens':(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')}
     # Retain bounded, redacted FINAL response evidence for offline diagnostics, never reasoning text.
-    final_evidence={'content':choice['message'].get('content'),'tool_calls':choice['message'].get('tool_calls')}
+    final_evidence={'content':text_out or None,'tool_calls':calls}
     metadata['structured_response_sha256']=digest(final_evidence)
-    metadata['structured_response_redacted']=nebius.sanitized(json.dumps(final_evidence),max_length=20000)
+    metadata['structured_response_redacted']=gemini.sanitized(json.dumps(final_evidence),max_length=20000)
     if usage_sink is not None:usage_sink.append(metadata)
     if cost > reserve or (type(counts[1]) is int and counts[1] > MAX_OUTPUT):
         raise ValueError("Provider exceeded engineering reservation")
-    calls=choice['message'].get('tool_calls') or []
     if stage in ('proposal','frame_proposal') and calls:
-        if choice.get('finish_reason')!='tool_calls' or len(calls)!=1 or calls[0].get('type')!='function' or calls[0]['function']['name']!=tool_name:raise ValueError('Unsupported native tool call')
+        if finish_reason not in ('stop', 'tool_calls', None) or len(calls)!=1 or calls[0].get('type')!='function' or calls[0]['function']['name']!=tool_name:raise ValueError('Unsupported native tool call')
         native=native_schema.model_validate(strict_json(calls[0]['function']['arguments'])).model_dump()
         answer={'summary':native.pop('summary'),'missing_properties':native.pop('missing_properties'),'tool':{'name':tool_name,'arguments':native}}
     else:
-        if choice.get('finish_reason')!='stop':raise ValueError('Incomplete AI response')
-        answer=strict_json(choice['message']['content'])
+        if finish_reason not in ('stop', None):raise ValueError('Incomplete AI response')
+        answer=strict_json(text_out)
     return answer,metadata

@@ -37,7 +37,7 @@ def prepare():
     from app.domain.site_workspace import SelectionInput,ConversationInput,MessageInput
     from app.services.assistant.conversations import ConversationService
     from app.services.ai.provider import ModelRouter,RoutingMetadata
-    from app.services.ai.nebius_config import resolve
+    from app.services.ai.gemini_config import resolve
     from app.experimental.cad_contract import digest
     from app.core.security import get_current_user_id
     from app.main import app

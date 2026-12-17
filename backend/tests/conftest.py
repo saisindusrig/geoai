@@ -13,8 +13,8 @@ from app.db.session import get_db
 
 
 @pytest.fixture(autouse=True)
-def _default_nebius_limits_in_tests(monkeypatch):
-    monkeypatch.setattr(settings, "NEBIUS_LOCAL_UNLIMITED", False)
+def _default_gemini_limits_in_tests(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_LOCAL_UNLIMITED", False)
 
 
 @pytest.fixture()

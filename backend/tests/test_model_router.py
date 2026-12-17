@@ -14,13 +14,13 @@ from app.services.ai.provider import RoutingMetadata, ModelRouter, FixtureProvid
     ({"intent":"QUESTION","retry_state":True},"PRIMARY"),
 ])
 def test_routing_metadata(metadata,tier,monkeypatch):
-    monkeypatch.setattr(settings,"NEBIUS_FAST_MODEL","fixture-fast")
-    monkeypatch.setattr(settings,"NEBIUS_PRIMARY_MODEL","fixture-primary")
+    monkeypatch.setattr(settings,"GEMINI_FAST_MODEL","fixture-fast")
+    monkeypatch.setattr(settings,"GEMINI_PRIMARY_MODEL","fixture-primary")
     route=ModelRouter().route(RoutingMetadata(**metadata))
-    assert route.tier==tier and route.provider=="nebius"
+    assert route.tier==tier and route.provider=="gemini"
     assert route.model==('fixture-fast' if tier=='FAST' else 'fixture-primary')
     assert route.tool_calling_allowed==metadata.get("tool_requirement",False)
-    assert route.timeout==(settings.NEBIUS_PRIMARY_COMPLETION_TIMEOUT_SECONDS if tier=='PRIMARY' else settings.NEBIUS_TIMEOUT_SECONDS) and route.max_output_tokens<=3500
+    assert route.timeout==(settings.GEMINI_PRIMARY_COMPLETION_TIMEOUT_SECONDS if tier=='PRIMARY' else settings.GEMINI_TIMEOUT_SECONDS) and route.max_output_tokens<=3500
 
 
 @pytest.mark.parametrize("effect",["GENERATE","CALCULATE"])

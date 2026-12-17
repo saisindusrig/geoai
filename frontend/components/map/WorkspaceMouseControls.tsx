@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type * as Cesium from "cesium";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
-import { useProjectStore } from "@/stores/projectStore";
+import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
 import { componentDisplayName } from "@/lib/component-presentation";
 import { toast } from "@/lib/toast";
 import { cameraLease } from "@/lib/editor-transform";
@@ -45,7 +45,8 @@ export default function WorkspaceMouseControls(props: Props) {
     const available = () => { const s = useProjectStore.getState(); return s.activeTool === "select" && s.scene3dMeasureTool === "none"; };
     const picked = (p: Point) => [...new Set(viewer.scene.drillPick(new C.Cartesian2(p.x, p.y), 32).flatMap(hit => {
       const id = hit.id?.properties?.getValue(viewer.clock.currentTime)?.editableComponentId;
-      return latest.current.editor.document?.components.some(c => c.id === id && c.visible) ? [String(id)] : [];
+      const storeState = useProjectStore.getState();
+      return latest.current.editor.document?.components.some(c => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds)) ? [String(id)] : [];
     }))];
     const spheres = (ids?: string[]) => latest.current.entities().flatMap(entity => {
       const data = entity.properties?.getValue(viewer.clock.currentTime), position = entity.position?.getValue(viewer.clock.currentTime);
@@ -227,7 +228,7 @@ export default function WorkspaceMouseControls(props: Props) {
       viewer.camera.setView({ destination: cameraDestination(C.Cartesian3.add(viewer.camera.positionWC, C.Cartesian3.multiplyByScalar(ray.direction, step, new C.Cartesian3()), new C.Cartesian3())), orientation: { direction: viewer.camera.directionWC, up: viewer.camera.upWC } }); pivot = target; viewer.scene.requestRender();
     };
     const context = (e: MouseEvent) => { e.preventDefault(); if (!available() || active || canvas.dataset.mouseOwner === "transform") return; const p = point(e); setMenu({ x: Math.min(p.x, canvas.clientWidth - 245), y: Math.min(p.y, canvas.clientHeight - 380), ids: picked(p) }); };
-    const double = (e: MouseEvent) => { if (!available() || latest.current.editor.tool !== "select") return; e.preventDefault(); e.stopImmediatePropagation(); const p=point(e);const ids=(recentClick(p)?.ids ?? picked(p)).filter(id=>latest.current.editor.document?.components.some(c=>c.id===id&&c.visible)).slice(0,1);firstClick=null; if (ids.length) { latest.current.editor.selectMany(ids); focus(ids); window.dispatchEvent(new Event("geoai:selection-inspect")); } };
+    const double = (e: MouseEvent) => { if (!available() || latest.current.editor.tool !== "select") return; e.preventDefault(); e.stopImmediatePropagation(); const p=point(e);const storeState=useProjectStore.getState();const ids=(recentClick(p)?.ids ?? picked(p)).filter(id=>latest.current.editor.document?.components.some(c=>c.id===id&&isComponentDisplayVisible(c,storeState.componentVisibilityOverrides,storeState.hiddenComponentIds))).slice(0,1);firstClick=null; if (ids.length) { latest.current.editor.selectMany(ids); focus(ids); window.dispatchEvent(new Event("geoai:selection-inspect")); } };
     const key = (event: KeyboardEvent) => {
       if (document.activeElement !== canvas) return;
       if (event.key === "Escape") {

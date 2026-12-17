@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-const fixture = { id:"ui-recorded-shape", request:{ message:"Where can I inspect saved analysis results?", project_id:805, revision_id:null, selected_ids:[],dirty:false,page:"/projects/805/workspace",model:"zai-org/GLM-5.3-Flash" }, status:"SUCCEEDED",model:"zai-org/GLM-5.3-Flash", reply:"Open **Analyze / Results** to inspect saved evidence.\n\n- Choose a saved result.\n- Check its current or stale label.\n\nOpening results does **not** start a calculation.",events:[] };
+const fixture = { id:"ui-recorded-shape", request:{ message:"Where can I inspect saved analysis results?", project_id:805, revision_id:null, selected_ids:[],dirty:false,page:"/projects/805/workspace",model:"gemini-2.5-flash" }, status:"SUCCEEDED",model:"gemini-2.5-flash", reply:"Open **Analyze / Results** to inspect saved evidence.\n\n- Choose a saved result.\n- Check its current or stale label.\n\nOpening results does **not** start a calculation.",events:[] };
 fixture.events = [];
 for (const width of [1280,1600]) test(`before assistant UI ${width}`, async ({page})=>{
  await page.setViewportSize({width,height:900});

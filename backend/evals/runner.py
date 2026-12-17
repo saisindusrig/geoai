@@ -14,7 +14,7 @@ from app.services.ai.response_metadata import validation_metadata
 async def evaluate_case(case, candidate, config, provider: AIProvider, on_event=None):
     tools = FixtureTools(case)
     # Explicit fixed route bypasses production ModelRouter for every turn and repair.
-    route = ModelRoute("nebius", candidate.model_id, "PRIMARY", True, config.max_output_tokens, config.timeout)
+    route = ModelRoute("gemini", candidate.model_id, "PRIMARY", True, config.max_output_tokens, config.timeout)
     payload = {"schema":EvaluationResponse.model_json_schema(by_alias=True), "userMessage":case.userMessage,
         "frozenContext":deepcopy(case.context), "tools":tools.describe(), "toolResults":[],
         "instructions":"Identify distinct assets and families. Record only evidenced facts; missing values remain null. Claims are positive assertions only. Relationships use canonical fixture identifiers. Return a final response after inspecting needed tools. Proposal tools only preview changes."}

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { AccuracyTier, EditableModelComponent, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobStatus, Project } from "@/lib/types";
+import type { RenderResolution } from "@/lib/bim-lod-4d";
 
 import type { MasterBuildStage } from "@/lib/site-assistant";
 import type { SiteSuggestion } from "@/lib/site-suggestions";
@@ -442,11 +443,32 @@ interface ProjectState {
   setInstancedTreesEnabled: (enabled: boolean) => void;
   viewportClip: AnalysisClip;
   setViewportClip: (clip: AnalysisClip) => void;
+  renderResolution: RenderResolution;
+  setRenderResolution: (resolution: RenderResolution) => void;
+  componentVisibilityOverrides: Record<string, boolean>;
+  hiddenComponentIds: string[];
+  setComponentVisibilityOverrides: (patch: Record<string, boolean>) => void;
+  replaceComponentVisibilityOverrides: (overrides: Record<string, boolean>) => void;
+  clearComponentVisibilityOverrides: () => void;
   resetViewportInspection: () => void;
   progressiveBuildStages: MasterBuildStage[] | null;
   progressiveBuildLabel: string | null;
   startProgressiveLayerBuild: (stages?: MasterBuildStage[] | null, label?: string | null) => void;
   clearProgressiveBuild: () => void;
+}
+
+export function isComponentDisplayVisible(
+  component: Pick<EditableModelComponent, "id" | "visible">,
+  overrides: Record<string, boolean>,
+  hiddenIds?: readonly string[],
+): boolean {
+  if (Object.prototype.hasOwnProperty.call(overrides, component.id)) {
+    return Boolean(overrides[component.id]);
+  }
+  if (hiddenIds && hiddenIds.includes(component.id)) {
+    return false;
+  }
+  return component.visible;
 }
 
 const DEFAULT_CLIP: AnalysisClip = { mode: "off", value: 0, size: 50 };
@@ -461,6 +483,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
     designMeshCatalog: [], designMeshVisibility: {},
     xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
+    renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [],
     siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
   }),
   activeTool: "select",
@@ -898,5 +921,28 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setInstancedTreesEnabled: (instancedTreesEnabled) => set({ instancedTreesEnabled }),
   viewportClip: DEFAULT_CLIP,
   setViewportClip: (viewportClip) => set({ viewportClip }),
-  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP }),
+  renderResolution: "detailed",
+  setRenderResolution: (renderResolution) => set({ renderResolution }),
+  componentVisibilityOverrides: {},
+  hiddenComponentIds: [],
+  setComponentVisibilityOverrides: (patch) =>
+    set((s) => {
+      const next = { ...s.componentVisibilityOverrides, ...patch };
+      return {
+        componentVisibilityOverrides: next,
+        hiddenComponentIds: Object.entries(next)
+          .filter(([, visible]) => !visible)
+          .map(([id]) => id),
+      };
+    }),
+  replaceComponentVisibilityOverrides: (overrides) =>
+    set({
+      componentVisibilityOverrides: overrides,
+      hiddenComponentIds: Object.entries(overrides)
+        .filter(([, visible]) => !visible)
+        .map(([id]) => id),
+    }),
+  clearComponentVisibilityOverrides: () =>
+    set({ componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
+  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP, renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
 }));

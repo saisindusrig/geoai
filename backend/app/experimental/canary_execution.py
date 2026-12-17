@@ -17,7 +17,7 @@ from app.domain.bim_authoring import AuthoringIntent
 from app.services.ai.provider import AssistantProviderError
 from app.services.ai.response_metadata import response_metadata, validation_metadata
 
-MODEL = "Qwen/Qwen3.5-397B-A17B"
+MODEL = "gemini-2.5-pro"
 
 
 class CanaryError(AssistantProviderError):
@@ -37,6 +37,22 @@ def stack_evidence(exc):
 
 
 def safe_usage(body):
+    if isinstance(body.get("usageMetadata"), dict):
+        um = body["usageMetadata"]
+        result = {}
+        mapping = {
+            "promptTokenCount": "prompt_tokens",
+            "candidatesTokenCount": "completion_tokens",
+            "totalTokenCount": "total_tokens",
+            "thoughtsTokenCount": "reasoning_tokens",
+        }
+        for src, dst in mapping.items():
+            val = um.get(src)
+            if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+                result[dst] = val
+        if "reasoning_tokens" in result:
+            result["completion_reasoning_tokens"] = result["reasoning_tokens"]
+        return result
     usage = body.get("usage")
     usage = usage if isinstance(usage, dict) else {}
     result = {}
@@ -63,24 +79,29 @@ def reject_duplicates(pairs):
 def validate_transport(expected, method, endpoint, kwargs):
     body = kwargs.get("payload")
     require(isinstance(body, dict), "CANARY_REQUEST_SHAPE")
-    require(method == "POST" and endpoint == "chat/completions", "CANARY_ENDPOINT_MISMATCH")
-    require(kwargs.get("model") == body.get("model") == MODEL, "CANARY_MODEL_MISMATCH")
-    require(kwargs.get("timeout") == 45 and body.get("max_tokens") == 3500, "CANARY_LIMIT_MISMATCH")
-    require(set(body) == {"model", "messages", "temperature", "max_tokens", "response_format"}, "CANARY_REQUEST_FIELDS_MISMATCH")
-    require(body["temperature"] == .1 and body["response_format"] == {"type":"json_object"}, "CANARY_REQUEST_OPTIONS_MISMATCH")
-    messages = body.get("messages")
-    require(isinstance(messages, list) and len(messages) == 2, "CANARY_MESSAGE_SHAPE")
-    require(all(isinstance(m, dict) and set(m) == {"role", "content"} and isinstance(m["content"], str) for m in messages), "CANARY_MESSAGE_SHAPE")
-    require(messages[0] == {"role":"system", "content":expected["system"]} and messages[1]["role"] == "user", "CANARY_MESSAGE_MISMATCH")
+    require(method == "POST" and endpoint == f"models/{MODEL}:generateContent", "CANARY_ENDPOINT_MISMATCH")
+    require(kwargs.get("model") == MODEL, "CANARY_MODEL_MISMATCH")
+    gen_cfg = body.get("generationConfig")
+    require(isinstance(gen_cfg, dict), "CANARY_REQUEST_FIELDS_MISMATCH")
+    require(kwargs.get("timeout") == 45 and gen_cfg.get("maxOutputTokens") == 3500, "CANARY_LIMIT_MISMATCH")
+    require(set(body) == {"contents", "systemInstruction", "generationConfig"}, "CANARY_REQUEST_FIELDS_MISMATCH")
+    require(gen_cfg.get("temperature") == .1 and gen_cfg.get("responseMimeType") == "application/json", "CANARY_REQUEST_OPTIONS_MISMATCH")
+    sys_parts = (body.get("systemInstruction") or {}).get("parts") if isinstance(body.get("systemInstruction"), dict) else None
+    contents = body.get("contents")
+    require(isinstance(sys_parts, list) and len(sys_parts) == 1 and isinstance(sys_parts[0], dict) and sys_parts[0].get("text") == expected["system"], "CANARY_MESSAGE_MISMATCH")
+    require(isinstance(contents, list) and len(contents) == 1 and contents[0].get("role") == "user", "CANARY_MESSAGE_SHAPE")
+    user_parts = contents[0].get("parts")
+    require(isinstance(user_parts, list) and len(user_parts) == 1 and isinstance(user_parts[0], dict) and isinstance(user_parts[0].get("text"), str), "CANARY_MESSAGE_SHAPE")
+    user_text = user_parts[0]["text"]
     try:
-        user = json.loads(messages[1]["content"], object_pairs_hook=reject_duplicates,
+        user = json.loads(user_text, object_pairs_hook=reject_duplicates,
                           parse_constant=lambda _: (_ for _ in ()).throw(CanaryError("CANARY_INVALID_JSON_NUMBER")))
-        actual_hash = digest(dict(system=messages[0]["content"], payload=user))
+        actual_hash = digest(dict(system=sys_parts[0]["text"], payload=user))
     except (ValueError, TypeError) as exc:
         if isinstance(exc, CanaryError):raise
         raise CanaryError("CANARY_INVALID_REQUEST_JSON") from exc
     require(actual_hash == digest(expected), "CANARY_PACKET_MISMATCH", expectedHash=digest(expected), actualHash=actual_hash)
-    reservation = sum(len(m["content"].encode("utf-8")) for m in messages) + 1024
+    reservation = len(sys_parts[0]["text"].encode("utf-8")) + len(user_text.encode("utf-8")) + 1024
     require(reservation <= 7292, "CANARY_INPUT_LIMIT", actualReservation=reservation, ceiling=7292)
     return reservation
 
@@ -155,7 +176,12 @@ class OneRequestGuard:
                         self.data["providerReportedCost"] = {"field":key, "value":value}
                         break
             try:
-                parsed = json.loads(body["choices"][0]["message"]["content"])
+                if "candidates" in body:
+                    from app.services.ai.gemini import extract_gemini_text_and_calls
+                    content_text, _, _, _ = extract_gemini_text_and_calls(body)
+                else:
+                    content_text = body["choices"][0]["message"]["content"]
+                parsed = json.loads(content_text)
                 self.data["jsonSyntaxValid"] = True
                 try:
                     AuthoringIntent.model_validate(parsed)

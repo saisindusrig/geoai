@@ -155,7 +155,7 @@ function ConstructionStudioContent({ project }: { project?: Project }) {
       setPlan(offlineConstructionPlan(site, prompt, projectType));
       setStage("finish");
       setMessage(
-        "Local procedural preview updated. No StruvoCivil, Nebius, or backend API request was made.",
+        "Local procedural preview updated. No StruvoCivil, Google AI Studio, or backend API request was made.",
       );
       return;
     }
@@ -195,7 +195,7 @@ function ConstructionStudioContent({ project }: { project?: Project }) {
       setPlan(offlineConstructionPlan(site, prompt, projectType));
       setStage("finish");
       setMessage(
-        "Local concept preview shown. Configure Nebius Token Factory to plan with Nemotron.",
+        "Local concept preview shown. Configure Google AI Studio (GEMINI_API_KEY) to plan with Gemini.",
       );
     } finally {
       setLoading(false);
@@ -687,7 +687,7 @@ function ConstructionStudioContent({ project }: { project?: Project }) {
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-70"
           >
             <Sparkles className="size-4" />
-            {loading ? "Nemotron is planning…" : "Generate concept"}
+            {loading ? "Gemini is planning…" : "Generate concept"}
             <MoveRight className="size-4" />
             </button>
           {!isGuestDemo && (

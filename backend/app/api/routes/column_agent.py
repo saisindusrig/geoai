@@ -1,6 +1,6 @@
 """Reviewable AI proposal → explicit solver authorization → evidence-bound explanation."""
 from sqlalchemy import text
-from app.services.ai import nebius
+from app.services.ai import gemini
 from datetime import datetime,timezone
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException
@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.api.routes import physical_columns as columns
 from app.api.routes.projects import get_owned_project
 from app.services.ai import column_agent as agent
-from app.services.ai.nebius import sanitized
+from app.services.ai.gemini import sanitized
 from app.services.design.opensees_benchmark import digest
 
 router=APIRouter(prefix='/api/projects/{project_id}/engineering/agent',tags=['engineering-agent'])
@@ -25,13 +25,13 @@ class Prepare(BaseModel):
     model_config=ConfigDict(extra='forbid')
     model_revision_id:int=Field(gt=0)
     component_id:str=Field(min_length=1,max_length=150)
-    provider:Literal['mock','nebius']
-    model:str=Field(default='zai-org/GLM-5.3-Flash',min_length=3,max_length=120)
+    provider:Literal['mock','gemini']
+    model:str=Field(default='gemini-2.5-flash',min_length=3,max_length=120)
 
     @field_validator('model')
     @classmethod
     def _validate_model(cls,value:str)->str:
-        if value not in agent.MODELS:raise ValueError('Unsupported Nebius model')
+        if value not in agent.MODELS:raise ValueError('Unsupported Gemini model')
         return value
 
 class Authorize(BaseModel):
@@ -53,7 +53,7 @@ def snapshot(pid,rid,cid,db,user):
     return revision,geo,inputs if current else None
 
 def record(db,pid,rid,kind,status,result,user):
-    row=EngineeringAnalysis(project_id=pid,model_revision_id=rid,analysis_type=kind,algorithm_version='nebius-column-agent/1',status=status,result_json=result,actor_user_id=user)
+    row=EngineeringAnalysis(project_id=pid,model_revision_id=rid,analysis_type=kind,algorithm_version='gemini-column-agent/1',status=status,result_json=result,actor_user_id=user)
     db.add(row);db.commit();db.refresh(row);return row
 
 def view(row,db,user):
@@ -77,7 +77,7 @@ def view(row,db,user):
 async def invoke(stage,payload,model,provider,pid,rid,db,user):
     ledger = None
     spent = 0.0
-    if provider == "nebius":
+    if provider == "gemini":
         if not agent.availability()["cloud_inference_enabled"]:
             raise HTTPException(403, "Cloud inference is disabled")
         try:
@@ -104,11 +104,11 @@ async def invoke(stage,payload,model,provider,pid,rid,db,user):
     usage_evidence=[]
     try:
         if ledger is not None:
-            token = nebius.AGENT_BUDGET_RESERVED.set(True)
+            token = gemini.AGENT_BUDGET_RESERVED.set(True)
             try:
                 answer,usage = await agent.infer(stage,payload,model,provider,spent,usage_sink=usage_evidence)
             finally:
-                nebius.AGENT_BUDGET_RESERVED.reset(token)
+                gemini.AGENT_BUDGET_RESERVED.reset(token)
         else:answer,usage=await agent.infer(stage,payload,model,provider,spent)
         schema=agent.FrameProposal if stage=='frame_proposal' else agent.Proposal if stage=='proposal' else agent.ProjectReview if stage=='review' else agent.Explanation
         validated=schema.model_validate(answer).model_dump()
@@ -123,7 +123,7 @@ async def invoke(stage,payload,model,provider,pid,rid,db,user):
             import re
             if re.search(r'\d',validated['narrative']):raise ValueError('AI prose must not introduce numerical claims; use the computed-results display')
             if re.search(r'\b(safe|adequate|compliant|approved|passes?\s+(?:code|buckling|bending))\b',validated['narrative'],re.I):raise ValueError('Unsupported engineering-approval claim')
-            validated['narrative']=sanitized(validated['narrative'],max_length=3000) if provider=='nebius' else validated['narrative']
+            validated['narrative']=sanitized(validated['narrative'],max_length=3000) if provider=='gemini' else validated['narrative']
         else:
             if any(validated[k]!=payload[k] for k in ('model_revision_id','component_count','category_counts')):raise ValueError('AI inventory does not match saved model')
             ids={c['id'] for c in payload['components']}
@@ -154,14 +154,14 @@ def history(project_id:int,component_id:str,db:Session=Depends(get_db),user_id:i
 class ReviewRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
     model_revision_id:int=Field(gt=0)
-    provider:Literal['mock','nebius']
-    model:str=Field(default='zai-org/GLM-5.3-Flash',min_length=3,max_length=120)
+    provider:Literal['mock','gemini']
+    model:str=Field(default='gemini-2.5-flash',min_length=3,max_length=120)
     request:str=Field(default='Review this structure, identify a possible load path, missing engineering inputs and supported analysis scope. Suggest improvements for review only.',min_length=1,max_length=2000)
 
     @field_validator('model')
     @classmethod
     def _validate_review_model(cls,value:str)->str:
-        if value not in agent.MODELS:raise ValueError('Unsupported Nebius model')
+        if value not in agent.MODELS:raise ValueError('Unsupported Gemini model')
         return value
 
 def project_context(project_id,revision_id,db,user):

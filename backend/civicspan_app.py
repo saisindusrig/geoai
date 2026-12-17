@@ -52,7 +52,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="GeoAI API",
-    description="Site-aware construction concept planning powered by NVIDIA Nemotron on Nebius.",
+    description="Site-aware construction concept planning powered by Google AI Studio (Gemini).",
     version="0.1.0",
     lifespan=lifespan,
 )

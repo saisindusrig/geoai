@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from copy import deepcopy
 from typing import Any, Literal
+
+logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, Field
 
@@ -102,13 +105,74 @@ def evaluate_lod_status(components: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+VALID_VIEWPORT_RESOLUTIONS: tuple[str, ...] = ("simplified", "standard", "detailed")
+
+USIBD_LOA_V31_BANDS_MM: dict[str, dict[str, Any]] = {
+    "LOA10": {
+        "min_mm": 50.0,
+        "max_mm": None,
+        "confidence": "95%",
+        "role": "conceptual_user_defined",
+        "description": "User-defined coarse capture (> 50 mm).",
+    },
+    "LOA20": {
+        "min_mm": 15.0,
+        "max_mm": 50.0,
+        "confidence": "95%",
+        "role": "secondary",
+        "description": "15 mm - 50 mm @ 95% confidence for secondary, site, and landscape elements.",
+    },
+    "LOA30": {
+        "min_mm": 5.0,
+        "max_mm": 15.0,
+        "confidence": "95%",
+        "role": "critical",
+        "description": "5 mm - 15 mm @ 95% confidence for critical structural, shaft, and MEP interfaces.",
+    },
+    "LOA40": {
+        "min_mm": 1.0,
+        "max_mm": 5.0,
+        "confidence": "95%",
+        "role": "fabrication",
+        "description": "1 mm - 5 mm @ 95% confidence for precision shop-fabricated assemblies.",
+    },
+    "LOA50": {
+        "min_mm": 0.0,
+        "max_mm": 1.0,
+        "confidence": "95%",
+        "role": "metrology",
+        "description": "0 mm - 1 mm @ 95% confidence for laser-tracker metrology.",
+    },
+}
+
+
+def classify_usibd_loa(p95_deviation_mm: float) -> str:
+    """Classify a 95%-confidence deviation (mm) into USIBD LOA v3.1 (LOA10-LOA50)."""
+    val = abs(float(p95_deviation_mm))
+    if val <= 1.0:
+        return "LOA50"
+    if val <= 5.0:
+        return "LOA40"
+    if val <= 15.0:
+        return "LOA30"
+    if val <= 50.0:
+        return "LOA20"
+    return "LOA10"
+
+
 def set_viewport_resolution(
-    components: list[dict[str, Any]],
+    doc_or_components: dict[str, Any] | list[dict[str, Any]],
     resolution: Literal["simplified", "standard", "detailed"],
 ) -> dict[str, Any]:
-    """Update viewport render resolution across components without mutating LOD or quantities."""
+    """Update viewport render resolution across a document or components without mutating LOD or quantities."""
+    if resolution not in VALID_VIEWPORT_RESOLUTIONS:
+        raise ValueError(
+            f"Unsupported viewport resolution {resolution!r}; expected one of {VALID_VIEWPORT_RESOLUTIONS}."
+        )
+    is_doc = isinstance(doc_or_components, dict)
+    raw_components = doc_or_components.get("components") or [] if is_doc else doc_or_components
     updated: list[dict[str, Any]] = []
-    for comp in components:
+    for comp in raw_components:
         clone = deepcopy(comp)
         if isinstance(clone.get("universal"), dict):
             bim = clone["universal"].setdefault("bim", {})
@@ -116,23 +180,33 @@ def set_viewport_resolution(
         else:
             clone.setdefault("metadata", {})["render_resolution"] = resolution
         updated.append(clone)
-    return {
+
+    lod_summary = evaluate_lod_status(updated)
+    result: dict[str, Any] = {
         "render_resolution": resolution,
-        "lod_summary": evaluate_lod_status(updated),
+        "lod_summary": lod_summary,
         "components": updated,
     }
+    if is_doc:
+        updated_doc = deepcopy(doc_or_components)
+        updated_doc["components"] = updated
+        updated_doc.setdefault("metadata", {})["render_resolution"] = resolution
+        result["document"] = updated_doc
+    return result
 
 
 def record_lod_tbd(
-    components: list[dict[str, Any]],
+    doc_or_components: dict[str, Any] | list[dict[str, Any]],
     component_id: str,
     requirement: str,
     source: str,
-) -> list[dict[str, Any]]:
+) -> dict[str, Any] | list[dict[str, Any]]:
     """Record a project-specific requirement & source for a BIMForum TBD element."""
-    updated = deepcopy(components)
+    is_doc = isinstance(doc_or_components, dict)
+    updated_doc = deepcopy(doc_or_components) if is_doc else None
+    updated_list = updated_doc.get("components") or [] if updated_doc is not None else deepcopy(doc_or_components)
     found = False
-    for comp in updated:
+    for comp in updated_list:
         if str(comp.get("id") or "") == component_id:
             found = True
             univ = comp.setdefault("universal", {})
@@ -142,7 +216,7 @@ def record_lod_tbd(
             break
     if not found:
         raise ValueError(f"Component not found: {component_id}")
-    return updated
+    return updated_doc if updated_doc is not None else updated_list
 
 
 # =============================================================================
@@ -415,6 +489,8 @@ class RealityCaptureRequest(BaseModel):
     components: list[dict[str, Any]]
     survey_points: list[SurveyPointSample] = Field(min_length=1)
     tolerance_mm: float = Field(default=25.0, gt=0.5)
+    loa_tier: Literal["LOA10", "LOA20", "LOA30", "LOA40", "LOA50"] | None = None
+    element_criticality: Literal["critical", "secondary"] = "critical"
     measurement_source: str = "Terrestrial LiDAR / RTK-UAV Point Cloud"
     measurement_accuracy_mm: float = Field(default=6.0, gt=0.0)
     promote_verified_to_lod500: bool = True
@@ -522,10 +598,19 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
     comps = deepcopy(req.components)
     by_id = {str(c.get("id") or ""): c for c in comps if isinstance(c, dict) and c.get("id")}
 
+    # Resolve USIBD LOA v3.1 target tolerance (95%-confidence band)
+    target_loa = req.loa_tier or ("LOA30" if req.element_criticality == "critical" else "LOA20")
+    loa_band = USIBD_LOA_V31_BANDS_MM.get(target_loa)
+    if loa_band and loa_band["max_mm"] is not None and "tolerance_mm" not in req.model_fields_set:
+        effective_tol_mm = float(loa_band["max_mm"])
+    else:
+        effective_tol_mm = float(req.tolerance_mm)
+
     point_reports: list[dict[str, Any]] = []
     comp_max_dev: dict[str, float] = {}
     comp_shift_m: dict[str, tuple[float, float, float]] = {}
     sq_devs: list[float] = []
+    all_devs: list[float] = []
     out_of_tolerance: list[dict[str, Any]] = []
     rfi_issues: list[dict[str, Any]] = []
 
@@ -545,8 +630,9 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
 
         tid = str(target.get("id") or "")
         dx_mm, dy_mm, dz_mm, dev_mm = _point_to_box_deviation_mm((pt.x_m, pt.y_m, pt.z_m), target)
-        within = dev_mm <= req.tolerance_mm
+        within = dev_mm <= effective_tol_mm
         sq_devs.append(dev_mm * dev_mm)
+        all_devs.append(dev_mm)
         if dev_mm >= comp_max_dev.get(tid, -1.0):
             comp_max_dev[tid] = dev_mm
             comp_shift_m[tid] = (dx_mm / 1000.0, dy_mm / 1000.0, dz_mm / 1000.0)
@@ -559,6 +645,7 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
             "dz_mm": dz_mm,
             "deviation_mm": dev_mm,
             "within_tolerance": within,
+            "achieved_loa": classify_usibd_loa(dev_mm),
         }
         point_reports.append(rec)
         if not within:
@@ -567,13 +654,13 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
                 {
                     "id": f"rfi-dev-{pt.point_id}",
                     "clash_key": f"asbuilt-{tid}-{pt.point_id}",
-                    "title": f"As-Built Deviation {dev_mm:.1f}mm > {req.tolerance_mm:.1f}mm on {tid}",
+                    "title": f"As-Built Deviation {dev_mm:.1f}mm > {effective_tol_mm:.1f}mm on {tid}",
                     "description": (
                         f"Survey point {pt.point_id} ({req.measurement_source}) measured "
                         f"delta=({dx_mm:.1f}, {dy_mm:.1f}, {dz_mm:.1f}) mm on component {tid}."
                     ),
                     "clash_type": "manual",
-                    "severity": "critical" if dev_mm > req.tolerance_mm * 2.0 else "warning",
+                    "severity": "critical" if dev_mm > effective_tol_mm * 2.0 else "warning",
                     "centroid_xyz": [pt.x_m, pt.y_m, pt.z_m],
                     "component_id": tid,
                 }
@@ -637,7 +724,7 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
                 blocked_lod500_ids.update(comp_max_dev.keys())
 
             recheck_ok = (len(newly_failed) == 0) and not any(
-                cid in comp_max_dev and max_dev <= req.tolerance_mm and cid in failing_members
+                cid in comp_max_dev and max_dev <= effective_tol_mm and cid in failing_members
                 for cid, max_dev in comp_max_dev.items()
             )
             engineering_recheck.update(
@@ -663,19 +750,37 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
                         "centroid_xyz": [0.0, 0.0, 0.0],
                     }
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.exception("Engineering deviation re-check failed during analyze_reality_capture_deviation")
+            engineering_recheck.update(
+                performed=True,
+                passed=False,
+                error=str(exc),
+                warning=f"Engineering deviation re-check failed: {exc}",
+            )
+            rfi_issues.append(
+                {
+                    "id": "rfi-asbuilt-eng-recheck-error",
+                    "clash_key": "asbuilt-eng-recheck-error",
+                    "title": "As-Built Engineering Re-Check Warning",
+                    "description": f"Engineering deviation re-check failed during reality capture audit: {exc}",
+                    "clash_type": "manual",
+                    "severity": "warning",
+                    "centroid_xyz": [0.0, 0.0, 0.0],
+                }
+            )
 
     verified_lod500_ids: list[str] = []
     if req.promote_verified_to_lod500:
         for cid, max_dev in comp_max_dev.items():
-            if max_dev <= req.tolerance_mm and cid in by_id and cid not in blocked_lod500_ids:
+            if max_dev <= effective_tol_mm and cid in by_id and cid not in blocked_lod500_ids:
                 comp = by_id[cid]
                 univ = comp.setdefault("universal", {})
                 bim = univ.setdefault("bim", {})
                 bim["achieved_lod"] = 500
                 bim["verified_accuracy_mm"] = req.measurement_accuracy_mm
                 bim["measurement_source"] = req.measurement_source
+                bim["usibd_loa"] = classify_usibd_loa(max_dev)
                 if req.gcp_rmse_m is not None:
                     bim["gcp_rmse_m"] = req.gcp_rmse_m
                 if req.crs:
@@ -684,12 +789,37 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
 
     rms_mm = math.sqrt(sum(sq_devs) / len(sq_devs)) if sq_devs else 0.0
     max_dev_mm = max(comp_max_dev.values(), default=0.0)
+    sorted_devs = sorted(all_devs)
+    if sorted_devs:
+        p95_idx = min(len(sorted_devs) - 1, max(0, math.ceil(0.95 * len(sorted_devs)) - 1))
+        p95_dev_mm = sorted_devs[p95_idx]
+    else:
+        p95_dev_mm = 0.0
+    achieved_loa = classify_usibd_loa(p95_dev_mm)
+    target_loa_effective = req.loa_tier or ("LOA30" if req.element_criticality == "critical" else "LOA20")
+    target_band = USIBD_LOA_V31_BANDS_MM[target_loa_effective]
+    instrument_within_band = (
+        target_band["max_mm"] is None or req.measurement_accuracy_mm <= float(target_band["max_mm"])
+    )
+    usibd_loa_summary = {
+        "standard": "USIBD LOA v3.1",
+        "confidence": "95%",
+        "element_criticality": req.element_criticality,
+        "target_loa": target_loa_effective,
+        "target_band_mm": {"min_mm": target_band["min_mm"], "max_mm": target_band["max_mm"]},
+        "achieved_loa": achieved_loa,
+        "p95_deviation_mm": round(p95_dev_mm, 3),
+        "measurement_accuracy_mm": req.measurement_accuracy_mm,
+        "instrument_supports_target_loa": instrument_within_band,
+        "bands": USIBD_LOA_V31_BANDS_MM,
+    }
     return {
         "measurement_source": req.measurement_source,
         "measurement_accuracy_mm": req.measurement_accuracy_mm,
         "gcp_rmse_m": req.gcp_rmse_m,
         "crs": req.crs,
-        "tolerance_mm": req.tolerance_mm,
+        "tolerance_mm": effective_tol_mm,
+        "usibd_loa": usibd_loa_summary,
         "point_count": len(point_reports),
         "rms_deviation_mm": round(rms_mm, 3),
         "max_deviation_mm": round(max_dev_mm, 3),

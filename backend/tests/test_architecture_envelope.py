@@ -64,7 +64,7 @@ def _wrap_doc(components: list[dict]) -> dict:
 def test_arch_catalog_and_coverage_registry():
     cat = list_arch_catalog()
     assert len(cat["families"]) == 5
-    assert cat["count"] == 11
+    assert cat["count"] == 18
     profiles = {it["profile"] for it in cat["items"]}
     assert {
         "masonry_wall",
@@ -176,7 +176,7 @@ def test_arch_glb_ifc_export_and_api_routes():
     client = TestClient(app)
     r_cat = client.get("/api/catalog/arch")
     assert r_cat.status_code == 200
-    assert r_cat.json()["count"] == 11
+    assert r_cat.json()["count"] == 18
 
     r_gen = client.post("/api/catalog/arch/generate", json={"building_type": "residential", "spec": {"floors": 2}})
     assert r_gen.status_code == 200

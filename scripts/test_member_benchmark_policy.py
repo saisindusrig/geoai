@@ -21,7 +21,7 @@ class Boundary(unittest.TestCase):
  def test_original_project_never_permitted(self):self.assertFalse(self.p.permits_request('POST','/api/projects/1/engineering/assembly/authorize-run',{'authorize_solver':True}))
  def test_no_solver_get(self):self.assertFalse(self.p.permits_request('GET','/api/projects/9/engineering/assembly/authorize-run',{'authorize_solver':True}))
  def test_no_implicit_authorization(self):self.assertFalse(self.p.permits_request('POST','/api/projects/9/engineering/assembly/authorize-run',{}))
- def test_real_provider_denied(self):self.assertFalse(self.p.permits_request('POST','/api/projects/9/engineering/assembly/proposals',{'provider':'nebius','model_revision_id':10}))
+ def test_real_provider_denied(self):self.assertFalse(self.p.permits_request('POST','/api/projects/9/engineering/assembly/proposals',{'provider':'gemini','model_revision_id':10}))
  def test_wrong_revision(self):self.assertFalse(self.p.permits_request('POST','/api/projects/9/engineering/assembly/inputs',{'model_revision_id':11,'units':'SI'}))
  def test_bad_units(self):self.assertFalse(self.p.permits_request('POST','/api/projects/9/engineering/assembly/inputs',{'model_revision_id':10,'units':'kN-mm'}))
  def test_exact_mock_review(self):self.assertTrue(self.p.permits_request('POST','/api/projects/9/engineering/assembly/proposals',{'model_revision_id':10,'provider':'mock'}))

@@ -8,6 +8,7 @@ StruvoCivil's 3D SAT clash detection (`run_bim_clash_detection`).
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -363,6 +364,110 @@ def _expand_mep_segments_for_clash(components: list[dict[str, Any]]) -> list[dic
     return expanded
 
 
+_PLANT_SUPPLY_ROLES = {"hvac_plant", "electrical_main", "plumbing_booster", "plant", "supply", "substation", "pump_skid"}
+
+
+def verify_mepf_graph_reachability(components: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verify end-to-end BFS reachability from plant/supply root nodes to MEPF branches and terminals."""
+    by_id: dict[str, dict[str, Any]] = {}
+    mep_ids: set[str] = set()
+    adj: dict[str, set[str]] = {}
+    incoming_targets: set[str] = set()
+    has_outgoing_link: set[str] = set()
+    dangling_connections: list[dict[str, str]] = []
+
+    for c in components:
+        cid = str(c.get("id") or "")
+        if not cid:
+            continue
+        by_id[cid] = c
+        u = c.get("universal") or {}
+        u_id = u.get("identity") or {}
+        geom = u.get("geometry") or {}
+        cat_id = str(u_id.get("catalog_id") or "")
+        prof = str(geom.get("profile") or "")
+        cat = str(c.get("category") or "").lower()
+        is_mep = (
+            cat_id.startswith("mep_")
+            or bool(geom.get("system_id"))
+            or bool(geom.get("ports"))
+            or prof.startswith("mep_")
+            or any(k in cat for k in ("mep", "hvac", "duct", "pipe", "cable_tray", "sprinkler", "plumb", "bms", "shm"))
+        )
+        if is_mep:
+            mep_ids.add(cid)
+            adj.setdefault(cid, set())
+
+    for cid in sorted(mep_ids):
+        c = by_id[cid]
+        geom = (c.get("universal") or {}).get("geometry") or {}
+        for p in geom.get("ports") or []:
+            if not isinstance(p, dict):
+                continue
+            target = p.get("connected_to")
+            if target:
+                tid = str(target)
+                has_outgoing_link.add(cid)
+                if tid in by_id:
+                    adj.setdefault(cid, set()).add(tid)
+                    adj.setdefault(tid, set()).add(cid)
+                    incoming_targets.add(tid)
+                else:
+                    dangling_connections.append(
+                        {
+                            "component_id": cid,
+                            "port_id": str(p.get("id") or ""),
+                            "missing_target_id": tid,
+                            "reason": f"Port {p.get('id') or '?'} on {cid} targets missing node {tid}",
+                        }
+                    )
+
+    plant_roots: set[str] = set()
+    for cid in sorted(mep_ids):
+        con = (by_id[cid].get("universal") or {}).get("construction") or {}
+        role = str(con.get("assembly_role") or "").strip().lower()
+        if role in _PLANT_SUPPLY_ROLES:
+            plant_roots.add(cid)
+        elif cid in incoming_targets and cid not in has_outgoing_link:
+            plant_roots.add(cid)
+
+    reachable: set[str] = set()
+    q: deque[str] = deque(sorted(plant_roots))
+    for r in plant_roots:
+        reachable.add(r)
+    while q:
+        cur = q.popleft()
+        for nxt in sorted(adj.get(cur, ())):
+            if nxt not in reachable:
+                reachable.add(nxt)
+                q.append(nxt)
+
+    disconnected_branches: list[dict[str, str]] = []
+    if plant_roots:
+        for cid in sorted(mep_ids):
+            if cid not in reachable:
+                disconnected_branches.append(
+                    {
+                        "component_id": cid,
+                        "reason": f"MEPF node {cid} is unreachable from plant/supply roots {sorted(plant_roots)}",
+                    }
+                )
+    elif mep_ids and dangling_connections:
+        for d in dangling_connections:
+            disconnected_branches.append({"component_id": d["component_id"], "reason": d["reason"]})
+
+    passed = (len(dangling_connections) == 0) and (len(disconnected_branches) == 0)
+    return {
+        "passed": passed,
+        "plant_root_ids": sorted(plant_roots),
+        "mep_node_count": len(mep_ids),
+        "reachable_count": len(reachable),
+        "reachable_ids": sorted(reachable),
+        "disconnected_branches": disconnected_branches,
+        "dangling_connections": dangling_connections,
+    }
+
+
 def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
     """Run integrated 3D BIM clash detection + maintenance clearance + drainage slope + port audits."""
     proxy_list = _expand_mep_segments_for_clash(components)
@@ -439,13 +544,20 @@ def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
 
     clashes = clash_report.get("clashes") or []
     hard_or_major = [cl for cl in clashes if cl.get("clash_type") in ("hard", "duplicate")]
+    graph_reachability = verify_mepf_graph_reachability(components)
     return {
-        "passed": len(hard_or_major) == 0 and len(clearance_breaches) == 0 and len(slope_warnings) == 0,
+        "passed": (
+            len(hard_or_major) == 0
+            and len(clearance_breaches) == 0
+            and len(slope_warnings) == 0
+            and bool(graph_reachability["passed"])
+        ),
         "clash_count": len(clashes),
         "hard_clash_count": len(hard_or_major),
         "clashes": clashes,
         "clearance_breaches": clearance_breaches,
         "slope_warnings": slope_warnings,
         "connected_ports": connected_ports,
+        "graph_reachability": graph_reachability,
         "discipline_counts": clash_report.get("discipline_counts", {}),
     }

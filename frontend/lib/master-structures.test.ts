@@ -6,11 +6,11 @@ import {
   searchMasterStructures,
 } from "./master-structures";
 
-describe("Plan 10 Master Structure Assembly Catalog (479 Entries / 17 Categories)", () => {
-  it("loads all 479 entries across all 17 categories", () => {
-    expect(MASTER_STRUCTURE_TOTAL).toBe(479);
+describe("Plan 10 Master Structure Assembly Catalog (476 Entries / 17 Categories)", () => {
+  it("loads all 476 entries across all 17 categories", () => {
+    expect(MASTER_STRUCTURE_TOTAL).toBe(476);
     expect(MASTER_STRUCTURE_CATEGORIES.length).toBe(17);
-    expect(MASTER_STRUCTURE_ITEMS.length).toBe(479);
+    expect(MASTER_STRUCTURE_ITEMS.length).toBe(476);
     expect(MASTER_STRUCTURE_ITEMS.every((it) => it.implementation_status !== "missing_component")).toBe(true);
   });
 

@@ -54,7 +54,7 @@ def database_status():
 
 def dependency_status():
     from app.services import jobs, storage
-    from app.services.ai import nebius
+    from app.services.ai import gemini
     redis = jobs._get_redis()
     redis_ok = False
     worker_ok = False
@@ -76,13 +76,13 @@ def dependency_status():
         except Exception: storage_status = "UNAVAILABLE"
     elif storage._s3_configured(): storage_status = "UNAVAILABLE"
     local_path = Path(settings.LOCAL_STORAGE_DIR)
-    ai_status = nebius.assistant_configuration()
+    ai_status = gemini.assistant_configuration()
     if ai_status == "CONFIGURED":
-        last = nebius.LAST_ASSISTANT_RESULT.get() if nebius.LAST_ASSISTANT_RESULT is not None else None
-        current = nebius.assistant_diagnostics()
+        last = gemini.LAST_ASSISTANT_RESULT.get() if gemini.LAST_ASSISTANT_RESULT is not None else None
+        current = gemini.assistant_diagnostics()
         ai_status = last["status"] if last and all(last["diagnostics"].get(k)==current[k] for k in ("configuredModel","baseHost","basePath")) else "UNVERIFIED"
     return {"database":database_status(), "redis":{"status":"AVAILABLE" if redis_ok else "UNAVAILABLE"},
         "worker":{"status":"AVAILABLE" if worker_ok else "UNAVAILABLE" if settings.USE_ARQ_WORKER else "INLINE_ONLY","configured":settings.USE_ARQ_WORKER},
         "storage":{"status":storage_status,"mode":"s3" if s3 else "local","localWritable":local_path.is_dir() and os.access(local_path,os.W_OK)},
-        "ai":{"provider":"nebius","status":ai_status,"configured":nebius.assistant_configuration()=="CONFIGURED"},
+        "ai":{"provider":"gemini","status":ai_status,"configured":gemini.assistant_configuration()=="CONFIGURED"},
         "cesium":{"status":"CONFIGURED" if settings.CESIUM_ION_READ_TOKEN else "MISSING_CONFIGURATION"}}

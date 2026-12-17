@@ -23,7 +23,7 @@ def planner_actor(owner):
 
 
 def prices(provider, model):
-    if provider == "nebius":
+    if provider == "gemini":
         return accounting.MODELS.get(model)
     if provider not in ("openai", "anthropic"):
         return None
@@ -34,7 +34,7 @@ def prices(provider, model):
 
 
 def approved():
-    if settings.is_nebius_local_unlimited:
+    if settings.is_gemini_local_unlimited:
         return True
     return (settings.ASSISTANT_INFERENCE_APPROVED and math.isfinite(settings.ASSISTANT_BUDGET_USD)
             and settings.ASSISTANT_BUDGET_USD > 0)
@@ -43,7 +43,7 @@ def approved():
 @contextmanager
 def reserve(provider, body):
     """Persist before I/O. Unknown consumption keeps the full reservation."""
-    if settings.is_nebius_local_unlimited:
+    if settings.is_gemini_local_unlimited:
         yield {}
         return
     owner = _actor.get()
@@ -57,7 +57,8 @@ def reserve(provider, body):
     cap = body["max_tokens"]
     if len(encoded) > 900000 or type(cap) is not int or not 0 < cap <= 12000:
         raise AssistantProviderError("REQUEST_LIMIT")
-    bound = len(encoded) + 1024 + 64 * len(body["messages"])
+    items = body.get("messages") or body.get("contents") or []
+    bound = len(encoded) + 1024 + 64 * len(items)
     amount = accounting.estimate_at_rates(rates, bound, cap)
     quote = dict(model=model, provider=provider, input_token_bound=bound, output_token_cap=cap,
                  input_usd_per_million=rates[0], output_usd_per_million=rates[1],

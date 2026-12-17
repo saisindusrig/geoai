@@ -12,7 +12,7 @@ for(const width of [1280,1600])test(`supervised isolated beam ${width}`,async({p
   if(path.includes('/files/')||/\/exports\/.+\.(glb|zip|json)/.test(path)){forbidden.push('download '+path);return route.abort();}
   if(path.endsWith('/api/geocode/map-runtime-config'))return route.fulfill({json:{cesium_ion_token:null,google_maps_api_key:null}});
   if(path.endsWith('/site-suggestions'))return route.fulfill({json:{suggestions:[]}});
-  if(path.endsWith('/api/assistant/status'))return route.fulfill({json:{enabled:true,state:'AVAILABLE',message:'Mock-only browser fixture. Real inference disabled.',models:['zai-org/GLM-5.3-Flash']}});
+  if(path.endsWith('/api/assistant/status'))return route.fulfill({json:{enabled:true,state:'AVAILABLE',message:'Mock-only browser fixture. Real inference disabled.',models:['gemini-2.5-flash']}});
   if(path.endsWith('/api/assistant/history'))return route.fulfill({json:{tasks}});
   if(path.endsWith('/api/assistant/workspace/history'))return route.fulfill({json:{outcomes}});
   if(path.endsWith('/api/assistant/workspace/outcome')){const body=r.postDataJSON();outcomes.push({...body,taskId:body.task_id,actionId:body.action_id});return route.fulfill({json:{retained:true}});}
