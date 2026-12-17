@@ -224,9 +224,16 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(screen.getByText("Equilibrium: VERIFIED")).toBeInTheDocument();
     expect(screen.getByText("FEA PASSED")).toBeInTheDocument();
     expect(screen.getByText("0.642")).toBeInTheDocument();
-    expect(screen.getByText("9.45 mm")).toBeInTheDocument();
     expect(screen.getByText("H/625")).toBeInTheDocument();
     expect(screen.getByText("96.2 / 200 kPa")).toBeInTheDocument();
+
+    // Tabbed details collapsed by default; expand via Details toggle
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+    const detailsBtn = screen.getByRole("button", { name: /Details/i });
+    expect(detailsBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(detailsBtn);
+    expect(detailsBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("9.45 mm")).toBeInTheDocument();
     expect(screen.getByText("68")).toBeInTheDocument();
 
     // Bounded max-h-60 scrollable tabpanel
@@ -258,7 +265,7 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Full disclaimer" }));
     expect(screen.getByText(/wet-stamp sign-off/)).toBeInTheDocument();
 
-    // Display-only FEA DCR Heatmap toggle
+    // Display-only FEA DCR Heatmap icon toggle
     const heatmapBtn = screen.getByRole("button", { name: /FEA DCR Heatmap/i });
     expect(heatmapBtn).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(heatmapBtn);
@@ -266,7 +273,7 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     window.removeEventListener("geoai:locate-component", locateListener);
   });
 
-  it("shows prominent blocked banner, INVALID DCR, and Fix in Chat CTA when equilibrium or QA fails", () => {
+  it("shows compact deduplicated blocked banner, INVALID DCR, and Fix in Chat CTA when equilibrium or QA fails", () => {
     const onRequestFix = vi.fn();
     const blockedReport: UniversalVerificationReport = {
       ...sampleReport,
@@ -287,15 +294,16 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
       },
       qaGate: {
         passed: false,
-        summary: "5 pad-footing clashes blocked save.",
+        summary: "Pre-Save BIM QA Gate blocked save (bim_clashes=1): Footings overlap by 500 mm",
         violations: [{ gate: "bim_clashes", code: "PAD_OVERLAP", message: "Footings overlap by 500 mm" }],
       },
     };
     render(<VerificationSummaryCard report={blockedReport} onRequestFix={onRequestFix} />);
-    expect(screen.getByText(/STRUCTURAL MECHANISM \/ BIM QA BLOCKED — CANNOT SAVE YET/)).toBeInTheDocument();
+    expect(screen.getByText(/MECHANISM \/ UNSTABLE · CANNOT SAVE/)).toBeInTheDocument();
     expect(screen.getByText("INVALID")).toBeInTheDocument();
     expect(screen.getByText("BLOCKED")).toBeInTheDocument();
-    expect(screen.getByText(/5 pad-footing clashes blocked save/)).toBeInTheDocument();
+    // Violation appears once without repeating the qaGate.summary paragraph above it
+    expect(screen.getAllByText(/Footings overlap by 500 mm/)).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Fix in Chat" }));
     expect(onRequestFix).toHaveBeenCalledTimes(1);

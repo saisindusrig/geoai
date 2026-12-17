@@ -288,4 +288,17 @@ it("renders grouped 422 BIM_QA_GATE_BLOCKED violations with Retry Save + Ask Ass
   );
   expect(screen.queryByRole("button", { name: /Approve & Save 3D Model/i })).toBeNull();
   expect(screen.getByText(/Save blocked until structural \/ BIM QA issues are repaired/i)).toBeInTheDocument();
+
+  // Failed turns hide Approve CTA completely so clicking Approve never hits "Completed proposal not found"
+  rerender(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 59, revision_id: null, selected_ids: [], dirty: false }}
+      busy={false}
+      taskFailed
+      onRequestFix={onRequestFix}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: /Approve & Save 3D Model/i })).toBeNull();
+  expect(screen.getByText(/This turn did not finish/i)).toBeInTheDocument();
 });

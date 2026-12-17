@@ -13,7 +13,13 @@ from __future__ import annotations
 
 import pytest
 
-from app.api.routes.site_assistant import _settled_usage, _trim_superseded_tool_payloads, _verification_next_step_hint
+from app.api.routes.site_assistant import (
+    Turn,
+    _settled_usage,
+    _trim_superseded_tool_payloads,
+    _verification_next_step_hint,
+    turn_tools,
+)
 from app.db.models import AuditLog, DesignScenario, Project, StructureGeneration, User
 from app.domain.structure_intent import StructureGenerationIntent
 from app.domain.universal_blueprint import UniversalStructureBlueprint
@@ -364,3 +370,20 @@ def test_autonomous_controller_never_false_greens_and_presave_remediates_singula
     assert remedy["resolved"] is True, remedy
     assert remedy["verification"]["equilibrium_verified"] is True
     assert remedy["qaGate"]["passed"] is True
+
+
+def test_apply_autonomous_self_fix_excluded_outside_autonomous_mode():
+    base_turn = {
+        "project_id": 59,
+        "revision_id": None,
+        "selected_ids": [],
+        "dirty": False,
+        "page": "/projects/59/workspace",
+        "request_id": "00000000-0000-4000-8000-000000000059",
+        "message": "Generate 3D",
+        "model": "gemini-3.5-flash-lite",
+    }
+    non_auto_names = {t["function"]["name"] for t in turn_tools(Turn(**base_turn, autonomous_mode=False))}
+    auto_names = {t["function"]["name"] for t in turn_tools(Turn(**base_turn, autonomous_mode=True))}
+    assert "apply_autonomous_self_fix" not in non_auto_names
+    assert "apply_autonomous_self_fix" in auto_names

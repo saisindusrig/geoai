@@ -7,7 +7,7 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, MoreHorizontal, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
@@ -213,8 +213,6 @@ export default function SiteAssistant() {
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
-  const [moreHeaderMenuOpen, setMoreHeaderMenuOpen] = useState(false);
-  const moreHeaderMenuRef = useRef<HTMLDivElement>(null);
   const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState("");
@@ -358,7 +356,6 @@ export default function SiteAssistant() {
     setThreadId(readStoredThreadId(projectId));
     setThreads([]);
     setThreadsMenuOpen(false);
-    setMoreHeaderMenuOpen(false);
     setOutgoing(null);
     setError(null);
     setDismissedDrawingRef(null);
@@ -421,9 +418,6 @@ export default function SiteAssistant() {
       }
       if (threadsMenuRef.current && !threadsMenuRef.current.contains(event.target as Node)) {
         setThreadsMenuOpen(false);
-      }
-      if (moreHeaderMenuRef.current && !moreHeaderMenuRef.current.contains(event.target as Node)) {
-        setMoreHeaderMenuOpen(false);
       }
     };
     window.addEventListener("mousedown", closeTools);
@@ -646,7 +640,7 @@ export default function SiteAssistant() {
   const tool = (
     event: AssistantEvent,
     key: number | string,
-    opts?: { superseded?: boolean; hideVerificationCard?: boolean; taskId?: string },
+    opts?: { superseded?: boolean; hideVerificationCard?: boolean; taskId?: string; taskFailed?: boolean },
   ) => {
     const result = event.result, identity = `${key}:${result?.projectId}:${result?.revisionId}:${result?.componentId}`;
     if (result?.kind === "review_proposal") {
@@ -658,6 +652,7 @@ export default function SiteAssistant() {
           busy={busy}
           superseded={opts?.superseded}
           hideVerificationCard={opts?.hideVerificationCard}
+          taskFailed={opts?.taskFailed}
           onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
           onRequestFix={triggerAutonomousFix}
           onApproved={(accepted) => {
@@ -939,7 +934,7 @@ export default function SiteAssistant() {
     return null;
   }, [tasks, events]);
 
-  const response = (items: AssistantEvent[], reply = "", scope = "active") => {
+  const response = (items: AssistantEvent[], reply = "", scope = "active", taskFailed = false) => {
     const rawText = items.filter(e => e.type === "delta").map(e => e.text || "").join("") || reply;
     const text = rawText.replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "").trim();
     const thinkingText = items.filter(e => e.type === "thinking").map(e => e.text || "").join("").trim();
@@ -1061,7 +1056,7 @@ export default function SiteAssistant() {
             />
           ))}
           {nonProposalActions.map(({ ev, idx }) =>
-            tool(ev, `${scope}:${idx}`, { taskId: scope === "active" ? undefined : scope }),
+            tool(ev, `${scope}:${idx}`, { taskId: scope === "active" ? undefined : scope, taskFailed }),
           )}
           {canonicalReport && (
             <VerificationSummaryCard
@@ -1083,6 +1078,7 @@ export default function SiteAssistant() {
               superseded: supersededByNewerProposal || supersededBySavedRevision,
               hideVerificationCard: Boolean(canonicalReport),
               taskId: scope === "active" ? undefined : scope,
+              taskFailed,
             });
           })}
         </>
@@ -1123,6 +1119,7 @@ export default function SiteAssistant() {
                   seg.event.result.requestRevisionId < context.revision_id)),
             hideVerificationCard: false,
             taskId: scope === "active" ? undefined : scope,
+            taskFailed,
           })
         ),
       )}
@@ -1249,7 +1246,33 @@ export default function SiteAssistant() {
   const latestActionFailed=!!latest&&Object.entries(workspaceOutcomes).some(([key,value])=>key.startsWith(latest.id+':')&&!value.ok);
   const latestActionUnconfirmed=latest?.events.some(e=>e.type==='tool_result'&&e.ok&&e.result?.kind==='workspace_action'&&!workspaceOutcomes[`${latest.id}:${(e.result as WorkspaceCommand).actionId}`]);
   const phaseLabel=currentPrimitive?.projectId===projectId?({preview_pending:'Preview pending',canceled:'Canceled',applied_unsaved:'Applied but unsaved',saved:`Saved in revision ${currentPrimitive.revisionId}`,rejected_stale:'Rejected or stale'})[currentPrimitive.phase]:null;
-  const label = desktopProject ? "Project agent" : workspaceProgress || activityLabel(busy, events) || (error ? (stopped ? "Response stopped" : status?.state === "RATE_LIMITED" ? "Usage limit reached" : "Connection error") : phaseLabel || (previewPending ? "Waiting for your approval" : latestActionFailed ? "Action not completed" : latestActionUnconfirmed ? "Awaiting workspace confirmation" : latest?.status === "SUCCEEDED" ? "Completed" : "No task in progress"));
+  const errorStatusLabel = error
+    ? stopped
+      ? "Response stopped"
+      : status?.state === "RATE_LIMITED"
+        ? "Usage limit reached"
+        : status?.state === "DISABLED" || /network|timed out|failed to fetch|connection|econnrefused|unavailable \(5\d\d\)/i.test(error)
+          ? "Connection error"
+          : "Turn failed"
+    : null;
+  const label = desktopProject ? "Project agent" : workspaceProgress || activityLabel(busy, events) || errorStatusLabel || phaseLabel || (previewPending ? "Waiting for your approval" : latestActionFailed ? "Action not completed" : latestActionUnconfirmed ? "Awaiting workspace confirmation" : latest?.status === "SUCCEEDED" ? "Completed" : "No task in progress");
+  const statusTone = errorStatusLabel
+    ? status?.state === "RATE_LIMITED" || stopped
+      ? "warning"
+      : "error"
+    : previewPending || latestActionFailed || latestActionUnconfirmed
+      ? "warning"
+      : latest?.status === "SUCCEEDED"
+        ? "success"
+        : "idle";
+  const showVisibleStatus = Boolean(
+    desktopProject || busy || workspaceProgress || errorStatusLabel || previewPending || latestActionFailed || latestActionUnconfirmed,
+  );
+  const activeThreadTitle = useMemo(() => {
+    if (desktopProject || !threadId) return "StruvoCivil Assistant";
+    const match = threads.find((t) => t.thread_id === threadId);
+    return match?.title?.trim() || "StruvoCivil Assistant";
+  }, [desktopProject, threadId, threads]);
   const detail = status?.state === "RATE_LIMITED" ? availabilityReason(status) : error || (blocked ? availabilityReason(status) : null);
   useLayoutEffect(() => {
     const el = inputRef.current;
@@ -1283,8 +1306,6 @@ export default function SiteAssistant() {
       event.preventDefault();
       if (lightboxImage) {
         setLightboxImage(null);
-      } else if (moreHeaderMenuOpen) {
-        setMoreHeaderMenuOpen(false);
       } else if (threadsMenuOpen) {
         setThreadsMenuOpen(false);
       } else if (toolsMenuOpen) {
@@ -1309,12 +1330,12 @@ export default function SiteAssistant() {
         onPointerUp={() => { if (resizeStart.current) persistWidth(width); resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
       <header className="assistant-header">
         <div className="assistant-brand">
-          <BrandLogo variant="icon" className="w-7 shrink-0 rounded-full" decorative />
-          <div className="min-w-0 flex items-center gap-2">
-            <h2 className="truncate">StruvoCivil Assistant</h2>
-            <span className="assistant-status" aria-label="Latest task status" data-state={label} role="status">
+          <BrandLogo variant="icon" className="w-6 shrink-0 rounded-full" decorative />
+          <div className="min-w-0 flex items-center gap-1.5">
+            <h2 className="truncate" title={activeThreadTitle}>{activeThreadTitle}</h2>
+            <span className="assistant-status" aria-label="Latest task status" data-state={label} data-tone={statusTone} role="status" title={label}>
               <span aria-hidden="true" className={busy ? "assistant-dot busy" : "assistant-dot"} />
-              <strong aria-label="Task status" className="truncate">{label}</strong>
+              <strong aria-label="Task status" className={showVisibleStatus ? "truncate" : "sr-only"}>{label}</strong>
             </span>
             {activeRoundTag && (
               <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary tabular-nums">
@@ -1326,37 +1347,37 @@ export default function SiteAssistant() {
         </div>
         <div className="assistant-header-actions">
           {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
-          {!desktopProject && width >= 420 && (
+          {!desktopProject && (
             <>
-              <button
-                type="button"
-                aria-label="Search conversation"
-                aria-expanded={chatSearchOpen}
-                title="Search & filter chat (Ctrl+F)"
-                className={chatSearchOpen ? "bg-primary/10 text-primary" : undefined}
-                onClick={() => {
-                  setChatSearchOpen((prev) => {
-                    const next = !prev;
-                    if (next) window.setTimeout(() => searchInputRef.current?.focus(), 0);
-                    return next;
-                  });
-                }}
-              >
-                <Search size={15} />
-              </button>
               <button type="button" aria-label="New chat thread" title="New chat thread (/new)" disabled={busy} onClick={startNewThread}>
-                <MessageSquarePlus size={15} />
+                <MessageSquarePlus size={14} />
               </button>
               {projectId && (
                 <div ref={threadsMenuRef} className="relative">
-                  <button type="button" aria-label="Conversation threads" aria-expanded={threadsMenuOpen} title="Switch conversation thread" onClick={() => setThreadsMenuOpen((o) => !o)}>
-                    <History size={15} />
+                  <button type="button" aria-label="Conversation threads" aria-expanded={threadsMenuOpen} title="History & export" onClick={() => setThreadsMenuOpen((o) => !o)}>
+                    <History size={14} />
                   </button>
                   {threadsMenuOpen && (
                     <div className="assistant-threads-menu" role="menu" aria-label="Project conversation threads">
-                      <div className="mb-1.5 flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="mb-1.5 flex items-center justify-between gap-2 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                         <span>Threads ({threads.length})</span>
-                        <button type="button" className="!w-auto !h-auto !min-h-0 text-primary hover:underline" onClick={startNewThread}>+ New</button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-label="Export engineering dossier"
+                            title="Export engineering dossier (.md)"
+                            disabled={!tasks.length}
+                            className="!w-auto !h-auto !min-h-0 inline-flex items-center gap-1 text-[10px] text-foreground hover:text-primary disabled:opacity-40"
+                            onClick={() => {
+                              downloadEngineeringDossier({ projectId, tasks });
+                              setThreadsMenuOpen(false);
+                            }}
+                          >
+                            <Download size={11} />
+                            <span>Export</span>
+                          </button>
+                          <button type="button" className="!w-auto !h-auto !min-h-0 text-primary hover:underline" onClick={startNewThread}>+ New</button>
+                        </div>
                       </div>
                       {threads.length > 0 && (
                         <div className="mb-1.5 px-1">
@@ -1415,13 +1436,6 @@ export default function SiteAssistant() {
                   )}
                 </div>
               )}
-              <button type="button" aria-label="Export engineering dossier" title="Export engineering dossier (.md)" disabled={!tasks.length} onClick={() => downloadEngineeringDossier({ projectId, tasks })}>
-                <Download size={15} />
-              </button>
-            </>
-          )}
-          {!desktopProject && width < 420 && (
-            <>
               <button
                 type="button"
                 aria-label="Search conversation"
@@ -1436,77 +1450,13 @@ export default function SiteAssistant() {
                   });
                 }}
               >
-                <Search size={15} />
+                <Search size={14} />
               </button>
-              <div ref={moreHeaderMenuRef} className="relative">
-                <button
-                  type="button"
-                  aria-label="More assistant actions"
-                  aria-expanded={moreHeaderMenuOpen}
-                  title="Threads, New chat & Export"
-                  onClick={() => setMoreHeaderMenuOpen((o) => !o)}
-                >
-                  <MoreHorizontal size={15} />
-                </button>
-                {moreHeaderMenuOpen && (
-                  <div className="assistant-threads-menu" role="menu" aria-label="More assistant actions">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="!w-full !h-auto !min-h-0 !justify-start flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-foreground hover:bg-muted"
-                      onClick={() => {
-                        setMoreHeaderMenuOpen(false);
-                        startNewThread();
-                      }}
-                    >
-                      <MessageSquarePlus size={13} />
-                      <span>New chat thread</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!tasks.length}
-                      className="!w-full !h-auto !min-h-0 !justify-start flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                      onClick={() => {
-                        setMoreHeaderMenuOpen(false);
-                        downloadEngineeringDossier({ projectId, tasks });
-                      }}
-                    >
-                      <Download size={13} />
-                      <span>Export engineering dossier</span>
-                    </button>
-                    {projectId && (
-                      <div className="mt-1 border-t border-border pt-1.5">
-                        <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          Threads ({threads.length})
-                        </div>
-                        {threads.length === 0 ? (
-                          <p className="px-2 py-1 text-[11px] text-muted-foreground">No saved threads yet.</p>
-                        ) : (
-                          <div className="space-y-1">
-                            {filteredThreads.map((th) => (
-                              <button
-                                key={th.thread_id}
-                                type="button"
-                                className="!w-full !h-auto !min-h-0 !justify-start !text-left block truncate rounded-md px-2 py-1 text-[11px] hover:bg-muted"
-                                onClick={() => {
-                                  setThreadId(th.thread_id);
-                                  setMoreHeaderMenuOpen(false);
-                                }}
-                              >
-                                {th.title}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
             </>
           )}
-          <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact assistant" : "Expand assistant"} onClick={() => persistWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
-          <button type="button" aria-label="Close site assistant" title="Close assistant" onClick={() => setOpen(false)}><X size={16} /></button>
+          <button type="button" aria-label={width > 420 ? "Compact assistant" : "Expand assistant"} title={width > 420 ? "Compact width" : "Expand width"} onClick={() => persistWidth(width > 420 ? 360 : 540)}>{width > 420 ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
+          <span className="assistant-header-divider" aria-hidden="true" />
+          <button type="button" aria-label="Close site assistant" title="Close assistant" onClick={() => setOpen(false)}><X size={15} /></button>
         </div>
       </header>
       {desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} />}
@@ -1648,7 +1598,7 @@ export default function SiteAssistant() {
               </div>
               <div className="assistant-answer">
                 <span className="assistant-speaker">StruvoCivil Assistant</span>
-                {response(task.events, task.reply, task.id)}
+                {response(task.events, task.reply, task.id, task.status !== "SUCCEEDED")}
                 {task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
                 {isStaleNotice && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
                 {!busy && (
@@ -1790,39 +1740,58 @@ export default function SiteAssistant() {
             </div>
           )}
           {(attachedImage || attachedFile) && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
-              {attachedImage && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary">{attachedImage.dataUrl.startsWith("data:image/") ? <span aria-hidden="true" className="size-4 rounded bg-cover bg-center" style={{ backgroundImage: `url(${attachedImage.dataUrl})` }} /> : <ImageIcon size={12} aria-hidden="true" />}<span className="max-w-[150px] truncate">{attachedImage.name}</span><button type="button" aria-label="Remove attached image" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedImage(null)}><X size={11} /></button></span>}
-              {attachedImage && includeView && path?.endsWith("/workspace") && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/60 px-2 py-1 text-[10.5px] text-muted-foreground">
-                  <span>{includeMapWithAttachment ? "Map snap included" : "Drawing attached · Map snap paused"}</span>
-                  <button
-                    type="button"
-                    className="!min-h-0 font-semibold text-primary hover:underline"
-                    onClick={() => setIncludeMapWithAttachment((v) => !v)}
-                  >
-                    {includeMapWithAttachment ? "Pause map" : "Include map"}
+            <div className="assistant-attach-strip">
+              {attachedImage && (
+                <span className="assistant-attach-pill">
+                  {attachedImage.dataUrl.startsWith("data:image/") ? (
+                    <span aria-hidden="true" className="size-3.5 shrink-0 rounded bg-cover bg-center" style={{ backgroundImage: `url(${attachedImage.dataUrl})` }} />
+                  ) : (
+                    <ImageIcon size={11} className="shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">{attachedImage.name}</span>
+                  <button type="button" aria-label="Remove attached image" onClick={() => setAttachedImage(null)}>
+                    <X size={10} />
                   </button>
                 </span>
               )}
-              {attachedImage && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar"].map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setInput(chip);
-                        inputRef.current?.focus();
-                      }}
-                      className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#334155] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E]"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
+              {attachedImage && includeView && path?.endsWith("/workspace") && (
+                <button
+                  type="button"
+                  aria-pressed={includeMapWithAttachment}
+                  title={includeMapWithAttachment ? "Map snap included with drawing (click to pause)" : "Drawing attached · Map snap paused (click to include map)"}
+                  className="assistant-map-toggle"
+                  onClick={() => setIncludeMapWithAttachment((v) => !v)}
+                >
+                  <span>{includeMapWithAttachment ? "Map: On" : "Map: Off"}</span>
+                </button>
               )}
-              {attachedFile && <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] text-primary"><FileText size={12} aria-hidden="true" /><span className="max-w-[150px] truncate">{attachedFile.name}</span><button type="button" aria-label="Remove attached file" className="!min-h-0 rounded p-0.5 hover:bg-primary/20" onClick={() => setAttachedFile(null)}><X size={11} /></button></span>}
+              {attachedFile && (
+                <span className="assistant-attach-pill">
+                  <FileText size={11} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{attachedFile.name}</span>
+                  <button type="button" aria-label="Remove attached file" onClick={() => setAttachedFile(null)}>
+                    <X size={10} />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {attachedImage && !input.trim() && !busy && (
+            <div className="assistant-quick-strip" aria-label="Quick drawing actions">
+              {["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar"].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setInput(chip);
+                    inputRef.current?.focus();
+                  }}
+                  className="assistant-quick-chip"
+                >
+                  {chip}
+                </button>
+              ))}
             </div>
           )}
           <SlashCommandPalette
@@ -1989,19 +1958,19 @@ export default function SiteAssistant() {
                 className="assistant-compose-control assistant-reasoning-trigger"
               >
                 <Sparkles size={11} aria-hidden="true" />
-                <span>{reasoningMode === "deep" ? "Deep" : "Standard"}</span>
+                <span>{reasoningMode === "deep" ? "Deep" : "Std"}</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 aria-pressed={autonomousMode}
                 aria-label="Toggle autonomous mode"
-                title={autonomousMode ? "Autonomous Mode: plan, create project, build, validate, and self-fix" : "Enable Autonomous Multi-Step & Self-Fix Mode"}
+                title={autonomousMode ? "Autonomous Mode ON: plan, create project, build, validate, and self-fix" : "Enable Autonomous Multi-Step & Self-Fix Mode"}
                 onClick={() => setAutonomousMode((a) => !a)}
                 className="assistant-compose-control assistant-reasoning-trigger"
               >
                 <Bot size={11} aria-hidden="true" />
-                <span>Autonomous</span>
+                <span>Auto</span>
               </button>
             </div>
             <button
@@ -2012,7 +1981,7 @@ export default function SiteAssistant() {
               disabled={!busy && ((!input.trim() && !attachedImage && !attachedFile) || !!workspaceProgress || !canSendAssistant(status))}
               onClick={busy ? () => { setStopped(true); controller.current?.abort(); inputRef.current?.focus(); } : undefined}
             >
-              {busy ? <Square size={13} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" />}
+              {busy ? <Square size={11} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />}
             </button>
           </div>
         </div>

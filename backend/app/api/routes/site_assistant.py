@@ -574,6 +574,8 @@ def _prune_tools_by_intent(tools, payload):
     autonomous = bool(getattr(payload, "autonomous_mode", False) or message.lstrip().lower().startswith("/autonomous"))
     has_revision = getattr(payload, "revision_id", None) is not None
     drop: set[str] = set()
+    if not autonomous:
+        drop.add("apply_autonomous_self_fix")
     if not autonomous and not has_revision and not re.search(r"(?i)\b(edit|patch|move|resize|rebar|explode|insert|existing model|selected)\b", message):
         # Autonomous turns can persist a revision mid-turn and then edit it, so keep edit tools there.
         drop |= _REVISION_EDIT_TOOLS
@@ -885,6 +887,8 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     try:
                         if validation_err is not None:
                             raise ValueError(validation_err)
+                        if name == "apply_autonomous_self_fix" and controller is None:
+                            raise ValueError("apply_autonomous_self_fix is only available when Autonomous mode is enabled.")
                         raw=site_tools.dispatch_model_tool(name,args,db,user,exec_context)
                         if name=='build_master_structure' and isinstance(raw,dict):
                             for stage in raw.get('buildStages') or []:

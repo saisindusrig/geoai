@@ -364,9 +364,13 @@ it("defaults dock width to 440px on wide viewports, suppresses stale notice for 
     vi.stubGlobal("FileReader", origFileReader);
     vi.stubGlobal("Image", origImage);
 
-    await screen.findByText("Drawing attached · Map snap paused");
-    fireEvent.click(screen.getByRole("button", { name: "Include map" }));
-    expect(screen.getByText("Map snap included")).toBeVisible();
+    await screen.findByText("Map: Off");
+    // Quick chips render on one strip when input is empty and hide once the user types
+    expect(screen.getByRole("button", { name: "Analyze Drawing & Plan" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Map: Off/i }));
+    expect(screen.getByText("Map: On")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Generate 3D" } });
+    expect(screen.queryByRole("button", { name: "Analyze Drawing & Plan" })).toBeNull();
   } finally {
     window.localStorage.removeItem("struvocivil.assistant.width");
     Object.defineProperty(window, "innerWidth", { configurable: true, value: prevWidth });
@@ -667,8 +671,48 @@ it("keeps composer unlocked on 422 errors and when /history fails while /status 
   vi.mocked(sendAssistant).mockRejectedValueOnce(new AssistantRequestError("Validation rejected (422)", "INVALID_INPUT"));
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(await screen.findByText(/Validation rejected \(422\)/)).toBeVisible();
+  expect(screen.getByLabelText("Task status")).toHaveTextContent("Turn failed");
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Follow-up prompt" } });
   expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+it("hides stale proposal Approve buttons on FAILED turns and avoids Connection error for validation failures", async () => {
+  const failedTurnWithProposal: AssistantTask = {
+    id: "t-failed-prop",
+    request: { ...request, message: "Generate 3D" },
+    status: "FAILED",
+    error: "Gemini or tool response failed validation or is unavailable. No fallback response was generated.",
+    error_code: "INVALID_RESPONSE",
+    reply: "",
+    model: request.model,
+    events: [
+      {
+        type: "tool_result",
+        name: "synthesize_universal_structure",
+        ok: true,
+        result: {
+          kind: "review_proposal",
+          name: "synthesize_universal_structure",
+          projectId: 1,
+          requestRevisionId: 8,
+          taskId: "t-failed-prop",
+          proposalId: "dead-prop",
+          selectedIds: ["beam"],
+          title: "Pavilion",
+        },
+      },
+    ],
+  };
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [failedTurnWithProposal] },
+  );
+  await open();
+  expect(await screen.findByText(/This turn did not finish/i)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Approve & Save 3D Model/i })).toBeNull();
 });
 
 it("highlights search matches, toggles via geoai:toggle-site-assistant, and stays floating below 768px", async () => {

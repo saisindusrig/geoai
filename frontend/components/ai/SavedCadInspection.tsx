@@ -490,6 +490,7 @@ export function ProposalReview({
   busy,
   superseded = false,
   hideVerificationCard = false,
+  taskFailed = false,
   onApproved,
   onExportDossier,
   onRequestFix,
@@ -499,6 +500,7 @@ export function ProposalReview({
   busy: boolean;
   superseded?: boolean;
   hideVerificationCard?: boolean;
+  taskFailed?: boolean;
   onApproved?: (outcome: ToolResult) => void;
   onExportDossier?: () => void;
   onRequestFix?: (prompt: string) => void;
@@ -783,7 +785,29 @@ export function ProposalReview({
             </pre>
           </details>
 
-          {changed ? (
+          {taskFailed ? (
+            <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-900">
+              <p>This turn did not finish — use <strong>Retry turn</strong> below to generate a fresh proposal.</p>
+              {onRequestFix && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onRequestFix(
+                      buildFixPrompt(
+                        blockedIssue?.message || "Incomplete turn proposal",
+                        blockedIssue?.violations,
+                      ),
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50"
+                >
+                  <Wrench className="h-3 w-3" />
+                  <span>Ask Assistant to Fix</span>
+                </button>
+              )}
+            </div>
+          ) : changed ? (
             <p className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#64748B]">
               The saved context changed. Request a new proposal.
             </p>
