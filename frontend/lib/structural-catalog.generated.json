@@ -637,7 +637,7 @@
         },
         {
           "variant_id": "ISHB-300",
-          "label": "ISHB 300 Heavy H-Column (300x250x9.4x10.6)",
+          "label": "ISHB 300 Heavy H-Column (300x250x7.6x10.6)",
           "width_mm": 250,
           "height_mm": 300,
           "thickness_mm": null,
@@ -646,7 +646,7 @@
           "outer_diameter_mm": null,
           "wall_thickness_mm": null,
           "flange_width_mm": 250,
-          "web_thickness_mm": 9.4,
+          "web_thickness_mm": 7.6,
           "flange_thickness_mm": 10.6,
           "start_depth_mm": null,
           "end_depth_mm": null,
@@ -655,7 +655,7 @@
           "weld_leg_mm": null,
           "grade": "E350",
           "yield_strength_mpa": 350.0,
-          "root_radius_mm": 14.0
+          "root_radius_mm": 11.0
         },
         {
           "variant_id": "ISHB-350",
@@ -680,7 +680,7 @@
         },
         {
           "variant_id": "ISHB-400",
-          "label": "ISHB 400 Heavy H-Column (400x250x9.1x12.7)",
+          "label": "ISHB 400 Heavy H-Column (400x250x10.6x12.7)",
           "width_mm": 250,
           "height_mm": 400,
           "thickness_mm": null,
@@ -689,7 +689,7 @@
           "outer_diameter_mm": null,
           "wall_thickness_mm": null,
           "flange_width_mm": 250,
-          "web_thickness_mm": 9.1,
+          "web_thickness_mm": 10.6,
           "flange_thickness_mm": 12.7,
           "start_depth_mm": null,
           "end_depth_mm": null,

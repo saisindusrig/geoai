@@ -22,6 +22,7 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
+import { authenticatedFetch } from "@/lib/api";
 import {
   getDstvNc1DownloadUrl,
   getIfc4x3DownloadUrl,
@@ -1215,15 +1216,29 @@ const READINESS_BADGE_STYLES: Record<string, string> = {
 
 type AnyRecord = Record<string, unknown>;
 
-function triggerArtifactDownload(url: string) {
+async function triggerAuthenticatedDownload(url: string, fallbackName: string): Promise<void> {
   if (typeof document === "undefined") return;
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "";
-  link.rel = "noopener";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001").replace(/\/$/, "");
+  const fullUrl = /^https?:\/\//i.test(url)
+    ? url
+    : `${apiBase}${url.startsWith("/") ? url : `/${url}`}`;
+  const resp = await authenticatedFetch(fullUrl);
+  if (!resp.ok) {
+    throw new Error(`Export download failed (${resp.status}).`);
+  }
+  const blob = await resp.blob();
+  const objUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objUrl;
+    link.download = fallbackName;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
 }
 
 export function DualAudienceEngineeringCard({
@@ -1234,6 +1249,7 @@ export function DualAudienceEngineeringCard({
   onExportDossier?: () => void;
 }) {
   const [engineerOpen, setEngineerOpen] = useState(false);
+  const [downloadErr, setDownloadErr] = useState<string | null>(null);
   const raw = report as AnyRecord;
   const owner = ((raw.owner_summary ?? raw.ownerSummary ?? {}) as AnyRecord);
   const eng = ((raw.engineer_deliverables ?? raw.engineerDeliverables ?? {}) as AnyRecord);
@@ -1555,7 +1571,15 @@ export function DualAudienceEngineeringCard({
               {ifcHref && ifcAvailable && (
                 <button
                   type="button"
-                  onClick={() => triggerArtifactDownload(ifcHref)}
+                  onClick={() => {
+                    setDownloadErr(null);
+                    void triggerAuthenticatedDownload(
+                      ifcHref,
+                      `struvocivil-project-${projectId ?? "draft"}.ifc`,
+                    ).catch((err) => {
+                      setDownloadErr(err instanceof Error ? err.message : "IFC download failed.");
+                    });
+                  }}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
                 >
                   <Download className="h-3.5 w-3.5 text-[#0F766E]" />
@@ -1577,7 +1601,16 @@ export function DualAudienceEngineeringCard({
               ) : (
                 <button
                   type="button"
-                  onClick={() => dstvHref && triggerArtifactDownload(dstvHref)}
+                  onClick={() => {
+                    if (!dstvHref) return;
+                    setDownloadErr(null);
+                    void triggerAuthenticatedDownload(
+                      dstvHref,
+                      `struvocivil-project-${projectId ?? "draft"}.nc1`,
+                    ).catch((err) => {
+                      setDownloadErr(err instanceof Error ? err.message : "DSTV .nc1 download failed.");
+                    });
+                  }}
                   data-testid="dstv-nc1-download-link"
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#0F766E] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0D9488]"
                 >
@@ -1597,6 +1630,12 @@ export function DualAudienceEngineeringCard({
                 </button>
               )}
             </div>
+
+            {downloadErr && (
+              <p className="text-[11px] text-red-700" role="alert">
+                {downloadErr}
+              </p>
+            )}
 
             {dstvLocked && (
               <p data-testid="dstv-lock-reason" className="text-[11px] text-red-700">

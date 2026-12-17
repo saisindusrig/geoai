@@ -406,6 +406,7 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   dstvLockReason?: string | null;
   ifcUrl?: string | null;
   escalation?: Record<string, unknown> | null;
+  clarificationRequired?: boolean;
 };
 
 export type DesignReadinessState =

@@ -33,6 +33,26 @@ CheckStatusLiteral = Literal["PASS", "WARNING", "FAIL", "BLOCKED", "UNSUPPORTED"
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
+def _validate_finite_nested(value: Any, path: str = "") -> Any:
+    """Recursively reject NaN, +Inf, and -Inf inside nested dicts/lists/tuples/sets."""
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            loc = path or "value"
+            raise ValueError(f"Non-finite float value {value!r} is forbidden at '{loc}'.")
+        return value
+    if isinstance(value, dict):
+        for k, v in value.items():
+            sub_path = f"{path}.{k}" if path else str(k)
+            _validate_finite_nested(v, sub_path)
+        return value
+    if isinstance(value, (list, tuple, set, frozenset)):
+        for idx, item in enumerate(value):
+            sub_path = f"{path}[{idx}]"
+            _validate_finite_nested(item, sub_path)
+        return value
+    return value
+
+
 class StrictModel(BaseModel):
     """Base governance model enforcing closed schemas and finite IEEE-754 floats."""
 
@@ -155,12 +175,24 @@ class ImmutableUserConstraints(StrictModel):
     mezzanine_clear_height_m: float | None = Field(default=None, gt=0.0)
     custom_locked_fields: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("custom_locked_fields")
+    @classmethod
+    def _validate_custom_locked_fields_finite(cls, v: dict[str, Any]) -> dict[str, Any]:
+        _validate_finite_nested(v, "custom_locked_fields")
+        return v
+
 
 class EscalationOption(StrictModel):
     option_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     plain_english_explanation: str = Field(min_length=1)
     patch_hint: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("patch_hint")
+    @classmethod
+    def _validate_patch_hint_finite(cls, v: dict[str, Any]) -> dict[str, Any]:
+        _validate_finite_nested(v, "patch_hint")
+        return v
 
 
 class EscalationReport(StrictModel):

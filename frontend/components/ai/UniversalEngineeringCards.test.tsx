@@ -1,9 +1,9 @@
-import type { ComponentType } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as Cards from "./UniversalEngineeringCards";
 import {
   AntigravityStepChecklist,
+  DualAudienceEngineeringCard,
+  DualAudienceSteelCard,
   EngineeringClarificationCard,
   EngineeringPlanCard,
   VerificationSummaryCard,
@@ -11,6 +11,7 @@ import {
 import { formatToolBadgeLabel } from "@/lib/assistant-presentation";
 import {
   consumePendingCatalogSelection,
+  type DualAudienceReport,
   type EngineeringPlanArtifact,
   type StepPlanItem,
   type UniversalVerificationReport,
@@ -385,65 +386,90 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(onApprove.mock.calls[0][0]).toContain("compose_mega_project");
   });
 
-  it("renders M5 Owner Summary Card and collapsible Licensed Engineer Deliverables with Gate 1 .nc1 lock control", () => {
-    const DualAudienceCard = (
-      (Cards as Record<string, unknown>)["DualAudienceEngineeringCard"] ??
-      (Cards as Record<string, unknown>)["DualAudienceReportCard"] ??
-      (Cards as Record<string, unknown>)["SteelDualAudienceCard"] ??
-      (Cards as Record<string, unknown>)["OwnerSummaryCard"]
-    ) as ComponentType<Record<string, unknown>> | undefined;
+  it("renders M5 Owner Summary Card and collapsible Licensed Engineer Deliverables with snake_case payload & Gate 1 .nc1 lock control", () => {
+    expect(DualAudienceSteelCard).toBe(DualAudienceEngineeringCard);
 
-    expect(
-      DualAudienceCard,
-      "Expected UniversalEngineeringCards.tsx to export DualAudienceEngineeringCard / DualAudienceReportCard",
-    ).toBeDefined();
-    const CardComponent = DualAudienceCard!;
-
-    const verifiedReport = {
-      kind: "dual_audience_report",
-      projectId: 7,
-      ownerSummary: {
+    const verifiedReport: DualAudienceReport & { kind: string } = {
+      kind: "dual_audience_steel_report",
+      discipline: "steel",
+      project_id: 7,
+      revision_id: 1,
+      owner_summary: {
         title: "20 m × 40 m PEB Industrial Warehouse",
-        dimensionsSummary: "20.0 m × 40.0 m × 8.0 m clear eave",
-        steelTonnageT: 42.6,
-        foundationSummary: "RCC pedestals + stepped footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
-        readinessState: "COMPUTATIONALLY_VERIFIED",
-        assumedInputs: ["Soil bearing capacity 150 kPa ASSUMED pending site geotech report"],
-        peReviewNotice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and wet-stamp sign-off.",
+        plain_english_overview: "A 20 m wide by 40 m long steel warehouse with 8 m clear eave height.",
+        dimensions_summary: "20.0 m × 40.0 m × 8.0 m clear eave",
+        footprint_width_m: 20.0,
+        footprint_depth_m: 40.0,
+        clear_height_m: 8.0,
+        floors: 1,
+        steel_tonnage_t: 42.6,
+        foundation_summary: "RCC pedestals + stepped footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
+        readiness_state: "COMPUTATIONALLY_VERIFIED",
+        readiness_label: "COMPUTATIONALLY_VERIFIED — Pending Licensed PE/SE Review",
+        safety_status_plain: "All steel members and footings pass safety checks.",
+        assumed_inputs: ["Soil bearing capacity 150 kPa ASSUMED pending site geotech report"],
+        signoff_notice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and wet-stamp sign-off.",
       },
-      engineerDeliverables: {
-        readinessState: "COMPUTATIONALLY_VERIFIED",
-        gate1Unlocked: true,
-        maxUr: 0.846,
-        ifcExportUrl: "/api/projects/7/exports/model.ifc?revision_id=1",
-        dstvExportUrl: "/api/projects/7/exports/model.nc1?revision_id=1",
-        auditEntries: [
+      engineer_deliverables: {
+        design_code: "IS 800:2007",
+        catalog_edition: "SP6_1964",
+        ifc_schema: "IFC4X3",
+        ifc4x3_pset: "Pset_StruvoIS800",
+        solver_version: "steel-is800-v2.0.0",
+        independent_verifier_passed: true,
+        global_equilibrium_residual_kn: 0.0001,
+        max_utilization_ratio: 0.846,
+        audit_entries_count: 1,
+        glb_available: true,
+        ifc_available: true,
+        dstv_nc1_url: "/api/projects/7/exports/model.nc1?revision_id=1",
+        dstv_nc1_ready: true,
+        gate1_locked: false,
+        audit_entries: [
           {
             check_id: "steel_rafter_ltb",
+            discipline: "STEEL",
             title: "ISMB 350 Rafter LTB",
             code_clause: "IS 800:2007 Cl. 8.2.2",
-            demand_value: 171.0,
-            capacity_value: 202.18,
+            demand: 171.0,
+            capacity: 202.18,
             utilization_ratio: 0.846,
             status: "PASS",
+            si_units: "kNm",
           },
         ],
-        pieceMarkBom: [
-          { piece_mark: "C-1", section: "ISHB 350", grade: "E250BR", quantity: 14, total_mass_kg: 8110.0 },
-          { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, total_mass_kg: 7336.0 },
+        piece_mark_bom: [
+          {
+            piece_mark: "C-1",
+            section: "ISHB 350",
+            steel_grade: "E250BR",
+            quantity: 14,
+            total_length_m: 112.0,
+            net_mass_kg: 8110.0,
+            coating_spec: "Epoxy 120um",
+          },
+          {
+            piece_mark: "B-1",
+            section: "ISMB 350",
+            steel_grade: "E250BR",
+            quantity: 14,
+            total_length_m: 140.0,
+            net_mass_kg: 7336.0,
+            coating_spec: "Epoxy 120um",
+          },
         ],
       },
     };
 
-    render(<CardComponent report={verifiedReport} />);
+    render(<DualAudienceEngineeringCard report={verifiedReport} />);
 
     // Owner Summary (plain-English metrics, readiness badge, ASSUMED warning, PE/SE notice)
     expect(screen.getByText(/20\.0 m × 40\.0 m/)).toBeInTheDocument();
     expect(screen.getByText(/42\.6\s*t/i)).toBeInTheDocument();
     expect(screen.getByText(/RCC pedestals/i)).toBeInTheDocument();
-    expect(screen.getByText(/COMPUTATIONALLY_VERIFIED/)).toBeInTheDocument();
+    expect(screen.getByTestId("readiness-badge")).toHaveTextContent(/COMPUTATIONALLY_VERIFIED/);
     expect(screen.getByText(/Soil bearing capacity 150 kPa ASSUMED/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pending licensed PE\/SE review/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pending licensed PE\/SE review and wet-stamp sign-off/i)).toBeInTheDocument();
 
     // Collapsible Licensed Engineer Deliverables starts collapsed, expands on click
     const toggleBtn = screen.getByRole("button", { name: /Engineer Deliverables|Licensed Engineer/i });
@@ -452,35 +478,39 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
 
     expect(screen.getByText(/IS 800:2007 Cl\. 8\.2\.2/)).toBeInTheDocument();
+    expect(screen.getByText(/171\.00 kNm/)).toBeInTheDocument();
     expect(screen.getByText("C-1")).toBeInTheDocument();
     expect(screen.getByText("ISHB 350")).toBeInTheDocument();
+    expect(screen.getByText("8110.0")).toBeInTheDocument();
 
     const ifcBtn = screen.getByRole("button", { name: /IFC 4x3|Download IFC/i });
-    const nc1Btn = screen.getByRole("button", { name: /\.nc1|DSTV/i });
+    const nc1Btn = screen.getByTestId("dstv-nc1-download-link");
     expect(ifcBtn).toBeEnabled();
     expect(nc1Btn).toBeEnabled();
 
     cleanup();
 
-    // Gate 1 lock: PRELIMINARY readiness + UR_max > 1.0 locks/disables DSTV .nc1 download cleanly
-    const lockedReport = {
+    // Gate 1 lock: PRELIMINARY readiness + gate1_locked=true + UR_max > 1.0 locks/disables DSTV .nc1 download cleanly
+    const lockedReport: DualAudienceReport & { kind: string } = {
       ...verifiedReport,
-      ownerSummary: {
-        ...verifiedReport.ownerSummary,
-        readinessState: "PRELIMINARY",
+      owner_summary: {
+        ...verifiedReport.owner_summary,
+        readiness_state: "PRELIMINARY",
+        readiness_label: "PRELIMINARY",
       },
-      engineerDeliverables: {
-        ...verifiedReport.engineerDeliverables,
-        readinessState: "PRELIMINARY",
-        gate1Unlocked: false,
-        maxUr: 1.18,
-        lockReason: "Gate 1 locked: UR_max 1.18 > 1.0",
+      engineer_deliverables: {
+        ...verifiedReport.engineer_deliverables,
+        max_utilization_ratio: 1.18,
+        dstv_nc1_ready: false,
+        gate1_locked: true,
+        dstv_lock_reason: "Gate 1 locked: UR_max 1.18 > 1.0",
       },
     };
-    render(<CardComponent report={lockedReport} />);
-    expect(screen.getByText(/PRELIMINARY/)).toBeInTheDocument();
+    render(<DualAudienceEngineeringCard report={lockedReport} />);
+    expect(screen.getByTestId("readiness-badge")).toHaveTextContent(/PRELIMINARY/);
     fireEvent.click(screen.getByRole("button", { name: /Engineer Deliverables|Licensed Engineer/i }));
-    const lockedNc1Btn = screen.getByRole("button", { name: /\.nc1|DSTV/i });
+    const lockedNc1Btn = screen.getByTestId("dstv-nc1-locked-button");
     expect(lockedNc1Btn).toBeDisabled();
+    expect(screen.getByTestId("dstv-lock-reason")).toHaveTextContent(/Gate 1 locked: UR_max 1\.18 > 1\.0/);
   });
 });

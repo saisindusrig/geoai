@@ -132,8 +132,8 @@ def orchestrate_structure_from_brief(req: AssistantDesignRequest) -> dict[str, A
         model_doc["origin"] = origin
 
     steel_package_meta: dict[str, Any] | None = None
-    _lower_brief = (req.brief_text or "").lower()
-    if req.master_registry_id is None and any(
+    _lower_brief = f"{req.brief_text or ''} {interp.get('matched_registry_id') or ''}".lower()
+    if any(
         kw in _lower_brief
         for kw in (
             "peb",
@@ -148,9 +148,15 @@ def orchestrate_structure_from_brief(req: AssistantDesignRequest) -> dict[str, A
         )
     ):
         try:
-            from app.services.assistant.steel_intelligence import SteelIntelligenceAdapter
+            from app.services.assistant.discipline_intelligence import get_discipline_adapter
+            from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+            from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
+            from app.services.governance.audit_trail import AuditTrailBuilder, attach_governance_metadata
+            from app.services.governance.code_registry import build_code_coverage_records, evaluate_compliance_claim
+            from app.services.governance.models import AuditInputItem, IndependentVerificationResult
+            from app.services.governance.readiness import DesignReadinessStateMachine, readiness_label
 
-            _adapter = SteelIntelligenceAdapter()
+            _adapter = get_discipline_adapter("steel")
             _basis = _adapter.infer_design_basis(
                 prompt=req.brief_text,
                 site_context=req.site_context,
@@ -163,13 +169,62 @@ def orchestrate_structure_from_brief(req: AssistantDesignRequest) -> dict[str, A
             )
             _pkg = _adapter.execute_deterministic_pipeline(_basis)
             _dual = _adapter.format_dual_audience_output(_pkg)
-            if isinstance(_pkg.document, dict) and _pkg.document.get("metadata", {}).get("governance"):
-                _meta = dict(model_doc.get("metadata") or {})
-                _meta["governance"] = _pkg.document["metadata"]["governance"]
-                model_doc["metadata"] = _meta
+
+            # Evaluate governance against the ACTUAL generated model_doc rather than transplanting an unrelated doc's governance
+            _actual_qa = evaluate_pre_save_bim_qa(model_doc)
+            _actual_gates = evaluate_math_to_bim_gates(model_doc, require_completeness=False)
+            _actual_max_ur = float(_actual_gates.get("max_ur") or 0.0)
+            _ab = AuditTrailBuilder(solver_version=_pkg.governance.solver_version)
+            _ab.add_check(
+                check_id="master_model_envelope_check",
+                discipline="STEEL",
+                title="Generated Master Model Envelope & Gate Check",
+                inputs=[
+                    AuditInputItem(name="components_count", value=float(len(model_doc.get("components") or [])), unit="ea", source="CODE_TABLE"),
+                    AuditInputItem(name="soil_bearing_kpa", value=float(req.soil_bearing_kpa or _basis.soil_bearing_kpa or 200.0), unit="kPa", source="USER" if req.soil_bearing_kpa else "ASSUMED"),
+                ],
+                formula="UR_max <= 1.00 and BIM_QA == PASS",
+                substitution=f"UR_max={_actual_max_ur:.4f}, qa_passed={bool(_actual_qa.get('passed'))}",
+                si_units="[N, mm, kPa]",
+                code_standard="IS 800:2007",
+                code_edition="3rd Revision",
+                code_clause="Sec. 7 & 8",
+                demand_value=_actual_max_ur,
+                capacity_value=1.0,
+                utilization_ratio=_actual_max_ur,
+                status="PASS" if _actual_max_ur <= 1.0 else "FAIL",
+                assumptions=list(_basis.assumed_inputs),
+            )
+            _recs = build_code_coverage_records(["IS_800_2007", "IS_875_PART_1_3_2015", "IS_1893_PART_1_2016", "IS_456_2000"])
+            _comp_ok, _ = evaluate_compliance_claim(_recs, _ab.entries())
+            _ind_raw = (model_doc.get("metadata") or {}).get("independent_verification")
+            _ind_obj = IndependentVerificationResult.model_validate(_ind_raw) if isinstance(_ind_raw, dict) else None
+            _r_state, _r_blockers = DesignReadinessStateMachine.evaluate(
+                has_geometry=bool(model_doc.get("components")),
+                lod_detailed=True,
+                has_assumed_inputs=bool(_basis.assumed_inputs),
+                bim_qa_passed=bool(_actual_qa.get("passed")),
+                critical_clashes=int((_actual_qa.get("counts") or {}).get("bim_clashes", 0)),
+                floating_parts=int((_actual_qa.get("counts") or {}).get("structural_connectivity", 0)),
+                ids_passed=False,
+                solver_converged=not bool(_actual_gates.get("gate1_locked")),
+                max_utilization=_actual_max_ur,
+                independent_verification=_ind_obj,
+                compliance_claim_allowed=_comp_ok,
+            )
+            _gov = _ab.build_report(
+                readiness_state=_r_state,
+                readiness_blockers=_r_blockers,
+                compliance_claim_allowed=_comp_ok,
+                compliance_disclaimer=f"{readiness_label(_r_state)}. Automated preliminary check requiring licensed PE/SE sign-off.",
+                code_coverage=_recs,
+                independent_verification=_ind_obj,
+                extra_assumed_inputs=_basis.assumed_inputs,
+            )
+            model_doc = attach_governance_metadata(model_doc, _gov)
             steel_package_meta = {
-                "governance": _pkg.governance.model_dump() if hasattr(_pkg.governance, "model_dump") else _pkg.governance,
-                "dual_audience_report": _dual.model_dump() if hasattr(_dual, "model_dump") else _dual,
+                "governance": _gov.model_dump(mode="json"),
+                "dual_audience_report": _dual.model_dump(mode="json"),
             }
         except Exception:
             steel_package_meta = None

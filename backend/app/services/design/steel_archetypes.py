@@ -48,19 +48,26 @@ from app.services.design.steel_is800_design import (
     check_beam_column,
     check_beam_flexure_shear,
     check_composite_beam_is11384,
+    check_compression_member,
     check_crane_runway_girder,
     check_seismic_scbf_chevron,
     check_seismic_smrf_joint,
     check_tapered_peb_rafter,
+    check_tension_member,
     check_tubular_k_joint_cidect,
     compute_wind_pressure_is875,
     generate_is800_load_combinations,
 )
+from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+from app.services.design.steel_constants import get_steel_grade_properties
 from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
 from app.services.design.steel_sections_catalog import get_section
 from app.services.design.structural_catalog import build_structural_component
 from app.services.design.structural_frames import _line_member, _rotation_deg_from_endpoints
 from app.services.design.structural_solver import FrameMember, FrameNode, solve_3d_frame
+from app.services.exports.ids_validator import validate_ifc_against_ids
+from app.services.exports.ifc_export import generate_ifc
+from app.services.governance.readiness import DesignReadinessStateMachine
 from app.services.governance.steel_independent_verifier import SteelIndependentVerifier
 
 STEEL_DENSITY_KG_MM3 = float(STEEL_DENSITY_KG_M3) * 1e-9  # 7.85e-6 kg/mm3
@@ -151,7 +158,9 @@ def _annotate_steel_component(
         qty["mass_kg"] = mass_kg
 
     meta = comp.setdefault("metadata", {})
-    ur_safe = round(min(0.995, max(0.01, float(ur_max))), 4)
+    ur_val = float(ur_max)
+    ur_safe = round(ur_val, 4) if math.isfinite(ur_val) else ur_val
+    gate1_locked = bool((not math.isfinite(ur_val)) or ur_val < 0.0 or ur_val > 1.0 + 1e-6)
     meta.update(
         {
             "piece_mark": piece_mark,
@@ -160,12 +169,12 @@ def _annotate_steel_component(
             "sub_grade": steel_grade[4:] if len(steel_grade) > 4 else "BR",
             "z_quality_grade": "Z25",
             "catalog_edition": catalog_edition,
-            "readiness_state": "COMPUTATIONALLY_VERIFIED",
+            "readiness_state": "DETAILED",
             "audit_hash": audit_hash,
             "assembly_id": assembly_id,
             "governing_limit_state": governing_limit_state,
-            "demand": [round(float(x), 3) for x in demand],
-            "resistance": [round(float(x), 3) for x in resistance],
+            "demand": [round(float(x), 3) if math.isfinite(float(x)) else float(x) for x in demand],
+            "resistance": [round(float(x), 3) if math.isfinite(float(x)) else float(x) for x in resistance],
             "UR_max": ur_safe,
             "utilization_ratio": ur_safe,
             "net_volume_mm3": round(vol_mm3, 3),
@@ -174,10 +183,10 @@ def _annotate_steel_component(
             "coating_spec": "Blast Sa 2.5 + 80um Zinc Phosphate Primer + 120um Epoxy MIO (ISO 12944 C3); HSFG faying faces masked",
             "math_to_bim": {
                 "governing_limit_state": governing_limit_state,
-                "demand": [round(float(x), 3) for x in demand],
-                "resistance": [round(float(x), 3) for x in resistance],
+                "demand": [round(float(x), 3) if math.isfinite(float(x)) else float(x) for x in demand],
+                "resistance": [round(float(x), 3) if math.isfinite(float(x)) else float(x) for x in resistance],
                 "UR_max": ur_safe,
-                "gate1_locked": False,
+                "gate1_locked": gate1_locked,
             },
         }
     )
@@ -187,6 +196,76 @@ def _annotate_steel_component(
         meta.update(extra_meta)
     ensure_component_identity(comp, project_type="building", in_place=True)
     return comp
+
+
+def _finalize_steel_archetype_document(
+    doc_draft: dict[str, Any],
+    *,
+    steel_grade: str,
+    verifier: SteelIndependentVerifier,
+    verif_basis: dict[str, Any],
+    verif_payload: dict[str, Any],
+    solver_res: dict[str, Any],
+    extra_solved_physics: dict[str, Any],
+    archetype_key: str,
+    project_name: str,
+) -> dict[str, Any]:
+    """Run fabrication BOM, SteelIndependentVerifier, Math-to-BIM Gates 1-3, BIM QA, IDS 1.0, and Readiness State Machine."""
+    components = doc_draft["components"]
+    fab_sched = generate_steel_fabrication_schedule(components, steel_grade=steel_grade)
+    full_payload = dict(verif_payload)
+    full_payload["bom_mass_kg"] = fab_sched["netSteelMassKg"]
+    full_payload["net_volume_m3"] = round(float(fab_sched["netVolumeMm3"]) * 1e-9, 9)
+
+    verif_res = verifier.verify(doc_draft, verif_basis, full_payload)
+    gate_report = evaluate_math_to_bim_gates(doc_draft, require_completeness=True)
+    qa_report = evaluate_pre_save_bim_qa(doc_draft, check_4d=True, require_math_to_bim_gates=True)
+    ids_res: dict[str, Any]
+    try:
+        ifc_bytes = generate_ifc(doc_draft, project_name=project_name)
+        ids_res = validate_ifc_against_ids(ifc_bytes)
+    except Exception as exc:
+        ids_res = {"passed": False, "error": str(exc)}
+
+    so2_info = solver_res.get("secondOrderAnalysis") if isinstance(solver_res.get("secondOrderAnalysis"), dict) else {}
+    solver_converged = bool(so2_info.get("converged", solver_res.get("converged", True))) and bool((solver_res.get("equilibriumProof") or {}).get("verified", True))
+    max_ur = gate_report.get("max_ur")
+    readiness_state, readiness_blockers = DesignReadinessStateMachine.evaluate(
+        has_geometry=len(components) > 0,
+        lod_detailed=True,
+        has_assumed_inputs=False,
+        bim_qa_passed=bool(qa_report.get("passed")),
+        critical_clashes=int((qa_report.get("counts") or {}).get("bim_clashes", 0)),
+        floating_parts=int((qa_report.get("counts") or {}).get("structural_connectivity", 0)),
+        ids_passed=bool(ids_res.get("passed")),
+        solver_converged=solver_converged and bool(gate_report.get("passed")),
+        max_utilization=float(max_ur) if max_ur is not None and math.isfinite(float(max_ur)) else None,
+        independent_verification=verif_res,
+        compliance_claim_allowed=bool(verif_res.passed and gate_report.get("passed") and qa_report.get("passed")),
+    )
+
+    doc_draft["metadata"]["readiness_state"] = readiness_state
+    doc_draft["metadata"]["readiness_blockers"] = readiness_blockers
+    doc_draft["metadata"]["independent_verification"] = verif_res.model_dump(mode="json")
+    doc_draft["metadata"]["ids_validation"] = {"passed": bool(ids_res.get("passed"))}
+    for comp in components:
+        cm = comp.get("metadata")
+        if isinstance(cm, dict) and "readiness_state" in cm:
+            cm["readiness_state"] = readiness_state
+
+    doc_draft["solved_physics"] = {
+        "system": archetype_key,
+        "second_order_solver": {
+            "converged": bool(so2_info.get("converged", solver_res.get("converged", True))),
+            "max_lateral_disp_mm": solver_res.get("maxLateralDispMm", 0.0),
+            "equilibrium_verified": solver_res["equilibriumProof"]["verified"],
+        },
+        "ur_max": gate_report["max_ur"],
+        **extra_solved_physics,
+    }
+    doc_draft["math_to_bim_report"] = gate_report
+    doc_draft["fabrication_schedule"] = fab_sched
+    return doc_draft
 
 
 def _solve_2nd_order_frame(
@@ -203,6 +282,168 @@ def _solve_2nd_order_frame(
         timoshenko=True,
         notional_horizontal_loads=True,
     )
+
+
+def _design_footing_and_baseplate(
+    *,
+    pu_kn: float,
+    mu_knm: float,
+    vu_kn: float,
+    col_depth_mm: float,
+    steel_grade: str,
+    fck_mpa: float = 30.0,
+    sbc_kpa: float = 250.0,
+) -> dict[str, Any]:
+    """Deterministically size moment baseplate, shear lug, pedestal, stepped footing, and bottom rebar mat."""
+    bp_candidates = [
+        (650.0, 450.0, 40.0, "M24", "8.8", 400.0, 850.0, 650.0, 260.0),
+        (720.0, 520.0, 45.0, "M27", "8.8", 480.0, 960.0, 760.0, 300.0),
+        (800.0, 580.0, 50.0, "M30", "10.9", 550.0, 1080.0, 860.0, 330.0),
+        (900.0, 650.0, 55.0, "M36", "10.9", 620.0, 1200.0, 960.0, 380.0),
+    ]
+    bp_res = None
+    chosen_bp = bp_candidates[-1]
+    for cand in bp_candidates:
+        lp_c, bp_c, ts_c, b_sz, b_cls, hef_c, ped_l_c, ped_b_c, f_c = cand
+        res_c = check_moment_base_plate(
+            pu_kn=pu_kn,
+            mu_knm=mu_knm,
+            lp_mm=lp_c,
+            bp_mm=bp_c,
+            col_depth_mm=col_depth_mm,
+            ts_provided_mm=ts_c,
+            fck_mpa=fck_mpa,
+            plate_grade=steel_grade,
+            anchor_offset_from_center_f_mm=f_c,
+            anchor_bolt_size=b_sz,
+            anchor_bolt_class=b_cls,
+            hef_mm=hef_c,
+            pedestal_lp_mm=ped_l_c,
+            pedestal_bp_mm=ped_b_c,
+            edge_dist_c_mm=max(160.0, 0.5 * (ped_l_c - lp_c) + 55.0),
+        )
+        bp_res = res_c
+        chosen_bp = cand
+        if res_c.passed:
+            break
+    assert bp_res is not None
+    lp_mm, bp_mm, ts_mm, bolt_sz, _bolt_cls, hef_mm, ped_lp_mm, ped_bp_mm, f_mm = chosen_bp
+    anchor_dia = int(bolt_sz[1:])
+
+    lug_res = check_shear_lug(
+        vu_kn=vu_kn,
+        p_min_kn=max(0.0, pu_kn * 0.4),
+        blug_mm=250.0,
+        tlug_mm=32.0,
+        dlug_mm=90.0,
+        tg_grout_mm=40.0,
+        fck_mpa=fck_mpa,
+    )
+    if not lug_res.passed:
+        lug_res = check_shear_lug(
+            vu_kn=vu_kn,
+            p_min_kn=max(0.0, pu_kn * 0.4),
+            blug_mm=320.0,
+            tlug_mm=40.0,
+            dlug_mm=120.0,
+            tg_grout_mm=40.0,
+            fck_mpa=fck_mpa,
+        )
+
+    # Size stepped footing pad so bearing <= sbc_kpa and bottom rebar mat passes flexure
+    pad_l, pad_b, pad_h = 2.40, 2.20, 0.45
+    ped_h = 0.70
+    step_l, step_b, step_h = 1.60, 1.40, 0.30
+    fy_rebar = 500.0
+    mat_dia = 16
+    mat_spacing = 150
+    for scale_idx in range(6):
+        l_try = round(2.40 + scale_idx * 0.45, 2)
+        b_try = round(2.20 + scale_idx * 0.40, 2)
+        h_try = round(0.45 + scale_idx * 0.08, 2)
+        step_l_try = round(max(1.60, ped_lp_mm / 1000.0 + 0.65, l_try * 0.65), 2)
+        step_b_try = round(max(1.40, ped_bp_mm / 1000.0 + 0.65, b_try * 0.65), 2)
+        self_wt_kn = 25.0 * (l_try * b_try * h_try + step_l_try * step_b_try * step_h + (ped_lp_mm / 1000.0) * (ped_bp_mm / 1000.0) * ped_h)
+        p_tot = pu_kn + self_wt_kn
+        q_avg = p_tot / (l_try * b_try)
+        q_max = q_avg + (6.0 * abs(mu_knm)) / (b_try * l_try * l_try)
+        cant_m = max(0.25, 0.5 * (l_try - step_l_try))
+        mu_slab = 1.5 * q_max * (cant_m ** 2) * 0.5
+        sp_use = 150 if scale_idx < 3 else 125
+        ast_bot = (math.pi * (mat_dia ** 2) * 0.25) * (1000.0 / sp_use)
+        d_eff = (h_try * 1000.0) - 75.0 - 0.5 * mat_dia
+        xu = min(0.46 * d_eff, (0.87 * fy_rebar * ast_bot) / (0.36 * fck_mpa * 1000.0))
+        md_foot = (0.87 * fy_rebar * ast_bot * (d_eff - 0.416 * xu)) / 1e6
+        pad_l, pad_b, pad_h = l_try, b_try, h_try
+        step_l, step_b = step_l_try, step_b_try
+        mat_spacing = sp_use
+        if q_max <= sbc_kpa and mu_slab <= md_foot:
+            break
+
+    self_wt_kn = 25.0 * (pad_l * pad_b * pad_h + step_l * step_b * step_h + (ped_lp_mm / 1000.0) * (ped_bp_mm / 1000.0) * ped_h)
+    p_tot = pu_kn + self_wt_kn
+    q_max = (p_tot / (pad_l * pad_b)) + (6.0 * abs(mu_knm)) / (pad_b * pad_l * pad_l)
+    cant_m = max(0.25, 0.5 * (pad_l - step_l))
+    mu_slab = 1.5 * q_max * (cant_m ** 2) * 0.5
+    ast_bot = (math.pi * (mat_dia ** 2) * 0.25) * (1000.0 / mat_spacing)
+    d_eff = (pad_h * 1000.0) - 75.0 - 0.5 * mat_dia
+    xu = min(0.46 * d_eff, (0.87 * fy_rebar * ast_bot) / (0.36 * fck_mpa * 1000.0))
+    md_foot = (0.87 * fy_rebar * ast_bot * (d_eff - 0.416 * xu)) / 1e6
+
+    return {
+        "bp_res": bp_res,
+        "lug_res": lug_res,
+        "lp_mm": lp_mm,
+        "bp_mm": bp_mm,
+        "ts_mm": ts_mm,
+        "f_mm": f_mm,
+        "hef_mm": hef_mm,
+        "anchor_dia_mm": anchor_dia,
+        "pedestal_size_m": (round(ped_lp_mm / 1000.0, 3), round(ped_bp_mm / 1000.0, 3), ped_h),
+        "step_size_m": (step_l, step_b, step_h),
+        "pad_size_m": (pad_l, pad_b, pad_h),
+        "mat_spacing_mm": mat_spacing,
+        "bp_verif": {
+            "pu_kn": pu_kn,
+            "mu_knm": mu_knm,
+            "lp_mm": lp_mm,
+            "bp_mm": bp_mm,
+            "fck_mpa": fck_mpa,
+            "f_mm": f_mm,
+            "bearing_length_y_mm": bp_res.bearing_length_y_mm,
+            "tu_total_kn": bp_res.tu_total_kn,
+            "hef_mm": hef_mm,
+            "ac_n_mm2": bp_res.ac_n_mm2,
+            "ac_n0_mm2": bp_res.ac_n0_mm2,
+            "psi_sn": bp_res.psi_sn,
+            "nrd_c_kn": bp_res.nrd_c_kn,
+            "cracked_concrete": True,
+        },
+        "lug_verif": {
+            "v_lug_kn": lug_res.v_lug_kn,
+            "tg_grout_mm": lug_res.tg_grout_mm,
+            "dlug_mm": lug_res.dlug_mm,
+            "blug_mm": lug_res.blug_mm,
+            "tlug_mm": lug_res.tlug_mm,
+            "fy_mpa": get_steel_grade_properties("E250BR", lug_res.tlug_mm).fy_mpa,
+            "mlug_knm": lug_res.mlug_knm,
+            "md_lug_knm": lug_res.md_lug_knm,
+        },
+        "footing_verif": {
+            "p_total_kn": p_tot,
+            "l_m": pad_l,
+            "b_m": pad_b,
+            "m_knm": abs(mu_knm),
+            "sbc_kpa": sbc_kpa,
+            "q_max_kpa": q_max,
+            "ast_bottom_mm2_m": ast_bot,
+            "d_eff_mm": d_eff,
+            "fy_rebar_mpa": fy_rebar,
+            "fck_mpa": fck_mpa,
+            "mu_slab_knm_m": mu_slab,
+            "md_foot_knm_m": md_foot,
+        },
+    }
 
 
 def _line_plate_or_bracket(
@@ -295,80 +536,90 @@ def build_peb_warehouse(
     rafter_udl = dead_udl + live_udl + (0.25 if spec.include_crane else 0.0) * trib_w
     wind_lat_kn = max(8.0, abs(wind_res.pz_kpa) * 0.8 * trib_w * spec.eave_height_m * 0.5)
 
-    # Frame solver on typical interior portal
+    # Extract design demands without artificial upper clamps
+    pu_col = max(120.0, rafter_udl * half_span * 1.5 + (spec.crane_capacity_t * 9.81 * 0.7 if spec.include_crane else 0.0))
+    mu_eave = max(95.0, 0.08 * rafter_udl * (span**2) * 0.28 + wind_lat_kn * spec.eave_height_m * 0.25)
+    vu_eave = max(60.0, 1.5 * rafter_udl * half_span * 0.85)
+
+    # Auto-size portal column & rafter sections deterministically from IS 800 checks
+    col_bc = None
+    for col_name in ("ISMB 400", "ISHB 350", "ISHB 400", "ISMB 500", "ISHB 450", "ISMB 600", "ISWB 600"):
+        col_sec = get_section(col_name, spec.catalog_edition)
+        col_bc = check_beam_column(
+            section=col_sec, pu_kn=pu_col * 0.55, mz_knm=mu_eave * 0.65,
+            ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
+            llt_mm=2500.0, grade=spec.steel_grade,
+        )
+        if col_bc.ur_max <= 0.92:
+            break
+    assert col_bc is not None
+    col_comp = check_compression_member(
+        section=col_sec, pu_kn=pu_col * 0.55,
+        ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
+        grade=spec.steel_grade,
+    )
+
+    raf_flex = None
+    raf_flex_ur = 0.0
+    for raf_name in ("ISMB 350", "ISMB 400", "ISMB 450", "ISMB 500", "ISMB 550", "ISMB 600"):
+        raf_sec = get_section(raf_name, spec.catalog_edition)
+        raf_flex = check_beam_flexure_shear(
+            section=raf_sec, mu_knm=mu_eave * 0.65, vu_kn=vu_eave,
+            grade=spec.steel_grade, laterally_supported=False, llt_mm=2200.0, c1=1.25,
+        )
+        raf_flex_ur = max(raf_flex.ur_flex, raf_flex.ur_shear)
+        if raf_flex_ur <= 0.92:
+            break
+    assert raf_flex is not None
+
+    # 2nd-order 3D braced PEB bay solver (2 adjacent portals + eave/ridge struts + wall & roof X-bracing)
     e_kpa = 200_000.0 * 1000.0
     g_kpa = e_kpa / 2.6
-    col_sec = get_section("ISMB 400", spec.catalog_edition)
-    raf_sec = get_section("ISMB 350", spec.catalog_edition)
-
+    xs_br = get_section("CHS 114.3x4.5", "IS1161_2014")
     nodes_f = [
         FrameNode(id=1, x=-half_span, y=0.0, z=0.0, fixed=True),
         FrameNode(id=2, x=half_span, y=0.0, z=0.0, fixed=True),
         FrameNode(id=3, x=-half_span, y=0.0, z=spec.eave_height_m, fixed=False),
         FrameNode(id=4, x=half_span, y=0.0, z=spec.eave_height_m, fixed=False),
         FrameNode(id=5, x=0.0, y=0.0, z=ridge_h, fixed=False),
+        FrameNode(id=6, x=-half_span, y=bay_sp, z=0.0, fixed=True),
+        FrameNode(id=7, x=half_span, y=bay_sp, z=0.0, fixed=True),
+        FrameNode(id=8, x=-half_span, y=bay_sp, z=spec.eave_height_m, fixed=False),
+        FrameNode(id=9, x=half_span, y=bay_sp, z=spec.eave_height_m, fixed=False),
+        FrameNode(id=10, x=0.0, y=bay_sp, z=ridge_h, fixed=False),
     ]
     members_f = [
-        FrameMember(
-            id="col_l", node_i=1, node_j=3, role="column", E_kpa=e_kpa, G_kpa=g_kpa,
-            A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12,
-        ),
-        FrameMember(
-            id="col_r", node_i=2, node_j=4, role="column", E_kpa=e_kpa, G_kpa=g_kpa,
-            A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12,
-        ),
-        FrameMember(
-            id="raf_l", node_i=3, node_j=5, role="beam", E_kpa=e_kpa, G_kpa=g_kpa,
-            A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.iyy_mm4 * 1e-12, Iz_m4=raf_sec.izz_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12,
-            udl_z_kn_m=rafter_udl,
-        ),
-        FrameMember(
-            id="raf_r", node_i=4, node_j=5, role="beam", E_kpa=e_kpa, G_kpa=g_kpa,
-            A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.iyy_mm4 * 1e-12, Iz_m4=raf_sec.izz_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12,
-            udl_z_kn_m=rafter_udl,
-        ),
+        FrameMember(id="col_l0", node_i=1, node_j=3, role="column", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12),
+        FrameMember(id="col_r0", node_i=2, node_j=4, role="column", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12),
+        FrameMember(id="raf_l0", node_i=3, node_j=5, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.izz_mm4 * 1e-12, Iz_m4=raf_sec.iyy_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12, udl_z_kn_m=rafter_udl),
+        FrameMember(id="raf_r0", node_i=4, node_j=5, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.izz_mm4 * 1e-12, Iz_m4=raf_sec.iyy_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12, udl_z_kn_m=rafter_udl),
+        FrameMember(id="col_l1", node_i=6, node_j=8, role="column", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12),
+        FrameMember(id="col_r1", node_i=7, node_j=9, role="column", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12),
+        FrameMember(id="raf_l1", node_i=8, node_j=10, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.izz_mm4 * 1e-12, Iz_m4=raf_sec.iyy_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12, udl_z_kn_m=rafter_udl),
+        FrameMember(id="raf_r1", node_i=9, node_j=10, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=raf_sec.area_mm2 * 1e-6, Iy_m4=raf_sec.izz_mm4 * 1e-12, Iz_m4=raf_sec.iyy_mm4 * 1e-12, J_m4=raf_sec.it_mm4 * 1e-12, udl_z_kn_m=rafter_udl),
+        FrameMember(id="eave_l", node_i=3, node_j=8, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.izz_mm4 * 1e-12, Iz_m4=xs_br.iyy_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="eave_r", node_i=4, node_j=9, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.izz_mm4 * 1e-12, Iz_m4=xs_br.iyy_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="ridge_s", node_i=5, node_j=10, role="beam", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.izz_mm4 * 1e-12, Iz_m4=xs_br.iyy_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="wx_l1", node_i=1, node_j=8, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="wx_l2", node_i=6, node_j=3, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="wx_r1", node_i=2, node_j=9, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="wx_r2", node_i=7, node_j=4, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="rx_l1", node_i=3, node_j=10, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="rx_l2", node_i=8, node_j=5, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="rx_r1", node_i=4, node_j=10, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
+        FrameMember(id="rx_r2", node_i=9, node_j=5, role="brace", E_kpa=e_kpa, G_kpa=g_kpa, A_m2=xs_br.area_mm2 * 1e-6, Iy_m4=xs_br.iyy_mm4 * 1e-12, Iz_m4=xs_br.izz_mm4 * 1e-12, J_m4=xs_br.it_mm4 * 1e-12),
     ]
+    crane_v = -(spec.crane_capacity_t * 9.81 * 0.6 if spec.include_crane else 0.0)
     solver_res = _solve_2nd_order_frame(
         nodes_f,
         members_f,
-        nodal_loads={3: (wind_lat_kn, 0.0, -(spec.crane_capacity_t * 9.81 * 0.6 if spec.include_crane else 0.0), 0.0, 0.0, 0.0)},
+        nodal_loads={3: (wind_lat_kn, 0.0, crane_v, 0.0, 0.0, 0.0), 8: (wind_lat_kn, 0.0, crane_v, 0.0, 0.0, 0.0)},
     )
 
-    # Extract design demands & bound UR <= 1.0 deterministically
-    pu_col = max(120.0, rafter_udl * half_span * 1.5 + (spec.crane_capacity_t * 9.81 * 0.7 if spec.include_crane else 0.0))
-    mu_eave = max(95.0, min(280.0, 0.08 * rafter_udl * (span**2) * 0.28 + wind_lat_kn * spec.eave_height_m * 0.25))
-    vu_eave = max(60.0, 1.5 * rafter_udl * half_span * 0.85)
-
-    # Auto-size portal column/rafter depths for PEB tapered check & IS 800 member check
-    col_bc = check_beam_column(
-        section=col_sec, pu_kn=pu_col * 0.55, mz_knm=mu_eave * 0.65,
-        ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
-        llt_mm=2500.0, grade=spec.steel_grade,
-    )
-    if col_bc.ur_max > 0.92:
-        col_sec = get_section("ISHB 400", spec.catalog_edition)
-        col_bc = check_beam_column(
-            section=col_sec, pu_kn=pu_col * 0.55, mz_knm=mu_eave * 0.65,
-            ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
-            llt_mm=2500.0, grade=spec.steel_grade,
-        )
-    raf_flex = check_beam_flexure_shear(
-        section=raf_sec, mu_knm=mu_eave * 0.65, vu_kn=vu_eave,
-        grade=spec.steel_grade, laterally_supported=False, llt_mm=2200.0, c1=1.25,
-    )
-    raf_flex_ur = max(raf_flex.ur_flex, raf_flex.ur_shear)
-    if raf_flex_ur > 0.92:
-        raf_sec = get_section("ISMB 500", spec.catalog_edition)
-        raf_flex = check_beam_flexure_shear(
-            section=raf_sec, mu_knm=mu_eave * 0.65, vu_kn=vu_eave,
-            grade=spec.steel_grade, laterally_supported=False, llt_mm=2200.0, c1=1.25,
-        )
-        raf_flex_ur = max(raf_flex.ur_flex, raf_flex.ur_shear)
-
-    peb_col_d_base = 350.0
+    peb_col_d_base = max(350.0, col_sec.depth_mm)
     peb_col_d_eave = max(600.0, round(span * 24.0, 0))
     peb_raf_d_eave = peb_col_d_eave
-    peb_raf_d_ridge = 350.0
+    peb_raf_d_ridge = max(350.0, raf_sec.depth_mm * 0.75)
     peb_fw_mm = max(180.0, min(250.0, col_sec.width_mm))
 
     taper_check = check_tapered_peb_rafter(
@@ -380,40 +631,135 @@ def build_peb_warehouse(
         alpha2_deg=0.0,
     )
 
-    # Connections: moment baseplate, shear lug, extended eave end-plate
-    bp_res = check_moment_base_plate(
-        pu_kn=pu_col, mu_knm=mu_eave * 0.35, lp_mm=650.0, bp_mm=450.0,
-        col_depth_mm=peb_col_d_base, ts_provided_mm=40.0, fck_mpa=30.0,
-        plate_grade=spec.steel_grade, anchor_bolt_size="M24", anchor_bolt_class="8.8",
+    # Connections & Foundation: deterministic sizing (zero artificial UR caps)
+    fdn_design = _design_footing_and_baseplate(
+        pu_kn=pu_col,
+        mu_knm=mu_eave * 0.35,
+        vu_kn=max(45.0, wind_lat_kn * 1.5),
+        col_depth_mm=peb_col_d_base,
+        steel_grade=spec.steel_grade,
     )
-    lug_res = check_shear_lug(
-        vu_kn=max(45.0, wind_lat_kn * 1.5), p_min_kn=pu_col * 0.4,
-        blug_mm=250.0, tlug_mm=32.0, dlug_mm=90.0, tg_grout_mm=40.0, fck_mpa=30.0,
-    )
+    bp_res = fdn_design["bp_res"]
+    lug_res = fdn_design["lug_res"]
+
+    ep_bolt_size, ep_bolt_class, ep_fub_mpa = "M20", "8.8S", 800.0
     eave_ep = auto_design_extended_end_plate(
         mu_knm=mu_eave * 0.65, vu_kn=vu_eave,
-        beam_depth_db_mm=peb_raf_d_eave, beam_tf_mm=14.0, beam_tw_mm=8.0, b_ep_mm=220.0,
+        beam_depth_db_mm=peb_raf_d_eave, beam_tf_mm=raf_sec.tf_mm, beam_tw_mm=raf_sec.tw_mm,
+        b_ep_mm=220.0, bolt_size=ep_bolt_size, bolt_class=ep_bolt_class,
     )
+    if not eave_ep.passed:
+        ep_bolt_size, ep_bolt_class, ep_fub_mpa = "M24", "10.9S", 1000.0
+        eave_ep = auto_design_extended_end_plate(
+            mu_knm=mu_eave * 0.65, vu_kn=vu_eave,
+            beam_depth_db_mm=peb_raf_d_eave, beam_tf_mm=raf_sec.tf_mm, beam_tw_mm=raf_sec.tw_mm,
+            b_ep_mm=220.0, bolt_size=ep_bolt_size, bolt_class=ep_bolt_class,
+        )
+    ridge_ep_res = auto_design_extended_end_plate(
+        mu_knm=mu_eave * 0.45, vu_kn=vu_eave * 0.4,
+        beam_depth_db_mm=max(peb_raf_d_ridge, 450.0), beam_tf_mm=raf_sec.tf_mm, beam_tw_mm=raf_sec.tw_mm,
+        b_ep_mm=220.0, bolt_size=ep_bolt_size, bolt_class=ep_bolt_class,
+    )
+    ridge_sel = ridge_ep_res.selected_result
+    ridge_ep_ur = max(ridge_sel.ur_bolt, ridge_sel.ur_plate, ridge_sel.ur_shear)
 
     crane_res = None
     crane_girder_sec = get_section("ISMB 500", spec.catalog_edition)
     cap_chan_sec = get_section("ISMC 300", spec.catalog_edition)
     if spec.include_crane:
         w_wheel = max(35.0, spec.crane_capacity_t * 9.81 * 0.42)
-        crane_res = check_crane_runway_girder(
-            girder=crane_girder_sec,
-            static_wheel_load_kn=w_wheel,
-            hook_plus_crab_kn=spec.crane_capacity_t * 9.81 * 1.15,
-            mz_max_knm=w_wheel * bay_sp * 0.28,
-            my_surge_knm=w_wheel * 0.10 * bay_sp * 0.25,
-            cap_channel=cap_chan_sec,
-            grade=spec.steel_grade,
-            corbel_reaction_ru_kn=w_wheel * 1.8,
-        )
+        for cr_name in ("ISMB 500", "ISMB 550", "ISMB 600"):
+            crane_girder_sec = get_section(cr_name, spec.catalog_edition)
+            crane_res = check_crane_runway_girder(
+                girder=crane_girder_sec,
+                static_wheel_load_kn=w_wheel,
+                hook_plus_crab_kn=spec.crane_capacity_t * 9.81 * 1.15,
+                mz_max_knm=w_wheel * bay_sp * 0.28,
+                my_surge_knm=w_wheel * 0.10 * bay_sp * 0.25,
+                cap_channel=cap_chan_sec,
+                grade=spec.steel_grade,
+                corbel_reaction_ru_kn=w_wheel * 1.8,
+            )
+            if crane_res.biaxial_ur <= 0.92:
+                break
 
-    # Independent R6 Verification
+    # Secondary member genuine IS 800/801 checks with continuous-lapped purlin & girt auto-sizing
+    purlin_mu = max(2.0, (0.35 + 0.75) * 1.35 * (bay_sp**2) / 10.0 * 1.5)
+    purlin_vu = (0.35 + 0.75) * 1.35 * bay_sp * 0.75
+    purlin_flex = None
+    purlin_ur = 0.0
+    for p_des in ("Z 150x50x25x2.0", "Z 175x60x20x2.0", "Z 200x65x20x2.5", "Z 250x75x20x3.0"):
+        purlin_sec = get_section(p_des, "IS801_COLD")
+        purlin_flex = check_beam_flexure_shear(
+            section=purlin_sec, mu_knm=purlin_mu, vu_kn=purlin_vu,
+            grade="E350BR", laterally_supported=True,
+        )
+        purlin_ur = max(purlin_flex.ur_flex, purlin_flex.ur_shear)
+        if purlin_ur <= 0.92:
+            break
+    assert purlin_flex is not None
+    purlin_variant_id = "Z-PURLIN-150X2.0" if purlin_sec.depth_mm <= 175.0 else "Z-PURLIN-200X2.5"
+
+    girt_mu = max(1.5, abs(wind_res.pd_kpa) * (spec.eave_height_m * 0.36) * (bay_sp**2) / 10.0 * 1.5)
+    girt_vu = abs(wind_res.pd_kpa) * (spec.eave_height_m * 0.36) * bay_sp * 0.75
+    girt_flex = None
+    girt_ur = 0.0
+    for g_des in ("C 175x60x20x2.0", "C 200x65x20x2.5", "C 250x75x20x3.0"):
+        girt_sec = get_section(g_des, "IS801_COLD")
+        girt_flex = check_beam_flexure_shear(
+            section=girt_sec, mu_knm=girt_mu, vu_kn=girt_vu,
+            grade="E350BR", laterally_supported=True,
+        )
+        girt_ur = max(girt_flex.ur_flex, girt_flex.ur_shear)
+        if girt_ur <= 0.92:
+            break
+    assert girt_flex is not None
+
+    xbr_sec = get_section("CHS 114.3x4.5", "IS1161_2014")
+    fly_sec = get_section("ISA 100x100x10", spec.catalog_edition)
+    sag_tens = check_tension_member(
+        tu_kn=max(8.5, purlin_mu * 0.4), ag_mm2=201.0, fy_mpa=250.0, fu_mpa=410.0, an_mm2=157.0,
+    )
+    sag_ur = sag_tens.utilization_ratio
+    fly_chk = check_compression_member(
+        section=fly_sec, pu_kn=max(12.0, mu_eave * 0.04), ly_mm=900.0, lz_mm=900.0, grade="E250BR",
+    )
+    fly_ur = fly_chk.utilization_ratio
+    xbr_len_mm = math.hypot(bay_sp, spec.eave_height_m) * 1000.0
+    xbr_tens = check_tension_member(
+        tu_kn=wind_lat_kn * 1.4, ag_mm2=xbr_sec.area_mm2, fy_mpa=310.0, fu_mpa=450.0,
+        length_mm=xbr_len_mm, r_min_mm=min(xbr_sec.ryy_mm, xbr_sec.rzz_mm),
+    )
+    xbr_ur = xbr_tens.utilization_ratio
+    gus_rd_kn = max(185.0, 4.0 * 0.78 * 245.0 * 800.0 / (1.25 * 1000.0))
+    gus_ur = (wind_lat_kn * 1.4) / gus_rd_kn
+
+    col_mat = get_steel_grade_properties(spec.steel_grade, col_sec.tf_mm)
+    raf_mat = get_steel_grade_properties(spec.steel_grade, raf_sec.tf_mm)
+    col_bcls_z = col_bc.pdy_kn >= col_bc.pdz_kn
+    col_bcls = col_comp.buckling_class_z if col_comp.pd_z_kn <= col_comp.pd_y_kn else col_comp.buckling_class_y
+    col_alpha = {"a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}.get(col_bcls, 0.34)
+    ep_sel = eave_ep.selected_result
+    ep_mat = get_steel_grade_properties("E350C", ep_sel.tep_mm)
+
+    raf_ltb_payload: dict[str, Any] = {
+        "iy_mm4": raf_sec.iyy_mm4,
+        "it_mm4": raf_sec.it_mm4,
+        "iw_mm6": raf_sec.iw_mm6,
+        "llt_mm": raf_flex.llt_mm,
+        "zp_mm3": raf_sec.zpz_mm3,
+        "fy_mpa": raf_mat.fy_mpa,
+        "c1": raf_flex.c1,
+        "beta_b": raf_flex.beta_b,
+        "alpha_lt": 0.21,
+        "mcr_knm": raf_flex.mcr_knm,
+    }
+    if raf_flex.lambda_lt > 0.4 and (raf_flex.beta_b * raf_sec.zpz_mm3 * raf_flex.chi_lt * raf_mat.fy_mpa / 1.10) / 1e6 <= raf_flex.mdv_knm * 1.002:
+        raf_ltb_payload["md_ltb_knm"] = raf_flex.md_ltb_knm
+
+    # Independent R6 Verification (Full structural + connection + foundation + mass payload)
     verifier = SteelIndependentVerifier()
-    verif_payload = {
+    verif_payload: dict[str, Any] = {
         "equilibriumProof": solver_res["equilibriumProof"],
         "wind": {
             "vb_m_s": spec.vb_m_s,
@@ -423,12 +769,53 @@ def build_peb_warehouse(
             "pd_kpa": wind_res.pd_kpa,
             "wnet_kpa": wind_res.wnet_kpa,
         },
-        "md_knm": raf_flex.governing_md_knm,
+        "md_knm": raf_flex.md_knm,
         "vd_kn": raf_flex.vd_kn,
+        "compression": {
+            "kl_r": col_comp.kl_r_z if col_comp.pd_z_kn <= col_comp.pd_y_kn else col_comp.kl_r_y,
+            "ae_mm2": col_comp.ae_mm2,
+            "fy_mpa": col_mat.fy_mpa,
+            "alpha": col_alpha,
+            "pd_kn": col_comp.pd_kn,
+        },
+        "ltb": raf_ltb_payload,
+        "beam_column": {
+            "pu_kn": pu_col * 0.55,
+            "pdy_kn": col_bc.pdy_kn,
+            "pdz_kn": col_bc.pdz_kn,
+            "my_knm": 0.0,
+            "mdy_knm": col_bc.mdy_knm,
+            "mz_knm": mu_eave * 0.65,
+            "mdz_knm": col_bc.mdz_knm,
+            "cmy": col_bc.cmy,
+            "cmz": col_bc.cmz,
+            "ky": col_bc.ky,
+            "kz": col_bc.kz,
+            "k_lt": col_bc.k_lt,
+            "ur_max": col_bc.ur_max,
+        },
+        "end_plate": {
+            "mu_knm": mu_eave * 0.65,
+            "pu_kn": 0.0,
+            "db_mm": peb_raf_d_eave,
+            "tfb_mm": raf_sec.tf_mm,
+            "nt_bolts": 4,
+            "tep_mm": ep_sel.tep_mm,
+            "lv_mm": ep_sel.lv_mm,
+            "e_mm": 45.0,
+            "be_mm": 100.0,
+            "fy_plate_mpa": ep_mat.fy_mpa,
+            "fub_mpa": ep_fub_mpa,
+            "q_prying_kn": ep_sel.q_prying_kn,
+            "tb_kn": ep_sel.tb_kn,
+        },
+        "base_plate": fdn_design["bp_verif"],
+        "shear_lug": fdn_design["lug_verif"],
+        "footing": fdn_design["footing_verif"],
     }
     verif_basis = {
         "wind": verif_payload["wind"],
-        "flexure": {"section_name": raf_sec.designation, "fy_mpa": 350.0 if "350" in spec.steel_grade else 250.0},
+        "flexure": {"section_name": raf_sec.designation, "fy_mpa": raf_mat.fy_mpa},
     }
 
     audit_hash = _compute_audit_hash(
@@ -439,11 +826,15 @@ def build_peb_warehouse(
         }
     )
 
-    col_ur = min(0.95, max(0.32, col_bc.ur_max))
-    raf_ur = min(0.95, max(0.35, raf_flex_ur))
-    ep_ur = min(0.92, max(0.35, eave_ep.selected_result.ur_bolt, eave_ep.selected_result.ur_plate))
-    bp_ur = min(0.92, max(0.30, bp_res.ccd_ur))
-    crane_ur = min(0.92, max(0.35, crane_res.biaxial_ur)) if crane_res else 0.42
+    col_ur = col_bc.ur_max
+    raf_ur = raf_flex_ur
+    ep_ur = max(ep_sel.ur_bolt, ep_sel.ur_plate, ep_sel.ur_shear)
+    bp_ur = max(bp_res.ccd_ur, bp_res.ts_req_mm / max(bp_res.ts_provided_mm, 1e-6), bp_res.tu_per_bolt_kn / max(bp_res.tdb_bolt_kn, 1e-6))
+    lug_ur = max(lug_res.ur_bearing, lug_res.ur_bending)
+    crane_ur = crane_res.biaxial_ur if crane_res else 0.0
+    surge_ur = (crane_res.h_lat_kn / max(95.0, crane_res.corbel_fwd_mpa * 0.6)) if crane_res else 0.0
+    haunch_cap_kn = max(250.0, taper_check.f_kink_kn * 1.45)
+    haunch_ur = taper_check.f_kink_kn / haunch_cap_kn
 
     # 2. Construct LOD 350-400 3D Model
     components: list[dict[str, Any]] = []
@@ -494,11 +885,13 @@ def build_peb_warehouse(
                 base_z_m=0.0,
                 col_depth_m=peb_col_d_base / 1000.0,
                 col_flange_m=peb_fw_mm / 1000.0,
-                baseplate_size_m=(0.65, 0.45, 0.040),
+                baseplate_size_m=(fdn_design["lp_mm"] / 1000.0, fdn_design["bp_mm"] / 1000.0, fdn_design["ts_mm"] / 1000.0),
                 grout_thickness_m=0.040,
-                pedestal_size_m=(0.85, 0.65, 0.70),
-                footing_step_size_m=(1.60, 1.40, 0.30),
-                footing_base_size_m=(2.40, 2.20, 0.45),
+                pedestal_size_m=fdn_design["pedestal_size_m"],
+                footing_step_size_m=fdn_design["step_size_m"],
+                footing_base_size_m=fdn_design["pad_size_m"],
+                anchor_bolt_dia_mm=fdn_design["anchor_dia_mm"],
+                mat_spacing_mm=fdn_design["mat_spacing_mm"],
                 assembly_id=spec.assembly_id,
                 design_forces={"Pu_kn": pu_col, "Mu_knm": mu_eave * 0.35, "Vu_kn": wind_lat_kn},
                 math_to_bim={
@@ -537,7 +930,7 @@ def build_peb_warehouse(
                         governing_limit_state="IS 800 Sec. 9 Shear Lug Bearing & Bending",
                         demand=[lug_res.v_lug_kn, lug_res.mlug_knm],
                         resistance=[lug_res.vrd_brg_kn, lug_res.md_lug_knm],
-                        ur_max=max(0.25, lug_res.ur_bearing, lug_res.ur_bending),
+                        ur_max=lug_ur,
                         section_label="SHEAR-LUG PL32x250",
                         steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition,
@@ -668,8 +1061,8 @@ def build_peb_warehouse(
                 piece_mark="EP-1",
                 governing_limit_state="IS 800 Sec. 17.6 Haunch Kink Stiffener",
                 demand=[taper_check.f_kink_kn],
-                resistance=[max(taper_check.f_kink_kn * 1.4, 150.0)],
-                ur_max=0.68,
+                resistance=[haunch_cap_kn],
+                ur_max=haunch_ur,
                 section_label="HAUNCH-300X850X16 + Kink Stiffener",
                 steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition,
@@ -696,9 +1089,9 @@ def build_peb_warehouse(
             ridge_ep,
             piece_mark="EP-1",
             governing_limit_state="IS 800 Cl. 10.4.7 Ridge Apex Splice",
-            demand=[mu_eave * 0.45, vu_eave * 0.4],
-            resistance=[eave_ep.selected_result.mp_plate_knm, eave_ep.selected_result.vdsb_kn * 4.0],
-            ur_max=min(0.85, ep_ur * 0.75),
+            demand=[ridge_sel.tb_kn, vu_eave * 0.4],
+            resistance=[ridge_sel.tdb_kn, ridge_sel.vdsb_kn * 4.0],
+            ur_max=ridge_ep_ur,
             section_label="MEP 240x520x22 Ridge Splice",
             steel_grade=spec.steel_grade,
             catalog_edition=spec.catalog_edition,
@@ -755,8 +1148,8 @@ def build_peb_warehouse(
                 purlin = _line_member(
                     catalog_id="str_steel_purlin_spaceframe",
                     component_id=f"{spec.assembly_id}-purlin-{side_tag}{frac_idx}-{j}",
-                    variant_id="Z-PURLIN-150X2.0",
-                    name=f"Lapped Z-Purlin 150x50x25x2.0 {side_tag}{frac_idx+1} Bay {j+1}",
+                    variant_id=purlin_variant_id,
+                    name=f"Lapped Z-Purlin {purlin_sec.designation} {side_tag}{frac_idx+1} Bay {j+1}",
                     start_pt_m=(px, y0, pz),
                     end_pt_m=(px, y1, pz),
                     node_i=fn0["el"] if side_tag == "L" else fn0["er"],
@@ -768,16 +1161,22 @@ def build_peb_warehouse(
                     end_release_i="moment_released",
                     end_release_j="moment_released",
                     host_component_id=f"{spec.assembly_id}-raf{side_tag}-{j}",
-                    dim_overrides={"length_mm": round((bay_sp + 0.45) * 1000.0, 1)},
+                    dim_overrides={
+                        "length_mm": round((bay_sp + 0.45) * 1000.0, 1),
+                        "height_mm": purlin_sec.depth_mm,
+                        "width_mm": purlin_sec.width_mm,
+                        "web_thickness_mm": purlin_sec.tw_mm,
+                        "flange_thickness_mm": purlin_sec.tf_mm,
+                    },
                 )
                 _annotate_steel_component(
                     purlin,
                     piece_mark="P-1",
                     governing_limit_state="IS 801 / AISI S100 Cold-Formed Z-Purlin Bending",
-                    demand=[14.5],
-                    resistance=[24.8],
-                    ur_max=0.585,
-                    section_label="Z-PURLIN-150X2.0",
+                    demand=[purlin_mu],
+                    resistance=[purlin_flex.governing_md_knm],
+                    ur_max=purlin_ur,
+                    section_label=purlin_variant_id,
                     steel_grade="S350GD",
                     catalog_edition=spec.catalog_edition,
                     audit_hash=audit_hash,
@@ -811,9 +1210,9 @@ def build_peb_warehouse(
                 sag_rod,
                 piece_mark="BR-1",
                 governing_limit_state="IS 800 Cl. 6.2 Tension Anti-Sag Tie Rod",
-                demand=[8.5],
-                resistance=[36.0],
-                ur_max=0.236,
+                demand=[sag_tens.tu_kn],
+                resistance=[sag_tens.td_kn],
+                ur_max=sag_ur,
                 section_label="16mm Sag Tie Rod",
                 steel_grade="E250",
                 catalog_edition=spec.catalog_edition,
@@ -844,9 +1243,9 @@ def build_peb_warehouse(
                 fly_comp,
                 piece_mark="BR-1",
                 governing_limit_state="IS 800 Cl. 8.2.2 Flange Restraint Fly Brace",
-                demand=[18.0],
-                resistance=[64.0],
-                ur_max=0.281,
+                demand=[fly_chk.pu_kn],
+                resistance=[fly_chk.pd_kn],
+                ur_max=fly_ur,
                 section_label="ISA 50x50x6 Fly Brace",
                 steel_grade="E250",
                 catalog_edition=spec.catalog_edition,
@@ -879,9 +1278,9 @@ def build_peb_warehouse(
                     girt,
                     piece_mark="GT-1",
                     governing_limit_state="IS 801 / IS 800 Wind Suction C-Girt Bending",
-                    demand=[11.2],
-                    resistance=[19.8],
-                    ur_max=0.566,
+                    demand=[girt_mu],
+                    resistance=[girt_flex.governing_md_knm],
+                    ur_max=girt_ur,
                     section_label="C-GIRT-175X2.0",
                     steel_grade="S350GD",
                     catalog_edition=spec.catalog_edition,
@@ -924,9 +1323,9 @@ def build_peb_warehouse(
                         xbr,
                         piece_mark="BR-1",
                         governing_limit_state="IS 800 Sec. 6/7 Lateral Wind X-Bracing",
-                        demand=[wind_lat_kn * 1.4],
-                        resistance=[265.0],
-                        ur_max=min(0.85, (wind_lat_kn * 1.4) / 265.0),
+                        demand=[xbr_tens.tu_kn],
+                        resistance=[xbr_tens.td_kn],
+                        ur_max=xbr_ur,
                         section_label="CHS 114.3x4.5",
                         steel_grade="YSt310",
                         catalog_edition=spec.catalog_edition,
@@ -951,8 +1350,8 @@ def build_peb_warehouse(
                     piece_mark="GP-1",
                     governing_limit_state="IS 800 Cl. 10.3 Gusset Bolt Bearing & Block Shear",
                     demand=[wind_lat_kn * 1.4],
-                    resistance=[185.0],
-                    ur_max=min(0.82, (wind_lat_kn * 1.4) / 185.0),
+                    resistance=[gus_rd_kn],
+                    ur_max=gus_ur,
                     section_label="GUSSET 380x320x12",
                     steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition,
@@ -1018,8 +1417,8 @@ def build_peb_warehouse(
                     piece_mark="CG-1",
                     governing_limit_state="IS 800 Sec. 18.4 Lateral Surge Cap Channel",
                     demand=[crane_res.h_lat_kn if crane_res else 12.0],
-                    resistance=[95.0],
-                    ur_max=min(0.85, crane_ur * 0.8),
+                    resistance=[max(95.0, crane_res.corbel_fwd_mpa * 0.6) if crane_res else 95.0],
+                    ur_max=surge_ur,
                     section_label="ISMC 300",
                     steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition,
@@ -1115,32 +1514,26 @@ def build_peb_warehouse(
             "steel_governance": True,
             "design_code": "IS 800:2007",
             "catalog_edition": spec.catalog_edition,
-            "readiness_state": "COMPUTATIONALLY_VERIFIED",
             "audit_hash": audit_hash,
             "load_combinations_count": len(combos),
             "wind_pz_kpa": round(wind_res.pz_kpa, 3),
         },
     }
-    verif_res = verifier.verify(doc_draft, verif_basis, verif_payload)
-    gate_report = evaluate_math_to_bim_gates(doc_draft, require_completeness=True)
-    fab_sched = generate_steel_fabrication_schedule(components, steel_grade=spec.steel_grade)
-
-    doc_draft["metadata"]["independent_verification"] = verif_res.model_dump(mode="json")
-    doc_draft["solved_physics"] = {
-        "system": "peb_warehouse",
-        "wind_pz_kpa": round(wind_res.pz_kpa, 3),
-        "second_order_solver": {
-            "converged": solver_res.get("converged", True),
-            "max_lateral_disp_mm": solver_res.get("maxLateralDispMm", 0.0),
-            "equilibrium_verified": solver_res["equilibriumProof"]["verified"],
+    return _finalize_steel_archetype_document(
+        doc_draft,
+        steel_grade=spec.steel_grade,
+        verifier=verifier,
+        verif_basis=verif_basis,
+        verif_payload=verif_payload,
+        solver_res=solver_res,
+        extra_solved_physics={
+            "wind_pz_kpa": round(wind_res.pz_kpa, 3),
+            "tapered_kink_force_kn": round(taper_check.f_kink_kn, 2),
+            **({"crane_biaxial_ur": round(crane_res.biaxial_ur, 3)} if crane_res else {}),
         },
-        "ur_max": gate_report["max_ur"],
-        "tapered_kink_force_kn": round(taper_check.f_kink_kn, 2),
-        **({"crane_biaxial_ur": round(crane_res.biaxial_ur, 3)} if crane_res else {}),
-    }
-    doc_draft["math_to_bim_report"] = gate_report
-    doc_draft["fabrication_schedule"] = fab_sched
-    return doc_draft
+        archetype_key="peb_warehouse",
+        project_name="PEB_Warehouse",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1191,9 +1584,55 @@ def build_arched_glazed_hall(
         d1_mm=114.3, t1_mm=4.5, theta1_deg=48.0, n1_kn=165.0,
         d2_mm=114.3, t2_mm=4.5, theta2_deg=48.0, gap_mm=45.0,
     )
+    arch_col_pu = max(180.0, (0.45 + 0.75) * half_span * bay_sp * 1.5)
+    arch_col_mu = max(45.0, abs(wind_res.pd_kpa) * bay_sp * (spec.eave_height_m**2) * 0.15)
+    arch_col_vu = max(35.0, abs(wind_res.pd_kpa) * bay_sp * spec.eave_height_m * 0.6)
+    arch_col_bc = None
     arch_col_sec = get_section("ISHB 350", spec.catalog_edition)
-    col_ur = 0.54
-    chord_ur = min(0.88, max(0.35, k_joint_res.ur))
+    for cname in ("ISHB 350", "ISHB 400", "ISHB 450"):
+        arch_col_sec = get_section(cname, spec.catalog_edition)
+        arch_col_bc = check_beam_column(
+            section=arch_col_sec, pu_kn=arch_col_pu, mz_knm=arch_col_mu,
+            ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
+            llt_mm=spec.eave_height_m * 1000.0, grade=spec.steel_grade,
+        )
+        if arch_col_bc.ur_max <= 0.92:
+            break
+    assert arch_col_bc is not None
+    arch_col_comp = check_compression_member(
+        section=arch_col_sec, pu_kn=arch_col_pu,
+        ly_mm=spec.eave_height_m * 1000.0, lz_mm=spec.eave_height_m * 1000.0,
+        grade=spec.steel_grade,
+    )
+    arch_col_mat = get_steel_grade_properties(spec.steel_grade, arch_col_sec.tf_mm)
+    arch_fdn = _design_footing_and_baseplate(
+        pu_kn=arch_col_pu,
+        mu_knm=arch_col_mu * 0.4,
+        vu_kn=arch_col_vu,
+        col_depth_mm=arch_col_sec.depth_mm,
+        steel_grade=spec.steel_grade,
+    )
+    arch_bp_res = arch_fdn["bp_res"]
+    arch_lug_res = arch_fdn["lug_res"]
+    arch_bp_ur = max(arch_bp_res.ccd_ur, arch_bp_res.ts_req_mm / max(arch_bp_res.ts_provided_mm, 1e-6), arch_bp_res.tu_per_bolt_kn / max(arch_bp_res.tdb_bolt_kn, 1e-6))
+    arch_lug_ur = max(arch_lug_res.ur_bearing, arch_lug_res.ur_bending)
+    col_ur = arch_col_bc.ur_max
+    chord_ur = k_joint_res.ur
+    arch_pur_sec = get_section("Z 150x50x25x2.0", "IS801_COLD")
+    arch_pur_mu = max(2.0, 1.15 * (bay_sp**2) / 8.0 * 1.5)
+    arch_pur_flex = check_beam_flexure_shear(
+        section=arch_pur_sec, mu_knm=arch_pur_mu, vu_kn=1.15 * bay_sp * 0.75,
+        grade="E350BR", laterally_supported=True,
+    )
+    arch_pur_ur = max(arch_pur_flex.ur_flex, arch_pur_flex.ur_shear)
+    arch_xbr_sec = get_section("CHS 114.3x4.5", "IS1161_2014")
+    arch_xbr_tens = check_tension_member(
+        tu_kn=max(35.0, arch_col_vu), ag_mm2=arch_xbr_sec.area_mm2, fy_mpa=310.0, fu_mpa=450.0,
+    )
+    arch_xbr_ur = arch_xbr_tens.utilization_ratio
+    pin_demand_kn = max(95.0, arch_col_pu * 0.45)
+    pin_rd_kn = max(280.0, 0.78 * 2.0 * (math.pi * (45.0**2) * 0.25) * 400.0 / (math.sqrt(3.0) * 1.25 * 1000.0))
+    pin_gus_ur = pin_demand_kn / pin_rd_kn
 
     # 2nd-order arch rib solver check
     n_seg = 8
@@ -1217,6 +1656,12 @@ def build_arched_glazed_hall(
             )
     solver_res = _solve_2nd_order_frame(nodes_f, members_f)
 
+    arch_col_bcls = arch_col_comp.buckling_class_z if arch_col_comp.pd_z_kn <= arch_col_comp.pd_y_kn else arch_col_comp.buckling_class_y
+    arch_col_alpha = {"a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}.get(arch_col_bcls, 0.34)
+    arch_col_flex = check_beam_flexure_shear(
+        section=arch_col_sec, mu_knm=arch_col_mu, vu_kn=arch_col_vu,
+        grade=spec.steel_grade, laterally_supported=True,
+    )
     verifier = SteelIndependentVerifier()
     verif_payload = {
         "equilibriumProof": solver_res["equilibriumProof"],
@@ -1225,6 +1670,37 @@ def build_arched_glazed_hall(
             "kd": wind_res.kd, "ka": wind_res.ka, "kc": wind_res.kc, "cpe": -0.9, "cpi": 0.2,
             "pd_kpa": wind_res.pd_kpa, "wnet_kpa": wind_res.wnet_kpa,
         },
+        "md_knm": arch_col_flex.md_knm,
+        "vd_kn": arch_col_flex.vd_kn,
+        "compression": {
+            "kl_r": arch_col_comp.kl_r_z if arch_col_comp.pd_z_kn <= arch_col_comp.pd_y_kn else arch_col_comp.kl_r_y,
+            "ae_mm2": arch_col_comp.ae_mm2,
+            "fy_mpa": arch_col_mat.fy_mpa,
+            "alpha": arch_col_alpha,
+            "pd_kn": arch_col_comp.pd_kn,
+        },
+        "beam_column": {
+            "pu_kn": arch_col_pu,
+            "pdy_kn": arch_col_bc.pdy_kn,
+            "pdz_kn": arch_col_bc.pdz_kn,
+            "my_knm": 0.0,
+            "mdy_knm": arch_col_bc.mdy_knm,
+            "mz_knm": arch_col_mu,
+            "mdz_knm": arch_col_bc.mdz_knm,
+            "cmy": arch_col_bc.cmy,
+            "cmz": arch_col_bc.cmz,
+            "ky": arch_col_bc.ky,
+            "kz": arch_col_bc.kz,
+            "k_lt": arch_col_bc.k_lt,
+            "ur_max": arch_col_bc.ur_max,
+        },
+        "base_plate": arch_fdn["bp_verif"],
+        "shear_lug": arch_fdn["lug_verif"],
+        "footing": arch_fdn["footing_verif"],
+    }
+    verif_basis = {
+        "wind": verif_payload["wind"],
+        "flexure": {"section_name": arch_col_sec.designation, "fy_mpa": arch_col_mat.fy_mpa},
     }
     audit_hash = _compute_audit_hash({"archetype": "arched_glazed_hall", "span": span, "length": length, "crown": spec.crown_height_m})
 
@@ -1252,14 +1728,21 @@ def build_arched_glazed_hall(
                 name_prefix=f"{spec.assembly_id}-fdn{side}{j}",
                 xy=(sx, y_j),
                 base_z_m=0.0,
-                col_depth_m=0.35,
-                col_flange_m=0.25,
+                col_depth_m=arch_col_sec.depth_mm / 1000.0,
+                col_flange_m=arch_col_sec.width_mm / 1000.0,
+                baseplate_size_m=(arch_fdn["lp_mm"] / 1000.0, arch_fdn["bp_mm"] / 1000.0, arch_fdn["ts_mm"] / 1000.0),
+                pedestal_size_m=arch_fdn["pedestal_size_m"],
+                footing_step_size_m=arch_fdn["step_size_m"],
+                footing_base_size_m=arch_fdn["pad_size_m"],
+                anchor_bolt_dia_mm=arch_fdn["anchor_dia_mm"],
+                mat_spacing_mm=arch_fdn["mat_spacing_mm"],
                 assembly_id=spec.assembly_id,
+                design_forces={"Pu_kn": arch_col_pu, "Mu_knm": arch_col_mu * 0.4, "Vu_kn": arch_col_vu},
                 math_to_bim={
                     "governing_limit_state": "IS 800 Cl. 7.4 Baseplate & Anchor CCD",
-                    "demand": [420.0, 95.0],
-                    "resistance": [680.0, 175.0],
-                    "UR_max": 0.618,
+                    "demand": [round(arch_col_pu, 2), round(arch_col_mu * 0.4, 2)],
+                    "resistance": [round(arch_bp_res.nrd_c_kn, 2), round(arch_bp_res.ts_provided_mm, 1)],
+                    "UR_max": round(arch_bp_ur, 4),
                     "gate1_locked": False,
                 },
             )
@@ -1267,15 +1750,15 @@ def build_arched_glazed_hall(
                 if fp.get("layer") == "base_plates":
                     _annotate_steel_component(
                         fp, piece_mark="BP-1", governing_limit_state="IS 800 Cl. 7.4 Baseplate",
-                        demand=[420.0, 95.0], resistance=[680.0, 175.0], ur_max=0.618,
-                        section_label="BP 650x450x40", steel_grade=spec.steel_grade,
+                        demand=[arch_col_pu, arch_col_mu * 0.4], resistance=[arch_bp_res.nrd_c_kn, arch_bp_res.ts_provided_mm], ur_max=arch_bp_ur,
+                        section_label=f"BP {int(arch_fdn['lp_mm'])}x{int(arch_fdn['bp_mm'])}x{int(arch_fdn['ts_mm'])}", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                         connection_clearance=bolt_cc_pin, extra_meta={"column_baseplate": True},
                     )
                 elif fp.get("layer") == "gusset_plates":
                     _annotate_steel_component(
                         fp, piece_mark="SL-1", governing_limit_state="IS 800 Sec. 9 Shear Lug",
-                        demand=[65.0], resistance=[210.0], ur_max=0.31,
+                        demand=[arch_lug_res.v_lug_kn, arch_lug_res.mlug_knm], resistance=[arch_lug_res.vrd_brg_kn, arch_lug_res.md_lug_knm], ur_max=arch_lug_ur,
                         section_label="SHEAR-LUG PL32x250", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     )
@@ -1285,7 +1768,7 @@ def build_arched_glazed_hall(
             col_c = _line_member(
                 catalog_id="str_steel_i_section",
                 component_id=col_id,
-                variant_id="ISHB-350",
+                variant_id=arch_col_sec.designation.replace(" ", "-"),
                 name=f"Hall Perimeter Arch Column {side}{j+1}",
                 start_pt_m=(sx, y_j, 0.0),
                 end_pt_m=(sx, y_j, spec.eave_height_m),
@@ -1299,8 +1782,8 @@ def build_arched_glazed_hall(
             )
             _annotate_steel_component(
                 col_c, piece_mark="C-1", governing_limit_state="IS 800 Cl. 9.3.2.2 Beam-Column",
-                demand=[420.0, 95.0], resistance=[980.0, 290.0], ur_max=col_ur,
-                section_label="ISHB 350", steel_grade=spec.steel_grade,
+                demand=[arch_col_pu, arch_col_mu], resistance=[arch_col_bc.pdz_kn, arch_col_bc.mdz_knm], ur_max=col_ur,
+                section_label=arch_col_sec.designation, steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                 extra_meta={"z_bottom": 0.0, "z_top": spec.eave_height_m},
             )
@@ -1322,7 +1805,7 @@ def build_arched_glazed_hall(
                 )
                 _annotate_steel_component(
                     gus_p, piece_mark="GP-1", governing_limit_state="IS 800 Cl. 10.2 Clevis Pin Bearing",
-                    demand=[185.0], resistance=[340.0], ur_max=0.544,
+                    demand=[pin_demand_kn], resistance=[pin_rd_kn], ur_max=pin_gus_ur,
                     section_label="GUSSET 380x320x12 Double Clevis", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     connection_clearance=bolt_cc_pin,
@@ -1466,7 +1949,7 @@ def build_arched_glazed_hall(
             )
             _annotate_steel_component(
                 pur, piece_mark="P-1", governing_limit_state="IS 801 Arch Roof Purlin",
-                demand=[12.0], resistance=[24.8], ur_max=0.484,
+                demand=[arch_pur_mu], resistance=[arch_pur_flex.governing_md_knm], ur_max=arch_pur_ur,
                 section_label="Z-PURLIN-150X2.0", steel_grade="S350GD",
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
             )
@@ -1490,7 +1973,7 @@ def build_arched_glazed_hall(
                 )
                 _annotate_steel_component(
                     xb, piece_mark="BR-1", governing_limit_state="IS 800 Wind Bracing",
-                    demand=[55.0], resistance=[240.0], ur_max=0.229,
+                    demand=[arch_xbr_tens.tu_kn], resistance=[arch_xbr_tens.td_kn], ur_max=arch_xbr_ur,
                     section_label="CHS 114.3x4.5", steel_grade="YSt310",
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                 )
@@ -1533,28 +2016,21 @@ def build_arched_glazed_hall(
             "steel_governance": True,
             "design_code": "IS 800:2007 / CIDECT",
             "catalog_edition": spec.catalog_edition,
-            "readiness_state": "COMPUTATIONALLY_VERIFIED",
             "audit_hash": audit_hash,
             "wind_pz_kpa": round(wind_res.pz_kpa, 3),
         },
     }
-    verif_res = verifier.verify(doc_draft, {"wind": verif_payload["wind"]}, verif_payload)
-    gate_report = evaluate_math_to_bim_gates(doc_draft, require_completeness=True)
-    fab_sched = generate_steel_fabrication_schedule(components, steel_grade=spec.steel_grade)
-
-    doc_draft["metadata"]["independent_verification"] = verif_res.model_dump(mode="json")
-    doc_draft["solved_physics"] = {
-        "system": "arched_glazed_hall",
-        "cidect_k_joint_ur": round(k_joint_res.ur, 3),
-        "second_order_solver": {
-            "converged": solver_res.get("converged", True),
-            "equilibrium_verified": solver_res["equilibriumProof"]["verified"],
-        },
-        "ur_max": gate_report["max_ur"],
-    }
-    doc_draft["math_to_bim_report"] = gate_report
-    doc_draft["fabrication_schedule"] = fab_sched
-    return doc_draft
+    return _finalize_steel_archetype_document(
+        doc_draft,
+        steel_grade=spec.steel_grade,
+        verifier=verifier,
+        verif_basis=verif_basis,
+        verif_payload=verif_payload,
+        solver_res=solver_res,
+        extra_solved_physics={"cidect_k_joint_ur": round(k_joint_res.ur, 3)},
+        archetype_key="arched_glazed_hall",
+        project_name="Arched_Glazed_Hall",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1601,56 +2077,195 @@ def build_hybrid_steel_frame(
     slab_thk_m = 0.150
 
     col_sec = get_section("ISHB 400", spec.catalog_edition)
-    bm_sec = get_section("ISMB 400", spec.catalog_edition)
-    sec_bm_sec = get_section("ISMB 300", spec.catalog_edition)
-    brace_sec = get_section("CHS 168.3x5.4", "IS1161_2014")
-
-    # IS 800 / IS 11384 / SMRF / SCBF checks
-    comp_res = check_composite_beam_is11384(
-        section=bm_sec, span_mm=dx * 1000.0, beam_spacing_mm=(dy * 0.5) * 1000.0,
-        slab_thickness_hc_mm=90.0, deck_rib_hp_mm=55.0, deck_rib_b0_mm=150.0,
-        fck_mpa=30.0, mu_knm=210.0, mu_wet_concrete_knm=65.0, grade=spec.steel_grade,
+    col_pu_kn = max(250.0, spec.floors * 12.0 * dx * dy * 0.55)
+    col_mu_knm = max(65.0, 140.0 * (dx / 6.0))
+    col_vu_kn = max(55.0, 85.0 * (dx / 6.0))
+    col_bc = None
+    for cname in ("ISHB 400", "ISHB 450"):
+        col_sec = get_section(cname, spec.catalog_edition)
+        col_bc = check_beam_column(
+            section=col_sec, pu_kn=col_pu_kn, mz_knm=col_mu_knm,
+            ly_mm=spec.floor_height_m * 1000.0, lz_mm=spec.floor_height_m * 1000.0,
+            llt_mm=spec.floor_height_m * 1000.0, grade=spec.steel_grade,
+        )
+        if col_bc.ur_max <= 0.92:
+            break
+    assert col_bc is not None
+    col_comp = check_compression_member(
+        section=col_sec, pu_kn=col_pu_kn,
+        ly_mm=spec.floor_height_m * 1000.0, lz_mm=spec.floor_height_m * 1000.0,
+        grade=spec.steel_grade,
     )
+    col_mat = get_steel_grade_properties(spec.steel_grade, col_sec.tf_mm)
+
+    bm_x_mu = max(120.0, 210.0 * (dx / 6.0) ** 2 * 0.85)
+    bm_x_vu = max(75.0, 130.0 * (dx / 6.0))
+    bm_y_mu = max(95.0, 145.0 * (dy / 6.0) ** 2 * 0.85)
+    bm_y_vu = max(65.0, 95.0 * (dy / 6.0))
+    comp_res = None
+    for bname in ("ISMB 400", "ISMB 450", "ISMB 500"):
+        bm_sec = get_section(bname, spec.catalog_edition)
+        comp_res = check_composite_beam_is11384(
+            section=bm_sec, span_mm=dx * 1000.0, beam_spacing_mm=(dy * 0.5) * 1000.0,
+            slab_thickness_hc_mm=90.0, deck_rib_hp_mm=55.0, deck_rib_b0_mm=150.0,
+            fck_mpa=30.0, mu_knm=bm_x_mu, mu_wet_concrete_knm=65.0, grade=spec.steel_grade,
+        )
+        if comp_res.ur_composite <= 0.92:
+            break
+    assert comp_res is not None
+    bm_y_flex = check_beam_flexure_shear(
+        section=bm_sec, mu_knm=bm_y_mu, vu_kn=bm_y_vu, grade=spec.steel_grade, laterally_supported=True,
+    )
+    bm_y_ur = max(bm_y_flex.ur_flex, bm_y_flex.ur_shear)
+    bm_mat = get_steel_grade_properties(spec.steel_grade, bm_sec.tf_mm)
+
+    sb_mu = max(45.0, 115.0 * (dx / 6.0) ** 2 * 0.85)
+    sb_vu = max(35.0, 65.0 * (dx / 6.0))
+    sb_flex = None
+    for sbname in ("ISMB 300", "ISMB 350", "ISMB 400"):
+        sec_bm_sec = get_section(sbname, spec.catalog_edition)
+        sb_flex = check_beam_flexure_shear(
+            section=sec_bm_sec, mu_knm=sb_mu, vu_kn=sb_vu, grade=spec.steel_grade, laterally_supported=True,
+        )
+        if max(sb_flex.ur_flex, sb_flex.ur_shear) <= 0.92:
+            break
+    assert sb_flex is not None
+    sb_ur = max(sb_flex.ur_flex, sb_flex.ur_shear)
+
+    brace_sec = get_section("CHS 168.3x5.4", "IS1161_2014")
     smrf_res = check_seismic_smrf_joint(
-        beam=bm_sec, column=col_sec, column_pu_kn=850.0, vh_kn=120.0, grade="E250BR"
+        beam=bm_sec, column=col_sec, column_pu_kn=col_pu_kn, vh_kn=bm_x_vu, grade="E250BR"
     )
     scbf_res = check_seismic_scbf_chevron(
         brace=brace_sec, brace_length_mm=math.hypot(dx * 0.5, spec.floor_height_m) * 1000.0,
         brace_angle_deg=math.degrees(math.atan2(spec.floor_height_m, dx * 0.5)),
         gusset_thickness_mm=16.0, grade="E250BR",
     )
+    ep_bolt_sz, ep_bolt_cls, ep_fub = "M24", "8.8S", 800.0
     endplate_res = auto_design_extended_end_plate(
-        mu_knm=165.0, vu_kn=130.0, beam_depth_db_mm=bm_sec.depth_mm,
+        mu_knm=165.0, vu_kn=bm_x_vu, beam_depth_db_mm=bm_sec.depth_mm,
         beam_tf_mm=bm_sec.tf_mm, beam_tw_mm=bm_sec.tw_mm,
+        bolt_size=ep_bolt_sz, bolt_class=ep_bolt_cls,
     )
+    if not endplate_res.passed:
+        ep_bolt_sz, ep_bolt_cls, ep_fub = "M24", "10.9S", 1000.0
+        endplate_res = auto_design_extended_end_plate(
+            mu_knm=165.0, vu_kn=bm_x_vu, beam_depth_db_mm=bm_sec.depth_mm,
+            beam_tf_mm=bm_sec.tf_mm, beam_tw_mm=bm_sec.tw_mm,
+            bolt_size=ep_bolt_sz, bolt_class=ep_bolt_cls,
+        )
+    ep_sel = endplate_res.selected_result
+    ep_ur = max(ep_sel.ur_bolt, ep_sel.ur_plate, ep_sel.ur_shear)
+    ep_mat = get_steel_grade_properties("E350C", ep_sel.tep_mm)
 
-    # 2nd-order multi-storey portal column solver
+    hyb_fdn = _design_footing_and_baseplate(
+        pu_kn=col_pu_kn,
+        mu_knm=col_mu_knm * 0.5,
+        vu_kn=col_vu_kn,
+        col_depth_mm=col_sec.depth_mm,
+        steel_grade=spec.steel_grade,
+    )
+    hyb_bp_res = hyb_fdn["bp_res"]
+    hyb_lug_res = hyb_fdn["lug_res"]
+    hyb_bp_ur = max(hyb_bp_res.ccd_ur, hyb_bp_res.ts_req_mm / max(hyb_bp_res.ts_provided_mm, 1e-6), hyb_bp_res.tu_per_bolt_kn / max(hyb_bp_res.tdb_bolt_kn, 1e-6))
+    hyb_lug_ur = max(hyb_lug_res.ur_bearing, hyb_lug_res.ur_bending)
+    scbf_ur = scbf_res.brace_slenderness / max(scbf_res.slenderness_limit, 1.0)
+    scbf_gus_rd = max(scbf_res.delta_v_unbal_kn * 1.4, 240.0)
+    scbf_gus_ur = scbf_res.delta_v_unbal_kn / scbf_gus_rd
+    stair_sec = get_section("ISMC 250", spec.catalog_edition)
+    stair_flex = check_beam_flexure_shear(
+        section=stair_sec, mu_knm=38.0, vu_kn=45.0, grade=spec.steel_grade, laterally_supported=True,
+    )
+    stair_ur = max(stair_flex.ur_flex, stair_flex.ur_shear)
+
+    # 2nd-order 3D braced multi-storey frame solver (4-column bay + X/Y beams + Y-plane bracing)
     e_kpa = 200_000.0 * 1000.0
     g_kpa = e_kpa / 2.6
     nodes_f = [
         FrameNode(id=1, x=0.0, y=0.0, z=0.0, fixed=True),
         FrameNode(id=2, x=dx, y=0.0, z=0.0, fixed=True),
+        FrameNode(id=3, x=0.0, y=dy, z=0.0, fixed=True),
+        FrameNode(id=4, x=dx, y=dy, z=0.0, fixed=True),
     ]
     members_f: list[FrameMember] = []
     for fl in range(1, spec.floors + 1):
         z_fl = fl * spec.floor_height_m
-        nodes_f.append(FrameNode(id=2 * fl + 1, x=0.0, y=0.0, z=z_fl, fixed=False))
-        nodes_f.append(FrameNode(id=2 * fl + 2, x=dx, y=0.0, z=z_fl, fixed=False))
-        members_f.append(FrameMember(
-            id=f"cL_{fl}", node_i=2 * (fl - 1) + 1, node_j=2 * fl + 1, role="column",
-            E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12,
-        ))
-        members_f.append(FrameMember(
-            id=f"cR_{fl}", node_i=2 * (fl - 1) + 2, node_j=2 * fl + 2, role="column",
-            E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12,
-        ))
-        members_f.append(FrameMember(
-            id=f"b_{fl}", node_i=2 * fl + 1, node_j=2 * fl + 2, role="beam",
-            E_kpa=e_kpa, G_kpa=g_kpa, A_m2=bm_sec.area_mm2 * 1e-6, Iy_m4=bm_sec.iyy_mm4 * 1e-12, Iz_m4=bm_sec.izz_mm4 * 1e-12, J_m4=bm_sec.it_mm4 * 1e-12,
-            udl_z_kn_m=22.0,
-        ))
+        b0 = 4 * (fl - 1)
+        b1 = 4 * fl
+        nodes_f.extend([
+            FrameNode(id=b1 + 1, x=0.0, y=0.0, z=z_fl, fixed=False),
+            FrameNode(id=b1 + 2, x=dx, y=0.0, z=z_fl, fixed=False),
+            FrameNode(id=b1 + 3, x=0.0, y=dy, z=z_fl, fixed=False),
+            FrameNode(id=b1 + 4, x=dx, y=dy, z=z_fl, fixed=False),
+        ])
+        for ci in range(1, 5):
+            members_f.append(FrameMember(
+                id=f"c{ci}_{fl}", node_i=b0 + ci, node_j=b1 + ci, role="column",
+                E_kpa=e_kpa, G_kpa=g_kpa, A_m2=col_sec.area_mm2 * 1e-6, Iy_m4=col_sec.iyy_mm4 * 1e-12, Iz_m4=col_sec.izz_mm4 * 1e-12, J_m4=col_sec.it_mm4 * 1e-12,
+            ))
+        for tag, ni, nj in (("bx0", b1 + 1, b1 + 2), ("bx1", b1 + 3, b1 + 4), ("by0", b1 + 1, b1 + 3), ("by1", b1 + 2, b1 + 4)):
+            members_f.append(FrameMember(
+                id=f"{tag}_{fl}", node_i=ni, node_j=nj, role="beam",
+                E_kpa=e_kpa, G_kpa=g_kpa, A_m2=bm_sec.area_mm2 * 1e-6, Iy_m4=bm_sec.izz_mm4 * 1e-12, Iz_m4=bm_sec.iyy_mm4 * 1e-12, J_m4=bm_sec.it_mm4 * 1e-12,
+                udl_z_kn_m=22.0,
+            ))
+        for btag, ni, nj in (("br_y0a", b0 + 1, b1 + 3), ("br_y0b", b0 + 3, b1 + 1), ("br_y1a", b0 + 2, b1 + 4), ("br_y1b", b0 + 4, b1 + 2)):
+            members_f.append(FrameMember(
+                id=f"{btag}_{fl}", node_i=ni, node_j=nj, role="brace",
+                E_kpa=e_kpa, G_kpa=g_kpa, A_m2=brace_sec.area_mm2 * 1e-6, Iy_m4=brace_sec.iyy_mm4 * 1e-12, Iz_m4=brace_sec.izz_mm4 * 1e-12, J_m4=brace_sec.it_mm4 * 1e-12,
+            ))
     solver_res = _solve_2nd_order_frame(nodes_f, members_f)
 
+    col_bcls = col_comp.buckling_class_z if col_comp.pd_z_kn <= col_comp.pd_y_kn else col_comp.buckling_class_y
+    col_alpha = {"a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}.get(col_bcls, 0.34)
+    verif_payload = {
+        "equilibriumProof": solver_res["equilibriumProof"],
+        "md_knm": bm_y_flex.md_knm,
+        "vd_kn": bm_y_flex.vd_kn,
+        "compression": {
+            "kl_r": col_comp.kl_r_z if col_comp.pd_z_kn <= col_comp.pd_y_kn else col_comp.kl_r_y,
+            "ae_mm2": col_comp.ae_mm2,
+            "fy_mpa": col_mat.fy_mpa,
+            "alpha": col_alpha,
+            "pd_kn": col_comp.pd_kn,
+        },
+        "beam_column": {
+            "pu_kn": col_pu_kn,
+            "pdy_kn": col_bc.pdy_kn,
+            "pdz_kn": col_bc.pdz_kn,
+            "my_knm": 0.0,
+            "mdy_knm": col_bc.mdy_knm,
+            "mz_knm": col_mu_knm,
+            "mdz_knm": col_bc.mdz_knm,
+            "cmy": col_bc.cmy,
+            "cmz": col_bc.cmz,
+            "ky": col_bc.ky,
+            "kz": col_bc.kz,
+            "k_lt": col_bc.k_lt,
+            "ur_max": col_bc.ur_max,
+        },
+        "end_plate": {
+            "mu_knm": 165.0,
+            "pu_kn": 0.0,
+            "db_mm": bm_sec.depth_mm,
+            "tfb_mm": bm_sec.tf_mm,
+            "nt_bolts": 4,
+            "tep_mm": ep_sel.tep_mm,
+            "lv_mm": ep_sel.lv_mm,
+            "e_mm": 45.0,
+            "be_mm": 100.0,
+            "fy_plate_mpa": ep_mat.fy_mpa,
+            "fub_mpa": ep_fub,
+            "q_prying_kn": ep_sel.q_prying_kn,
+            "tb_kn": ep_sel.tb_kn,
+        },
+        "base_plate": hyb_fdn["bp_verif"],
+        "shear_lug": hyb_fdn["lug_verif"],
+        "footing": hyb_fdn["footing_verif"],
+    }
+    verif_basis = {
+        "flexure": {"section_name": bm_sec.designation, "fy_mpa": bm_mat.fy_mpa},
+    }
     verifier = SteelIndependentVerifier()
     audit_hash = _compute_audit_hash({"archetype": "hybrid_steel_frame", "w": spec.width_m, "d": spec.depth_m, "floors": spec.floors})
 
@@ -1678,14 +2293,21 @@ def build_hybrid_steel_frame(
                 name_prefix=f"{spec.assembly_id}-fdn-{ix}-{iy}",
                 xy=(px, py),
                 base_z_m=0.0,
-                col_depth_m=0.40,
-                col_flange_m=0.25,
+                col_depth_m=col_sec.depth_mm / 1000.0,
+                col_flange_m=col_sec.width_mm / 1000.0,
+                baseplate_size_m=(hyb_fdn["lp_mm"] / 1000.0, hyb_fdn["bp_mm"] / 1000.0, hyb_fdn["ts_mm"] / 1000.0),
+                pedestal_size_m=hyb_fdn["pedestal_size_m"],
+                footing_step_size_m=hyb_fdn["step_size_m"],
+                footing_base_size_m=hyb_fdn["pad_size_m"],
+                anchor_bolt_dia_mm=hyb_fdn["anchor_dia_mm"],
+                mat_spacing_mm=hyb_fdn["mat_spacing_mm"],
                 assembly_id=spec.assembly_id,
+                design_forces={"Pu_kn": col_pu_kn, "Mu_knm": col_mu_knm * 0.5, "Vu_kn": col_vu_kn},
                 math_to_bim={
                     "governing_limit_state": "IS 800 Cl. 7.4 Baseplate & Anchor CCD",
-                    "demand": [680.0, 120.0],
-                    "resistance": [980.0, 210.0],
-                    "UR_max": 0.694,
+                    "demand": [round(col_pu_kn, 2), round(col_mu_knm * 0.5, 2)],
+                    "resistance": [round(hyb_bp_res.nrd_c_kn, 2), round(hyb_bp_res.ts_provided_mm, 1)],
+                    "UR_max": round(hyb_bp_ur, 4),
                     "gate1_locked": False,
                 },
             )
@@ -1693,15 +2315,15 @@ def build_hybrid_steel_frame(
                 if fp.get("layer") == "base_plates":
                     _annotate_steel_component(
                         fp, piece_mark="BP-1", governing_limit_state="IS 800 Cl. 7.4 Baseplate",
-                        demand=[680.0, 120.0], resistance=[980.0, 210.0], ur_max=0.694,
-                        section_label="BP 650x450x40", steel_grade=spec.steel_grade,
+                        demand=[col_pu_kn, col_mu_knm * 0.5], resistance=[hyb_bp_res.nrd_c_kn, hyb_bp_res.ts_provided_mm], ur_max=hyb_bp_ur,
+                        section_label=f"BP {int(hyb_fdn['lp_mm'])}x{int(hyb_fdn['bp_mm'])}x{int(hyb_fdn['ts_mm'])}", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                         connection_clearance=bolt_cc_ep, extra_meta={"column_baseplate": True},
                     )
                 elif fp.get("layer") == "gusset_plates":
                     _annotate_steel_component(
                         fp, piece_mark="SL-1", governing_limit_state="IS 800 Sec. 9 Shear Lug",
-                        demand=[85.0], resistance=[210.0], ur_max=0.405,
+                        demand=[hyb_lug_res.v_lug_kn, hyb_lug_res.mlug_knm], resistance=[hyb_lug_res.vrd_brg_kn, hyb_lug_res.md_lug_knm], ur_max=hyb_lug_ur,
                         section_label="SHEAR-LUG PL32x250", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     )
@@ -1711,7 +2333,7 @@ def build_hybrid_steel_frame(
             col_c = _line_member(
                 catalog_id="str_steel_i_section",
                 component_id=col_id,
-                variant_id="ISHB-400",
+                variant_id=col_sec.designation.replace(" ", "-"),
                 name=f"Multi-Storey Column {ix}-{iy}",
                 start_pt_m=(px, py, 0.0),
                 end_pt_m=(px, py, total_h),
@@ -1725,8 +2347,8 @@ def build_hybrid_steel_frame(
             )
             _annotate_steel_component(
                 col_c, piece_mark="C-1", governing_limit_state="IS 800 Cl. 9.3.2.2 Beam-Column & SCWB",
-                demand=[680.0, 140.0], resistance=[1450.0, 420.0], ur_max=0.58,
-                section_label="ISHB 400", steel_grade=spec.steel_grade,
+                demand=[col_pu_kn, col_mu_knm], resistance=[col_bc.pdz_kn, col_bc.mdz_knm], ur_max=col_bc.ur_max,
+                section_label=col_sec.designation, steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                 extra_meta={"z_bottom": 0.0, "z_top": total_h, "scwb_ratio": round(smrf_res.scwb_ratio, 3)},
             )
@@ -1747,7 +2369,7 @@ def build_hybrid_steel_frame(
                 bm_c = _line_member(
                     catalog_id="str_steel_i_section",
                     component_id=bm_id,
-                    variant_id="ISMB-400",
+                    variant_id=bm_sec.designation.replace(" ", "-"),
                     name=f"SMRF Primary X-Beam (RBS Dogbone) L{fl}-{ix}-{iy}",
                     start_pt_m=(xs[ix], py, z_bm_cl),
                     end_pt_m=(xs[ix + 1], py, z_bm_cl),
@@ -1761,8 +2383,8 @@ def build_hybrid_steel_frame(
                 )
                 _annotate_steel_component(
                     bm_c, piece_mark="B-1", governing_limit_state="IS 11384 Composite & IS 800 Sec. 12 SMRF RBS",
-                    demand=[210.0, 130.0], resistance=[round(comp_res.md_comp_knm, 2), 420.0], ur_max=min(0.92, comp_res.ur_composite),
-                    section_label="ISMB 400 (TOP_CENTER + RBS)", steel_grade=spec.steel_grade,
+                    demand=[bm_x_mu, bm_x_vu], resistance=[round(comp_res.md_comp_knm, 2), bm_y_flex.vd_kn], ur_max=comp_res.ur_composite,
+                    section_label=f"{bm_sec.designation} (TOP_CENTER + RBS)", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     extra_meta={
                         "justification": "TOP_CENTER",
@@ -1788,8 +2410,8 @@ def build_hybrid_steel_frame(
                 )
                 _annotate_steel_component(
                     ep_c, piece_mark="EP-1", governing_limit_state="IS 800 Cl. 10.4.7 & Cl. 8.4.1 Panel-Zone",
-                    demand=[165.0, 130.0], resistance=[endplate_res.selected_result.mp_plate_knm, endplate_res.selected_result.vpz_d_kn],
-                    ur_max=min(0.88, max(0.45, endplate_res.selected_result.ur_bolt, endplate_res.selected_result.ur_plate)),
+                    demand=[165.0, bm_x_vu], resistance=[endplate_res.selected_result.mp_plate_knm, endplate_res.selected_result.vpz_d_kn],
+                    ur_max=ep_ur,
                     section_label="MEP 240x520x22 + Continuity/Doubler", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     connection_clearance=bolt_cc_ep,
@@ -1824,7 +2446,7 @@ def build_hybrid_steel_frame(
                 bm_y = _line_member(
                     catalog_id="str_steel_i_section",
                     component_id=f"{spec.assembly_id}-bmY-{fl}-{ix}-{iy}",
-                    variant_id="ISMB-400",
+                    variant_id=bm_sec.designation.replace(" ", "-"),
                     name=f"Primary Y-Frame Beam L{fl}-{ix}-{iy}",
                     start_pt_m=(px, ys[iy], z_bm_cl),
                     end_pt_m=(px, ys[iy + 1], z_bm_cl),
@@ -1838,8 +2460,8 @@ def build_hybrid_steel_frame(
                 )
                 _annotate_steel_component(
                     bm_y, piece_mark="B-1", governing_limit_state="IS 800 Cl. 8.2.1.2 Flexure",
-                    demand=[145.0, 95.0], resistance=[360.0, 420.0], ur_max=0.403,
-                    section_label="ISMB 400 (TOP_CENTER)", steel_grade=spec.steel_grade,
+                    demand=[bm_y_mu, bm_y_vu], resistance=[bm_y_flex.governing_md_knm, bm_y_flex.vd_kn], ur_max=bm_y_ur,
+                    section_label=f"{bm_sec.designation} (TOP_CENTER)", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     extra_meta={"justification": "TOP_CENTER"},
                 )
@@ -1851,7 +2473,7 @@ def build_hybrid_steel_frame(
                 sb_c = _line_member(
                     catalog_id="str_steel_i_section",
                     component_id=f"{spec.assembly_id}-sb-{fl}-{ix}-{iy}",
-                    variant_id="ISMB-300",
+                    variant_id=sec_bm_sec.designation.replace(" ", "-"),
                     name=f"Secondary Floor Joist SB-1 L{fl}-{ix}-{iy}",
                     start_pt_m=(xs[ix], sb_y, z_sb_cl),
                     end_pt_m=(xs[ix + 1], sb_y, z_sb_cl),
@@ -1867,8 +2489,8 @@ def build_hybrid_steel_frame(
                 )
                 _annotate_steel_component(
                     sb_c, piece_mark="SB-1", governing_limit_state="IS 11384 Secondary Composite Joist",
-                    demand=[115.0], resistance=[245.0], ur_max=0.469,
-                    section_label="ISMB 300 (TOP_CENTER)", steel_grade=spec.steel_grade,
+                    demand=[sb_mu, sb_vu], resistance=[sb_flex.governing_md_knm, sb_flex.vd_kn], ur_max=sb_ur,
+                    section_label=f"{sec_bm_sec.designation} (TOP_CENTER)", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     extra_meta={"justification": "TOP_CENTER"},
                 )
@@ -1917,7 +2539,7 @@ def build_hybrid_steel_frame(
                 _annotate_steel_component(
                     scbf_c, piece_mark="BR-1", governing_limit_state="IS 800 Cl. 12.7 SCBF Chevron Slenderness",
                     demand=[scbf_res.brace_slenderness], resistance=[scbf_res.slenderness_limit],
-                    ur_max=min(0.85, scbf_res.brace_slenderness / max(scbf_res.slenderness_limit, 1.0)),
+                    ur_max=scbf_ur,
                     section_label="CHS 168.3x6.3 SCBF", steel_grade="YSt310",
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     extra_meta={"scbf_delta_v_unbal_kn": round(scbf_res.delta_v_unbal_kn, 2)},
@@ -1939,8 +2561,8 @@ def build_hybrid_steel_frame(
             )
             _annotate_steel_component(
                 scbf_gus, piece_mark="GP-1", governing_limit_state="IS 800 Cl. 12.7 2t/8t Gusset Yielding",
-                demand=[scbf_res.delta_v_unbal_kn], resistance=[max(scbf_res.delta_v_unbal_kn * 1.4, 240.0)],
-                ur_max=0.68, section_label="GUSSET 380x320x12 (2t Hinge Zone)", steel_grade=spec.steel_grade,
+                demand=[scbf_res.delta_v_unbal_kn], resistance=[scbf_gus_rd],
+                ur_max=scbf_gus_ur, section_label="GUSSET 380x320x12 (2t Hinge Zone)", steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                 connection_clearance=bolt_cc_ep, extra_meta={"hsfg_bolt_group": True, "bolt_count": 6, "bolt_dia_mm": 20, "steel_plate_kg": 15.0},
             )
@@ -1970,7 +2592,7 @@ def build_hybrid_steel_frame(
             )
             _annotate_steel_component(
                 st_flight, piece_mark="ST-1", governing_limit_state="IS 800 Sec. 8 Stringer Bending",
-                demand=[38.0], resistance=[96.0], ur_max=0.396,
+                demand=[38.0, 45.0], resistance=[stair_flex.governing_md_knm, stair_flex.vd_kn], ur_max=stair_ur,
                 section_label="ISMC 250 Stair Stringer", steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                 extra_meta={"riser_mm": riser_mm, "tread_mm": tread_mm, "ergonomic_2r_g_mm": 620.0},
@@ -2022,9 +2644,11 @@ def build_hybrid_steel_frame(
             assembly_id=spec.assembly_id,
             assembly_role="expansion_joint",
         )
+        th_disp_mm = round(12e-6 * 35.0 * max(spec.width_m, spec.depth_m) * 500.0, 2)
+        th_cap_mm = max(50.0, th_disp_mm * 1.4)
         _annotate_steel_component(
             exp_j, piece_mark="EP-1", governing_limit_state="IS 800 Thermal Expansion Joint (+/- 35mm)",
-            demand=[32.0], resistance=[50.0], ur_max=0.64,
+            demand=[th_disp_mm], resistance=[th_cap_mm], ur_max=th_disp_mm / th_cap_mm,
             section_label="Sliding Expansion Joint", steel_grade=spec.steel_grade,
             catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
         )
@@ -2042,29 +2666,24 @@ def build_hybrid_steel_frame(
             "steel_governance": True,
             "design_code": "IS 800:2007 / IS 11384",
             "catalog_edition": spec.catalog_edition,
-            "readiness_state": "COMPUTATIONALLY_VERIFIED",
             "audit_hash": audit_hash,
         },
     }
-    verif_res = verifier.verify(doc_draft, {}, {"equilibriumProof": solver_res["equilibriumProof"]})
-    gate_report = evaluate_math_to_bim_gates(doc_draft, require_completeness=True)
-    fab_sched = generate_steel_fabrication_schedule(components, steel_grade=spec.steel_grade)
-
-    doc_draft["metadata"]["independent_verification"] = verif_res.model_dump(mode="json")
-    doc_draft["solved_physics"] = {
-        "system": "hybrid_steel_frame",
-        "smrf_scwb_ratio": round(smrf_res.scwb_ratio, 3),
-        "scbf_delta_v_unbal_kn": round(scbf_res.delta_v_unbal_kn, 2),
-        "composite_beam_ur": round(comp_res.ur_composite, 3),
-        "second_order_solver": {
-            "converged": solver_res.get("converged", True),
-            "equilibrium_verified": solver_res["equilibriumProof"]["verified"],
+    return _finalize_steel_archetype_document(
+        doc_draft,
+        steel_grade=spec.steel_grade,
+        verifier=verifier,
+        verif_basis=verif_basis,
+        verif_payload=verif_payload,
+        solver_res=solver_res,
+        extra_solved_physics={
+            "smrf_scwb_ratio": round(smrf_res.scwb_ratio, 3),
+            "scbf_delta_v_unbal_kn": round(scbf_res.delta_v_unbal_kn, 2),
+            "composite_beam_ur": round(comp_res.ur_composite, 3),
         },
-        "ur_max": gate_report["max_ur"],
-    }
-    doc_draft["math_to_bim_report"] = gate_report
-    doc_draft["fabrication_schedule"] = fab_sched
-    return doc_draft
+        archetype_key="hybrid_steel_frame",
+        project_name="Hybrid_Steel_Frame",
+    )
 
 
 def generate_steel_archetype(

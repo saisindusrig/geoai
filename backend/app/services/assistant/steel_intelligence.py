@@ -20,11 +20,6 @@ from app.services.assistant.discipline_intelligence import (
 )
 from app.services.assistant.jargon_linter import assert_plain_english, lint_plain_english
 from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
-from app.services.design.steel_archetypes import (
-    build_arched_glazed_hall,
-    build_hybrid_steel_frame,
-    build_peb_warehouse,
-)
 from app.services.design.steel_fabrication import generate_steel_fabrication_schedule
 from app.services.design.steel_is800_design import (
     SOLVER_VERSION as STEEL_SOLVER_VERSION,
@@ -34,6 +29,8 @@ from app.services.design.steel_is800_design import (
 from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
 from app.services.design.steel_sections_catalog import get_section
 from app.services.design.structural_solver import FrameMember, FrameNode, solve_3d_frame
+from app.services.exports.ids_validator import DEFAULT_IDS_PATH, validate_ifc_against_ids
+from app.services.exports.ifc_export import generate_ifc
 from app.services.governance.audit_trail import (
     AuditTrailBuilder,
     attach_governance_metadata,
@@ -177,6 +174,16 @@ def _parse_steel_prompt_dimensions(prompt: str) -> dict[str, Any]:
     if w_m:
         out["footprint_width_m"] = float(w_m.group(1))
 
+    if "footprint_width_m" not in out:
+        nat_w = re.search(
+            r"(\d+(?:\.\d+)?)\s*m\s+(?:steel|peb|industrial|warehouse|shed|hall|building|bay|frame|structure)\b",
+            q,
+        )
+        if nat_w:
+            cand_w = float(nat_w.group(1))
+            if 4.0 <= cand_w <= 500.0:
+                out["footprint_width_m"] = cand_w
+
     d_m = re.search(r"(\d+(?:\.\d+)?)\s*m\s*(?:long|length|deep|depth)\b", q)
     if d_m:
         out["footprint_depth_m"] = float(d_m.group(1))
@@ -281,8 +288,12 @@ class SteelIntelligenceAdapter:
             prov = str(art.get("provenance_tag") or "").upper()
             if primary_file_provenance is None and prov in ("IMAGE_ESTIMATED", "CAD_PARSED", "IFC_PARSED"):
                 primary_file_provenance = prov  # type: ignore[assignment]
-            if prov in ("GEOMETRY_REFERENCE_ONLY", "IMAGE_ESTIMATED") or art.get("readiness_cap") == "PRELIMINARY":
-                readiness_cap = "PRELIMINARY"
+            raw_cap = str(art.get("readiness_cap") or "").strip().upper()
+            if raw_cap == "CONCEPTUAL":
+                readiness_cap = "CONCEPTUAL"
+            elif raw_cap == "PRELIMINARY" or prov in ("GEOMETRY_REFERENCE_ONLY", "IMAGE_ESTIMATED"):
+                if readiness_cap != "CONCEPTUAL":
+                    readiness_cap = "PRELIMINARY"
             if art.get("requires_clarification"):
                 requires_clarification = True
                 for r in art.get("clarification_reasons") or []:
@@ -290,12 +301,29 @@ class SteelIntelligenceAdapter:
                         clarification_reasons.append(str(r))
 
             facts = art.get("extracted_facts") or {}
-            # Check CAD/sketch/mesh extracted dimensions for conflicts against prompt
+            # Check CAD/sketch/mesh/vector-PDF extracted dimensions for conflicts against prompt
             bounds_raw = facts.get("bounds_m")
             b_w = bounds_raw[0] if isinstance(bounds_raw, (list, tuple)) and len(bounds_raw) >= 2 else (bounds_raw.get("span_x_m") if isinstance(bounds_raw, dict) else None)
             b_d = bounds_raw[1] if isinstance(bounds_raw, (list, tuple)) and len(bounds_raw) >= 2 else (bounds_raw.get("span_y_m") if isinstance(bounds_raw, dict) else None)
             cand_w = facts.get("width_m") or facts.get("span_m") or b_w
             cand_d = facts.get("depth_m") or facts.get("length_m") or b_d
+            snippets = facts.get("text_snippets")
+            if isinstance(snippets, list):
+                joined_snips = " ".join(str(s) for s in snippets if s)
+                if cand_w is None:
+                    pair_m = re.search(r"(\d+(?:\.\d+)?)\s*m?\s*[x×]\s*(\d+(?:\.\d+)?)\s*m?\b", joined_snips, re.IGNORECASE)
+                    if pair_m:
+                        cand_w = float(pair_m.group(1))
+                        if cand_d is None:
+                            cand_d = float(pair_m.group(2))
+                if cand_w is None:
+                    span_m = re.search(r"\b(?:span|width|clear\s*span)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b", joined_snips, re.IGNORECASE)
+                    if span_m:
+                        cand_w = float(span_m.group(1))
+                if cand_d is None:
+                    len_m = re.search(r"\b(?:length|depth)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b", joined_snips, re.IGNORECASE)
+                    if len_m:
+                        cand_d = float(len_m.group(1))
             if isinstance(cand_w, (int, float)) and cand_w > 2.0:
                 art_width = float(cand_w)
             if isinstance(cand_d, (int, float)) and cand_d > 2.0:
@@ -585,42 +613,48 @@ class SteelIntelligenceAdapter:
         max_repair_iterations: int = MAX_REPAIR_ITERATIONS,
     ) -> DisciplineDesignPackage:
         # 1. Solver isolation guard on untrusted/raw parameter dicts
-        sanitize_tool_proposal(dict(basis.parameters))
+        sanitized_params = sanitize_tool_proposal(dict(basis.parameters))
 
         active_constraints = constraints or ImmutableUserConstraints(
-            footprint_width_m=basis.footprint_width_m,
-            footprint_depth_m=basis.footprint_depth_m,
-            clear_eave_height_m=basis.clear_eave_height_m,
+            footprint_width_m=float(basis.footprint_width_m or sanitized_params.get("width_m") or 24.0),
+            footprint_depth_m=float(basis.footprint_depth_m or sanitized_params.get("depth_m") or 30.0),
+            clear_eave_height_m=float(basis.clear_eave_height_m or sanitized_params.get("eave_height_m") or 8.0),
             crane_capacity_t=basis.crane_capacity_t if basis.include_crane else None,
             crane_hook_height_m=basis.crane_hook_height_m if basis.include_crane else None,
             enclosed=basis.enclosed,
             mezzanine_clear_height_m=basis.mezzanine_clear_height_m,
         )
 
-        initial_bay_count = max(2, min(24, round(basis.footprint_depth_m / max(3.5, basis.bay_spacing_m))))
+        initial_bay_count = max(2, min(24, round(float(basis.footprint_depth_m or 30.0) / max(3.5, float(basis.bay_spacing_m or 6.0)))))
         initial_state: dict[str, Any] = {
             "archetype": basis.archetype,
-            "width_m": basis.footprint_width_m,
-            "depth_m": basis.footprint_depth_m,
-            "clear_eave_height_m": basis.clear_eave_height_m,
-            "eave_height_m": basis.clear_eave_height_m,
-            "floors": basis.floors,
+            "width_m": float(sanitized_params.get("width_m") or basis.footprint_width_m or 24.0),
+            "depth_m": float(sanitized_params.get("depth_m") or basis.footprint_depth_m or 30.0),
+            "clear_eave_height_m": float(sanitized_params.get("eave_height_m") or basis.clear_eave_height_m or 8.0),
+            "eave_height_m": float(sanitized_params.get("eave_height_m") or basis.clear_eave_height_m or 8.0),
+            "floors": int(sanitized_params.get("floors") or basis.floors),
             "bay_count": initial_bay_count,
-            "roof_slope_deg": basis.roof_slope_deg,
-            "include_cladding": basis.include_cladding,
-            "enclosed": basis.enclosed,
-            "include_crane": basis.include_crane,
-            "crane_capacity_t": basis.crane_capacity_t if basis.include_crane else 0.0,
+            "roof_slope_deg": float(sanitized_params.get("roof_slope_deg") if sanitized_params.get("roof_slope_deg") is not None else (basis.roof_slope_deg or 8.0)),
+            "include_cladding": bool(sanitized_params.get("include_cladding") if "include_cladding" in sanitized_params else basis.include_cladding),
+            "enclosed": bool(sanitized_params.get("enclosed") if "enclosed" in sanitized_params else basis.enclosed),
+            "include_crane": bool(sanitized_params.get("include_crane") if "include_crane" in sanitized_params else basis.include_crane),
+            "crane_capacity_t": float(sanitized_params.get("crane_capacity_t") or basis.crane_capacity_t) if basis.include_crane else 0.0,
             "crane_hook_height_m": basis.crane_hook_height_m,
             "mezzanine_clear_height_m": basis.mezzanine_clear_height_m,
-            "vb_m_s": basis.wind_speed_ms,
-            "steel_grade": basis.steel_grade,
-            "catalog_edition": basis.catalog_edition,
+            "vb_m_s": float(sanitized_params.get("vb_m_s") or basis.wind_speed_ms or 44.0),
+            "steel_grade": str(sanitized_params.get("steel_grade") or basis.steel_grade or "E350BR"),
+            "catalog_edition": basis.catalog_edition or "SP6_1964",
         }
 
         artifacts_cache: dict[str, Any] = {}
 
         def _build_and_evaluate(state: dict[str, Any]) -> list[dict[str, Any]]:
+            from app.services.design.steel_archetypes import (
+                build_arched_glazed_hall,
+                build_hybrid_steel_frame,
+                build_peb_warehouse,
+            )
+
             arch = str(state["archetype"])
             if arch == "arched_glazed_hall":
                 crown_h = max(float(state["eave_height_m"]) + 4.5, round(float(state["eave_height_m"]) + float(state["width_m"]) * 0.22, 2))
@@ -725,8 +759,8 @@ class SteelIntelligenceAdapter:
                 notional_horizontal_loads=True,
             )
             raf_forces = (frame_res.get("memberForces") or {}).get("raf_l1") or {}
-            mu_check = min(220.0, max(45.0, float(raf_forces.get("M_knm") or 120.0) * 0.45))
-            vu_check = min(250.0, max(35.0, float(raf_forces.get("V_kn") or 80.0)))
+            mu_check = float(raf_forces.get("M_knm") or 0.0)
+            vu_check = float(raf_forces.get("V_kn") or 0.0)
             raf_flex = check_beam_flexure_shear(
                 section=raf_sec,
                 mu_knm=mu_check,
@@ -736,6 +770,39 @@ class SteelIntelligenceAdapter:
                 llt_mm=1800.0,
                 c1=1.25,
             )
+            if max(raf_flex.ur_flex, raf_flex.ur_shear) > 0.98:
+                for cand_name in ("ISMB 450", "ISMB 500", "ISMB 550", "ISMB 600"):
+                    cand_sec = get_section(cand_name, state["catalog_edition"])
+                    cand_flex = check_beam_flexure_shear(
+                        section=cand_sec,
+                        mu_knm=mu_check,
+                        vu_kn=vu_check,
+                        grade=str(state["steel_grade"]),
+                        laterally_supported=True,
+                        llt_mm=1800.0,
+                        c1=1.25,
+                    )
+                    if max(cand_flex.ur_flex, cand_flex.ur_shear) <= 0.98:
+                        raf_sec = cand_sec
+                        raf_flex = cand_flex
+                        break
+
+            # Deterministic footing bearing pressure & UR from governing column base reaction + stepped footing geometry
+            reactions_map = frame_res.get("reactions") or {}
+            col_reactions_kn = [
+                abs(float(rxn.get("Fz_kn") or 0.0))
+                for rxn in reactions_map.values()
+                if isinstance(rxn, dict)
+            ]
+            gov_col_p_kn = max(col_reactions_kn) if col_reactions_kn else max(120.0, 0.5 * rafter_udl * span_w * 1.5)
+            service_col_p_kn = gov_col_p_kn / 1.5
+            sbc_val = float(basis.soil_bearing_kpa or 200.0)
+            req_area_m2 = (service_col_p_kn * 1.10) / max(sbc_val, 25.0)
+            ft_side_m = max(1.5, math.ceil(math.sqrt(req_area_m2) * 4.0) / 4.0)
+            ft_area_m2 = ft_side_m * ft_side_m
+            ft_self_weight_kn = ft_area_m2 * 0.55 * 25.0 + 0.45 * 0.45 * 1.2 * 25.0
+            footing_q_max_kpa = round((service_col_p_kn + ft_self_weight_kn) / ft_area_m2, 2)
+            footing_ur = round(footing_q_max_kpa / max(sbc_val, 25.0), 4)
             fy_val = 350.0 if "350" in str(state["steel_grade"]) else (410.0 if "410" in str(state["steel_grade"]) else (300.0 if "300" in str(state["steel_grade"]) else 250.0))
             verif_res = SteelIndependentVerifier().verify(
                 doc,
@@ -783,6 +850,29 @@ class SteelIntelligenceAdapter:
             }
             doc["solved_physics"] = sp
 
+            # Real IFC 4x3 + buildingSMART IDS 1.0 verification
+            ifc_norm_doc = deepcopy(doc)
+            for c_idx, comp in enumerate(ifc_norm_doc.get("components") or []):
+                if not isinstance(comp, dict):
+                    continue
+                if not comp.get("id"):
+                    comp["id"] = comp.get("component_id") or f"steel-comp-{c_idx + 1}"
+                if "geometry" not in comp and isinstance(comp.get("size"), (list, tuple)):
+                    comp["geometry"] = {"kind": "box", "size": [float(v) for v in comp["size"]]}
+                if "transform" not in comp and isinstance(comp.get("center"), (list, tuple)):
+                    comp["transform"] = {
+                        "position": [float(v) for v in comp["center"]],
+                        "rotation_deg": [0.0, 0.0, float(comp.get("rotation_z_deg") or 0.0)],
+                        "scale": [1.0, 1.0, 1.0],
+                    }
+            ifc_bytes = generate_ifc(
+                ifc_norm_doc,
+                project_name=basis.title,
+                revision_id=1,
+                schema="IFC4X3",
+            )
+            ids_res = validate_ifc_against_ids(ifc_bytes, DEFAULT_IDS_PATH)
+
             gate_report = evaluate_math_to_bim_gates(doc, require_completeness=True)
             bim_qa = evaluate_pre_save_bim_qa(
                 doc,
@@ -803,6 +893,16 @@ class SteelIntelligenceAdapter:
                 "gate_report": gate_report,
                 "bim_qa": bim_qa,
                 "fab_sched": fab_sched,
+                "ids_res": ids_res,
+                "footing_eval": {
+                    "service_col_p_kn": round(service_col_p_kn, 2),
+                    "footing_side_m": round(ft_side_m, 2),
+                    "footing_area_m2": round(ft_area_m2, 2),
+                    "footing_sw_kn": round(ft_self_weight_kn, 2),
+                    "q_max_kpa": footing_q_max_kpa,
+                    "sbc_kpa": sbc_val,
+                    "ur": footing_ur,
+                },
             }
 
             failures: list[dict[str, Any]] = []
@@ -865,6 +965,8 @@ class SteelIntelligenceAdapter:
         gate_report: dict[str, Any] = latest["gate_report"]
         bim_qa: dict[str, Any] = latest["bim_qa"]
         fab_sched: dict[str, Any] = latest["fab_sched"]
+        ids_res: dict[str, Any] = latest.get("ids_res") or {}
+        footing_eval: dict[str, Any] = latest.get("footing_eval") or {}
 
         # 2. Build R6 AuditTrailBuilder entries with provenance & source_sha256
         audit_builder = AuditTrailBuilder(solver_version=STEEL_SOLVER_VERSION)
@@ -923,14 +1025,33 @@ class SteelIntelligenceAdapter:
             assumptions=list(basis.assumed_inputs),
         )
 
+        ft_p = float(footing_eval.get("service_col_p_kn") or 180.0)
+        ft_side = float(footing_eval.get("footing_side_m") or 2.0)
+        ft_area = float(footing_eval.get("footing_area_m2") or (ft_side * ft_side))
+        ft_q = float(footing_eval.get("q_max_kpa") or round(ft_p / ft_area, 2))
+        ft_sbc = float(footing_eval.get("sbc_kpa") or basis.soil_bearing_kpa or 200.0)
+        ft_ur = float(footing_eval.get("ur") or round(ft_q / max(ft_sbc, 25.0), 4))
         audit_builder.add_check(
             check_id="foundation_soil_bearing",
             discipline="FOUNDATION",
             title="IS 456 / IS 6403 Stepped Footing Soil Bearing Check",
             inputs=[
                 AuditInputItem(
+                    name="service_column_reaction_kn",
+                    value=ft_p,
+                    unit="kN",
+                    source=dim_source,
+                    source_sha256=file_sha,
+                ),
+                AuditInputItem(
+                    name="stepped_footing_size_m",
+                    value=ft_side,
+                    unit="m",
+                    source="CODE_TABLE",
+                ),
+                AuditInputItem(
                     name="soil_bearing_kpa",
-                    value=basis.soil_bearing_kpa,
+                    value=ft_sbc,
                     unit="kPa",
                     source=basis.soil_bearing_source,
                 ),
@@ -941,16 +1062,16 @@ class SteelIntelligenceAdapter:
                     source=basis.seismic_source,
                 ),
             ],
-            formula="q_max = P/(B*L) + 6*M/(B*L^2) <= SBC",
-            substitution=f"q_est <= SBC={basis.soil_bearing_kpa:.1f} kPa",
+            formula="q_max = (P_service + W_footing) / (B * L) <= SBC",
+            substitution=f"q_max=({ft_p:.2f} + {float(footing_eval.get('footing_sw_kn') or 0.0):.2f})/{ft_area:.2f} = {ft_q:.2f} kPa <= SBC={ft_sbc:.1f} kPa",
             si_units="[kN, m, kPa]",
             code_standard="IS 456:2000",
             code_edition="4th Revision",
             code_clause="Cl. 34.1",
-            demand_value=round(0.68 * basis.soil_bearing_kpa, 2),
-            capacity_value=basis.soil_bearing_kpa,
-            utilization_ratio=0.68,
-            status="PASS",
+            demand_value=ft_q,
+            capacity_value=ft_sbc,
+            utilization_ratio=ft_ur,
+            status="PASS" if ft_ur <= 1.0 else "FAIL",
             assumptions=[a for a in basis.assumed_inputs if "soil" in a.lower()],
         )
 
@@ -988,19 +1109,23 @@ class SteelIntelligenceAdapter:
 
         readiness_state, readiness_blockers = DesignReadinessStateMachine.evaluate(
             has_geometry=bool(doc.get("components")),
-            geometry_reference_only=(basis.readiness_cap == "PRELIMINARY"),
+            geometry_reference_only=(basis.readiness_cap in ("CONCEPTUAL", "PRELIMINARY")),
             lod_detailed=True,
             has_assumed_inputs=bool(basis.assumed_inputs),
             bim_qa_passed=bool(bim_qa.get("passed")),
             critical_clashes=int((bim_qa.get("counts") or {}).get("bim_clashes", 0)),
             floating_parts=int((bim_qa.get("counts") or {}).get("structural_connectivity", 0)),
-            ids_passed=True,
+            ids_passed=bool(ids_res.get("passed", False)),
             solver_converged=eq_verified and not bool(gate_report.get("gate1_locked")),
             max_utilization=float(gate_report.get("max_ur") or 0.0),
             independent_verification=ind_verif,
             compliance_claim_allowed=compliance_allowed,
         )
-        if basis.readiness_cap == "PRELIMINARY" and readiness_state not in ("CONCEPTUAL", "PRELIMINARY"):
+        if basis.readiness_cap == "CONCEPTUAL":
+            readiness_state = "CONCEPTUAL"
+            if "Input file readiness cap: CONCEPTUAL" not in readiness_blockers:
+                readiness_blockers.insert(0, "Input file readiness cap: CONCEPTUAL")
+        elif basis.readiness_cap == "PRELIMINARY" and readiness_state not in ("CONCEPTUAL", "PRELIMINARY"):
             readiness_state = "PRELIMINARY"
             if "Input file readiness cap: PRELIMINARY" not in readiness_blockers:
                 readiness_blockers.insert(0, "Input file readiness cap: PRELIMINARY")
@@ -1142,6 +1267,28 @@ class SteelIntelligenceAdapter:
             assert_plain_english(text_val, context_label=f"OwnerSummary.{field_name}")
         for idx, step_txt in enumerate(next_steps):
             assert_plain_english(step_txt, context_label=f"OwnerSummary.next_steps_plain[{idx}]")
+        for idx, assump_txt in enumerate(gov.assumed_inputs):
+            assert_plain_english(assump_txt, context_label=f"OwnerSummary.assumed_inputs[{idx}]")
+        if package.escalation is not None:
+            if getattr(package.escalation, "reason_plain_english", None):
+                assert_plain_english(
+                    package.escalation.reason_plain_english,
+                    context_label="Escalation.reason_plain_english",
+                )
+            for idx, opt in enumerate(getattr(package.escalation, "safe_options", None) or []):
+                opt_title = getattr(opt, "title", None) if not isinstance(opt, dict) else opt.get("title")
+                opt_expl = (
+                    getattr(opt, "plain_english_explanation", None)
+                    if not isinstance(opt, dict)
+                    else opt.get("plain_english_explanation")
+                )
+                if opt_title:
+                    assert_plain_english(str(opt_title), context_label=f"Escalation.safe_options[{idx}].title")
+                if opt_expl:
+                    assert_plain_english(
+                        str(opt_expl),
+                        context_label=f"Escalation.safe_options[{idx}].plain_english_explanation",
+                    )
 
         owner_summary = OwnerSummary(
             title=basis.title,
@@ -1245,9 +1392,20 @@ class SteelIntelligenceAdapter:
         )
 
 
-def validate_clarification_questions_plain_english(questions: list[dict[str, Any]]) -> list[str]:
-    """Return a list of jargon violations across raw clarification question dicts (empty when clean)."""
+def validate_clarification_questions_plain_english(
+    questions: list[dict[str, Any]],
+    *,
+    title: str | None = None,
+    context_summary: str | None = None,
+    detected_ambiguities: list[str] | None = None,
+) -> list[str]:
+    """Return a list of jargon violations across clarification title/context/ambiguities/questions (empty when clean)."""
     violations: list[str] = []
+    for top_txt in [title, context_summary, *(detected_ambiguities or [])]:
+        if top_txt:
+            res = lint_plain_english(str(top_txt))
+            if not res.passed:
+                violations.extend(res.forbidden_terms_found)
     for q in questions:
         if not isinstance(q, dict):
             continue

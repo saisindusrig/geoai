@@ -1424,15 +1424,34 @@ def build_cad_universal_mesh(
             cabin = trimesh.creation.box(extents=[w_m * 0.7, h_m * 0.7, min(2.4, l_m * 0.22)])
             parts.append(cabin)
         else:
-            slab = extrude_profile_z(_chamfered_fillet_rect_pts(w_m, h_m, 0.008, 1), t_m, centered=True)
-            parts.append(slab)
-            if profile == "roof_assembly":
-                n_ribs = max(3, min(10, int(w_m / 0.25)))
-                for ri in range(n_ribs):
-                    xr = -0.45 * w_m + (ri / max(1, n_ribs - 1)) * (0.9 * w_m)
-                    seam = trimesh.creation.box(extents=[0.025, h_m, t_m * 0.45])
-                    seam.apply_translation([xr, 0.0, 0.5 * t_m + t_m * 0.22])
-                    parts.append(seam)
+            if profile == "roof_assembly" and "GUTTER" in (variant_id or "").upper():
+                wall = max(0.002, min(0.010, min(w_m, t_m) * 0.04))
+                hw_g = 0.5 * w_m
+                ht_g = 0.5 * t_m
+                u_pts = [
+                    (-hw_g, -ht_g),
+                    (hw_g, -ht_g),
+                    (hw_g, ht_g),
+                    (hw_g - wall, ht_g),
+                    (hw_g - wall, -ht_g + wall),
+                    (-hw_g + wall, -ht_g + wall),
+                    (-hw_g + wall, ht_g),
+                    (-hw_g, ht_g),
+                ]
+                u_mesh = extrude_profile_z(u_pts, h_m, centered=True)
+                u_mesh.apply_transform(trimesh.transformations.rotation_matrix(-math.pi * 0.5, [1.0, 0.0, 0.0]))
+                parts.append(u_mesh)
+            else:
+                slab = extrude_profile_z(_chamfered_fillet_rect_pts(w_m, h_m, 0.008, 1), t_m, centered=True)
+                parts.append(slab)
+                if profile == "roof_assembly":
+                    n_ribs = max(3, min(10, int(w_m / 0.25)))
+                    rib_h = t_m * 0.45
+                    for ri in range(n_ribs):
+                        xr = -0.45 * w_m + (ri / max(1, n_ribs - 1)) * (0.9 * w_m)
+                        seam = trimesh.creation.box(extents=[0.025, h_m, rib_h])
+                        seam.apply_translation([xr, 0.0, 0.5 * t_m + 0.5 * rib_h])
+                        parts.append(seam)
 
     elif profile in ("mep_equipment", "mep_terminal"):
         body = extrude_profile_z(_chamfered_fillet_rect_pts(w_m, l_m, min(0.03, 0.04 * min(w_m, l_m)), 2), h_m, centered=True)

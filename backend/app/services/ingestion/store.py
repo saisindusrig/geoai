@@ -101,7 +101,7 @@ class IngestedAttachmentSummary(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    attachment_id: str = Field(min_length=1, max_length=64)
+    attachment_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     filename: str = Field(min_length=1, max_length=255)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     byte_size: int = Field(ge=0, le=MAX_ATTACHMENT_BYTES)
@@ -260,7 +260,13 @@ def save_attachment(
             incoming_bytes=len(raw_bytes),
             max_total_bytes=max_total_bytes,
         )
-        blob_path = root / relpath
+        blob_path = (root / relpath).resolve()
+        if blob_path.parent != root.resolve():
+            raise AttachmentRejectedError(
+                "Invalid attachment storage path.",
+                code="INVALID_ATTACHMENT_ID",
+                status_code=422,
+            )
         blob_path.write_bytes(raw_bytes)
         db.execute(
             """

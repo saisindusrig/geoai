@@ -409,13 +409,32 @@ function buildArchBufferGeometry(
   }
 
   if (p === "roof_assembly" || p === "floor_finish" || p === "ceiling_grid") {
+    if (p === "roof_assembly" && vid.toUpperCase().includes("GUTTER")) {
+      const wall = Math.max(0.002, Math.min(0.01, Math.min(wM, tM) * 0.04));
+      const hw = wM * 0.5;
+      const ht = tM * 0.5;
+      const shp = new THREE.Shape();
+      shp.moveTo(-hw, -ht);
+      shp.lineTo(hw, -ht);
+      shp.lineTo(hw, ht);
+      shp.lineTo(hw - wall, ht);
+      shp.lineTo(hw - wall, -ht + wall);
+      shp.lineTo(-hw + wall, -ht + wall);
+      shp.lineTo(-hw + wall, ht);
+      shp.lineTo(-hw, ht);
+      shp.closePath();
+      const extr = new THREE.ExtrudeGeometry(shp, { depth: lM, bevelEnabled: false });
+      extr.translate(0, 0, -lM * 0.5);
+      return transformPart(extr, Math.PI * 0.5, 0, 0);
+    }
     const parts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(wM, lM, tM)];
     if (detailed && (p === "roof_assembly" || p === "ceiling_grid")) {
       const pitch = p === "ceiling_grid" ? 0.6 : 0.3;
       const nRib = Math.max(3, Math.min(12, Math.floor(wM / pitch)));
+      const ribH = tM * 0.45;
       for (let i = 0; i < nRib; i++) {
         const x = -wM * 0.45 + (i / Math.max(1, nRib - 1)) * wM * 0.9;
-        parts.push(transformPart(new THREE.BoxGeometry(0.024, lM, tM * 0.45), 0, 0, 0, x, 0, tM * 0.55));
+        parts.push(transformPart(new THREE.BoxGeometry(0.025, lM, ribH), 0, 0, 0, x, 0, 0.5 * tM + 0.5 * ribH));
       }
     }
     return mergeWithCreaseNormals(parts, 36);

@@ -82,6 +82,8 @@ export function hardwareGeometrySignature(
     g.hole_cols ?? "",
     g.pitch_x_mm ?? "",
     g.pitch_y_mm ?? "",
+    (g as Record<string, unknown>).vent_hole_dia_mm ?? "",
+    (g as Record<string, unknown>).snipe_mm ?? "",
   ];
   return `hw:${keyParts.join("|")}`;
 }
@@ -219,16 +221,28 @@ function buildHardwareBufferGeometry(
 
   if (["steel_plate", "gusset_plate", "shim_pack", "plate"].includes(prof)) {
     if (!detailed) return new THREE.BoxGeometry(wM, hM, tM);
+    const snipeMm = Number((g as Record<string, unknown>).snipe_mm ?? 0);
+    const snipeM = snipeMm > 0 ? Math.min(snipeMm / 1000, Math.min(wM, hM) * 0.35) : 0;
     const shp = new THREE.Shape();
     if (prof === "gusset_plate") {
-      shp.moveTo(-wM * 0.5, -hM * 0.5);
-      shp.lineTo(wM * 0.5, -hM * 0.5);
-      shp.lineTo(wM * 0.5, 0);
-      shp.lineTo(-wM * 0.15, hM * 0.5);
-      shp.lineTo(-wM * 0.5, hM * 0.5);
+      if (snipeM > 0.001) {
+        shp.moveTo(-wM * 0.5 + snipeM, -hM * 0.5);
+        shp.lineTo(wM * 0.5 - snipeM * 0.5, -hM * 0.5);
+        shp.lineTo(wM * 0.5, -hM * 0.5 + snipeM * 0.5);
+        shp.lineTo(wM * 0.5, 0);
+        shp.lineTo(-wM * 0.15, hM * 0.5);
+        shp.lineTo(-wM * 0.5, hM * 0.5);
+        shp.lineTo(-wM * 0.5, -hM * 0.5 + snipeM);
+      } else {
+        shp.moveTo(-wM * 0.5, -hM * 0.5);
+        shp.lineTo(wM * 0.5, -hM * 0.5);
+        shp.lineTo(wM * 0.5, 0);
+        shp.lineTo(-wM * 0.15, hM * 0.5);
+        shp.lineTo(-wM * 0.5, hM * 0.5);
+      }
       shp.closePath();
     } else {
-      const ch = Math.min(0.014, Math.min(wM, hM) * 0.06);
+      const ch = snipeM > 0.001 ? snipeM : Math.min(0.014, Math.min(wM, hM) * 0.06);
       shp.moveTo(-wM * 0.5 + ch, -hM * 0.5);
       shp.lineTo(wM * 0.5 - ch, -hM * 0.5);
       shp.lineTo(wM * 0.5, -hM * 0.5 + ch);
@@ -242,6 +256,7 @@ function buildHardwareBufferGeometry(
     const rows = Math.max(0, Math.round(g.hole_rows ?? 0));
     const cols = Math.max(0, Math.round(g.hole_cols ?? 0));
     const hr = Math.max(0.003, (g.hole_dia_mm ?? 22) / 2000);
+    let minCenterDist = Infinity;
     if (rows > 0 && cols > 0 && hr * 2.2 < Math.min(wM, hM)) {
       const px = (g.pitch_x_mm ?? wM * 550) / 1000;
       const py = (g.pitch_y_mm ?? hM * 550) / 1000;
@@ -250,12 +265,20 @@ function buildHardwareBufferGeometry(
           const ox = (ci - (cols - 1) * 0.5) * px;
           const oy = (ri - (rows - 1) * 0.5) * py;
           if (Math.abs(ox) + hr < wM * 0.48 && Math.abs(oy) + hr < hM * 0.48) {
+            minCenterDist = Math.min(minCenterDist, Math.hypot(ox, oy));
             const hp = new THREE.Path();
             hp.absarc(ox, oy, hr, 0, Math.PI * 2, true);
             shp.holes.push(hp);
           }
         }
       }
+    }
+    const ventMm = Number((g as Record<string, unknown>).vent_hole_dia_mm ?? 0);
+    const vr = ventMm > 0 ? ventMm / 2000 : 0;
+    if (vr > 0.003 && vr * 2.2 < Math.min(wM, hM) && minCenterDist > vr + hr + 0.001) {
+      const vp = new THREE.Path();
+      vp.absarc(0, 0, vr, 0, Math.PI * 2, true);
+      shp.holes.push(vp);
     }
     const extr = new THREE.ExtrudeGeometry(shp, { depth: tM, bevelEnabled: false, curveSegments: 10 });
     return transformPart(extr, 0, 0, 0, 0, 0, -tM * 0.5);

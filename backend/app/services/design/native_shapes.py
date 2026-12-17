@@ -190,19 +190,20 @@ def rounded_path(points, radius, closed=False, corners=None):
     for i in range(0 if closed else 1, len(pts) if closed else len(pts) - 1):
         if corners is not None and i not in corners:
             continue
+        r_i = float(radius.get(i, 0.0)) if isinstance(radius, dict) else float(radius)
         u, v = pts[i - 1] - pts[i], pts[(i + 1) % len(pts)] - pts[i]
         if min(np.linalg.norm(u), np.linalg.norm(v)) < 1e-6:
             raise ValueError("Repeated path point")
         u, v = u / np.linalg.norm(u), v / np.linalg.norm(v)
         angle = atan2(np.linalg.norm(np.cross(u, v)), -np.dot(u, v))
-        if angle < 1e-7 or radius == 0:
+        if angle < 1e-7 or r_i == 0:
             continue
-        tangent = radius * tan(angle / 2)
+        tangent = r_i * tan(angle / 2)
         bisector = (u + v) / np.linalg.norm(u + v)
         entries[i], exits[i] = pts[i] + tangent * u, pts[i] + tangent * v
-        middle = pts[i] + bisector * (radius / cos(angle / 2) - radius)
+        middle = pts[i] + bisector * (r_i / cos(angle / 2) - r_i)
         arcs[i] = GC_MakeArcOfCircle(gp_Pnt(*entries[i]), gp_Pnt(*middle), gp_Pnt(*exits[i])).Value()
-        length += angle * radius
+        length += angle * r_i
     wire = BRepBuilderAPI_MakeWire()
     for i in range(len(pts) if closed else len(pts) - 1):
         j = (i + 1) % len(pts)

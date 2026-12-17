@@ -390,3 +390,191 @@ def test_prompts_solver_guard_deliverables_and_assistant_turn_e2e(steel_assistan
     assert len(tool_results) >= 1
     assert tool_results[0]["ok"] is True
     assert events[-1]["task"]["status"] == "SUCCEEDED"
+
+
+def test_ask_engineering_clarification_tool_rejects_jargon(steel_assistant_client):
+    from app.services.assistant.jargon_linter import JargonLintError
+
+    _client, db, _monkeypatch = steel_assistant_client
+    turn_req = route.Turn(
+        request_id=str(uuid4()),
+        message="Design a steel warehouse",
+        page="/projects/1/workspace",
+        project_id=1,
+        revision_id=1,
+    )
+    jargon_args = {
+        "project_id": 1,
+        "title": "Confirm framing assumptions",
+        "context_summary": "Need confirmation on prying factor C1 and panel zone Vpz.",
+        "detected_ambiguities": ["unclear roof pitch"],
+        "questions": [
+            {
+                "id": "q1",
+                "question": "Should we use Perry-Robertson buckling class c and lambda_LT?",
+                "why_it_matters": "Controls LTB capacity.",
+                "options": ["Option A", "Option B"],
+                "recommended_index": 0,
+            }
+        ],
+        "next_action_after_answers": "design_steel_structure",
+    }
+    with pytest.raises((JargonLintError, ValueError)):
+        site_tools.execute("ask_engineering_clarification", jargon_args, db, 1, turn_req)
+
+
+def test_steel_pipeline_failing_then_repaired_preserves_immutable_constraints(monkeypatch):
+    from app.services.assistant import steel_intelligence as si
+
+    adapter = si.SteelIntelligenceAdapter()
+    constraints = ImmutableUserConstraints(
+        footprint_width_m=24.0,
+        footprint_depth_m=30.0,
+        clear_eave_height_m=8.0,
+        crane_capacity_t=10.0,
+        enclosed=True,
+    )
+    basis = adapter.infer_design_basis(
+        prompt="24m x 30m PEB warehouse in Pune with 8m clear height and 10t crane, confirmed SBC 220 kPa",
+        site_context={"city": "Pune", "soil_sbc_kpa": 220.0, "soil_sbc_provenance": "SITE_DATA"},
+        ingested_artifacts=[],
+    )
+
+    # Force initial pass (E250BR) to fail Gate 1 overstress once so BoundedSelfHealingLoop triggers repair
+    orig_eval = si.evaluate_math_to_bim_gates
+    calls = {"count": 0}
+
+    def fail_first_eval(doc, *, require_completeness=True):
+        calls["count"] += 1
+        res = orig_eval(doc, require_completeness=require_completeness)
+        if calls["count"] == 1:
+            res = dict(res)
+            res["passed"] = False
+            res["gate1_locked"] = True
+            res["max_ur"] = 1.24
+            res["violations"] = [{"code": "GATE1_OVERSTRESS", "severity": "critical", "message": "Initial grade UR 1.24 > 1.0"}]
+        return res
+
+    monkeypatch.setattr(si, "evaluate_math_to_bim_gates", fail_first_eval)
+
+    pkg = adapter.execute_deterministic_pipeline(basis, constraints)
+    assert pkg.repair_result is not None
+    assert pkg.repair_result.converged is True
+    assert pkg.repair_result.iterations_used >= 1
+    assert pkg.repair_result.iterations_used <= 4
+    assert pkg.escalation is None
+    assert pkg.governance.readiness_state == "COMPUTATIONALLY_VERIFIED"
+
+    # ImmutableUserConstraints MUST be preserved across the repair cycle
+    dims = pkg.resolved_dimensions or (pkg.document.get("metadata") or {}).get("design_spec", {}).get("dimensions") or {}
+    assert float(dims.get("width_m", 0.0)) >= 24.0
+    assert float(dims.get("depth_m", 0.0)) >= 30.0
+    assert float(dims.get("clear_eave_height_m", dims.get("eave_height_m", dims.get("height_m", 0.0)))) >= 8.0
+    assert float(pkg.repair_result.final_state.get("crane_capacity_t", 0.0)) >= 10.0
+    assert pkg.repair_result.final_state.get("enclosed") is True
+
+
+def test_format_dual_audience_output_handles_escalation_report_and_lints_jargon():
+    from app.services.assistant.jargon_linter import JargonLintError
+    from app.services.assistant.steel_intelligence import SteelIntelligenceAdapter
+    from app.services.governance.models import EscalationOption, EscalationReport
+
+    adapter = SteelIntelligenceAdapter()
+    basis = adapter.infer_design_basis(
+        prompt="24m x 30m enclosed PEB warehouse in Pune with 8m clear height and no crane, confirmed SBC 220 kPa",
+        site_context={"city": "Pune", "soil_sbc_kpa": 220.0, "soil_sbc_provenance": "SITE_DATA"},
+        ingested_artifacts=[],
+    )
+    pkg = adapter.execute_deterministic_pipeline(basis)
+
+    clean_escalation = EscalationReport(
+        escalated=True,
+        reason_plain_english="Could not satisfy strength limits automatically without changing your building size or crane choice.",
+        violated_or_blocked_checks=["GATE1_OVERSTRESS"],
+        preserved_constraints=["24.0 m width", "30.0 m length", "8.0 m clear height"],
+        safe_options=[
+            EscalationOption(
+                option_id="opt_1",
+                title="Add an intermediate interior column line",
+                plain_english_explanation="Splitting the 24 m span into two 12 m bays keeps your full floor space while reducing frame weight.",
+                patch_hint={"bay_split": 2},
+            )
+        ],
+    )
+    pkg_with_esc = pkg.model_copy(update={"escalation": clean_escalation})
+    dual = adapter.format_dual_audience_output(pkg_with_esc, project_id=1)
+    assert dual.escalation is not None
+    assert dual.escalation.escalated is True
+    assert dual.escalation.reason_plain_english == clean_escalation.reason_plain_english
+    assert len(dual.escalation.safe_options) == 1
+    assert "safe options" in dual.owner_summary.safety_status_plain.lower()
+
+    # Forbidden jargon in reason_plain_english, safe_options.title, or safe_options.plain_english_explanation must be caught
+    bad_reason = clean_escalation.model_copy(
+        update={"reason_plain_english": "Beam LTB C1 factor and prying force exceeded limits."}
+    )
+    with pytest.raises(JargonLintError):
+        adapter.format_dual_audience_output(pkg.model_copy(update={"escalation": bad_reason}), project_id=1)
+
+    bad_title = clean_escalation.model_copy(
+        update={
+            "safe_options": [
+                EscalationOption(
+                    option_id="opt_bad_title",
+                    title="Increase panel zone Vpz doubler plate",
+                    plain_english_explanation="Makes the joint stronger without moving walls.",
+                )
+            ]
+        }
+    )
+    with pytest.raises(JargonLintError):
+        adapter.format_dual_audience_output(pkg.model_copy(update={"escalation": bad_title}), project_id=1)
+
+    bad_expl = clean_escalation.model_copy(
+        update={
+            "safe_options": [
+                EscalationOption(
+                    option_id="opt_bad_expl",
+                    title="Use deeper roof rafters",
+                    plain_english_explanation="Reduces Perry-Robertson lambda_LT slenderness under wind.",
+                )
+            ]
+        }
+    )
+    with pytest.raises(JargonLintError):
+        adapter.format_dual_audience_output(pkg.model_copy(update={"escalation": bad_expl}), project_id=1)
+
+
+def test_design_steel_structure_proposal_returns_engineering_clarification_when_needed(steel_assistant_client):
+    from app.services.assistant.steel_intelligence import validate_clarification_questions_plain_english
+
+    _client, db, _monkeypatch = steel_assistant_client
+    turn_req = route.Turn(
+        request_id=str(uuid4()),
+        message="Build a steel warehouse",
+        page="/projects/1/workspace",
+        project_id=1,
+        revision_id=1,
+    )
+    res = site_tools.proposal(
+        "design_steel_structure",
+        {
+            "project_id": 1,
+            "prompt": "Build a steel warehouse",
+            "ask_clarification_if_needed": True,
+        },
+        db,
+        1,
+        turn_req,
+    )
+    assert res["kind"] == "engineering_clarification"
+    assert res["clarificationRequired"] is True
+    assert res["requiresApproval"] is False
+    assert res.get("clarificationId")
+    assert isinstance(res.get("questions"), list) and len(res["questions"]) >= 1
+    assert validate_clarification_questions_plain_english(
+        res["questions"],
+        title=res.get("title"),
+        context_summary=res.get("contextSummary"),
+        detected_ambiguities=res.get("detectedAmbiguities"),
+    ) == []

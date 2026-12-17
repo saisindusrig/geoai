@@ -1,6 +1,7 @@
 import type {
   AssistantTask,
   AutoSizingDiffItem,
+  DualAudienceReport,
   EngineeringPlanArtifact,
   UniversalVerificationReport,
 } from "./site-assistant";
@@ -136,8 +137,21 @@ export function buildEngineeringDossierMarkdown({
       seenReportKeys.add(key);
       reports.push(cand);
     };
+    const dualReports: Array<DualAudienceReport | Record<string, unknown>> = [];
+    const seenDualKeys = new Set<string>();
+    const addDual = (cand: DualAudienceReport | Record<string, unknown> | null | undefined) => {
+      if (!cand || typeof cand !== "object") return;
+      const rec = cand as Record<string, unknown>;
+      const ow = (rec.owner_summary ?? rec.ownerSummary) as Record<string, unknown> | undefined;
+      if (!ow) return;
+      const key = `${String(ow.title ?? "")}::${String(rec.revision_id ?? rec.revisionId ?? "")}::${String(ow.readiness_state ?? ow.readinessState ?? "")}`;
+      if (seenDualKeys.has(key)) return;
+      seenDualKeys.add(key);
+      dualReports.push(cand);
+    };
     for (const ev of task.events || []) {
       const res = ev.result;
+      const rawRes = res as Record<string, unknown> | undefined;
       if (ev.type === "engineering_plan" && ev.plan && !Array.isArray(ev.plan)) {
         addPlan(ev.plan);
       } else if (ev.type === "tool_result" && ev.ok && res?.kind === "engineering_plan") {
@@ -149,6 +163,15 @@ export function buildEngineeringDossierMarkdown({
         addReport(res as unknown as UniversalVerificationReport);
       } else if (ev.type === "tool_result" && ev.ok && res?.verificationReport) {
         addReport(res.verificationReport);
+      }
+      if (ev.type === "dual_audience_report" && (ev.dualAudienceReport || ev.report)) {
+        addDual((ev.dualAudienceReport || ev.report) as DualAudienceReport);
+      } else if (ev.type === "tool_result" && ev.ok && rawRes) {
+        if (rawRes.dualAudienceReport && typeof rawRes.dualAudienceReport === "object") {
+          addDual(rawRes.dualAudienceReport as DualAudienceReport);
+        } else if (rawRes.ownerSummary || rawRes.owner_summary) {
+          addDual(rawRes);
+        }
       }
     }
 
@@ -208,6 +231,64 @@ export function buildEngineeringDossierMarkdown({
           const target = d.target || d.member_id || d.node_id || d.field || "Member";
           const change = formatAutoSizingChange(d, "->");
           lines.push(`| #${d.iteration} | ${target} | ${change} | ${d.reason || "Code DCR / stability"} |`);
+        }
+      }
+      lines.push("");
+    }
+
+    for (const dual of dualReports) {
+      const rec = dual as Record<string, unknown>;
+      const ow = (rec.owner_summary ?? rec.ownerSummary ?? {}) as Record<string, unknown>;
+      const eng = (rec.engineer_deliverables ?? rec.engineerDeliverables ?? {}) as Record<string, unknown>;
+      const dims = String(ow.dimensions_summary ?? ow.dimensionsSummary ?? "—");
+      const tonnage = toFiniteNumber(ow.steel_tonnage_t ?? ow.steelTonnageT);
+      const readiness = String(ow.readiness_state ?? ow.readinessState ?? "PRELIMINARY");
+      const maxUr = toFiniteNumber(eng.max_utilization_ratio ?? eng.maxUr);
+      const eqRes = toFiniteNumber(eng.global_equilibrium_residual_kn ?? eng.globalEquilibriumResidualKn);
+      const auditRows = (
+        Array.isArray(eng.audit_entries)
+          ? eng.audit_entries
+          : Array.isArray(eng.auditEntries)
+            ? eng.auditEntries
+            : []
+      ) as Array<Record<string, unknown>>;
+      const bomRows = (
+        Array.isArray(eng.piece_mark_bom)
+          ? eng.piece_mark_bom
+          : Array.isArray(eng.pieceMarkBom)
+            ? eng.pieceMarkBom
+            : []
+      ) as Array<Record<string, unknown>>;
+      lines.push(`### Dual-Audience Engineering Report: ${String(ow.title ?? "Steel Structure")}`);
+      lines.push(`- **Readiness Tier:** ${readiness}`);
+      lines.push(`- **Dimensions:** ${dims} | **Estimated Steel Tonnage:** ${formatMaybe(tonnage, 2)} t`);
+      lines.push(`- **Foundation Summary:** ${String(ow.foundation_summary ?? ow.foundationSummary ?? "—")}`);
+      lines.push(`- **Design Code:** ${String(eng.design_code ?? eng.designCode ?? "IS 800:2007")} | **Max UR:** ${formatMaybe(maxUr, 3)} | **Equilibrium Residual:** ${formatMaybe(eqRes, 4)} kN`);
+      const assumedList = Array.isArray(ow.assumed_inputs ?? ow.assumedInputs)
+        ? ((ow.assumed_inputs ?? ow.assumedInputs) as unknown[]).map((x) => String(x))
+        : [];
+      if (assumedList.length > 0) {
+        lines.push("- **Assumed Field Inputs:**");
+        for (const a of assumedList) lines.push(`  - ${a}`);
+      }
+      if (auditRows.length > 0) {
+        lines.push("");
+        lines.push("| Check | Clause | Demand | Capacity | UR | Status |");
+        lines.push("| :--- | :--- | ---: | ---: | ---: | :--- |");
+        for (const row of auditRows) {
+          lines.push(
+            `| ${String(row.title ?? "")} | ${String(row.code_clause ?? "")} | ${formatMaybe(toFiniteNumber(row.demand ?? row.demand_value), 2)} | ${formatMaybe(toFiniteNumber(row.capacity ?? row.capacity_value), 2)} | ${formatMaybe(toFiniteNumber(row.utilization_ratio), 3)} | ${String(row.status ?? "")} |`,
+          );
+        }
+      }
+      if (bomRows.length > 0) {
+        lines.push("");
+        lines.push("| Mark | Section | Grade | Qty | Length (m) | Mass (kg) |");
+        lines.push("| :--- | :--- | :--- | ---: | ---: | ---: |");
+        for (const row of bomRows) {
+          lines.push(
+            `| ${String(row.piece_mark ?? "")} | ${String(row.section ?? "")} | ${String(row.steel_grade ?? row.grade ?? "")} | ${String(row.quantity ?? 0)} | ${formatMaybe(toFiniteNumber(row.total_length_m), 2)} | ${formatMaybe(toFiniteNumber(row.net_mass_kg ?? row.total_mass_kg), 1)} |`,
+          );
         }
       }
       lines.push("");

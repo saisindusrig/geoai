@@ -159,7 +159,18 @@ def evaluate_math_to_bim_gates(
         ur_val = _finite_float(ur_raw)
         explicit_lock = bool(m.get("gate1_locked") or (mtb and mtb.get("gate1_locked")))
 
-        if ur_val is not None:
+        if ur_raw is not None and ur_val is None:
+            gate1_ok = False
+            gate1_locked = True
+            violations.append(
+                SteelGateViolation(
+                    gate="math_to_bim_gate1",
+                    code="GATE1_NON_FINITE_UR",
+                    component_id=cid,
+                    message=f"Component '{cid}' has non-finite UR_max={ur_raw!r} — Gate 1 release locked.",
+                )
+            )
+        elif ur_val is not None:
             max_ur = max(max_ur, ur_val)
             if ur_val > 1.0 + 1e-6 or ur_val < 0.0:
                 gate1_ok = False

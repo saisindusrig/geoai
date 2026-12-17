@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import * as cadMath from "./cad-math-utils";
 import {
   buildChamferedHexGeometry,
   buildFilletedSteelShape,
@@ -108,8 +107,6 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
   });
 
   it("supports true R1 root fillet, R2 toe radius, and flange_taper_deg on ISMB and ISMC profiles", () => {
-    type SteelParams = Parameters<typeof buildFilletedSteelShape>[1];
-
     const ismbSharp = buildFilletedSteelShape("I", {
       dM: 0.35,
       bfM: 0.14,
@@ -126,11 +123,8 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
       lengthM: 6.0,
       rootRadiusM: 0.014,
       toeRadiusM: 0.007,
-      toe_radius_mm: 7.0,
-      r2M: 0.007,
       flangeTaperDeg: 8.0,
-      flange_taper_deg: 8.0,
-    } as unknown as SteelParams);
+    });
 
     const sharpStats = inspectGeometry(ismbSharp);
     const filletedStats = inspectGeometry(ismbFilletedTapered);
@@ -157,11 +151,8 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
       lengthM: 6.0,
       rootRadiusM: 0.012,
       toeRadiusM: 0.006,
-      toe_radius_mm: 6.0,
-      r2M: 0.006,
       flangeTaperDeg: 6.0,
-      flange_taper_deg: 6.0,
-    } as unknown as SteelParams);
+    });
 
     expect(inspectGeometry(ismcTapered).count).toBeGreaterThan(inspectGeometry(ismcSharp).count);
     ismcSharp.dispose();
@@ -195,38 +186,51 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
     }
   });
 
-  it("supports baseplate vent hole, sniped stiffener, and RBS dogbone cutbacks in Three.js builders", () => {
-    type SteelParams = Parameters<typeof buildFilletedSteelShape>[1];
-
-    // 1. Baseplate with central grout vent hole (>= 50 mm when Bp > 600 mm) via cad-math-utils or plate hole builder
-    const ventFn = (cadMath as Record<string, unknown>)["buildBaseplateGeometry"]
-      ?? (cadMath as Record<string, unknown>)["buildSteelPlateWithHolesGeometry"]
-      ?? (cadMath as Record<string, unknown>)["buildPlateWithVentHoleGeometry"];
-
-    const bpComp = buildCatalogVariantComponent("BP-650X450X40-4M24", "t_bp_vent");
-    const bpObj = componentObject(bpComp, { detail: "detailed" });
-    let bpVerts = 0;
-    bpObj.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        bpVerts += inspectGeometry(child.geometry).count;
-      }
-    });
-    // A plate with anchor bores + central >=50mm grout vent hole has far more vertices than a plain 12-tri box (36 verts)
-    expect(bpVerts).toBeGreaterThan(60);
-    releaseComponentObject(bpObj);
-    if (typeof ventFn === "function") {
-      const g = (ventFn as (opts: Record<string, unknown>) => THREE.BufferGeometry)({
-        widthM: 0.65,
-        heightM: 0.45,
-        thicknessM: 0.04,
-        ventHoleDiaM: 0.05,
-        vent_hole_dia_mm: 50,
+  it("supports baseplate vent hole, sniped gusset/plate chamfers, and RBS dogbone cutbacks in Three.js builders", () => {
+    const countMeshedVerts = (comp: EditableModelComponent): number => {
+      const obj = componentObject(comp, { detail: "detailed" });
+      let verts = 0;
+      obj.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          verts += inspectGeometry(child.geometry).count;
+        }
       });
-      expect(inspectGeometry(g).count).toBeGreaterThan(60);
-      g.dispose();
-    }
+      releaseComponentObject(obj);
+      return verts;
+    };
 
-    // 2. Corner snipe / stiffener snipe support & RBS dogbone cutback support
+    // 1. hardware-geometry.ts steel_plate with vent_hole_dia_mm & snipe_mm renders central grout vent hole & chamfers
+    const bpNoVent = buildCatalogVariantComponent("BP-650X450X40-4M24", "t_bp_no_vent");
+    const basePlateGeom = bpNoVent.universal!.geometry as unknown as Record<string, unknown>;
+    delete basePlateGeom.vent_hole_dia_mm;
+    basePlateGeom.hole_rows = 2;
+    basePlateGeom.hole_cols = 2;
+    basePlateGeom.pitch_x_mm = 420;
+    basePlateGeom.pitch_y_mm = 260;
+
+    const bpWithVent = structuredClone(bpNoVent);
+    bpWithVent.id = "t_bp_with_vent";
+    const ventGeom = bpWithVent.universal!.geometry as unknown as Record<string, unknown>;
+    ventGeom.vent_hole_dia_mm = 50;
+    ventGeom.snipe_mm = 25;
+
+    const vertsNoVent = countMeshedVerts(bpNoVent);
+    const vertsWithVent = countMeshedVerts(bpWithVent);
+    expect(vertsWithVent).toBeGreaterThan(vertsNoVent);
+
+    // Gusset plate snipe_mm adds corner chamfer vertices compared to plain gusset
+    const plainGusset = buildHardwareComponent({
+      catalogId: "hw.plate.structural",
+      componentId: "t_gusset_plain",
+      variantId: "400x400x20-3x2",
+    });
+    plainGusset.universal!.geometry.profile = "gusset_plate";
+    const snipedGusset = structuredClone(plainGusset);
+    snipedGusset.id = "t_gusset_sniped";
+    (snipedGusset.universal!.geometry as unknown as Record<string, unknown>).snipe_mm = 30;
+    expect(countMeshedVerts(snipedGusset)).toBeGreaterThan(countMeshedVerts(plainGusset));
+
+    // 2. buildFilletedSteelShape snipeM & RBS dogbone cutbacks produce distinct geometry from un-cut beam
     const plainBeam = buildFilletedSteelShape("I", {
       dM: 0.4,
       bfM: 0.14,
@@ -234,6 +238,15 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
       tfM: 0.016,
       lengthM: 6.0,
       rootRadiusM: 0.014,
+    });
+    const snipedBeam = buildFilletedSteelShape("I", {
+      dM: 0.4,
+      bfM: 0.14,
+      twM: 0.0089,
+      tfM: 0.016,
+      lengthM: 6.0,
+      rootRadiusM: 0.014,
+      snipeM: 0.01,
     });
     const rbsBeam = buildFilletedSteelShape("I", {
       dM: 0.4,
@@ -243,18 +256,32 @@ describe("cad-math-utils Three.js Steel & Hardware Builders (M3 Parity)", () => 
       lengthM: 6.0,
       rootRadiusM: 0.014,
       rbsDogbone: { aM: 0.1, bM: 0.3, cM: 0.032 },
-      rbs_a_mm: 100,
-      rbs_b_mm: 300,
-      rbs_c_mm: 32,
-      snipeM: 0.029,
-      snipe_mm: 29,
-    } as unknown as SteelParams);
+    });
 
     const plainStats = inspectGeometry(plainBeam);
+    const snipedStats = inspectGeometry(snipedBeam);
     const rbsStats = inspectGeometry(rbsBeam);
+
+    expect(snipedStats.count).toBeGreaterThan(plainStats.count);
     expect(rbsStats.size.z).toBeCloseTo(6.0, 2);
-    expect(rbsStats.count).toBeGreaterThanOrEqual(plainStats.count);
+    expect(rbsStats.count).toBeGreaterThan(plainStats.count);
+
+    // Verify RBS flange width is measurably reduced inside the dogbone region (0.10..0.40 m from beam end)
+    const rbsPos = rbsBeam.getAttribute("position");
+    let minFlangeXInDogbone = Infinity;
+    for (let i = 0; i < rbsPos.count; i++) {
+      const vx = Math.abs(rbsPos.getX(i));
+      const vy = Math.abs(rbsPos.getY(i));
+      const vz = rbsPos.getZ(i);
+      const distFromEnd = 3.0 - Math.abs(vz);
+      if (vy > 0.185 && vx > 0.02 && distFromEnd > 0.2 && distFromEnd < 0.3) {
+        minFlangeXInDogbone = Math.min(minFlangeXInDogbone, vx);
+      }
+    }
+    expect(minFlangeXInDogbone).toBeLessThan(0.068);
+
     plainBeam.dispose();
+    snipedBeam.dispose();
     rbsBeam.dispose();
   });
 });

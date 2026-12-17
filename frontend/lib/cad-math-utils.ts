@@ -325,6 +325,9 @@ export function buildFilletedSteelShape(
     rootRadiusM?: number;
     toeRadiusM?: number;
     flangeTaperDeg?: number;
+    rbsDogbone?: boolean | { aM?: number; bM?: number; cM?: number };
+    rbsCutDepthM?: number;
+    snipeM?: number;
     lipM?: number;
     holeDiaM?: number;
     openingPitchM?: number;
@@ -383,10 +386,17 @@ export function buildFilletedSteelShape(
     return mergeWithCreaseNormals([topFl, botFl, webG], 36);
   }
 
+  const snipe = Math.max(0, Math.min(params.snipeM ?? 0, hf * 0.35, tf * 0.8));
   const shp = new THREE.Shape();
   if (kind === "I" || kind === "H") {
-    shp.moveTo(-hf, -hd);
-    shp.lineTo(hf, -hd);
+    if (snipe > 0.0005) {
+      shp.moveTo(-hf + snipe, -hd);
+      shp.lineTo(hf - snipe, -hd);
+      shp.lineTo(hf, -hd + snipe);
+    } else {
+      shp.moveTo(-hf, -hd);
+      shp.lineTo(hf, -hd);
+    }
     if (r2 > 0.0008) {
       shp.lineTo(hf, -hd + tfTipI - r2);
       shp.quadraticCurveTo(hf, -hd + tfTipI, hf - r2, -hd + tfTipI);
@@ -403,8 +413,15 @@ export function buildFilletedSteelShape(
     } else {
       shp.lineTo(hf, hd - tfTipI);
     }
-    shp.lineTo(hf, hd);
-    shp.lineTo(-hf, hd);
+    if (snipe > 0.0005) {
+      shp.lineTo(hf, hd - snipe);
+      shp.lineTo(hf - snipe, hd);
+      shp.lineTo(-hf + snipe, hd);
+      shp.lineTo(-hf, hd - snipe);
+    } else {
+      shp.lineTo(hf, hd);
+      shp.lineTo(-hf, hd);
+    }
     if (r2 > 0.0008) {
       shp.lineTo(-hf, hd - tfTipI + r2);
       shp.quadraticCurveTo(-hf, hd - tfTipI, -hf + r2, hd - tfTipI);
@@ -421,10 +438,16 @@ export function buildFilletedSteelShape(
     } else {
       shp.lineTo(-hf, -hd + tfTipI);
     }
+    if (snipe > 0.0005) shp.lineTo(-hf, -hd + snipe);
     shp.closePath();
   } else if (kind === "C") {
-    shp.moveTo(-hf, -hd);
-    shp.lineTo(hf, -hd);
+    if (snipe > 0.0005) {
+      shp.moveTo(-hf + snipe, -hd);
+      shp.lineTo(hf, -hd);
+    } else {
+      shp.moveTo(-hf, -hd);
+      shp.lineTo(hf, -hd);
+    }
     if (r2 > 0.0008) {
       shp.lineTo(hf, -hd + tfTipC - r2);
       shp.quadraticCurveTo(hf, -hd + tfTipC, hf - r2, -hd + tfTipC);
@@ -442,16 +465,28 @@ export function buildFilletedSteelShape(
       shp.lineTo(hf, hd - tfTipC);
     }
     shp.lineTo(hf, hd);
-    shp.lineTo(-hf, hd);
+    if (snipe > 0.0005) {
+      shp.lineTo(-hf + snipe, hd);
+      shp.lineTo(-hf, hd - snipe);
+      shp.lineTo(-hf, -hd + snipe);
+    } else {
+      shp.lineTo(-hf, hd);
+    }
     shp.closePath();
   } else if (kind === "L") {
-    shp.moveTo(-hf, -hd);
-    shp.lineTo(hf, -hd);
+    if (snipe > 0.0005) {
+      shp.moveTo(-hf + snipe, -hd);
+      shp.lineTo(hf, -hd);
+    } else {
+      shp.moveTo(-hf, -hd);
+      shp.lineTo(hf, -hd);
+    }
     shp.lineTo(hf, -hd + tw);
     shp.lineTo(-hf + tw + r1, -hd + tw);
     shp.quadraticCurveTo(-hf + tw, -hd + tw, -hf + tw, -hd + tw + r1);
     shp.lineTo(-hf + tw, hd);
     shp.lineTo(-hf, hd);
+    if (snipe > 0.0005) shp.lineTo(-hf, -hd + snipe);
     shp.closePath();
   } else if (kind === "T") {
     shp.moveTo(-hf, hd - tf);
@@ -550,12 +585,42 @@ export function buildFilletedSteelShape(
     shp.closePath();
   }
 
+  const hasRbs = Boolean(
+    (params.rbsDogbone || (params.rbsCutDepthM ?? 0) > 0) &&
+    (kind === "I" || kind === "H") &&
+    lengthM > 0.4,
+  );
   const extr = new THREE.ExtrudeGeometry(shp, {
     depth: Math.max(0.004, lengthM),
     bevelEnabled: false,
     curveSegments: 6,
+    steps: hasRbs ? 24 : 1,
   });
   extr.translate(0, 0, -lengthM * 0.5);
+  if (hasRbs) {
+    const rbsOpts = typeof params.rbsDogbone === "object" && params.rbsDogbone !== null ? params.rbsDogbone : {};
+    const aM = Math.max(0.05, rbsOpts.aM ?? 0.65 * bfM);
+    const bM = Math.max(0.08, rbsOpts.bM ?? 0.75 * dM);
+    const cM = Math.max(0.005, Math.min(hf - hw - 0.004, rbsOpts.cM ?? params.rbsCutDepthM ?? 0.22 * bfM));
+    const posAttr = extr.getAttribute("position");
+    const halfL = lengthM * 0.5;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const vz = posAttr.getZ(i);
+      if (Math.abs(vy) < hd - tf - 0.002 || Math.abs(vx) <= hw + 0.001) continue;
+      const distEnd = Math.min(halfL + vz, halfL - vz);
+      if (distEnd >= aM && distEnd <= aM + bM) {
+        const u = (distEnd - aM) / bM;
+        const cut = cM * Math.sin(Math.PI * u);
+        const ratio = Math.max(0.05, (hf - cut - hw) / Math.max(1e-4, hf - hw));
+        const sgnX = vx >= 0 ? 1 : -1;
+        posAttr.setX(i, sgnX * (hw + (Math.abs(vx) - hw) * ratio));
+      }
+    }
+    posAttr.needsUpdate = true;
+    extr.computeVertexNormals();
+  }
   return extr;
 }
 

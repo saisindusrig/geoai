@@ -227,12 +227,52 @@ def ingest_dxf(
     min_y, max_y = float(min(ys)), float(max(ys))
     span_x = float(max_x - min_x)
     span_y = float(max_y - min_y)
+
+    if not (math.isfinite(span_x) and math.isfinite(span_y)):
+        reason = (
+            "DXF coordinate span overflows finite bounds (coordinates near +/-1e308); "
+            "move geometry closer to local origin or clean corrupt entities."
+        )
+        return IngestedAttachmentSummary(
+            attachment_id=attachment_id,
+            filename=filename,
+            sha256=sha256,
+            byte_size=len(raw_bytes),
+            detected_format=source_format,  # type: ignore[arg-type]
+            quarantined=True,
+            quarantine_reason=reason,
+            preflight_quality={
+                "dxf_valid": True,
+                "entity_count": total_entities,
+                "insunits_code": insunits_code,
+                "insunits_name": unit_name,
+                "span_overflow": True,
+            },
+            extracted_facts={
+                "dxf_version": str(getattr(doc, "dxfversion", "") or ""),
+                "insunits_code": insunits_code,
+                "insunits_name": unit_name,
+                "layers": layers,
+                "entity_counts": entity_counts,
+                "span_overflow": True,
+            },
+            confidence_summary={
+                "geometry_bounds": "MISSING_ASSUMED",
+                "units": "ESTIMATED_LOW_CONF",
+                "layers": "MEASURED_HIGH_CONF",
+            },
+            provenance_tag="CAD_PARSED",
+            readiness_cap="PRELIMINARY",
+            requires_clarification=True,
+            clarification_reasons=[reason],
+        )
+
     max_span = max(span_x, span_y)
 
     sorted_gx = sorted(grid_x)
     sorted_gy = sorted(grid_y)
-    spans_x = [round(b - a, 4) for a, b in zip(sorted_gx, sorted_gx[1:]) if b - a > 1e-4]
-    spans_y = [round(b - a, 4) for a, b in zip(sorted_gy, sorted_gy[1:]) if b - a > 1e-4]
+    spans_x = [round(b - a, 4) for a, b in zip(sorted_gx, sorted_gx[1:]) if math.isfinite(b - a) and b - a > 1e-4]
+    spans_y = [round(b - a, 4) for a, b in zip(sorted_gy, sorted_gy[1:]) if math.isfinite(b - a) and b - a > 1e-4]
 
     bounds_raw = {
         "min_x": round(min_x, 4),
@@ -245,13 +285,21 @@ def ingest_dxf(
 
     bounds_m: dict[str, float] | None = None
     if unit_to_m is not None:
-        bounds_m = {
-            "span_x_m": round(span_x * unit_to_m, 4),
-            "span_y_m": round(span_y * unit_to_m, 4),
-        }
+        sx_m = span_x * unit_to_m
+        sy_m = span_y * unit_to_m
+        if math.isfinite(sx_m) and math.isfinite(sy_m):
+            bounds_m = {
+                "span_x_m": round(sx_m, 4),
+                "span_y_m": round(sy_m, 4),
+            }
 
     quarantine_reason: str | None = None
-    if insunits_code == 4 and max_span < 100.0:
+    if max_span <= 1e-9:
+        quarantine_reason = (
+            "DXF geometry has zero extent (point-only or degenerate zero-length linework); "
+            "cannot extract building spans or layout."
+        )
+    elif insunits_code == 4 and max_span < 100.0:
         quarantine_reason = (
             f"Unit mismatch detected: DXF $INSUNITS=4 (mm), but maximum drawing span is only {max_span:.2f} units (< 100 mm). "
             "Drawing appears to be drafted in metres or feet while tagged as millimetres."
@@ -265,7 +313,7 @@ def ingest_dxf(
             f"Unit mismatch detected: DXF $INSUNITS=6 (m), but maximum drawing span is {max_span:.1f} (> 500,000 m), "
             "suggesting millimetre coordinates tagged as metres."
         )
-    elif insunits_code == 0 or unit_to_m is None:
+    elif insunits_code == 0 or unit_to_m is None or bounds_m is None:
         quarantine_reason = (
             f"Ambiguous DXF units: $INSUNITS={insunits_code} ({unit_name}) with raw span {span_x:.2f} x {span_y:.2f}. "
             "Cannot safely determine whether coordinates are in mm, cm, m, or ft."

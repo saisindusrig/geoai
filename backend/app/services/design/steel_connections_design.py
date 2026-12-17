@@ -40,6 +40,27 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _require_finite(value: float | int, name: str) -> float:
+    fval = float(value)
+    if not math.isfinite(fval):
+        raise ValueError(f"{name} must be finite (got {value!r}).")
+    return fval
+
+
+def _require_positive(value: float | int, name: str) -> float:
+    fval = _require_finite(value, name)
+    if fval <= 0.0:
+        raise ValueError(f"{name} must be > 0 (got {value!r}).")
+    return fval
+
+
+def _require_non_negative(value: float | int, name: str) -> float:
+    fval = _require_finite(value, name)
+    if fval < 0.0:
+        raise ValueError(f"{name} must be >= 0 (got {value!r}).")
+    return fval
+
+
 def _make_entry(
     *,
     check_id: str,
@@ -134,6 +155,24 @@ def check_bolt_capacities(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> BoltCapacityResult:
     """IS 800 Cl. 10.2-10.4 bolt shear, bearing, tension, HSFG slip, combined interaction & detailing."""
+    _require_positive(plate_thickness_t_mm, "plate_thickness_t_mm")
+    _require_positive(plate_fu_mpa, "plate_fu_mpa")
+    _require_finite(vsb_demand_kn, "vsb_demand_kn")
+    _require_finite(tb_demand_kn, "tb_demand_kn")
+    _require_non_negative(nn_threads, "nn_threads")
+    _require_non_negative(ns_shank, "ns_shank")
+    if int(nn_threads) + int(ns_shank) < 1:
+        raise ValueError("At least one shear plane (nn_threads + ns_shank >= 1) is required.")
+    if int(n_slip_interfaces) < 1:
+        raise ValueError("n_slip_interfaces must be >= 1.")
+    _require_non_negative(mu_f, "mu_f")
+    _require_positive(kh, "kh")
+    _require_non_negative(joint_length_lj_mm, "joint_length_lj_mm")
+    _require_non_negative(grip_length_lg_mm, "grip_length_lg_mm")
+    _require_non_negative(packing_tpk_mm, "packing_tpk_mm")
+    _require_positive(pitch_p_mm, "pitch_p_mm")
+    _require_positive(gauge_g_mm, "gauge_g_mm")
+    _require_positive(edge_e_mm, "edge_e_mm")
     dim = get_bolt_spec(bolt_size)
     cls = get_bolt_class(property_class)
     d = dim.nominal_dia_mm
@@ -282,7 +321,13 @@ def check_fillet_weld(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> WeldCapacityResult:
     """IS 800 Cl. 10.5 & Table 21 fillet weld strength, Von Mises interaction, and detailing."""
-    s = float(leg_size_s_mm)
+    s = _require_positive(leg_size_s_mm, "leg_size_s_mm")
+    _require_positive(l_actual_mm, "l_actual_mm")
+    _require_positive(thicker_part_t_mm, "thicker_part_t_mm")
+    _require_positive(thinner_part_t_mm, "thinner_part_t_mm")
+    _require_positive(fu_min_mpa, "fu_min_mpa")
+    _require_finite(normal_force_n, "normal_force_n")
+    _require_finite(shear_force_n, "shear_force_n")
     k = _weld_k_factor(fusion_angle_deg)
     tt = min(k * s, 0.70 * float(thinner_part_t_mm))
     l_eff = float(l_actual_mm) if end_returns_included else max(0.0, float(l_actual_mm) - 2.0 * s)
@@ -375,6 +420,16 @@ def check_fin_plate_shear_connection(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> FinPlateResult:
     """Simple fin-plate shear connection: tp <= 0.5*d_bolt ductility, block shear & >= 0.03 rad rotation."""
+    _require_finite(vu_kn, "vu_kn")
+    _require_positive(plate_thickness_tp_mm, "plate_thickness_tp_mm")
+    _require_positive(plate_depth_hp_mm, "plate_depth_hp_mm")
+    if int(n_bolts) < 1:
+        raise ValueError("n_bolts must be >= 1.")
+    _require_positive(beam_tw_mm, "beam_tw_mm")
+    _require_positive(edge_e_mm, "edge_e_mm")
+    _require_positive(pitch_p_mm, "pitch_p_mm")
+    _require_positive(weld_leg_s_mm, "weld_leg_s_mm")
+    _require_non_negative(cope_depth_mm, "cope_depth_mm")
     dim = get_bolt_spec(bolt_size)
     tp_ok = float(plate_thickness_tp_mm) <= 0.5 * dim.nominal_dia_mm
     b_mat = get_steel_grade_properties(beam_grade, beam_tw_mm)
@@ -509,6 +564,28 @@ def check_extended_end_plate(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> ExtendedEndPlateResult:
     """Extended 8-bolt/4-bolt end-plate moment connection with T-stub prying Q & panel-zone shear (Sec. 12 & 17.4)."""
+    _require_finite(mu_knm, "mu_knm")
+    _require_finite(vu_kn, "vu_kn")
+    _require_finite(pu_kn, "pu_kn")
+    _require_positive(beam_depth_db_mm, "beam_depth_db_mm")
+    _require_positive(beam_tf_mm, "beam_tf_mm")
+    if float(beam_depth_db_mm) <= float(beam_tf_mm):
+        raise ValueError("beam_depth_db_mm must be > beam_tf_mm.")
+    _require_positive(beam_tw_mm, "beam_tw_mm")
+    _require_positive(b_ep_mm, "b_ep_mm")
+    _require_positive(be_mm, "be_mm")
+    if int(nt_bolts) < 1:
+        raise ValueError("nt_bolts must be >= 1.")
+    if int(nshear_bolts) < 1:
+        raise ValueError("nshear_bolts must be >= 1.")
+    _require_positive(e_mm, "e_mm")
+    _require_positive(lv_mm, "lv_mm")
+    _require_positive(tep_mm, "tep_mm")
+    _require_positive(col_depth_dc_mm, "col_depth_dc_mm")
+    _require_positive(col_tw_mm, "col_tw_mm")
+    _require_non_negative(col_r1_mm, "col_r1_mm")
+    _require_finite(col_shear_vcol_kn, "col_shear_vcol_kn")
+    _require_finite(opposing_beam_mu_knm, "opposing_beam_mu_knm")
     dim = get_bolt_spec(bolt_size)
     b_cls = get_bolt_class(bolt_class)
     p_mat = get_steel_grade_properties(plate_grade, tep_mm)
@@ -720,6 +797,16 @@ def check_pinned_base_plate(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> PinnedBasePlateResult:
     """IS 800 Cl. 7.4.1 & 7.4.3.1 pinned slab base plate design."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_positive(lp_mm, "lp_mm")
+    _require_positive(bp_mm, "bp_mm")
+    _require_positive(col_depth_mm, "col_depth_mm")
+    _require_positive(col_width_mm, "col_width_mm")
+    _require_positive(col_tf_mm, "col_tf_mm")
+    _require_positive(ts_provided_mm, "ts_provided_mm")
+    _require_positive(fck_mpa, "fck_mpa")
+    _require_positive(pedestal_lp_mm, "pedestal_lp_mm")
+    _require_positive(pedestal_bp_mm, "pedestal_bp_mm")
     p_mat = get_steel_grade_properties(plate_grade, ts_provided_mm)
     w_max = 0.60 * float(fck_mpa)
     a_req = (abs(float(pu_kn)) * 1000.0) / w_max
@@ -820,20 +907,36 @@ def check_moment_base_plate(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> MomentBasePlateResult:
     """Eccentric moment base plate equilibrium + EN 1992-4 CCD 35-deg anchor cone breakout (Sec. 17.5)."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_finite(mu_knm, "mu_knm")
+    _require_positive(lp_mm, "lp_mm")
+    _require_positive(bp_mm, "bp_mm")
+    _require_positive(col_depth_mm, "col_depth_mm")
+    _require_positive(ts_provided_mm, "ts_provided_mm")
+    _require_positive(fck_mpa, "fck_mpa")
+    _require_positive(anchor_offset_from_center_f_mm, "anchor_offset_from_center_f_mm")
+    if int(n_windward_anchors) < 1:
+        raise ValueError("n_windward_anchors must be >= 1.")
+    _require_positive(hef_mm, "hef_mm")
+    _require_positive(pedestal_lp_mm, "pedestal_lp_mm")
+    _require_positive(pedestal_bp_mm, "pedestal_bp_mm")
+    _require_positive(edge_dist_c_mm, "edge_dist_c_mm")
+    _require_non_negative(anchor_gauge_s_mm, "anchor_gauge_s_mm")
+
     p_mat = get_steel_grade_properties(plate_grade, ts_provided_mm)
     b_dim = get_bolt_spec(anchor_bolt_size)
     b_cls = get_bolt_class(anchor_bolt_class)
 
     pu_n = float(pu_kn) * 1000.0
     mu_nmm = abs(float(mu_knm)) * 1e6
-    e_mm = mu_nmm / max(abs(pu_n), 1e-6)
+    e_mm = (mu_nmm / abs(pu_n)) if abs(pu_n) > 1e-6 else (mu_nmm if mu_nmm > 0.0 else 0.0)
     qmax_n_mm = 0.60 * float(fck_mpa) * float(bp_mm)
 
     a1 = float(pedestal_lp_mm) * float(pedestal_bp_mm)
     a2 = float(lp_mm) * float(bp_mm)
     ped_allow = min(0.90 * float(fck_mpa), 0.45 * float(fck_mpa) * math.sqrt(max(1.0, a1 / max(a2, 1.0))))
 
-    if e_mm <= float(lp_mm) / 6.0 and pu_n > 0.0:
+    if pu_n > 0.0 and e_mm <= float(lp_mm) / 6.0:
         regime: Literal["SMALL", "LARGE"] = "SMALL"
         w_max_trap = (pu_n / a2) * (1.0 + 6.0 * e_mm / float(lp_mm))
         y_mm = float(lp_mm)
@@ -843,20 +946,30 @@ def check_moment_base_plate(
     else:
         regime = "LARGE"
         f = float(anchor_offset_from_center_f_mm)
-        b_term = f + 0.5 * float(lp_mm)
-        disc = (b_term**2) - (2.0 * pu_n * (e_mm + f)) / qmax_n_mm
-        if disc < 0.0:
-            raise ValueError("Moment base plate bearing width/strength insufficient for equilibrium (discriminant < 0).")
-        y_mm = b_term - math.sqrt(disc)
-        tu_kn = max(0.0, (qmax_n_mm * y_mm - pu_n) / 1000.0)
-
         a_cant = max(0.0, 0.5 * (float(lp_mm) - float(col_depth_mm)))
-        comp_n = qmax_n_mm * y_mm
-        if y_mm <= a_cant:
-            lever = a_cant - 0.5 * y_mm
-            mcant = (comp_n / float(bp_mm)) * lever
+        # Moment equilibrium about windward anchor line:
+        # C * (f + Lp/2 - Y/2) = Mu + Pu * f
+        rhs_nmm = mu_nmm + pu_n * f
+        if rhs_nmm <= 0.0:
+            # Pure net uplift across entire baseplate (zero concrete bearing zone)
+            y_mm = 0.0
+            tu_kn = max(0.0, (-0.5 * pu_n + mu_nmm / (2.0 * f)) / 1000.0)
+            lever_uplift = max(10.0, f - 0.5 * float(col_depth_mm))
+            mcant = (tu_kn * 1000.0 * lever_uplift) / float(bp_mm)
         else:
-            mcant = 0.5 * (0.60 * float(fck_mpa)) * (a_cant**2)
+            b_term = f + 0.5 * float(lp_mm)
+            disc = (b_term**2) - (2.0 * rhs_nmm) / qmax_n_mm
+            if disc < 0.0:
+                raise ValueError("Moment base plate bearing width/strength insufficient for equilibrium (discriminant < 0).")
+            y_mm = b_term - math.sqrt(disc)
+            tu_kn = max(0.0, (qmax_n_mm * y_mm - pu_n) / 1000.0)
+
+            comp_n = qmax_n_mm * y_mm
+            if y_mm <= a_cant:
+                lever = a_cant - 0.5 * y_mm
+                mcant = (comp_n / float(bp_mm)) * lever
+            else:
+                mcant = 0.5 * (0.60 * float(fck_mpa)) * (a_cant**2)
 
     ts_req = math.sqrt((4.0 * mcant * GAMMA_M0) / p_mat.fy_mpa)
 
@@ -954,6 +1067,14 @@ def check_shear_lug(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> ShearLugResult:
     """Welded shear key lug concrete bearing & base-plate underside cantilever bending (Sec. 9 & 17.5)."""
+    _require_finite(vu_kn, "vu_kn")
+    _require_finite(p_min_kn, "p_min_kn")
+    _require_positive(blug_mm, "blug_mm")
+    _require_positive(tlug_mm, "tlug_mm")
+    _require_positive(dlug_mm, "dlug_mm")
+    _require_non_negative(tg_grout_mm, "tg_grout_mm")
+    _require_positive(fck_mpa, "fck_mpa")
+    _require_non_negative(mu_friction, "mu_friction")
     mat = get_steel_grade_properties(lug_grade, tlug_mm)
     v_fric = float(mu_friction) * max(0.0, float(p_min_kn))
     lug_req = (abs(float(vu_kn)) > v_fric) or uplift_possible

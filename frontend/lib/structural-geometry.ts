@@ -185,7 +185,7 @@ export function structuralGeometrySignature(
     component.transform?.position ?? [0, 0, 0],
     g.thickness_mm ?? 120,
   );
-  return `str:${detail}|${cid}|${prof}|${g.width_mm ?? ""}|${g.height_mm ?? ""}|${g.thickness_mm ?? ""}|${g.length_mm ?? ""}|${g.diameter_mm ?? ""}|${g.outer_diameter_mm ?? ""}|${g.flange_width_mm ?? ""}|${g.web_thickness_mm ?? ""}|${g.flange_thickness_mm ?? ""}|${g.root_radius_mm ?? ""}|${(g as Record<string, unknown>).toe_radius_mm ?? ""}|${(g as Record<string, unknown>).flange_taper_deg ?? ""}|${g.lip_mm ?? ""}|${g.start_depth_mm ?? ""}|${g.end_depth_mm ?? ""}|${g.wall_thickness_mm ?? ""}|${g.web_hole_dia_mm ?? ""}|${g.opening_pitch_mm ?? ""}|${gridSig}`;
+  return `str:${detail}|${cid}|${prof}|${g.width_mm ?? ""}|${g.height_mm ?? ""}|${g.thickness_mm ?? ""}|${g.length_mm ?? ""}|${g.diameter_mm ?? ""}|${g.outer_diameter_mm ?? ""}|${g.flange_width_mm ?? ""}|${g.web_thickness_mm ?? ""}|${g.flange_thickness_mm ?? ""}|${g.root_radius_mm ?? ""}|${(g as Record<string, unknown>).toe_radius_mm ?? ""}|${(g as Record<string, unknown>).flange_taper_deg ?? ""}|${(g as Record<string, unknown>).rbs_cut_depth_mm ?? ""}|${(g as Record<string, unknown>).snipe_mm ?? ""}|${g.lip_mm ?? ""}|${g.start_depth_mm ?? ""}|${g.end_depth_mm ?? ""}|${g.wall_thickness_mm ?? ""}|${g.web_hole_dia_mm ?? ""}|${g.opening_pitch_mm ?? ""}|${gridSig}`;
 }
 
 function buildStructuralBufferGeometry(
@@ -209,6 +209,8 @@ function buildStructuralBufferGeometry(
   const r1M = (g.root_radius_mm ?? 12) / 1000;
   const r2M = Number((g as Record<string, unknown>).toe_radius_mm ?? 0) / 1000;
   const taperDeg = Number((g as Record<string, unknown>).flange_taper_deg ?? 0);
+  const rbsCutM = Number((g as Record<string, unknown>).rbs_cut_depth_mm ?? 0) / 1000;
+  const snipeM = Number((g as Record<string, unknown>).snipe_mm ?? 0) / 1000;
 
   if (
     (prof === "hypar_shell" || prof === "dome_shell" || prof === "tensile_membrane" || prof === "rcc_slab" || prof === "clt_panel") &&
@@ -234,7 +236,7 @@ function buildStructuralBufferGeometry(
         openingPitchM: g.opening_pitch_mm ? g.opening_pitch_mm / 1000 : undefined,
       });
     }
-    const base = buildFilletedSteelShape(prof === "h_section" ? "H" : "I", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M, toeRadiusM: r2M, flangeTaperDeg: taperDeg });
+    const base = buildFilletedSteelShape(prof === "h_section" ? "H" : "I", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M, toeRadiusM: r2M, flangeTaperDeg: taperDeg, rbsDogbone: rbsCutM > 0, rbsCutDepthM: rbsCutM, snipeM });
     if (prof === "plate_girder" && detailed) {
       const parts: THREE.BufferGeometry[] = [base];
       const sp = Math.max(0.8, (g.stiffener_spacing_mm ?? 1500) / 1000);
@@ -266,9 +268,9 @@ function buildStructuralBufferGeometry(
     return mergeWithCreaseNormals([webG, flTop, flBot], 36);
   }
 
-  if (prof === "c_channel") return buildFilletedSteelShape("C", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M, toeRadiusM: r2M, flangeTaperDeg: taperDeg });
-  if (prof === "l_angle") return buildFilletedSteelShape("L", { dM: hM, bfM, twM, lengthM: lM, rootRadiusM: r1M });
-  if (prof === "t_section") return buildFilletedSteelShape("T", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M });
+  if (prof === "c_channel") return buildFilletedSteelShape("C", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M, toeRadiusM: r2M, flangeTaperDeg: taperDeg, snipeM });
+  if (prof === "l_angle") return buildFilletedSteelShape("L", { dM: hM, bfM, twM, lengthM: lM, rootRadiusM: r1M, snipeM });
+  if (prof === "t_section") return buildFilletedSteelShape("T", { dM: hM, bfM, twM, tfM, lengthM: lM, rootRadiusM: r1M, snipeM });
   if (prof === "z_purlin") return buildFilletedSteelShape("Z", { dM: hM, bfM, twM, lipM: (g.lip_mm ?? 20) / 1000, lengthM: lM });
   if (prof === "rhs_tube" || prof === "shs_tube") return buildFilletedSteelShape("RHS", { dM: hM, bfM: wM, twM, lengthM: lM });
 

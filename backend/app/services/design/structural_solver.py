@@ -390,16 +390,25 @@ def solve_3d_frame(
 
     # Member end-forces & mid-span moments
     member_forces: dict[str, dict[str, float]] = {}
+    gov_col_ratio = -1.0
+    gov_pu_kn = 0.0
+    gov_pe1_kn = 1e12
+    gov_any_ratio = -1.0
+    gov_any_pu_kn = 0.0
+    gov_any_pe1_kn = 1e12
+
     for idx_e, (m, L, T, k_loc, f_fixed_loc, dofs) in enumerate(elem_cache):
         u_e = u[dofs]
         kg_loc = local_geometric_stiffness_3d(L, axial_forces_n[idx_e]) if second_order else np.zeros((12, 12), dtype=np.float64)
         f_loc = (k_loc + kg_loc) @ (T @ u_e) + f_fixed_loc
         n_max = max(abs(float(f_loc[0])), abs(float(f_loc[6])))
         n_comp = float(f_loc[0])  # positive = compression at node i along +ex
+        n_comp_avg = max(0.0, 0.5 * (float(f_loc[0]) - float(f_loc[6])))
         v_max = max(abs(float(f_loc[1])), abs(float(f_loc[2])), abs(float(f_loc[7])), abs(float(f_loc[8])))
         m_end = max(abs(float(f_loc[4])), abs(float(f_loc[5])), abs(float(f_loc[10])), abs(float(f_loc[11])))
         w_abs = abs(m.udl_z_kn_m * udl_factor)
-        m_mid = abs(0.5 * (float(f_loc[4]) - float(f_loc[10])) + w_abs * L * L / 8.0) if w_abs > 1e-9 else 0.0
+        w_loc_perp = abs(w_abs * float(T[2, 2]))
+        m_mid = abs(0.5 * (float(f_loc[4]) - float(f_loc[10])) + w_loc_perp * L * L / 8.0) if w_loc_perp > 1e-9 else 0.0
         m_max = max(m_end, m_mid)
         member_forces[m.id] = {
             "role": m.role,
@@ -411,6 +420,22 @@ def solve_3d_frame(
             "M_end_knm": round(m_end, 2),
             "M_mid_knm": round(m_mid, 2),
         }
+        if n_comp_avg > 1e-9:
+            i_min = min(float(m.Iy_m4), float(m.Iz_m4))
+            pe1 = (math.pi**2) * float(m.E_kpa) * i_min / max(L * L, 1e-12)
+            ratio = n_comp_avg / max(pe1, 1e-12)
+            if m.role in ("column", "pier") and ratio > gov_col_ratio:
+                gov_col_ratio = ratio
+                gov_pu_kn = n_comp_avg
+                gov_pe1_kn = pe1
+            if ratio > gov_any_ratio:
+                gov_any_ratio = ratio
+                gov_any_pu_kn = n_comp_avg
+                gov_any_pe1_kn = pe1
+
+    if gov_col_ratio < 0.0 and gov_any_ratio >= 0.0:
+        gov_pu_kn = gov_any_pu_kn
+        gov_pe1_kn = gov_any_pe1_kn
 
     displacements = {}
     max_lat_mm = 0.0
@@ -429,7 +454,14 @@ def solve_3d_frame(
     delta_u_m = max_lat_mm / 1000.0
     v_h_kn = math.hypot(float(total_applied[0]), float(total_applied[1]))
     p_storey_kn = abs(float(total_applied[2]))
-    stability = compute_is800_amplification_factors(h_s, delta_u_m, v_h_kn, p_storey_kn)
+    stability = compute_is800_amplification_factors(
+        h_s,
+        delta_u_m,
+        v_h_kn,
+        p_storey_kn,
+        pu_kn=gov_pu_kn,
+        pe1_kn=gov_pe1_kn,
+    )
     if global_buckling:
         stability["lambdaCr"] = 0.99
         stability["B2"] = None

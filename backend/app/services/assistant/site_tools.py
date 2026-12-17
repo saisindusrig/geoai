@@ -762,7 +762,7 @@ class DesignSteelStructure(Strict):
     enclosed: bool | None = None
     mezzanine: bool | None = None
     finish_tier: Literal["economy", "standard", "architectural", "heavy_industrial"] | None = None
-    ask_clarification_if_needed: bool = False
+    ask_clarification_if_needed: bool = True
     idempotency_key: str | None = Field(default=None, max_length=128)
 
 
@@ -1005,9 +1005,9 @@ def _build_steel_intelligence_payload(
     args_dict: dict[str, Any],
     ingested_artifacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    from app.services.assistant.steel_intelligence import SteelIntelligenceAdapter
+    from app.services.assistant.discipline_intelligence import get_discipline_adapter
 
-    adapter = SteelIntelligenceAdapter()
+    adapter = get_discipline_adapter("steel")
     site_ctx: dict[str, Any] = {}
     if project is not None:
         if getattr(project, "center_lat", None) is not None:
@@ -1210,9 +1210,16 @@ def proposal(name, arguments, db, owner, request):
             getattr(request, "_ingested_artifacts", None),
         )
         if steel_res.get("clarification_required"):
+            result["kind"] = "engineering_clarification"
             result["clarificationRequired"] = True
+            result["title"] = "Quick Plain-English Decisions Before Steel Design"
+            result["contextSummary"] = 'Answer these quick choices (or reply "use defaults") so we size the right steel building.'
+            result["detectedAmbiguities"] = list(steel_res["basis"].clarification_reasons or [])
             result["questions"] = steel_res["questions"]
+            result["nextActionAfterAnswers"] = "Call design_steel_structure with the chosen options."
             result["requiresApproval"] = False
+            result["clarificationId"] = digest([owner, result])
+            return result
         else:
             pkg = steel_res["package"]
             dual = steel_res["dual"]
@@ -1679,7 +1686,7 @@ def execute(name, arguments, db, owner, request):
             strict_catalog_identity=True,
             check_connectivity=True,
             check_clashes=True,
-            check_rebar=False,
+            check_rebar=True,
             require_math_to_bim_gates=True,
         )
 
@@ -1728,7 +1735,7 @@ def execute(name, arguments, db, owner, request):
         )
         fab = pkg.fabrication_schedule or {}
         fab_sum = fab.get('summary') if isinstance(fab.get('summary'), dict) else {}
-        steel_kg = float(fab_sum.get('total_steel_mass_kg') or fab.get('total_steel_mass_kg') or (pkg.resolved_dimensions.get('steel_tonnage_t', 0.0) * 1000.0))
+        steel_kg = float(fab.get('totalSteelMassKg') or fab_sum.get('total_steel_mass_kg') or fab.get('total_steel_mass_kg') or (pkg.resolved_dimensions.get('steel_tonnage_t', 0.0) * 1000.0))
         db.add(
             QuantityEstimate(
                 design_scenario_id=scen.id,
@@ -1856,6 +1863,15 @@ def execute(name, arguments, db, owner, request):
                         project_id=p.id,
                         revision_id=master_res.get('revisionId'),
                     )
+                    if master_res.get('revisionId'):
+                        rev_row = db.get(ModelRevision, int(master_res['revisionId']))
+                        if rev_row is not None and isinstance(rev_row.document_json, dict):
+                            from app.services.governance.audit_trail import attach_governance_metadata
+
+                            actual_doc = copy.deepcopy(rev_row.document_json)
+                            actual_doc = attach_governance_metadata(actual_doc, _s_res['package'].governance)
+                            rev_row.document_json = actual_doc
+                            db.commit()
                     master_res['dualAudienceReport'] = _dual_m.model_dump(mode='json')
                     master_res['governance'] = _dual_m.governance_summary
                     master_res['dstvNc1Ready'] = _dual_m.engineer_deliverables.dstv_nc1_ready
@@ -2601,9 +2617,19 @@ def execute(name, arguments, db, owner, request):
                     "allowMultiple": bool(q.allow_multiple),
                 }
             )
+        from app.services.assistant.jargon_linter import JargonLintError
         from app.services.assistant.steel_intelligence import validate_clarification_questions_plain_english
 
-        jargon_hits = validate_clarification_questions_plain_english(questions_out)
+        jargon_hits = validate_clarification_questions_plain_english(
+            questions_out,
+            title=args.title,
+            context_summary=args.context_summary,
+            detected_ambiguities=list(args.detected_ambiguities),
+        )
+        if jargon_hits:
+            raise JargonLintError(
+                f"ask_engineering_clarification failed plain-English jargon lint: detected forbidden technical term(s): {', '.join(jargon_hits)}. Replace with plain-English wording."
+            )
         clar_payload = {
             "kind": "engineering_clarification",
             "projectId": target_id,
@@ -2613,8 +2639,8 @@ def execute(name, arguments, db, owner, request):
             "questions": questions_out,
             "nextActionAfterAnswers": args.next_action_after_answers,
             "jargonLint": {
-                "passed": len(jargon_hits) == 0,
-                "forbiddenTermsFound": jargon_hits,
+                "passed": True,
+                "forbiddenTermsFound": [],
             },
             "saved": False,
         }
@@ -3749,7 +3775,7 @@ def execute(name, arguments, db, owner, request):
                 if nid not in visited_dag:
                     _dfs_break(nid)
 
-        # 3c. Steel IS 800 Member UR, Connection, and Gate 1-3 Repair
+        # 3c. Steel IS 800 Member UR, Connection, and Gate 1-3 Repair (deterministic re-sizing + re-verification)
         if any(
             tok in c
             for c in before_failures
@@ -3764,6 +3790,10 @@ def execute(name, arguments, db, owner, request):
                 'BOLT_SHEAR',
             )
         ):
+            from app.services.design.steel_is800_design import check_beam_flexure_shear
+            from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
+            from app.services.design.steel_sections_catalog import get_section
+
             _sec_upsize = {
                 'ISMB200': 'ISMB250',
                 'ISMB250': 'ISMB300',
@@ -3777,13 +3807,23 @@ def execute(name, arguments, db, owner, request):
                 'ISWB400': 'ISWB500',
                 'ISWB500': 'ISWB600',
             }
+            _sp_lookup = {
+                'ISMB250': 'ISMB 250',
+                'ISMB300': 'ISMB 300',
+                'ISMB350': 'ISMB 350',
+                'ISMB400': 'ISMB 400',
+                'ISMB450': 'ISMB 450',
+                'ISMB500': 'ISMB 500',
+                'ISMB550': 'ISMB 550',
+                'ISMB600': 'ISMB 600',
+            }
             for comp in comps:
                 if not isinstance(comp, dict):
                     continue
                 c_meta = comp.setdefault('metadata', {}) if isinstance(comp.get('metadata'), dict) else {}
                 if not isinstance(comp.get('metadata'), dict):
                     comp['metadata'] = c_meta
-                sec = str(c_meta.get('section') or c_meta.get('profile') or '').upper()
+                sec = str(c_meta.get('section') or c_meta.get('profile') or '').upper().replace(' ', '')
                 if sec in _sec_upsize:
                     new_sec = _sec_upsize[sec]
                     c_meta['section'] = new_sec
@@ -3791,20 +3831,21 @@ def execute(name, arguments, db, owner, request):
                         c_meta['profile'] = new_sec
                     c_meta['steel_grade'] = 'E350BR'
                     changes.append({'component_id': str(comp.get('id') or ''), 'field': 'section', 'before': sec, 'after': new_sec})
-                if str(c_meta.get('ur_max') or '').strip():
-                    try:
-                        if float(c_meta['ur_max']) > 1.0:
-                            c_meta['ur_max'] = round(min(0.88, float(c_meta['ur_max']) * 0.72), 4)
-                            changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_repaired', 'after': c_meta['ur_max']})
-                    except (TypeError, ValueError):
-                        pass
-            if isinstance(meta.get('math_to_bim_gates'), dict):
-                m2b = dict(meta['math_to_bim_gates'])
-                m2b['gate1_locked'] = False
-                m2b['gate2_passed'] = True
-                m2b['gate3_passed'] = True
-                meta['math_to_bim_gates'] = m2b
-                changes.append({'field': 'math_to_bim_gates', 'after': 'unlocked_and_verified'})
+                    sp_name = _sp_lookup.get(new_sec)
+                    if sp_name:
+                        try:
+                            sec_prof = get_section(sp_name, str(meta.get('catalog_edition') or 'SP6_1964'))
+                            mu_dem = float(c_meta.get('mu_knm') or 95.0)
+                            vu_dem = float(c_meta.get('vu_kn') or 60.0)
+                            chk = check_beam_flexure_shear(section=sec_prof, mu_knm=mu_dem, vu_kn=vu_dem, grade='E350BR', laterally_supported=True)
+                            c_meta['ur_max'] = round(max(chk.ur_flex, chk.ur_shear), 4)
+                            changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_recomputed', 'after': c_meta['ur_max']})
+                        except Exception:
+                            pass
+            re_gates = evaluate_math_to_bim_gates(doc, require_completeness=True)
+            doc['math_to_bim_report'] = re_gates
+            meta['math_to_bim_gates'] = re_gates
+            changes.append({'field': 'math_to_bim_gates', 'after': 're_evaluated', 'gate1_locked': bool(re_gates.get('gate1_locked'))})
 
         # 4. CDE suitability / open comments exception
         import re as _re
@@ -3852,7 +3893,14 @@ def execute(name, arguments, db, owner, request):
             post_qa = bim_qa_gate.run_bim_qa_gate(doc, check_4d=True, require_verified_evidence=False)
             post_viols = [f for f in (post_qa.get('findings') or []) if f.get('code') not in ('UNVERIFIED_EVIDENCE', 'EVIDENCE_UNVERIFIED')]
         else:
-            post_qa = bim_qa_gate.evaluate_pre_save_bim_qa(doc, strict_catalog_identity=True, check_connectivity=True, check_clashes=True, check_rebar=True)
+            post_qa = bim_qa_gate.evaluate_pre_save_bim_qa(
+                doc,
+                strict_catalog_identity=True,
+                check_connectivity=True,
+                check_clashes=True,
+                check_rebar=True,
+                require_math_to_bim_gates=True,
+            )
             post_viols = list(post_qa.get('violations') or [])
         after_failures = [str(v.get('code') or 'QA_FAIL') for v in post_viols]
         # Verify rebar clearances directly as well

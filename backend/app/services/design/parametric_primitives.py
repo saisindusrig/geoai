@@ -2400,6 +2400,8 @@ def build_steel_column_pedestal_and_stepped_footing(
     )
     pcc_obj["material_family"] = "concrete"
 
+    from app.services.design.layer_taxonomy import classify_layer
+
     parts = [
         bp_obj,
         grout_obj,
@@ -2414,7 +2416,37 @@ def build_steel_column_pedestal_and_stepped_footing(
         pcc_obj,
     ]
     for p in parts:
-        ensure_component_identity(p, in_place=True)
+        layer = str(p.get("layer") or p.get("category") or "foundation")
+        layer_info = classify_layer(layer)
+        cid = str(p.get("id") or p.get("name") or f"{name_prefix}_part")
+        p["id"] = cid
+        p.setdefault("parent_id", None)
+        p.setdefault("category", layer)
+        p.setdefault("layer", layer)
+        p.setdefault("structural_tier", layer_info.tier)
+        p.setdefault("layer_group", layer_info.group)
+        p.setdefault("material_family", layer_info.material_family)
+        p.setdefault("visible", True)
+        p.setdefault("locked", False)
+        if not isinstance(p.get("geometry"), dict):
+            sz = [max(1e-4, float(v)) for v in (p.get("size") or [0.1, 0.1, 0.1])]
+            p["geometry"] = {"kind": str(p.get("kind") or "box"), "size": sz}
+        if not isinstance(p.get("transform"), dict):
+            pos = [float(v) for v in (p.get("center") or [cx, cy, z_bp_bot])]
+            rz = float(p.get("rotation_z_deg") or 0.0)
+            p["transform"] = {
+                "position": pos,
+                "rotation_deg": [0.0, 0.0, rz],
+                "scale": [1.0, 1.0, 1.0],
+            }
+        if not isinstance(p.get("material"), dict):
+            p["material"] = layer_info.material_dict()
+        if not isinstance(p.get("quantity"), dict):
+            p["quantity"] = {"included": bool(p.get("quantity_included", True))}
+        meta_d = p.get("metadata") if isinstance(p.get("metadata"), dict) else {}
+        if not p.get("catalog_id") and isinstance(meta_d.get("catalog_id"), str):
+            p["catalog_id"] = meta_d["catalog_id"]
+        ensure_component_identity(p, project_type="building", in_place=True)
     return parts
 
 

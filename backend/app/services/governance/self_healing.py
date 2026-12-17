@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from copy import deepcopy
 from typing import Any, Callable, Sequence
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.services.governance.models import (
     EscalationOption,
     EscalationReport,
     ImmutableUserConstraints,
     StrictModel,
+    _validate_finite_nested,
 )
 
 MAX_REPAIR_ITERATIONS = 4
@@ -31,6 +33,12 @@ class SelfHealingResult(StrictModel):
     final_state: dict[str, Any]
     failure_signatures: list[str] = Field(default_factory=list)
     escalation: EscalationReport | None = None
+
+    @field_validator("final_state")
+    @classmethod
+    def _validate_final_state_finite(cls, v: dict[str, Any]) -> dict[str, Any]:
+        _validate_finite_nested(v, "final_state")
+        return v
 
 
 def compute_failure_signature(failures: Sequence[Any]) -> str:
@@ -56,7 +64,13 @@ def _extract_num(state: dict[str, Any], *keys: str) -> float | None:
     for key in keys:
         val = state.get(key)
         if val is not None and not isinstance(val, bool):
-            return float(val)
+            try:
+                fval = float(val)
+            except (TypeError, ValueError):
+                return None
+            if not math.isfinite(fval):
+                return None
+            return fval
     return None
 
 

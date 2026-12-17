@@ -849,39 +849,77 @@ it("uploads binary CAD/mesh files via /attachments/ingest without readAsText, re
   }
 });
 
-it("renders M5 dual-audience steel Owner Summary and Licensed Engineer Deliverables from assistant response", async () => {
+it("renders M5 dual-audience steel Owner Summary and Licensed Engineer Deliverables from snake_case assistant response", async () => {
   const dualAudienceResult = {
-    kind: "dual_audience_report",
+    kind: "dual_audience_steel_report",
+    discipline: "steel",
     projectId: 1,
-    ownerSummary: {
+    project_id: 1,
+    revisionId: 8,
+    revision_id: 8,
+    owner_summary: {
       title: "20 m x 40 m PEB Industrial Warehouse",
-      dimensionsSummary: "20.0 m wide × 40.0 m long × 8.0 m clear eave height",
-      steelTonnageT: 42.6,
-      foundationSummary: "RCC pedestals on stepped pad footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
-      readinessState: "COMPUTATIONALLY_VERIFIED",
-      assumedInputs: ["Soil bearing capacity 150 kPa ASSUMED until site geotech report"],
-      peReviewNotice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and sign-off before construction.",
+      plain_english_overview: "A 20 m × 40 m PEB steel warehouse with 8 m clear height.",
+      dimensions_summary: "20.0 m wide × 40.0 m long × 8.0 m clear eave height",
+      footprint_width_m: 20.0,
+      footprint_depth_m: 40.0,
+      clear_height_m: 8.0,
+      floors: 1,
+      steel_tonnage_t: 42.6,
+      foundation_summary: "RCC pedestals on stepped pad footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
+      readiness_state: "COMPUTATIONALLY_VERIFIED",
+      readiness_label: "COMPUTATIONALLY_VERIFIED — Pending Licensed PE/SE Review",
+      safety_status_plain: "All steel members and footings pass safety checks.",
+      assumed_inputs: ["Soil bearing capacity 150 kPa ASSUMED until site geotech report"],
+      signoff_notice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and sign-off before construction.",
     },
-    engineerDeliverables: {
-      readinessState: "COMPUTATIONALLY_VERIFIED",
-      gate1Unlocked: true,
-      maxUr: 0.846,
-      ifcExportUrl: "/api/projects/1/exports/model.ifc?revision_id=8",
-      dstvExportUrl: "/api/projects/1/exports/model.nc1?revision_id=8",
-      auditEntries: [
+    engineer_deliverables: {
+      design_code: "IS 800:2007",
+      catalog_edition: "SP6_1964",
+      ifc_schema: "IFC4X3",
+      ifc4x3_pset: "Pset_StruvoIS800",
+      solver_version: "steel-is800-v2.0.0",
+      independent_verifier_passed: true,
+      global_equilibrium_residual_kn: 0.0001,
+      max_utilization_ratio: 0.846,
+      audit_entries_count: 1,
+      glb_available: true,
+      ifc_available: true,
+      dstv_nc1_url: "/api/projects/1/exports/model.nc1?revision_id=8",
+      dstv_nc1_ready: true,
+      gate1_locked: false,
+      audit_entries: [
         {
           check_id: "steel_rafter_ltb",
+          discipline: "STEEL",
           title: "ISMB 350 Rafter Lateral-Torsional Buckling",
           code_clause: "IS 800:2007 Cl. 8.2.2",
-          demand_value: 171.0,
-          capacity_value: 202.18,
+          demand: 171.0,
+          capacity: 202.18,
           utilization_ratio: 0.846,
           status: "PASS",
+          si_units: "kNm",
         },
       ],
-      pieceMarkBom: [
-        { piece_mark: "C-1", section: "ISHB 350", grade: "E250BR", quantity: 14, total_mass_kg: 8110.0 },
-        { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, total_mass_kg: 7336.0 },
+      piece_mark_bom: [
+        {
+          piece_mark: "C-1",
+          section: "ISHB 350",
+          steel_grade: "E250BR",
+          quantity: 14,
+          total_length_m: 112.0,
+          net_mass_kg: 8110.0,
+          coating_spec: "Epoxy 120um",
+        },
+        {
+          piece_mark: "B-1",
+          section: "ISMB 350",
+          steel_grade: "E250BR",
+          quantity: 14,
+          total_length_m: 140.0,
+          net_mass_kg: 7336.0,
+          coating_spec: "Epoxy 120um",
+        },
       ],
     },
   };
@@ -920,7 +958,13 @@ it("renders M5 dual-audience steel Owner Summary and Licensed Engineer Deliverab
   const tonnageMatches = await screen.findAllByText(/42\.6\s*t/i);
   expect(tonnageMatches.length).toBeGreaterThanOrEqual(2);
   expect(tonnageMatches[0]).toBeVisible();
-  expect(screen.getByText(/COMPUTATIONALLY_VERIFIED/)).toBeVisible();
+  expect(screen.getByTestId("readiness-badge")).toHaveTextContent(/COMPUTATIONALLY_VERIFIED/);
   expect(screen.getByText(/Soil bearing capacity 150 kPa ASSUMED/i)).toBeVisible();
-  expect(screen.getByText(/Pending licensed PE\/SE review/i)).toBeVisible();
+  expect(screen.getAllByText(/Pending licensed PE\/SE review/i).length).toBeGreaterThanOrEqual(2);
+
+  fireEvent.click(screen.getByRole("button", { name: /Engineer Deliverables|Licensed Engineer/i }));
+  expect(screen.getByText(/IS 800:2007 Cl\. 8\.2\.2/)).toBeVisible();
+  expect(screen.getByText("C-1")).toBeVisible();
+  expect(screen.getByText("8110.0")).toBeVisible();
+  expect(screen.getByTestId("dstv-nc1-download-link")).toBeEnabled();
 });

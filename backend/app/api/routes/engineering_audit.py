@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.routes.projects import get_owned_project
@@ -67,6 +67,14 @@ class SignOffRequest(BaseModel):
     notes: str = Field(default="", max_length=1000)
     confirmed_site_geotech: bool = False
     document_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+
+    @field_validator("reviewer_name", "license_id")
+    @classmethod
+    def _strip_and_require_non_blank(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped or len(stripped) < 2:
+            raise ValueError("Field must contain at least 2 non-whitespace characters.")
+        return stripped
 
 
 def _latest_revision_and_context(
@@ -350,9 +358,17 @@ def _resolve_governance_for_revision(
         audit_out=audit_out,
     )
     signoff_receipt = _latest_signoff_receipt(db, project_id, rev.id, doc_sha)
-    effective_readiness: DesignReadinessLiteral = (
-        "PROFESSIONALLY_APPROVED" if signoff_receipt is not None else gov.readiness_state
-    )
+    if signoff_receipt is not None:
+        effective_readiness: DesignReadinessLiteral = "PROFESSIONALLY_APPROVED"
+    elif gov.readiness_state == "PROFESSIONALLY_APPROVED":
+        # Unbacked persisted PROFESSIONALLY_APPROVED without an AuditLog receipt must be capped
+        effective_readiness = (
+            "COMPUTATIONALLY_VERIFIED"
+            if (gov.independent_verification is not None and gov.independent_verification.passed)
+            else "DETAILED"
+        )
+    else:
+        effective_readiness = gov.readiness_state
     return gov, effective_readiness, signoff_receipt
 
 

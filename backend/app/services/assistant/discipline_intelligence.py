@@ -28,23 +28,23 @@ class DisciplineDesignBasis(StrictModel):
     site_location: str | None = None
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    wind_speed_ms: float = Field(gt=10.0, le=120.0)
-    basic_wind_speed_ms: float = Field(gt=10.0, le=120.0)
+    wind_speed_ms: float | None = Field(default=None, gt=10.0, le=120.0)
+    basic_wind_speed_ms: float | None = Field(default=None, gt=10.0, le=120.0)
     wind_speed_source: InputSourceLiteral = "ASSUMED"
-    seismic_zone: Literal["II", "III", "IV", "V"] = "III"
-    seismic_zone_factor: float = Field(gt=0.0, le=0.50)
+    seismic_zone: Literal["II", "III", "IV", "V"] | None = "III"
+    seismic_zone_factor: float | None = Field(default=None, gt=0.0, le=0.50)
     seismic_source: InputSourceLiteral = "ASSUMED"
-    soil_bearing_kpa: float = Field(gt=25.0, le=2000.0)
+    soil_bearing_kpa: float | None = Field(default=None, gt=25.0, le=2000.0)
     soil_bearing_source: InputSourceLiteral = "ASSUMED"
-    footprint_width_m: float = Field(gt=2.0, le=500.0)
-    footprint_depth_m: float = Field(gt=2.0, le=500.0)
-    clear_eave_height_m: float = Field(gt=2.0, le=100.0)
+    footprint_width_m: float | None = Field(default=None, gt=1.0, le=500.0)
+    footprint_depth_m: float | None = Field(default=None, gt=1.0, le=500.0)
+    clear_eave_height_m: float | None = Field(default=None, gt=1.5, le=100.0)
     floors: int = Field(default=1, ge=1, le=60)
-    bay_spacing_m: float = Field(default=6.0, ge=2.0, le=25.0)
-    roof_slope_deg: float = Field(default=8.0, ge=0.0, le=45.0)
-    steel_grade: str = Field(default="E350BR", min_length=2, max_length=32)
-    bolt_grade: str = Field(default="8.8S", min_length=2, max_length=24)
-    catalog_edition: Literal["SP6_1964", "IS808_1989"] = "SP6_1964"
+    bay_spacing_m: float | None = Field(default=6.0, ge=2.0, le=25.0)
+    roof_slope_deg: float | None = Field(default=8.0, ge=0.0, le=45.0)
+    steel_grade: str | None = Field(default="E350BR", min_length=2, max_length=32)
+    bolt_grade: str | None = Field(default="8.8S", min_length=2, max_length=24)
+    catalog_edition: Literal["SP6_1964", "IS808_1989"] | None = "SP6_1964"
     enclosed: bool = True
     include_cladding: bool = True
     include_crane: bool = False
@@ -59,6 +59,8 @@ class DisciplineDesignBasis(StrictModel):
     requires_clarification: bool = False
     clarification_reasons: list[str] = Field(default_factory=list)
     explicit_user_fields: list[str] = Field(default_factory=list)
+    discipline_summary: dict[str, Any] = Field(default_factory=dict)
+    key_metrics: dict[str, Any] = Field(default_factory=dict)
     parameters: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator(
@@ -74,7 +76,9 @@ class DisciplineDesignBasis(StrictModel):
         "crane_capacity_t",
     )
     @classmethod
-    def _ensure_finite_float(cls, value: float) -> float:
+    def _ensure_finite_float(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
         fval = float(value)
         if not math.isfinite(fval):
             raise ValueError("Design basis numeric value must be finite.")
@@ -118,13 +122,14 @@ class OwnerSummary(StrictModel):
 
     title: str = Field(min_length=2, max_length=180)
     plain_english_overview: str = Field(min_length=10, max_length=1200)
-    dimensions_summary: str = Field(min_length=4, max_length=280)
-    footprint_width_m: float = Field(gt=0.0)
-    footprint_depth_m: float = Field(gt=0.0)
-    clear_height_m: float = Field(gt=0.0)
-    floors: int = Field(ge=1)
-    steel_tonnage_t: float = Field(ge=0.0)
-    foundation_summary: str = Field(min_length=4, max_length=400)
+    dimensions_summary: str = Field(min_length=2, max_length=280)
+    footprint_width_m: float | None = Field(default=None, gt=0.0)
+    footprint_depth_m: float | None = Field(default=None, gt=0.0)
+    clear_height_m: float | None = Field(default=None, gt=0.0)
+    floors: int | None = Field(default=None, ge=1)
+    steel_tonnage_t: float | None = Field(default=None, ge=0.0)
+    foundation_summary: str | None = Field(default=None, min_length=4, max_length=400)
+    key_metrics: dict[str, Any] = Field(default_factory=dict)
     readiness_state: DesignReadinessLiteral
     readiness_label: str = Field(min_length=2, max_length=160)
     safety_status_plain: str = Field(min_length=4, max_length=400)
@@ -156,26 +161,28 @@ class PieceMarkBomRow(StrictModel):
 
 
 class EngineerDeliverables(StrictModel):
-    """Complete licensed-engineer deliverables: calculation audit trail, BOM, IFC 4x3 & DSTV .nc1."""
+    """Complete licensed-engineer deliverables: calculation audit trail, BOM, IFC 4x3 & release exports."""
 
     design_code: str
-    catalog_edition: str
-    ifc_schema: str
-    ifc_pset_name: str
+    catalog_edition: str | None = None
+    ifc_schema: str = "IFC4X3"
+    ifc_pset_name: str | None = None
     solver_version: str
     independent_verifier_passed: bool
-    global_equilibrium_residual_kn: float = Field(ge=0.0)
-    max_utilization_ratio: float = Field(ge=0.0)
+    global_equilibrium_residual_kn: float = Field(default=0.0, ge=0.0)
+    max_utilization_ratio: float = Field(default=0.0, ge=0.0)
     audit_entries_count: int = Field(ge=0)
     audit_entries: list[EngineerDossierRow] = Field(default_factory=list)
     piece_mark_bom: list[PieceMarkBomRow] = Field(default_factory=list)
     glb_available: bool = True
     ifc_available: bool = True
-    ifc4x3_pset: str = "Pset_StruvoIS800"
+    ifc4x3_pset: str | None = None
     dstv_nc1_url: str | None = None
     dstv_nc1_ready: bool = False
     dstv_lock_reason: str | None = None
     gate1_locked: bool = False
+    key_metrics: dict[str, Any] = Field(default_factory=dict)
+    deliverable_links: list[dict[str, Any]] = Field(default_factory=list)
     code_coverage_summary: list[dict[str, Any]] = Field(default_factory=list)
     dependency_trace: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -183,7 +190,7 @@ class EngineerDeliverables(StrictModel):
 class DualAudienceReport(StrictModel):
     """Synchronized Owner Plain-English Summary + Licensed Engineer Deliverables payload."""
 
-    kind: Literal["dual_audience_steel_report"] = "dual_audience_steel_report"
+    kind: str = Field(default="dual_audience_report", min_length=2, max_length=64)
     discipline: str
     project_id: int | None = None
     revision_id: int | None = None

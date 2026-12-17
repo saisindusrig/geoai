@@ -510,12 +510,15 @@ export default function SiteAssistant() {
   }, [open, desktopProject, busy, status]);
   const handleAttachment = async (file: File) => {
     setError(null);
+    let uploadRejected = false;
     const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name);
     if (isImage) {
       const reader = new FileReader();
       reader.onload = () => {
+        if (uploadRejected) return;
         const img = new Image();
         img.onload = () => {
+          if (uploadRejected) return;
           const encodeBoundedJpeg = (targetMaxDim: number, quality: number): string | null => {
             const scale = Math.min(1, targetMaxDim / Math.max(img.width, img.height, 1));
             const canvas = document.createElement("canvas");
@@ -537,6 +540,7 @@ export default function SiteAssistant() {
           }
           if (fullUrl) {
             void createImageThumbnail(fullUrl).then((thumbUrl) => {
+              if (uploadRejected) return;
               setAttachedImage({ name: file.name, dataUrl: fullUrl!, thumbUrl: thumbUrl || undefined });
               setIncludeMapWithAttachment(false);
             });
@@ -558,6 +562,7 @@ export default function SiteAssistant() {
         summary,
       ].slice(0, 10));
     } catch (err) {
+      uploadRejected = true;
       if (isImage) {
         setAttachedImage((prev) => (prev?.name === file.name ? null : prev));
       }
@@ -653,9 +658,9 @@ export default function SiteAssistant() {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "auto_verify_report" && tr.result.repairJobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
               }
-              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized" || tr.result?.kind === "mega_project_composed") && tr.result.projectId) {
+              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized" || tr.result?.kind === "mega_project_composed" || tr.result?.kind === "dual_audience_steel_report") && tr.result.projectId) {
                 window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...tr.result, forceRefresh: true } }));
-                if (tr.result.kind === "universal_structure_synthesized" || tr.result.kind === "mega_project_composed") {
+                if (tr.result.kind === "universal_structure_synthesized" || tr.result.kind === "mega_project_composed" || tr.result.kind === "dual_audience_steel_report") {
                   window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { ...tr.result, forceRefresh: true } }));
                   if (tr.result.kind === "mega_project_composed" && tr.result.progressiveReveal !== false && Array.isArray(tr.result.buildStages)) {
                     useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.title || "Mega-Project");
@@ -741,7 +746,7 @@ export default function SiteAssistant() {
     opts?: { superseded?: boolean; hideVerificationCard?: boolean; taskId?: string; taskFailed?: boolean },
   ) => {
     const result = event.result, identity = `${key}:${result?.projectId}:${result?.revisionId}:${result?.componentId}`;
-    if (result?.kind === "review_proposal") {
+    if (result?.kind === "review_proposal" && !result.clarificationRequired) {
       return (
         <ProposalReview
           key={result.proposalId || String(key)}
@@ -875,7 +880,10 @@ export default function SiteAssistant() {
           ))}
         </div>
       )}
-      {event.ok && result?.kind === "engineering_clarification" && (
+      {event.ok &&
+        (result?.kind === "engineering_clarification" ||
+          (Boolean((result as Record<string, unknown> | undefined)?.clarificationRequired) &&
+            Array.isArray((result as Record<string, unknown> | undefined)?.questions))) && (
         <EngineeringClarificationCard
           clarification={result as unknown as EngineeringClarificationArtifact}
           disabled={busy}
@@ -1292,6 +1300,7 @@ export default function SiteAssistant() {
     setError(null);
     setAttachedImage(null);
     setAttachedFile(null);
+    setIngestedAttachments([]);
     setDismissedDrawingRef(null);
     setApprovedRevisionsByTask({});
     setThreadsMenuOpen(false);
@@ -1724,7 +1733,7 @@ export default function SiteAssistant() {
                         ev.ok &&
                         (ev.result?.revisionId === context.revision_id ||
                           ev.result?.modelRevisionId === context.revision_id) &&
-                        ["universal_structure_synthesized", "mega_project_composed", "model_updated", "master_build_0_to_100"].includes(
+                        ["universal_structure_synthesized", "mega_project_composed", "model_updated", "master_build_0_to_100", "dual_audience_steel_report", "dual_audience_report"].includes(
                           ev.result?.kind || "",
                         ),
                     )),

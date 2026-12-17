@@ -463,7 +463,9 @@ class CatalogSolid:
         w = g.get("flange_width_mm", w)
         web = self.default("web_thickness_mm", t if "thickness_mm" in g else 0.06 * w)
         flange = g.get("flange_thickness_mm", web)
-        radius = g.get("root_radius_mm", 0)
+        radius = float(g.get("root_radius_mm", 0) or 0)
+        r2_raw = max(0.0, float(g.get("toe_radius_mm") or 0.0))
+        taper_deg = max(0.0, min(15.0, float(g.get("flange_taper_deg") or 0.0)))
         z = -length / 2
         if p == "tapered_peb":
             return loft(
@@ -472,9 +474,29 @@ class CatalogSolid:
                     i_outline(w, g["end_depth_mm"], web, flange, -z),
                 ]
             )
+        corner_radii = radius
         if p in ("i_section", "h_section", "castellated_beam", "plate_girder"):
-            outline = i_outline(w, h, web, flange, z)
-            corners = {3, 4, 9, 10}
+            if taper_deg <= 1e-5 and r2_raw <= 1e-3:
+                outline = i_outline(w, h, web, flange, z)
+                corners = {3, 4, 9, 10}
+            else:
+                a, b, c = w / 2, h / 2, web / 2
+                tan_t = math.tan(math.radians(taper_deg))
+                x_mid = 0.5 * (a + c)
+                tf_tip = max(2.0, flange - (a - x_mid) * tan_t)
+                tf_root = min(b * 0.9, flange - (c - x_mid) * tan_t)
+                r2 = min(r2_raw, tf_tip * 0.45, (a - c) * 0.4)
+                r1 = min(radius, (b - tf_root) * 0.45, (a - c) * 0.45)
+                outline = [
+                    (x, y, z)
+                    for x, y in [
+                        (-a, -b), (a, -b), (a, -b + tf_tip), (c, -b + tf_root),
+                        (c, b - tf_root), (a, b - tf_tip), (a, b), (-a, b),
+                        (-a, b - tf_tip), (-c, b - tf_root), (-c, -b + tf_root), (-a, -b + tf_tip),
+                    ]
+                ]
+                corner_radii = {3: r1, 4: r1, 9: r1, 10: r1, 2: r2, 5: r2, 8: r2, 11: r2}
+                corners = set(corner_radii.keys())
         else:
             a, b = w / 2, h / 2
             if p == "l_angle":
@@ -510,19 +532,32 @@ class CatalogSolid:
                 ]
                 corners = {2, 8}
             else:
-                points = [
-                    (-a, -b),
-                    (a, -b),
-                    (a, -b + flange),
-                    (-a + web, -b + flange),
-                    (-a + web, b - flange),
-                    (a, b - flange),
-                    (a, b),
-                    (-a, b),
-                ]
-                corners = {3, 4}
+                if taper_deg <= 1e-5 and r2_raw <= 1e-3:
+                    points = [
+                        (-a, -b),
+                        (a, -b),
+                        (a, -b + flange),
+                        (-a + web, -b + flange),
+                        (-a + web, b - flange),
+                        (a, b - flange),
+                        (a, b),
+                        (-a, b),
+                    ]
+                    corners = {3, 4}
+                else:
+                    tan_t = math.tan(math.radians(taper_deg))
+                    tf_tip = max(2.0, flange - a * tan_t)
+                    tf_root = min(b * 0.9, flange - (-a + web) * tan_t)
+                    r2 = min(r2_raw, tf_tip * 0.45, (w - web) * 0.4)
+                    r1 = min(radius, (b - tf_root) * 0.45, (w - web) * 0.45)
+                    points = [
+                        (-a, -b), (a, -b), (a, -b + tf_tip), (-a + web, -b + tf_root),
+                        (-a + web, b - tf_root), (a, b - tf_tip), (a, b), (-a, b),
+                    ]
+                    corner_radii = {3: r1, 4: r1, 2: r2, 5: r2}
+                    corners = set(corner_radii.keys())
             outline = [(x, y, z) for x, y in points]
-        wire, _, _ = rounded_path(outline, radius, True, corners)
+        wire, _, _ = rounded_path(outline, corner_radii, True, corners)
         shape = extrude(wire, length)
         if p == "castellated_beam":
             pitch = self.default("opening_pitch_mm", h)
@@ -664,6 +699,21 @@ class CatalogSolid:
             if p in ("curtain_wall", "cladding_panel", "roof_assembly", "louver_screen") and g.get("shell_grid"):
                 return _shell_grid_with_detail(np.array(g["shell_grid"]) * 1000, max(20.0, t), p, self.cid, v, g)
             if p == "roof_assembly":
+                if "GUTTER" in v:
+                    wall = max(2.0, min(10.0, min(w, t) * 0.04))
+                    gutter = cut(
+                        box(w, h, t),
+                        box(max(10.0, w - 2 * wall), h + 2.0, max(10.0, t - wall + 2.0), (0, 0, wall * 0.5 + 1.0)),
+                    )
+                    return transform(gutter, rotation=(0, g.get("roof_pitch_deg", 0), 0))
+                if "SEAM" in v:
+                    n_ribs = max(3, min(10, int((w / 1000.0) / 0.25)))
+                    rib_h = t * 0.45
+                    ribs = [
+                        box(25.0, h, rib_h, (-0.45 * w + (ri / max(1, n_ribs - 1)) * (0.9 * w), 0.0, 0.5 * t + 0.5 * rib_h))
+                        for ri in range(n_ribs)
+                    ]
+                    return transform(compound([box(w, h, t), *ribs]), rotation=(0, g.get("roof_pitch_deg", 0), 0))
                 return transform(box(w, h, t), rotation=(0, g.get("roof_pitch_deg", 0), 0))
             w = length
             layers = g.get("wall_layers") or [{"thickness_mm": t}]

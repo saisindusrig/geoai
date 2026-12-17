@@ -20,9 +20,14 @@ test("non-engineer steel workflow: binary mesh upload, zero-jargon clarification
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("geoai_access_token", "e2e-test-jwt-token");
+  });
 
   let turnCount = 0;
   let ingestCalls = 0;
+  let nc1Downloads = 0;
+  let ifcDownloads = 0;
   const unexpectedWrites: string[] = [];
   const pageErrors: string[] = [];
   let history: unknown[] = [];
@@ -171,66 +176,135 @@ test("non-engineer steel workflow: binary mesh upload, zero-jargon clarification
         });
       }
 
-      const dualAudienceResult = {
-        kind: "dual_audience_report",
-        projectId: 805,
-        ownerSummary: {
-          title: "20 m × 40 m PEB Crane Warehouse (Pune)",
-          dimensionsSummary: "20.0 m wide × 40.0 m long × 8.0 m clear height",
-          steelTonnageT: 42.6,
-          foundationSummary: "RCC pedestals on stepped pad footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
-          readinessState: "COMPUTATIONALLY_VERIFIED",
-          assumedInputs: ["Soil bearing capacity 150 kPa ASSUMED until site geotech report is attached"],
-          peReviewNotice: "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and sign-off before construction.",
+      if (turnCount === 2) {
+        const dualAudienceResult = {
+          kind: "dual_audience_steel_report",
+          project_id: 805,
+          owner_summary: {
+            title: "20 m × 40 m PEB Crane Warehouse (Pune)",
+            dimensions_summary: "20.0 m wide × 40.0 m long × 8.0 m clear height",
+            steel_tonnage_t: 42.6,
+            foundation_summary: "RCC pedestals on stepped pad footings (12Ø @ 150 top, 16Ø @ 150 bottom mats)",
+            readiness_state: "COMPUTATIONALLY_VERIFIED",
+            assumed_inputs: ["Soil bearing capacity 150 kPa ASSUMED until site geotech report is attached"],
+            signoff_notice:
+              "COMPUTATIONALLY_VERIFIED — Pending licensed PE/SE review and sign-off before construction.",
+          },
+          engineer_deliverables: {
+            readiness_state: "COMPUTATIONALLY_VERIFIED",
+            gate1_locked: false,
+            dstv_nc1_ready: true,
+            max_utilization_ratio: 0.846,
+            ifc_available: true,
+            ifc4x3_pset: "Pset_StruvoIS800",
+            ifc_export_url: "/api/projects/805/exports/model.ifc?revision_id=12",
+            dstv_nc1_url: "/api/projects/805/exports/model.nc1?revision_id=12",
+            audit_entries: [
+              {
+                check_id: "steel_rafter_ltb",
+                title: "ISMB 350 Rafter Lateral-Torsional Buckling",
+                code_clause: "IS 800:2007 Cl. 8.2.2",
+                demand: 171.0,
+                capacity: 202.18,
+                utilization_ratio: 0.846,
+                status: "PASS",
+              },
+            ],
+            piece_mark_bom: [
+              { piece_mark: "C-1", section: "ISHB 350", grade: "E250BR", quantity: 14, net_mass_kg: 8110.0 },
+              { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, net_mass_kg: 7336.0 },
+            ],
+          },
+        };
+        const events = [
+          { type: "progress", text: "Sizing steel portal frame, crane girders, and stepped foundations" },
+          {
+            type: "tool_result",
+            name: "design_steel_structure",
+            ok: true,
+            result: dualAudienceResult,
+          },
+          { type: "delta", text: "Your 20 m × 40 m PEB warehouse design (42.6 t steel) is ready for review." },
+        ];
+        const task = {
+          id: body.request_id,
+          request: body,
+          status: "SUCCEEDED",
+          reply: "Your 20 m × 40 m PEB warehouse design (42.6 t steel) is ready for review.",
+          events,
+          model: MODEL,
+        };
+        history = [...history, task];
+        return route.fulfill({
+          contentType: "text/event-stream",
+          body: [...events, { type: "task", task }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+        });
+      }
+      const lockedResult = {
+        kind: "dual_audience_steel_report",
+        project_id: 805,
+        owner_summary: {
+          title: "20 m × 40 m PEB Crane Warehouse — Overloaded Crane Option",
+          dimensions_summary: "20.0 m wide × 40.0 m long × 8.0 m clear height",
+          steel_tonnage_t: 44.1,
+          foundation_summary: "RCC pedestals on stepped pad footings",
+          readiness_state: "PRELIMINARY",
+          assumed_inputs: ["50 t crane load exceeds ISMB 350 rafter capacity"],
+          signoff_notice: "PRELIMINARY — Over-utilized member blocks CNC fabrication export.",
         },
-        engineerDeliverables: {
-          readinessState: "COMPUTATIONALLY_VERIFIED",
-          gate1Unlocked: true,
-          maxUr: 0.846,
-          ifcExportUrl: "/api/projects/805/exports/model.ifc?revision_id=12",
-          dstvExportUrl: "/api/projects/805/exports/model.nc1?revision_id=12",
-          auditEntries: [
+        engineer_deliverables: {
+          readiness_state: "PRELIMINARY",
+          gate1_locked: true,
+          dstv_nc1_ready: false,
+          dstv_lock_reason: "Gate 1 blocked: max utilization UR=1.180 > 1.0 on B-1",
+          max_utilization_ratio: 1.18,
+          ifc_available: true,
+          ifc4x3_pset: "Pset_StruvoIS800",
+          ifc_export_url: "/api/projects/805/exports/model.ifc?revision_id=13",
+          dstv_nc1_url: "/api/projects/805/exports/model.nc1?revision_id=13",
+          audit_entries: [
             {
               check_id: "steel_rafter_ltb",
               title: "ISMB 350 Rafter Lateral-Torsional Buckling",
               code_clause: "IS 800:2007 Cl. 8.2.2",
-              demand_value: 171.0,
-              capacity_value: 202.18,
-              utilization_ratio: 0.846,
-              status: "PASS",
+              demand: 238.5,
+              capacity: 202.18,
+              utilization_ratio: 1.18,
+              status: "FAIL",
             },
           ],
-          pieceMarkBom: [
-            { piece_mark: "C-1", section: "ISHB 350", grade: "E250BR", quantity: 14, total_mass_kg: 8110.0 },
-            { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, total_mass_kg: 7336.0 },
+          piece_mark_bom: [
+            { piece_mark: "B-1", section: "ISMB 350", grade: "E250BR", quantity: 14, net_mass_kg: 7336.0 },
           ],
         },
       };
-      const events = [
-        { type: "progress", text: "Sizing steel portal frame, crane girders, and stepped foundations" },
+      const lockedEvents = [
+        { type: "progress", text: "Re-checking frame under 50 t crane load" },
         {
           type: "tool_result",
           name: "design_steel_structure",
           ok: true,
-          result: dualAudienceResult,
+          result: lockedResult,
         },
-        { type: "delta", text: "Your 20 m × 40 m PEB warehouse design (42.6 t steel) is ready for review." },
+        { type: "delta", text: "50 t crane upgrade exceeds capacity (UR 1.18); fabrication export is locked." },
       ];
-      const task = {
+      const lockedTask = {
         id: body.request_id,
         request: body,
         status: "SUCCEEDED",
-        reply: "Your 20 m × 40 m PEB warehouse design (42.6 t steel) is ready for review.",
-        events,
+        reply: "50 t crane upgrade exceeds capacity (UR 1.18); fabrication export is locked.",
+        events: lockedEvents,
         model: MODEL,
       };
-      history = [...history, task];
+      history = [...history, lockedTask];
       return route.fulfill({
         contentType: "text/event-stream",
-        body: [...events, { type: "task", task }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+        body: [...lockedEvents, { type: "task", task: lockedTask }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
       });
     }
     if (url.pathname.endsWith("/api/projects/805/exports/model.nc1")) {
+      expect(req.headers()["authorization"]).toBe("Bearer e2e-test-jwt-token");
+      nc1Downloads += 1;
       return route.fulfill({
         status: 200,
         contentType: "text/plain",
@@ -238,6 +312,8 @@ test("non-engineer steel workflow: binary mesh upload, zero-jargon clarification
       });
     }
     if (url.pathname.endsWith("/api/projects/805/exports/model.ifc")) {
+      expect(req.headers()["authorization"]).toBe("Bearer e2e-test-jwt-token");
+      ifcDownloads += 1;
       return route.fulfill({
         status: 200,
         contentType: "application/x-step",
@@ -289,16 +365,44 @@ test("non-engineer steel workflow: binary mesh upload, zero-jargon clarification
   await expect(dualCard.getByText(/42\.6\s*t/i)).toBeVisible();
   await expect(dualCard.getByText(/COMPUTATIONALLY_VERIFIED/)).toBeVisible();
   await expect(dualCard.getByText(/Soil bearing capacity 150 kPa ASSUMED/i)).toBeVisible();
-  await expect(dualCard.getByText(/Pending licensed PE\/SE review/i)).toBeVisible();
+  await expect(dualCard.getByText(/Pending licensed PE\/SE review and sign-off before construction/i)).toBeVisible();
 
   const deliverablesBtn = dualCard.getByRole("button", { name: /Engineer Deliverables|Licensed Engineer/i });
   await deliverablesBtn.click();
   await expect(dualCard.getByText(/IS 800:2007 Cl\. 8\.2\.2/)).toBeVisible();
   await expect(dualCard.getByText("C-1")).toBeVisible();
-  await expect(dualCard.getByRole("button", { name: /\.nc1|DSTV/i })).toBeEnabled();
-  await expect(dualCard.getByRole("button", { name: /IFC 4x3|Download IFC/i })).toBeEnabled();
+  await expect(dualCard.getByText("ISHB 350")).toBeVisible();
 
-  expect(turnCount).toBe(2);
+  const nc1Btn = dualCard.getByTestId("dstv-nc1-download-link");
+  const ifcBtn = dualCard.getByRole("button", { name: /IFC 4x3|Download IFC/i });
+  await expect(nc1Btn).toBeEnabled();
+  await expect(ifcBtn).toBeEnabled();
+
+  const nc1ResponsePromise = page.waitForResponse(
+    (res) => res.url().includes("/api/projects/805/exports/model.nc1") && res.status() === 200,
+  );
+  await nc1Btn.click();
+  await nc1ResponsePromise;
+
+  const ifcResponsePromise = page.waitForResponse(
+    (res) => res.url().includes("/api/projects/805/exports/model.ifc") && res.status() === 200,
+  );
+  await ifcBtn.click();
+  await ifcResponsePromise;
+
+  expect(nc1Downloads).toBe(1);
+  expect(ifcDownloads).toBe(1);
+
+  await panel.getByRole("textbox", { name: "Message StruvoCivil Assistant" }).fill("Switch crane to 50 t");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+
+  const lockedCard = panel.getByTestId("dual-audience-steel-card").last();
+  await expect(lockedCard).toBeVisible();
+  await lockedCard.getByRole("button", { name: /Engineer Deliverables|Licensed Engineer/i }).click();
+  await expect(lockedCard.getByTestId("dstv-nc1-locked-button")).toBeDisabled();
+  await expect(lockedCard.getByTestId("dstv-lock-reason")).toContainText(/UR=1\.180/i);
+
+  expect(turnCount).toBe(3);
   expect(unexpectedWrites).toEqual([]);
   expect(pageErrors).toEqual([]);
 });

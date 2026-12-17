@@ -39,6 +39,7 @@ import math
 import shutil
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 from typing import Any
@@ -633,7 +634,7 @@ def test_cad_2d_dwg_quarantined_with_plain_english_fallback_when_converter_absen
     IngestedAttachmentSummary = _summary_model()
 
     # Ensure external DWG converter is unavailable in the test environment
-    for env_key in ("ODA_FILE_CONVERTER_PATH", "LIBREDWG_PATH", "DWG2DXF_PATH"):
+    for env_key in ("ODA_FILE_CONVERTER_PATH", "LIBREDWG_PATH", "LIBREDWG_DWG2DXF_PATH", "DWG2DXF_PATH"):
         monkeypatch.delenv(env_key, raising=False)
     orig_which = shutil.which
     monkeypatch.setattr(
@@ -855,11 +856,13 @@ def test_turn_attachment_ids_bypass_read_only_pruning_inject_user_body_and_forwa
     assert "confidence_summary" in entry
     assert "readiness_cap" in entry
 
-    # Verify autonomous exec_context forwards attachment_ids / ingested_artifacts
+    # Verify autonomous exec_context forwards attachment_ids, ingested_artifacts, and _ingested_artifacts
     assert captured_contexts, "Expected dispatch_model_tool to receive exec_context"
     ctx = captured_contexts[0]
     assert getattr(ctx, "attachment_ids", None) == [dxf_summary["attachment_id"]]
     assert getattr(ctx, "ingested_artifacts", None)
+    assert getattr(ctx, "_ingested_artifacts", None)
+    assert ctx._ingested_artifacts[0]["sha256"] == dxf_summary["sha256"]
 
 
 def test_turn_backward_compatibility_with_legacy_attached_image_and_attached_file(assistant):
@@ -905,3 +908,144 @@ def test_turn_backward_compatibility_with_legacy_attached_image_and_attached_fil
     assert _frames(r_file)[-1]["task"]["status"] == "SUCCEEDED"
     user_body = json.loads(seen_messages[0][-1]["content"])
     assert user_body["attachedFile"]["name"] == "brief.txt"
+
+
+def test_approve_proposal_re_resolves_ingested_artifacts_when_attachment_ids_set(assistant):
+    client, db, mp, _app, _ = assistant
+    resp = _ingest(client, "shed_ref.dxf", _make_valid_dxf(insunits=4, span_units=24000.0), mime="application/dxf", project_id=1)
+    assert resp.status_code == 200
+    att_summary = resp.json()
+    att_id = att_summary["attachment_id"]
+
+    async def propose_stream(messages, model, tools):
+        if tools:
+            yield {
+                "type": "completion",
+                "message": {
+                    "role": "assistant",
+                    "content": "Preparing proposal.",
+                    "tool_calls": [
+                        {
+                            "id": "prop-1",
+                            "type": "function",
+                            "function": {
+                                "name": "build_master_structure",
+                                "arguments": json.dumps({"project_id": 1, "registry_id": "STRUC-01-001"}),
+                            },
+                        }
+                    ],
+                },
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            }
+        else:
+            yield {
+                "type": "completion",
+                "message": {"role": "assistant", "content": "Proposal ready for approval."},
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            }
+
+    mp.setattr(site_provider, "stream", propose_stream)
+    req_id = str(uuid4())
+    turn_r = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(
+            request_id=req_id,
+            revision_id=None,
+            message="Build shed matching uploaded drawing",
+            attachment_ids=[att_id],
+        ),
+    )
+    assert turn_r.status_code == 200, turn_r.text
+    evs = _frames(turn_r)
+    task = evs[-1]["task"]
+    assert task["status"] == "SUCCEEDED"
+    proposal_res = next(
+        e["result"]
+        for e in evs
+        if e.get("type") == "tool_result" and isinstance(e.get("result"), dict) and e["result"].get("kind") == "review_proposal"
+    )
+
+    seen_requests: list[Any] = []
+
+    def spy_execute(name, args, db_sess, owner_id, request_obj):
+        seen_requests.append(request_obj)
+        return {"kind": "model_updated", "projectId": 1, "revisionId": 9, "saved": True}
+
+    mp.setattr(site_tools, "execute", spy_execute)
+
+    app_r = client.post(
+        "/api/assistant/approve-proposal",
+        json={
+            "task_id": task["id"],
+            "proposal_id": proposal_res["proposalId"],
+            "approve": True,
+            "page": "/projects/1/workspace",
+            "project_id": 1,
+            "revision_id": None,
+            "selected_ids": ["beam"],
+            "dirty": False,
+        },
+    )
+    assert app_r.status_code == 200, app_r.text
+    assert seen_requests, "Expected site_tools.execute to be called by approve-proposal"
+    re_resolved = getattr(seen_requests[-1], "_ingested_artifacts", None)
+    assert isinstance(re_resolved, list) and len(re_resolved) == 1
+    assert re_resolved[0]["attachment_id"] == att_id
+    assert re_resolved[0]["sha256"] == att_summary["sha256"]
+
+
+def test_store_ttl_and_lru_disk_eviction(assistant):
+    from app.services.ingestion import store as ingest_store
+
+    _client, _db, _mp, _app, storage_dir = assistant
+    IngestedAttachmentSummary = _summary_model()
+    ingest_dir = storage_dir / "assistant_ingest"
+
+    def _make_summary(aid: str, raw: bytes) -> Any:
+        return IngestedAttachmentSummary(
+            attachment_id=aid,
+            filename=f"{aid}.txt",
+            sha256=hashlib.sha256(raw).hexdigest(),
+            byte_size=len(raw),
+            detected_format="txt",
+            quarantined=False,
+            preflight_quality={},
+            extracted_facts={},
+            confidence_summary={},
+            provenance_tag="USER",
+        )
+
+    # 1. TTL expiry eviction removes both SQLite row and .bin file on disk
+    raw_exp = b"A" * 100
+    ingest_store.save_attachment(
+        user_id=1,
+        project_id=1,
+        summary=_make_summary("att-exp", raw_exp),
+        raw_bytes=raw_exp,
+        ttl_seconds=0.02,
+    )
+    assert (ingest_dir / "att-exp.bin").is_file()
+    time.sleep(0.05)
+    evicted_ttl = ingest_store.cleanup_store()
+    assert evicted_ttl >= 1
+    assert not (ingest_dir / "att-exp.bin").exists()
+    with pytest.raises(ingest_store.AttachmentNotFoundError):
+        ingest_store.get_attachment_summary("att-exp", user_id=1, project_id=1)
+
+    # 2. LRU overflow eviction removes least-recently-accessed entries when cache cap exceeded
+    raw_old = b"B" * 600
+    raw_keep = b"C" * 600
+    ingest_store.save_attachment(user_id=1, project_id=1, summary=_make_summary("att-lru-1", raw_old), raw_bytes=raw_old)
+    time.sleep(0.02)
+    ingest_store.save_attachment(user_id=1, project_id=1, summary=_make_summary("att-lru-2", raw_keep), raw_bytes=raw_keep)
+    time.sleep(0.02)
+    # Touch att-lru-2 so att-lru-1 is the oldest accessed
+    ingest_store.get_attachment_summary("att-lru-2", user_id=1, project_id=1)
+
+    evicted_lru = ingest_store.cleanup_store(max_total_bytes=700)
+    assert evicted_lru >= 1
+    assert not (ingest_dir / "att-lru-1.bin").exists()
+    assert (ingest_dir / "att-lru-2.bin").is_file()
+    assert ingest_store.get_attachment_summary("att-lru-2", user_id=1, project_id=1).attachment_id == "att-lru-2"
+    with pytest.raises(ingest_store.AttachmentNotFoundError):
+        ingest_store.get_attachment_summary("att-lru-1", user_id=1, project_id=1)

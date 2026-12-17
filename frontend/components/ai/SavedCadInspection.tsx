@@ -629,7 +629,8 @@ export function ProposalReview({
         accepted.kind === "model_updated" ||
         accepted.kind === "master_build_0_to_100" ||
         accepted.kind === "mega_project_composed" ||
-        accepted.kind === "universal_structure_synthesized"
+        accepted.kind === "universal_structure_synthesized" ||
+        accepted.kind === "dual_audience_steel_report"
       ) {
         window.dispatchEvent(
           new CustomEvent("geoai:model-updated", { detail: { ...accepted, forceRefresh: true } }),
@@ -638,7 +639,8 @@ export function ProposalReview({
       if (
         accepted.kind === "master_build_0_to_100" ||
         accepted.kind === "mega_project_composed" ||
-        accepted.kind === "universal_structure_synthesized"
+        accepted.kind === "universal_structure_synthesized" ||
+        accepted.kind === "dual_audience_steel_report"
       ) {
         window.dispatchEvent(
           new CustomEvent("geoai:concept-built", { detail: { ...accepted, forceRefresh: true } }),

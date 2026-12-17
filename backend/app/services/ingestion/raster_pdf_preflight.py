@@ -22,6 +22,7 @@ from .store import ConfidenceLevelLiteral, IngestedAttachmentSummary
 BLUR_VARIANCE_THRESHOLD = 60.0
 LOW_CONTRAST_RANGE_THRESHOLD = 40.0
 LOW_CONTRAST_STD_THRESHOLD = 16.0
+MAX_PDF_DECOMPRESSED_BYTES = 8 * 1024 * 1024
 
 _PDF_STREAM_RE = re.compile(
     rb"(<<(?P<dict>.*?)>>\s*)?stream\r?\n(?P<body>.*?)\r?\n?endstream",
@@ -251,16 +252,17 @@ def _decompress_pdf_stream(body: bytes, dict_bytes: bytes) -> str | None:
     candidate = body
     if b"/FlateDecode" in dict_bytes or b"/Fl" in dict_bytes:
         try:
-            candidate = zlib.decompress(body)
+            candidate = zlib.decompressobj().decompress(body, MAX_PDF_DECOMPRESSED_BYTES)
         except zlib.error:
             try:
-                candidate = zlib.decompress(body, -zlib.MAX_WBITS)
+                candidate = zlib.decompressobj(-zlib.MAX_WBITS).decompress(body, MAX_PDF_DECOMPRESSED_BYTES)
             except zlib.error:
                 return None
     else:
         # Uncompressed stream: skip obvious binary streams
         if b"\x00" in body[:512]:
             return None
+        candidate = body[:MAX_PDF_DECOMPRESSED_BYTES]
     try:
         return candidate.decode("latin-1", errors="ignore")
     except Exception:

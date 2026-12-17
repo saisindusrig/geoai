@@ -154,6 +154,13 @@ class AuditTrailBuilder:
         dependency_trace: list[DependencyImpactRecord] | None = None,
         extra_assumed_inputs: list[str] | None = None,
     ) -> GovernanceReport:
+        if str(readiness_state).strip().upper() == "PROFESSIONALLY_APPROVED":
+            from app.services.governance.readiness import ReadinessViolationError
+
+            raise ReadinessViolationError(
+                "AuditTrailBuilder.build_report cannot assign PROFESSIONALLY_APPROVED; "
+                "use POST /api/projects/{project_id}/engineering-signoff."
+            )
         assumed = self.assumed_inputs()
         for item in extra_assumed_inputs or []:
             if item and item not in assumed:

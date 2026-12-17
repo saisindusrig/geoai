@@ -923,15 +923,24 @@ def run_bim_qa_gate(
         a if "severity" in a else {**a, "severity": "advisory"}
         for a in (report.get("advisory_findings") or [])
     ]
-    gates: dict[str, dict[str, Any]] = {}
-    for gname in (
+    doc_meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+    include_mtb_gate = bool(
+        require_math_to_bim_gates
+        or doc_meta.get("steel_governance") is True
+        or int(counts.get("math_to_bim_gates", 0)) > 0
+    )
+    gate_names = [
         "identity_and_catalog",
         "structural_connectivity",
         "bim_clashes",
         "rebar_validation",
         "4d_sequencing",
         "evidence_and_false_pass",
-    ):
+    ]
+    if include_mtb_gate:
+        gate_names.append("math_to_bim_gates")
+    gates: dict[str, dict[str, Any]] = {}
+    for gname in gate_names:
         g_viols = [v for v in violations if v.get("gate") == gname]
         g_adv = [a for a in advisory if a.get("gate") == gname]
         if g_viols:

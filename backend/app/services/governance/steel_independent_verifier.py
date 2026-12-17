@@ -75,14 +75,20 @@ class SteelIndependentVerifier:
             )
         elif isinstance(solver_results.get("equilibriumProof"), dict):
             eqp = solver_results["equilibriumProof"]
-            residual_kn = max(
-                abs(float(eqp.get("residualFxKn", 0.0))),
-                abs(float(eqp.get("residualFyKn", 0.0))),
-                abs(float(eqp.get("residualFzKn", 0.0))),
-                abs(float(eqp.get("maxResidualKn", 0.0))),
-            )
+            raw_residuals = [
+                float(eqp.get("residualFxKn", 0.0)),
+                float(eqp.get("residualFyKn", 0.0)),
+                float(eqp.get("residualFzKn", 0.0)),
+                float(eqp.get("maxResidualKn", 0.0)),
+            ]
+            if not all(math.isfinite(rv) for rv in raw_residuals):
+                raise ValueError("Non-finite residual value encountered in equilibriumProof.")
+            residual_kn = max(abs(rv) for rv in raw_residuals)
         elif "global_equilibrium_residual_kn" in solver_results:
-            residual_kn = abs(float(solver_results["global_equilibrium_residual_kn"]))
+            raw_res = float(solver_results["global_equilibrium_residual_kn"])
+            if not math.isfinite(raw_res):
+                raise ValueError("Non-finite global_equilibrium_residual_kn encountered.")
+            residual_kn = abs(raw_res)
 
         # ------------------------------------------------------------------
         # 2. Wind Pressure Independent Check (IS 875 Part 3)
@@ -130,21 +136,75 @@ class SteelIndependentVerifier:
         # ------------------------------------------------------------------
         flex_basis = design_basis.get("flexure")
         if isinstance(flex_basis, dict) and any(k in solver_results for k in ("md_knm", "vd_kn")):
-            # Independent IS 800 Sec. 8 table for rolled sections (no shared imports)
-            _ind_sections = {
+            # Independent IS 800 Sec. 8 table for rolled sections (zero shared imports)
+            # (D, Bf, tf, tw, R1, A_mm2, Zez_mm3, Zpz_mm3)
+            _ind_sections: dict[str, tuple[float, float, float, float, float, float, float, float]] = {
+                "ISMB 150": (150.0, 80.0, 7.6, 4.8, 9.0, 1900.0, 96.9e3, 110.5e3),
+                "ISMB 175": (175.0, 90.0, 8.6, 5.5, 10.0, 2462.0, 145.4e3, 166.1e3),
+                "ISMB 200": (200.0, 100.0, 10.8, 5.7, 11.0, 3233.0, 223.5e3, 253.86e3),
+                "ISMB 225": (225.0, 110.0, 11.8, 6.5, 12.0, 3972.0, 305.9e3, 348.3e3),
+                "ISMB 250": (250.0, 125.0, 12.5, 6.9, 13.0, 4755.0, 410.5e3, 465.7e3),
                 "ISMB 300": (300.0, 140.0, 13.1, 7.7, 14.0, 5626.0, 573.6e3, 651.74e3),
                 "ISMB 350": (350.0, 140.0, 14.2, 8.1, 14.0, 6671.0, 778.9e3, 889.6e3),
                 "ISMB 400": (400.0, 140.0, 16.0, 8.9, 14.0, 7846.0, 1022.9e3, 1176.18e3),
+                "ISMB 450": (450.0, 150.0, 17.4, 9.4, 15.0, 9227.0, 1350.7e3, 1533.4e3),
+                "ISMB 500": (500.0, 180.0, 17.2, 10.2, 17.0, 11074.0, 1808.7e3, 2074.67e3),
+                "ISMB 550": (550.0, 190.0, 19.3, 11.2, 18.0, 13211.0, 2359.8e3, 2712.0e3),
+                "ISMB 600": (600.0, 210.0, 20.8, 12.0, 20.0, 15621.0, 3060.4e3, 3510.63e3),
+                "ISHB 150": (150.0, 150.0, 9.0, 5.4, 8.0, 3448.0, 194.1e3, 215.2e3),
+                "ISHB 200": (200.0, 200.0, 9.0, 6.1, 9.0, 4754.0, 360.8e3, 398.1e3),
+                "ISHB 225": (225.0, 225.0, 9.1, 6.5, 10.0, 5494.0, 469.3e3, 517.8e3),
+                "ISHB 250": (250.0, 250.0, 9.7, 6.9, 10.0, 6496.0, 618.9e3, 681.5e3),
                 "ISHB 300": (300.0, 250.0, 10.6, 7.6, 11.0, 7485.0, 836.3e3, 921.7e3),
                 "ISHB 350": (350.0, 250.0, 11.6, 10.1, 12.0, 9221.0, 1131.6e3, 1283.7e3),
                 "ISHB 400": (400.0, 250.0, 12.7, 10.6, 14.0, 10466.0, 1444.2e3, 1647.0e3),
+                "ISHB 450": (450.0, 250.0, 13.7, 11.3, 15.0, 11778.0, 1793.3e3, 2060.0e3),
+                "ISWB 150": (150.0, 100.0, 7.0, 5.4, 8.0, 2167.0, 111.9e3, 126.9e3),
+                "ISWB 200": (200.0, 140.0, 9.0, 6.1, 9.0, 3671.0, 262.5e3, 293.5e3),
+                "ISWB 250": (250.0, 200.0, 9.0, 6.7, 10.0, 5205.0, 475.4e3, 527.0e3),
+                "ISWB 300": (300.0, 200.0, 10.0, 7.4, 11.0, 6133.0, 654.8e3, 731.2e3),
+                "ISWB 350": (350.0, 200.0, 11.4, 8.0, 12.0, 7250.0, 887.0e3, 995.5e3),
+                "ISWB 400": (400.0, 200.0, 13.0, 8.6, 13.0, 8501.0, 1171.3e3, 1320.0e3),
+                "ISWB 450": (450.0, 200.0, 15.4, 9.2, 14.0, 10115.0, 1558.1e3, 1760.5e3),
+                "ISWB 500": (500.0, 250.0, 14.7, 9.9, 15.0, 12122.0, 2091.6e3, 2352.0e3),
+                "ISWB 550": (550.0, 250.0, 17.6, 10.5, 16.0, 14334.0, 2723.9e3, 3067.0e3),
+                "ISWB 600": (600.0, 250.0, 21.3, 11.2, 17.0, 17038.0, 3540.0e3, 3987.0e3),
+                "MB 200": (200.0, 100.0, 10.8, 5.7, 11.0, 3080.0, 211.9e3, 243.0e3),
+                "MB 300": (300.0, 140.0, 13.1, 7.7, 14.0, 5860.0, 599.0e3, 683.0e3),
+                "MB 350": (350.0, 140.0, 14.2, 8.1, 14.0, 6670.0, 778.9e3, 889.6e3),
+                "MB 400": (400.0, 140.0, 16.0, 8.9, 14.0, 7840.0, 1022.9e3, 1176.0e3),
+                "MB 500": (500.0, 180.0, 17.2, 10.2, 17.0, 11070.0, 1808.7e3, 2075.0e3),
+                "MB 600": (600.0, 210.0, 20.8, 12.0, 20.0, 15620.0, 3060.4e3, 3511.0e3),
+                "ISMC 100": (100.0, 50.0, 7.5, 4.7, 9.0, 1218.0, 37.3e3, 44.0e3),
+                "ISMC 125": (125.0, 65.0, 8.1, 5.0, 9.5, 1669.0, 66.6e3, 78.2e3),
+                "ISMC 150": (150.0, 75.0, 9.0, 5.4, 10.0, 2139.0, 103.9e3, 122.0e3),
+                "ISMC 175": (175.0, 75.0, 10.2, 5.7, 10.5, 2491.0, 139.8e3, 164.5e3),
+                "ISMC 200": (200.0, 75.0, 11.4, 6.2, 11.0, 2821.0, 183.0e3, 211.25e3),
+                "ISMC 225": (225.0, 80.0, 12.4, 6.4, 12.0, 3301.0, 239.5e3, 280.0e3),
+                "ISMC 250": (250.0, 80.0, 14.1, 7.1, 12.0, 3897.0, 305.3e3, 358.0e3),
+                "ISMC 300": (300.0, 90.0, 13.6, 7.8, 13.0, 4630.0, 428.0e3, 496.70e3),
+                "ISMC 350": (350.0, 100.0, 13.5, 8.1, 14.0, 5366.0, 571.9e3, 667.0e3),
+                "ISMC 400": (400.0, 100.0, 15.3, 8.6, 15.0, 6293.0, 754.1e3, 882.0e3),
             }
-            sec_key = str(flex_basis.get("section_name", "")).strip().upper()
-            if sec_key in _ind_sections:
-                d_s, bf_s, tf_s, tw_s, r1_s, _a_s, ze_s, zp_s = _ind_sections[sec_key]
+            sec_key = " ".join(str(flex_basis.get("section_name", "")).strip().upper().replace("-", " ").split())
+            sec_props = _ind_sections.get(sec_key)
+            if sec_props is None and all(k in flex_basis for k in ("d_mm", "bf_mm", "tf_mm", "tw_mm", "ze_mm3", "zp_mm3")):
+                sec_props = (
+                    float(flex_basis["d_mm"]),
+                    float(flex_basis["bf_mm"]),
+                    float(flex_basis["tf_mm"]),
+                    float(flex_basis["tw_mm"]),
+                    float(flex_basis.get("r1_mm", 0.0)),
+                    0.0,
+                    float(flex_basis["ze_mm3"]),
+                    float(flex_basis["zp_mm3"]),
+                )
+            if sec_props is not None:
+                d_s, bf_s, tf_s, tw_s, r1_s, _a_s, ze_s, zp_s = sec_props
                 fy_s = float(flex_basis.get("fy_mpa", 250.0))
                 eps_s = math.sqrt(250.0 / fy_s)
-                is_cls12 = ((0.5 * bf_s / tf_s) <= 10.5 * eps_s) and (((d_s - 2.0 * (tf_s + r1_s)) / tw_s) <= 105.0 * eps_s)
+                out_b = bf_s if sec_key.startswith("ISMC") else 0.5 * bf_s
+                is_cls12 = ((out_b / tf_s) <= 10.5 * eps_s) and (((d_s - 2.0 * (tf_s + r1_s)) / tw_s) <= 105.0 * eps_s)
                 beta_b_s = 1.0 if is_cls12 else (ze_s / zp_s)
                 md_ind = min(beta_b_s * zp_s * fy_s, 1.2 * ze_s * fy_s) / (_GAMMA_M0 * 1e6)
                 vd_ind = (d_s * tw_s * fy_s) / (math.sqrt(3.0) * _GAMMA_M0 * 1000.0)
@@ -294,34 +354,60 @@ class SteelIndependentVerifier:
         if isinstance(bp, dict) and all(k in bp for k in ("pu_kn", "mu_knm", "lp_mm", "bp_mm", "fck_mpa", "f_mm")):
             pu_n = float(bp["pu_kn"]) * 1000.0
             mu_nmm = abs(float(bp["mu_knm"])) * 1e6
-            e_mm = mu_nmm / max(abs(pu_n), 1e-6)
+            e_mm = (mu_nmm / abs(pu_n)) if abs(pu_n) > 1e-6 else (mu_nmm if mu_nmm > 0.0 else 0.0)
             lp = float(bp["lp_mm"])
             bp_w = float(bp["bp_mm"])
             fck = float(bp["fck_mpa"])
             f_mm = float(bp["f_mm"])
             qmax = 0.60 * fck * bp_w
-            if e_mm > lp / 6.0:
-                b_t = f_mm + 0.5 * lp
-                y_ind = b_t - math.sqrt(max(0.0, b_t**2 - 2.0 * pu_n * (e_mm + f_mm) / qmax))
-                tu_ind = max(0.0, (qmax * y_ind - pu_n) / 1000.0)
-                if "bearing_length_y_mm" in bp:
-                    deltas.append(
-                        compare_check_delta(
-                            "base_plate_y_mm",
-                            float(bp["bearing_length_y_mm"]),
-                            y_ind,
-                            tolerance=self.rel_tolerance,
+            if pu_n <= 0.0 or e_mm > lp / 6.0:
+                rhs_nmm = mu_nmm + pu_n * f_mm
+                if rhs_nmm <= 0.0:
+                    y_ind = 0.0
+                    tu_ind = max(0.0, (-0.5 * pu_n + mu_nmm / (2.0 * max(f_mm, 1e-6))) / 1000.0)
+                    disc_ok = True
+                else:
+                    b_t = f_mm + 0.5 * lp
+                    disc = (b_t**2) - (2.0 * rhs_nmm) / qmax
+                    if disc < 0.0:
+                        disc_ok = False
+                        y_ind = 0.0
+                        tu_ind = 0.0
+                        deltas.append(
+                            IndependentCheckDelta(
+                                check_id="base_plate_bearing_equilibrium",
+                                primary_value=rhs_nmm / 1e6,
+                                independent_value=0.5 * qmax * (b_t**2) / 1e6,
+                                rel_diff=compute_relative_diff(rhs_nmm, 0.5 * qmax * (b_t**2)),
+                                tolerance=self.rel_tolerance,
+                                passed=False,
+                                note="Moment base plate bearing equilibrium fails (discriminant < 0).",
+                            )
                         )
-                    )
-                if "tu_total_kn" in bp:
-                    deltas.append(
-                        compare_check_delta(
-                            "base_plate_tu_kn",
-                            float(bp["tu_total_kn"]),
-                            tu_ind,
-                            tolerance=self.rel_tolerance,
+                    else:
+                        disc_ok = True
+                        y_ind = b_t - math.sqrt(disc)
+                        tu_ind = max(0.0, (qmax * y_ind - pu_n) / 1000.0)
+
+                if disc_ok:
+                    if "bearing_length_y_mm" in bp:
+                        deltas.append(
+                            compare_check_delta(
+                                "base_plate_y_mm",
+                                float(bp["bearing_length_y_mm"]),
+                                y_ind,
+                                tolerance=self.rel_tolerance,
+                            )
                         )
-                    )
+                    if "tu_total_kn" in bp:
+                        deltas.append(
+                            compare_check_delta(
+                                "base_plate_tu_kn",
+                                float(bp["tu_total_kn"]),
+                                tu_ind,
+                                tolerance=self.rel_tolerance,
+                            )
+                        )
             if all(k in bp for k in ("hef_mm", "ac_n_mm2", "ac_n0_mm2", "psi_sn", "nrd_c_kn")):
                 k1 = 7.7 if bp.get("cracked_concrete", True) else 11.0
                 nrd_ind = (

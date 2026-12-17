@@ -47,6 +47,27 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _require_finite(value: float | int, name: str) -> float:
+    fval = float(value)
+    if not math.isfinite(fval):
+        raise ValueError(f"{name} must be finite (got {value!r}).")
+    return fval
+
+
+def _require_positive(value: float | int, name: str) -> float:
+    fval = _require_finite(value, name)
+    if fval <= 0.0:
+        raise ValueError(f"{name} must be > 0 (got {value!r}).")
+    return fval
+
+
+def _require_non_negative(value: float | int, name: str) -> float:
+    fval = _require_finite(value, name)
+    if fval < 0.0:
+        raise ValueError(f"{name} must be >= 0 (got {value!r}).")
+    return fval
+
+
 def _make_entry(
     *,
     check_id: str,
@@ -127,6 +148,16 @@ def compute_wind_pressure_is875(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> WindPressureResult:
     """Compute design wind speed Vz, pressure pz, pd, and net pressure wnet per IS 875 (Part 3):2015."""
+    _require_non_negative(vb_m_s, "vb_m_s")
+    _require_positive(k1, "k1")
+    _require_positive(k2, "k2")
+    _require_positive(k3, "k3")
+    _require_positive(k4, "k4")
+    _require_positive(kd, "kd")
+    _require_positive(ka, "ka")
+    _require_positive(kc, "kc")
+    _require_finite(cpe, "cpe")
+    _require_finite(cpi, "cpi")
     vz = float(vb_m_s) * float(k1) * float(k2) * float(k3) * float(k4)
     pz_pa = 0.6 * (vz**2)
     pz_kpa = pz_pa / 1000.0
@@ -269,6 +300,11 @@ def check_serviceability_limit(
     """Check deflection/drift per IS 800:2007 Table 6 and IS 1893 Cl. 7.11.1."""
     if category not in TABLE6_DEFLECTION_DIVISORS:
         raise KeyError(f"Unknown Table 6 serviceability category: {category!r}")
+    _require_positive(span_or_height_mm, "span_or_height_mm")
+    _require_finite(actual_deflection_mm, "actual_deflection_mm")
+    _require_positive(min_frequency_hz, "min_frequency_hz")
+    if floor_frequency_hz is not None:
+        _require_positive(floor_frequency_hz, "floor_frequency_hz")
     divisor = TABLE6_DEFLECTION_DIVISORS[category]
     allowable = float(span_or_height_mm) / divisor
     ur = abs(float(actual_deflection_mm)) / max(allowable, 1e-9)
@@ -346,9 +382,10 @@ def compute_effective_width_winter(
     mu: float = STEEL_MU_ELASTIC,
 ) -> EffectiveWidthResult:
     """von Karman-Winter effective width (IS 800 Cl. 3.7.2 / IS 801 / AISI S100)."""
-    b = float(b_mm)
-    t = float(t_mm)
-    fy = float(fy_mpa)
+    b = _require_positive(b_mm, "b_mm")
+    t = _require_positive(t_mm, "t_mm")
+    fy = _require_positive(fy_mpa, "fy_mpa")
+    _require_positive(e_mpa, "e_mpa")
     k = 4.0 if stiffened else 0.425
     fcr = (k * (math.pi**2) * e_mpa) / (12.0 * (1.0 - mu**2) * ((b / t) ** 2))
     lam_p = math.sqrt(fy / fcr)
@@ -373,7 +410,8 @@ def classify_section(
     axial_comp: bool = False,
 ) -> SectionClassificationResult:
     """Classify section per IS 800:2007 Table 2 & Fig. 2."""
-    fy = float(fy_mpa)
+    fy = _require_positive(fy_mpa, "fy_mpa")
+    _require_non_negative(weld_size_mm, "weld_size_mm")
     eps = math.sqrt(250.0 / fy)
     clear_slend: float | None = None
     clear_cls: int | None = None
@@ -535,6 +573,17 @@ def check_tension_member(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> TensionCheckResult:
     """Design tensile strength Td = min(Tdg, Tdn, Tdb) per IS 800 Section 6."""
+    _require_finite(tu_kn, "tu_kn")
+    _require_positive(ag_mm2, "ag_mm2")
+    _require_positive(fy_mpa, "fy_mpa")
+    _require_positive(fu_mpa, "fu_mpa")
+    _require_positive(bolt_dia_mm, "bolt_dia_mm")
+    _require_positive(thickness_mm, "thickness_mm")
+    _require_positive(slenderness_limit, "slenderness_limit")
+    if length_mm is not None:
+        _require_positive(length_mm, "length_mm")
+    if r_min_mm is not None:
+        _require_positive(r_min_mm, "r_min_mm")
     tdg_kn = (float(ag_mm2) * float(fy_mpa) / GAMMA_M0) / 1000.0
 
     # Net area with Cochrane staggered pitch rule ps^2/(4g)
@@ -677,7 +726,11 @@ def perry_robertson_fcd(
     e_mpa: float = STEEL_E_MPA,
 ) -> tuple[float, float, float, float, float]:
     """Return (fcc_mpa, lambda, phi, chi, fcd_mpa) via IS 800 Cl. 7.1.2.1."""
-    slend = max(1e-6, float(kl_r))
+    slend = _require_positive(kl_r, "kl_r")
+    _require_positive(fy_mpa, "fy_mpa")
+    _require_non_negative(alpha, "alpha")
+    _require_positive(gamma_m0, "gamma_m0")
+    _require_positive(e_mpa, "e_mpa")
     fcc = ((math.pi**2) * float(e_mpa)) / (slend**2)
     lam = math.sqrt(float(fy_mpa) / fcc)
     phi = 0.5 * (1.0 + float(alpha) * (lam - 0.2) + (lam**2))
@@ -724,6 +777,14 @@ def check_compression_member(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> CompressionCheckResult:
     """IS 800 Sec. 7 Perry-Robertson compression capacity about major z-z and minor y-y axes."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_positive(ly_mm, "ly_mm")
+    _require_positive(lz_mm, "lz_mm")
+    _require_positive(ky, "ky")
+    _require_positive(kz, "kz")
+    _require_positive(slenderness_limit, "slenderness_limit")
+    if effective_area_mm2 is not None:
+        _require_positive(effective_area_mm2, "effective_area_mm2")
     mat = get_steel_grade_properties(grade, section.tf_mm)
     fy = mat.fy_mpa
     ae = float(effective_area_mm2) if effective_area_mm2 is not None else section.area_mm2
@@ -801,6 +862,8 @@ def check_single_angle_strut(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> CompressionCheckResult:
     """Single-angle compression strut loaded through one leg per IS 800 Cl. 7.5.1.2."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_positive(length_mm, "length_mm")
     mat = get_steel_grade_properties(grade, section.tf_mm)
     fy = mat.fy_mpa
     eps = mat.epsilon
@@ -897,6 +960,16 @@ def check_built_up_column(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> BuiltUpColumnResult:
     """Laced & Battened built-up column checks per IS 800 Cl. 7.6 & 7.7."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_finite(v_ext_kn, "v_ext_kn")
+    _require_positive(kl_r_0, "kl_r_0")
+    _require_positive(total_area_mm2, "total_area_mm2")
+    _require_positive(fy_mpa, "fy_mpa")
+    _require_positive(panel_spacing_c_mm, "panel_spacing_c_mm")
+    _require_positive(chord_centroid_spacing_s_mm, "chord_centroid_spacing_s_mm")
+    _require_positive(chord_r_min_mm, "chord_r_min_mm")
+    if int(n_planes) < 1:
+        raise ValueError("n_planes must be >= 1.")
     factor = 1.05 if system_type == "laced" else 1.10
     kl_r_eff = factor * float(kl_r_0)
     _, _, _, _, fcd = perry_robertson_fcd(kl_r_eff, float(fy_mpa), 0.49)
@@ -1008,6 +1081,10 @@ def check_beam_flexure_shear(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> FlexureCheckResult:
     """Check bending, web shear, high-shear interaction, and LTB per IS 800 Section 8."""
+    _require_finite(mu_knm, "mu_knm")
+    _require_finite(vu_kn, "vu_kn")
+    _require_non_negative(llt_mm, "llt_mm")
+    _require_positive(c1, "c1")
     mat = get_steel_grade_properties(grade, section.tf_mm)
     fy = mat.fy_mpa
     cls_res = classify_section(section, fy, outstand_mode=outstand_mode, is_welded=is_welded)
@@ -1035,7 +1112,7 @@ def check_beam_flexure_shear(
         mdv_knm = min(md_knm - beta_v * max(0.0, md_knm - mfd_knm), md_cap_knm)
 
     # Elastic critical LTB moment Mcr
-    if laterally_supported or axis == "y":
+    if laterally_supported or axis == "y" or float(llt_mm) == 0.0:
         mcr_knm = 1e12
         lam_lt = 0.0
         phi_lt = 0.5
@@ -1134,6 +1211,9 @@ def check_web_crippling_and_bearing(
     is_end_reaction: bool = False,
 ) -> WebLocalCheckResult:
     """IS 800 Cl. 8.7.3 & 8.7.4 web bearing (crippling) and web buckling checks."""
+    _require_finite(point_load_kn, "point_load_kn")
+    _require_positive(stiff_bearing_b1_mm, "stiff_bearing_b1_mm")
+    _require_positive(fyw_mpa, "fyw_mpa")
     n2 = 2.5 * (section.tf_mm + section.root_radius_mm) * (1.0 if is_end_reaction else 2.0)
     fwc_kn = ((float(stiff_bearing_b1_mm) + n2) * section.tw_mm * float(fyw_mpa)) / (GAMMA_M0 * 1000.0)
     # Web buckling strut check over n1 = h/2 per Cl. 8.7.3
@@ -1184,6 +1264,11 @@ def check_plate_girder_web(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> PlateGirderResult:
     """Welded plate girder web shear buckling, Basler tension-field Vtf, stiffener Is & weld flow qw (IS 800 Cl. 8.4.2)."""
+    _require_finite(vu_kn, "vu_kn")
+    _require_positive(stiffener_spacing_c_mm, "stiffener_spacing_c_mm")
+    _require_positive(fyw_mpa, "fyw_mpa")
+    _require_positive(fu_mpa, "fu_mpa")
+    _require_positive(web_flange_weld_leg_mm, "web_flange_weld_leg_mm")
     d = section.depth_mm - 2.0 * section.tf_mm
     tw = section.tw_mm
     c = float(stiffener_spacing_c_mm)
@@ -1314,6 +1399,17 @@ def check_beam_column(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> BeamColumnCheckResult:
     """IS 800 Cl. 9.3.1 local strength & Cl. 9.3.2.2 overall biaxial buckling interaction."""
+    _require_finite(pu_kn, "pu_kn")
+    _require_finite(mz_knm, "mz_knm")
+    _require_finite(my_knm, "my_knm")
+    _require_positive(ly_mm, "ly_mm")
+    _require_positive(lz_mm, "lz_mm")
+    _require_positive(ky_eff, "ky_eff")
+    _require_positive(kz_eff, "kz_eff")
+    if llt_mm is not None:
+        _require_non_negative(llt_mm, "llt_mm")
+    if c1_ltb is not None:
+        _require_positive(c1_ltb, "c1_ltb")
     mat = get_steel_grade_properties(grade, section.tf_mm)
     fy = mat.fy_mpa
     cls_res = classify_section(section, fy, outstand_mode=outstand_mode, is_welded=is_welded)
@@ -1522,6 +1618,12 @@ def check_tapered_peb_rafter(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> TaperedPEBResult:
     """Tapered PEB web shear modification Vweb,eff and kink stiffener force Fkink (Sec. 17.6)."""
+    _require_finite(v_kn, "v_kn")
+    _require_finite(m_knm, "m_knm")
+    _require_positive(h_x_mm, "h_x_mm")
+    _require_finite(taper_angle_deg, "taper_angle_deg")
+    _require_finite(alpha1_deg, "alpha1_deg")
+    _require_finite(alpha2_deg, "alpha2_deg")
     gamma_rad = math.radians(float(taper_angle_deg))
     ff_kn = (float(m_knm) * 1e6) / (max(float(h_x_mm), 1.0) * 1000.0)
     v_web_eff = float(v_kn) - ff_kn * math.tan(gamma_rad)
@@ -1592,6 +1694,16 @@ def check_seismic_smrf_joint(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> SeismicSMRFResult:
     """IS 800 Sec. 12 / AISC 358 SMRF SCWB check and RBS 'Dogbone' hinge capacity projection."""
+    _require_finite(column_pu_kn, "column_pu_kn")
+    _require_finite(vh_kn, "vh_kn")
+    if int(n_beams_at_joint) < 1 or int(n_columns_at_joint) < 1:
+        raise ValueError("n_beams_at_joint and n_columns_at_joint must be >= 1.")
+    _require_positive(ry, "ry")
+    _require_positive(cpr, "cpr")
+    _require_positive(a_ratio, "a_ratio")
+    _require_positive(b_ratio, "b_ratio")
+    if not (0.0 < float(c_ratio) < 0.5):
+        raise ValueError("c_ratio must be in (0, 0.5).")
     fy_b = get_steel_grade_properties(grade, beam.tf_mm).fy_mpa
     fy_c = get_steel_grade_properties(grade, column.tf_mm).fy_mpa
     b_cls = classify_section(beam, fy_b).section_class
@@ -1685,6 +1797,11 @@ def check_seismic_scbf_chevron(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> SeismicSCBFResult:
     """IS 800 Cl. 12.7 SCBF brace slenderness, chevron unbalanced force DeltaV_unbal & 2t/8t gusset clearance."""
+    _require_positive(brace_length_mm, "brace_length_mm")
+    _require_positive(gusset_thickness_mm, "gusset_thickness_mm")
+    _require_positive(k_eff, "k_eff")
+    if not (0.0 < float(brace_angle_deg) < 90.0):
+        raise ValueError("brace_angle_deg must be in (0, 90).")
     mat = get_steel_grade_properties(grade, brace.tf_mm)
     fy = mat.fy_mpa
     r_min = min(brace.ryy_mm, brace.rzz_mm, brace.rvv_mm) if brace.rvv_mm > 0 else min(brace.ryy_mm, brace.rzz_mm)
@@ -1765,6 +1882,17 @@ def check_composite_beam_is11384(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> CompositeBeamResult:
     """IS 11384:2022 / EN 1994-1-1 composite floor beam & Ollgaard headed stud check."""
+    _require_positive(span_mm, "span_mm")
+    _require_positive(beam_spacing_mm, "beam_spacing_mm")
+    _require_positive(slab_thickness_hc_mm, "slab_thickness_hc_mm")
+    _require_positive(deck_rib_hp_mm, "deck_rib_hp_mm")
+    _require_positive(deck_rib_b0_mm, "deck_rib_b0_mm")
+    _require_positive(fck_mpa, "fck_mpa")
+    _require_finite(mu_knm, "mu_knm")
+    _require_finite(mu_wet_concrete_knm, "mu_wet_concrete_knm")
+    _require_positive(stud_dia_mm, "stud_dia_mm")
+    _require_positive(stud_height_mm, "stud_height_mm")
+    _require_positive(fu_stud_mpa, "fu_stud_mpa")
     mat = get_steel_grade_properties(grade, section.tf_mm)
     fy = mat.fy_mpa
     b_eff = min(float(span_mm) / 4.0, float(beam_spacing_mm))
@@ -1863,6 +1991,19 @@ def check_tubular_k_joint_cidect(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> TubularKJointResult:
     """CIDECT / ISO 14346 / EN 1993-1-8 CHS gap K-joint resistance check."""
+    _require_positive(d0_mm, "d0_mm")
+    _require_positive(t0_mm, "t0_mm")
+    _require_positive(fy0_mpa, "fy0_mpa")
+    _require_positive(d1_mm, "d1_mm")
+    _require_positive(t1_mm, "t1_mm")
+    _require_positive(d2_mm, "d2_mm")
+    _require_positive(t2_mm, "t2_mm")
+    _require_finite(n1_kn, "n1_kn")
+    _require_non_negative(gap_mm, "gap_mm")
+    _require_finite(eccentricity_mm, "eccentricity_mm")
+    _require_finite(chord_axial_stress_ratio_n, "chord_axial_stress_ratio_n")
+    if not (0.0 < float(theta1_deg) < 180.0) or not (0.0 < float(theta2_deg) < 180.0):
+        raise ValueError("Brace angles theta1_deg and theta2_deg must be in (0, 180) degrees.")
     theta_ok = (float(theta1_deg) >= 30.0) and (float(theta2_deg) >= 30.0)
     gap_ok = float(gap_mm) >= (float(t1_mm) + float(t2_mm))
     ecc_ok = (-0.55 * float(d0_mm)) <= float(eccentricity_mm) <= (0.25 * float(d0_mm))
@@ -1962,6 +2103,20 @@ def check_crane_runway_girder(
     audit_builder: AuditTrailBuilder | None = None,
 ) -> CraneGirderResult:
     """EOT Crane runway girder biaxial bending, web wheel crushing, S-N fatigue, and corbel Von Mises (Sec. 14.2 & 18.4)."""
+    _require_non_negative(static_wheel_load_kn, "static_wheel_load_kn")
+    _require_non_negative(hook_plus_crab_kn, "hook_plus_crab_kn")
+    if int(n_wheels_per_rail) < 1:
+        raise ValueError("n_wheels_per_rail must be >= 1.")
+    _require_finite(mz_max_knm, "mz_max_knm")
+    _require_finite(my_surge_knm, "my_surge_knm")
+    _require_non_negative(rail_height_mm, "rail_height_mm")
+    _require_non_negative(pad_thickness_mm, "pad_thickness_mm")
+    _require_positive(stress_cycles, "stress_cycles")
+    _require_non_negative(stress_range_mpa, "stress_range_mpa")
+    _require_positive(detail_category_ffn_mpa, "detail_category_ffn_mpa")
+    _require_positive(column_depth_dcol_mm, "column_depth_dcol_mm")
+    _require_positive(corbel_weld_area_mm2, "corbel_weld_area_mm2")
+    _require_positive(corbel_weld_z_mm3, "corbel_weld_z_mm3")
     mat = get_steel_grade_properties(grade, girder.tf_mm)
     fy = mat.fy_mpa
     impact = 1.25 if is_electric_eot else 1.10

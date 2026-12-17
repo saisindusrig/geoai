@@ -160,6 +160,7 @@ def test_strict_pydantic_models_forbid_extra_and_non_finite():
         IndependentCheckDelta,
         IndependentVerificationResult,
     )
+    from app.services.governance.self_healing import SelfHealingResult
 
     # Valid baseline construction
     assert AuditInputItem(**_valid_input_item()).value == 44.0
@@ -236,6 +237,17 @@ def test_strict_pydantic_models_forbid_extra_and_non_finite():
                 mass_reconciliation_rel_diff=0.0,
                 deltas=[],
                 blockers=[],
+            )
+        # Nested NaN/Inf inside dict/list fields must also be rejected
+        with pytest.raises(ValidationError):
+            ImmutableUserConstraints(**_valid_constraints(custom_locked_fields={"nested": {"limit": bad_num}}))
+        with pytest.raises(ValidationError):
+            EscalationOption(**_valid_escalation_option(patch_hint={"nested": [bad_num]}))
+        with pytest.raises(ValidationError):
+            SelfHealingResult(
+                converged=False,
+                iterations_used=1,
+                final_state={"nested": {"ur": bad_num}},
             )
 
 
@@ -363,6 +375,16 @@ def test_audit_trail_provenance_sha256_and_finite_validation():
     assert updated_doc["metadata"]["governance"]["solver_version"] == "steel-is800-v1.2.0"
     extracted = extract_governance_metadata(updated_doc)
     assert extracted is not None and extracted.solver_version == "steel-is800-v1.2.0"
+
+    # AuditTrailBuilder.build_report must NEVER allow PROFESSIONALLY_APPROVED
+    from app.services.governance.readiness import ReadinessViolationError
+
+    with pytest.raises(ReadinessViolationError):
+        builder.build_report(
+            readiness_state="PROFESSIONALLY_APPROVED",
+            compliance_claim_allowed=False,
+            compliance_disclaimer="Forbidden automated approval.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -956,3 +978,37 @@ def test_engineering_signoff_gates_and_revision_immutability(client, db_session)
     assert refreshed_rev.document_json == original_doc
     after_sha = document_digest(refreshed_rev)
     assert after_sha == initial_sha
+
+    # Whitespace-only reviewer_name / license_id must be rejected (422)
+    from app.api.routes.engineering_audit import SignOffRequest, _resolve_governance_for_revision
+
+    with pytest.raises(ValidationError):
+        SignOffRequest(reviewer_name="   ", license_id="PE-IN-1024", confirmed_site_geotech=True)
+    with pytest.raises(ValidationError):
+        SignOffRequest(reviewer_name="Er. Valid", license_id="\t  \n", confirmed_site_geotech=True)
+
+    r_ws = client.post(
+        f"/api/projects/{project.id}/engineering-signoff",
+        json={"reviewer_name": "   ", "license_id": "PE-IN-1024", "confirmed_site_geotech": True},
+    )
+    assert r_ws.status_code == 422
+
+    # Unbacked PROFESSIONALLY_APPROVED persisted in metadata without an AuditLog sign-off receipt MUST be capped
+    proj_forged, rev_forged, sha_forged = _seed_project_revision(
+        db_session, readiness_state="PROFESSIONALLY_APPROVED"
+    )
+    _gov, capped_readiness, receipt_none = _resolve_governance_for_revision(
+        db_session,
+        proj_forged.id,
+        rev_forged,
+        "building_steel_frame",
+        {"width_m": 20.0, "depth_m": 40.0, "height_m": 8.0},
+        rev_forged.document_json["components"],
+        sha_forged,
+    )
+    assert receipt_none is None
+    assert capped_readiness != "PROFESSIONALLY_APPROVED"
+    assert capped_readiness in ("CONCEPTUAL", "PRELIMINARY", "DETAILED", "COMPUTATIONALLY_VERIFIED")
+    forged_get = client.get(f"/api/projects/{proj_forged.id}/engineering-audit")
+    assert forged_get.status_code == 200
+    assert forged_get.json()["readinessState"] != "PROFESSIONALLY_APPROVED"
