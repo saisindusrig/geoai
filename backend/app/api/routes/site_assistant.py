@@ -8,7 +8,7 @@ from contextlib import aclosing
 from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
 from sqlalchemy.orm import Session
@@ -29,6 +29,14 @@ from app.services.assistant import site_store, site_tools, site_provider
 from app.services.assistant.drawing_brief import extract_latest_drawing_brief, format_drawing_brief_for_prompt
 from app.services.assistant.conversations import reject_secrets
 from app.services.assistant.accounting import DEFAULT_SITE_ASSISTANT_MODEL
+from app.services.ingestion import (
+    MAX_ATTACHMENT_BYTES,
+    AttachmentAccessError,
+    AttachmentNotFoundError,
+    AttachmentRejectedError,
+    get_attachments_for_user,
+    ingest_attachment,
+)
 
 router = APIRouter(prefix='/api/assistant', tags=['assistant'])
 logger = logging.getLogger(__name__)
@@ -63,7 +71,9 @@ class Turn(Context):
     attached_image_name: str | None = Field(default=None, max_length=160)
     attached_image_thumb: str | None = Field(default=None, max_length=65000)
     attached_file: AttachedFile | None = None
+    attachment_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=10)
     _active_drawing_brief: dict | None = PrivateAttr(default=None)
+    _ingested_artifacts: list[dict] = PrivateAttr(default_factory=list)
 
     @field_validator('model')
     @classmethod
@@ -294,6 +304,43 @@ def accessible_history(db, user, project_id=None, *, thread_id=None, include_arc
                 continue
         result.append(task)
     return result
+
+
+@router.post('/attachments/ingest')
+async def ingest_assistant_attachment(
+    file: UploadFile = File(...),
+    project_id: int | None = Form(None),
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    if project_id is not None:
+        if project_id <= 0:
+            raise HTTPException(422, 'project_id must be a positive integer')
+        from app.api.routes.projects import get_owned_project
+        get_owned_project(project_id, db, user)
+
+    raw_bytes = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    if len(raw_bytes) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(
+            413,
+            detail={
+                'code': 'ATTACHMENT_TOO_LARGE',
+                'message': f'Attachment exceeds {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB maximum upload limit.',
+            },
+        )
+    try:
+        summary = ingest_attachment(
+            raw_bytes,
+            filename=file.filename or 'attachment',
+            user_id=user,
+            project_id=project_id,
+        )
+        return summary.model_dump(mode='json')
+    except AttachmentRejectedError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={'code': exc.code, 'message': str(exc)},
+        ) from exc
 
 
 @router.post('/context')
@@ -602,7 +649,7 @@ def turn_tools(payload):
     tools = site_tools.definitions()
     if getattr(payload, "autonomous_mode", False) or payload.message.lstrip().lower().startswith("/autonomous"):
         return _prune_tools_by_intent(tools, payload)
-    if getattr(payload, "attached_image", None):
+    if getattr(payload, "attached_image", None) or getattr(payload, "attached_file", None) or getattr(payload, "attachment_ids", None):
         return _prune_tools_by_intent(tools, payload)
     if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
         return _prune_tools_by_intent(tools, payload)
@@ -627,6 +674,20 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         raise HTTPException(422,'request_id must be a UUID')
     reject_secrets(payload.message)
     current = provider_context(site_tools.context(db,user,payload))
+    ingested_artifacts: list[dict] = []
+    if payload.attachment_ids:
+        try:
+            resolved_attachments = get_attachments_for_user(
+                payload.attachment_ids,
+                user_id=user,
+                project_id=payload.project_id,
+            )
+        except AttachmentAccessError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except AttachmentNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        ingested_artifacts = [item.model_dump(mode='json') for item in resolved_attachments]
+    payload._ingested_artifacts = ingested_artifacts
     if not enabled():
         availability=status(user)
         raise HTTPException(503,{'code':availability['code'],'availability':availability['state'],
@@ -657,6 +718,26 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         user_body['activeDrawingBriefSummary'] = format_drawing_brief_for_prompt(active_drawing_brief)
     if payload.attached_file is not None:
         user_body['attachedFile'] = _summarize_attachment(payload.attached_file)
+    if ingested_artifacts:
+        user_body['ingestedAttachments'] = [
+            {
+                'attachment_id': item['attachment_id'],
+                'filename': item['filename'],
+                'sha256': item['sha256'],
+                'byte_size': item['byte_size'],
+                'detected_format': item['detected_format'],
+                'quarantined': item['quarantined'],
+                'quarantine_reason': item['quarantine_reason'],
+                'preflight_quality': item['preflight_quality'],
+                'extracted_facts': bounded(item['extracted_facts'], 6000),
+                'confidence_summary': item['confidence_summary'],
+                'provenance_tag': item['provenance_tag'],
+                'readiness_cap': item['readiness_cap'],
+                'requires_clarification': item['requires_clarification'],
+                'clarification_reasons': item['clarification_reasons'],
+            }
+            for item in ingested_artifacts
+        ]
     text_payload = json.dumps(user_body, default=str, ensure_ascii=False)
     image_parts = []
     if payload.attached_image and payload.attached_image.startswith(('data:image/jpeg;base64,','data:image/png;base64,','data:image/webp;base64,')):
@@ -721,6 +802,8 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     dirty=payload.dirty,
                     request_id=payload.request_id,
                     autonomous_mode=True,
+                    attachment_ids=list(payload.attachment_ids),
+                    ingested_artifacts=ingested_artifacts,
                     _active_drawing_brief=payload._active_drawing_brief,
                     _in_autonomous_self_fix=False,
                 )

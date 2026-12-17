@@ -499,7 +499,28 @@ export type AssistantEvent = {
   resolved?: boolean;
   changes?: Array<{ action?: string; [key: string]: unknown }>;
 };
-export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; autonomous_mode?: boolean; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
+export type ConfidenceLevel = "MEASURED_HIGH_CONF" | "ESTIMATED_LOW_CONF" | "MISSING_ASSUMED";
+export type IngestedAttachmentSummary = {
+  attachment_id: string;
+  filename: string;
+  sha256: string;
+  byte_size: number;
+  detected_format: string;
+  quarantined: boolean;
+  quarantine_reason?: string | null;
+  preflight_quality: Record<string, unknown>;
+  extracted_facts: Record<string, unknown>;
+  confidence_summary: Record<string, ConfidenceLevel>;
+  provenance_tag: "IMAGE_ESTIMATED" | "CAD_PARSED" | "IFC_PARSED" | "GEOMETRY_REFERENCE_ONLY" | "USER";
+  readiness_cap?: "CONCEPTUAL" | "PRELIMINARY" | "DETAILED" | "COMPUTATIONALLY_VERIFIED" | "PROFESSIONALLY_APPROVED" | null;
+  requires_clarification: boolean;
+  clarification_reasons: string[];
+};
+
+export const ASSISTANT_ACCEPTED_EXTENSIONS =
+  ".png,.jpg,.jpeg,.webp,.pdf,.dxf,.dwg,.ifc,.step,.stp,.glb,.gltf,.obj,.stl,.geojson,.json,.csv,.txt";
+
+export type AssistantTask = { id: string; thread_id?: string; archived?: boolean; request: AssistantContext & { message: string; model: string; page: string; reasoning_mode?: "balanced" | "deep"; autonomous_mode?: boolean; thread_id?: string | null; attached_image?: string | null; attached_image_name?: string | null; attached_image_thumb?: string | null; attachment_ids?: string[] }; context?: unknown; status: string; reply: string; error?: string; error_code?: string; events: AssistantEvent[]; model: string };
 
 const CANONICAL_PHASES: Array<{ key: AgentPhaseKey; label: string }> = [
   { key: "plan", label: "Plan" },
@@ -681,6 +702,40 @@ export function parseAutonomousEvents(events: AssistantEvent[], isTaskActive = f
 
 export class AssistantRequestError extends Error {
   constructor(message: string, public code?: string, public availability?: AssistantAvailability["state"]) { super(message); }
+}
+
+export async function uploadAssistantAttachment(
+  file: File,
+  projectId?: number | null,
+): Promise<IngestedAttachmentSummary> {
+  const expectedSession = sessionRevision();
+  const form = new FormData();
+  form.append("file", file);
+  if (typeof projectId === "number" && projectId > 0) {
+    form.append("project_id", String(projectId));
+  }
+  const response = await authenticatedFetch(
+    `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/assistant/attachments/ingest`,
+    {
+      method: "POST",
+      body: form,
+      redirect: "error",
+    },
+  );
+  assertSession(expectedSession);
+  if (!response.ok) {
+    let message = `Attachment upload failed (${response.status}).`;
+    let code: string | undefined;
+    try {
+      const parsed = parseApiErrorPayload(response.status, await response.json(), response.headers.get("X-Request-ID"));
+      if (parsed.message !== "Request failed") message = parsed.message;
+      code = parsed.code;
+    } catch {
+      /* Retain status without exposing raw bodies. */
+    }
+    throw new AssistantRequestError(message, code);
+  }
+  return (await response.json()) as IngestedAttachmentSummary;
 }
 
 export async function sendAssistant(body: object, onEvent: (event: AssistantEvent) => void, signal: AbortSignal) {

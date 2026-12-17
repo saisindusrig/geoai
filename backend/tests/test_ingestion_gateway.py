@@ -1,0 +1,907 @@
+"""Black-box acceptance tests for Milestone M4: Unified Multi-Format Ingestion Gateway.
+
+Validates contracts specified in SPEC.md §1 & §2.3:
+1. POST /api/assistant/attachments/ingest multipart upload, strict IngestedAttachmentSummary
+   schema (ConfigDict(extra="forbid", allow_inf_nan=False)), SHA-256 provenance digest,
+   and durable SQLite + bounded disk store persistence across restarts.
+2. Magic-byte firewall rejecting spoofed extensions (.png, .jpg, .webp, .pdf, .glb,
+   .ifc, .step, .dxf, .dwg) and enforcing the 25 MB upload limit.
+3. Raster / messy sketch & PDF pre-flight (raster_pdf_preflight.py):
+   - blurry image (laplacian < 60 -> requires_clarification=True, ESTIMATED_LOW_CONF)
+   - crisp image contrast & EXIF orientation handling
+   - vector vs scanned PDF classification without pypdf/pymupdf
+4. 2D CAD (cad_2d_ingestor.py):
+   - valid DXF extracting $INSUNITS, layers, spans, and dimensions
+   - $INSUNITS mismatch (e.g. mm with span 12.0) quarantined cleanly
+   - corrupt/empty DXF quarantined cleanly
+   - .dwg quarantined cleanly with plain-English DXF/IFC/PDF fallback instructions
+5. 3D Semantic BIM/CAD (bim_cad_3d_ingestor.py):
+   - .ifc extracting storeys and typed steel elements (IFC_PARSED)
+   - .step parsed via bounded OCP/worker (CAD_PARSED)
+6. Raw 3D meshes (mesh_3d_ingestor.py):
+   - .glb / .stl / .obj via trimesh tagged GEOMETRY_REFERENCE_ONLY with
+     readiness_cap="PRELIMINARY" and never inferring steel grades or sections.
+7. Security & /api/assistant/turn integration:
+   - IDOR protection (403/404 when User B uses User A's attachment_id or project_id)
+   - Turn.attachment_ids wiring into user_body (ingestedAttachments), turn_tools
+     read-only pruning bypass, and autonomous exec_context forwarding
+   - backward compatibility for legacy attached_image / attached_file without attachment_ids
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib
+import io
+import json
+import math
+import shutil
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import ezdxf
+import httpx
+import ifcopenshell
+import numpy as np
+import pytest
+import trimesh
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFilter
+from pydantic import ValidationError
+
+from app.api.routes import site_assistant as route
+from app.core.config import settings
+from app.core.security import get_current_user_id
+from app.db.session import get_db
+from app.services.assistant import site_provider, site_tools
+from test_engineering_guidance import prepare
+from test_site_workspace import site_db  # noqa: F401  (pytest fixture)
+
+
+# ---------------------------------------------------------------------------
+# Lazy contract & fixture helpers
+# ---------------------------------------------------------------------------
+
+
+def _summary_model():
+    """Resolve IngestedAttachmentSummary from the ingestion package."""
+    for mod_name in (
+        "app.services.ingestion",
+        "app.services.ingestion.gateway",
+        "app.services.ingestion.models",
+    ):
+        try:
+            mod = importlib.import_module(mod_name)
+        except ImportError:
+            continue
+        cls = getattr(mod, "IngestedAttachmentSummary", None)
+        if cls is not None:
+            return cls
+    raise AssertionError("IngestedAttachmentSummary could not be imported from app.services.ingestion")
+
+
+def _make_app(db_session, user_id: int = 1) -> FastAPI:
+    app = FastAPI()
+    app.include_router(route.router)
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_current_user_id] = lambda: user_id
+    return app
+
+
+@pytest.fixture
+def assistant(site_db, tmp_path, monkeypatch):  # noqa: F811
+    prepare(site_db)
+    storage_dir = tmp_path / "storage"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(storage_dir))
+    monkeypatch.setattr(settings, "ASSISTANT_HISTORY_DB", str(tmp_path / "history.db"))
+    monkeypatch.setattr(settings, "ASSISTANT_INFERENCE_APPROVED", True)
+    monkeypatch.setattr(settings, "ASSISTANT_BUDGET_USD", 1.0)
+    monkeypatch.setattr(settings, "ASSISTANT_DAILY_TOKENS", 1_000_000)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-only-no-network")
+    monkeypatch.setattr(settings, "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
+
+    async def catalogue():
+        return list(site_provider.MODELS)
+
+    monkeypatch.setattr(route.gemini, "available_assistant_models", catalogue)
+
+    def network_forbidden(*a, **k):
+        raise AssertionError("Unmocked network forbidden")
+
+    monkeypatch.setattr(httpx, "AsyncClient", network_forbidden)
+
+    app = _make_app(site_db, user_id=1)
+    with TestClient(app) as client:
+        yield client, site_db, monkeypatch, app, storage_dir
+
+
+def _turn_payload(**changes: Any) -> dict[str, Any]:
+    return {
+        "request_id": str(uuid4()),
+        "message": "Explain saved evidence",
+        "page": "/projects/1/workspace",
+        "project_id": 1,
+        "revision_id": 1,
+        "selected_ids": ["beam"],
+        "dirty": False,
+        **changes,
+    }
+
+
+def _frames(response) -> list[dict[str, Any]]:
+    return [json.loads(s[6:]) for s in response.text.split("\n\n") if s.startswith("data: ")]
+
+
+async def _ok_stream(messages, model, tools):
+    yield {"type": "delta", "text": "Provider test response"}
+    yield {
+        "type": "completion",
+        "message": {"role": "assistant", "content": "Provider test response"},
+        "usage": {"prompt_tokens": 4, "completion_tokens": 3},
+    }
+
+
+def _ingest(
+    client: TestClient,
+    filename: str,
+    content: bytes,
+    *,
+    mime: str = "application/octet-stream",
+    project_id: int | None = 1,
+):
+    data = {"project_id": str(project_id)} if project_id is not None else {}
+    return client.post(
+        "/api/assistant/attachments/ingest",
+        files={"file": (filename, content, mime)},
+        data=data,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Synthetic multi-format fixture builders
+# ---------------------------------------------------------------------------
+
+
+def _make_crisp_png(width: int = 256, height: int = 256) -> bytes:
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    for pos in range(16, min(width, height), 32):
+        draw.line([(pos, 12), (pos, height - 12)], fill="black", width=3)
+        draw.line([(12, pos), (width - 12, pos)], fill="black", width=3)
+    draw.rectangle([20, 20, width - 20, height - 20], outline="black", width=4)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_blurry_png(width: int = 256, height: int = 256) -> bytes:
+    img = Image.new("L", (width, height), 128)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([64, 64, width - 64, height - 64], fill=136)
+    blurred = img.filter(ImageFilter.GaussianBlur(radius=18))
+    buf = io.BytesIO()
+    blurred.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_exif_rotated_jpeg(width: int = 320, height: int = 160, orientation: int = 6) -> bytes:
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    for x in range(20, width, 40):
+        draw.line([(x, 10), (x, height - 10)], fill="black", width=3)
+    draw.rectangle([10, 10, width - 10, height - 10], outline="black", width=3)
+    exif = img.getexif()
+    exif[274] = orientation  # Orientation tag (6 = Rotate 90 CW)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes(), quality=95)
+    return buf.getvalue()
+
+
+def _make_webp() -> bytes:
+    img = Image.open(io.BytesIO(_make_crisp_png(128, 128)))
+    buf = io.BytesIO()
+    img.save(buf, format="WEBP")
+    return buf.getvalue()
+
+
+def _build_minimal_pdf(*, vector: bool) -> bytes:
+    """Build a valid PDF 1.4 without pypdf/pymupdf."""
+    objects: list[bytes] = []
+
+    if vector:
+        stream_raw = (
+            b"BT /F1 12 Tf 72 720 Td (SPAN 24.0 m ISMB 350 WAREHOUSE) Tj ET\n"
+            b"0.5 w 50 50 m 550 50 l 550 300 l 50 300 l 50 50 l S\n"
+            b"50 175 m 550 175 l S\n"
+        )
+        compressed = zlib.compress(stream_raw)
+        objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+            ),
+            (
+                f"<< /Length {len(compressed)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                + compressed
+                + b"\nendstream"
+            ),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+    else:
+        img_w, img_h = 1600, 1200
+        # Large image XObject painted with Do and no vector text/linework
+        fake_raster = zlib.compress(b"\x80" * (img_w * 4))
+        stream_raw = f"q {img_w} 0 0 {img_h} 0 0 cm /Im0 Do Q\n".encode("ascii")
+        compressed = zlib.compress(stream_raw)
+        objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1600 1200] "
+                b"/Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>"
+            ),
+            (
+                f"<< /Length {len(compressed)} /Filter /FlateDecode >>\nstream\n".encode("ascii")
+                + compressed
+                + b"\nendstream"
+            ),
+            (
+                f"<< /Type /XObject /Subtype /Image /Width {img_w} /Height {img_h} "
+                f"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode "
+                f"/Length {len(fake_raster)} >>\nstream\n".encode("ascii")
+                + fake_raster
+                + b"\nendstream"
+            ),
+        ]
+
+    parts: list[bytes] = [b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"]
+    offsets: list[int] = [0]
+    for idx, body in enumerate(objects, start=1):
+        offsets.append(sum(len(p) for p in parts))
+        parts.append(f"{idx} 0 obj\n".encode("ascii") + body + b"\nendobj\n")
+
+    xref_offset = sum(len(p) for p in parts)
+    xref_lines = [f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii")]
+    for off in offsets[1:]:
+        xref_lines.append(f"{off:010d} 00000 n \n".encode("ascii"))
+    parts.extend(xref_lines)
+    parts.append(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_offset}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return b"".join(parts)
+
+
+def _make_valid_dxf(*, insunits: int = 4, span_units: float = 24000.0) -> bytes:
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = insunits
+    for layer_name in ("GRID", "COLUMNS", "DIMENSIONS"):
+        if layer_name not in doc.layers:
+            doc.layers.add(layer_name)
+    msp = doc.modelspace()
+    half = span_units / 2.0
+    msp.add_line((0.0, 0.0), (span_units, 0.0), dxfattribs={"layer": "GRID"})
+    msp.add_line((0.0, 0.0), (0.0, half), dxfattribs={"layer": "GRID"})
+    msp.add_line((span_units, 0.0), (span_units, half), dxfattribs={"layer": "COLUMNS"})
+    msp.add_line((0.0, half), (span_units, half), dxfattribs={"layer": "GRID"})
+    msp.add_text("ISMB 350", dxfattribs={"layer": "COLUMNS", "height": span_units / 100.0, "insert": (span_units * 0.1, half * 0.5)})
+    dim = msp.add_linear_dim(
+        base=(0.0, -span_units * 0.1),
+        p1=(0.0, 0.0),
+        p2=(span_units, 0.0),
+        dxfattribs={"layer": "DIMENSIONS"},
+    )
+    dim.render()
+    buf = io.StringIO()
+    doc.write(buf)
+    return buf.getvalue().encode("utf-8")
+
+
+def _make_empty_dxf() -> bytes:
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    buf = io.StringIO()
+    doc.write(buf)
+    return buf.getvalue().encode("utf-8")
+
+
+def _make_corrupt_dxf() -> bytes:
+    return (
+        b"  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1024\n  0\nENDSEC\n"
+        b"  0\nSECTION\n  2\nENTITIES\n  0\nLINE\n 10\nNOT_A_FLOAT\n  0\nENDSEC\n  0\nEOF\n"
+    )
+
+
+def _make_valid_ifc() -> bytes:
+    f = ifcopenshell.file(schema="IFC4")
+    proj = f.createIfcProject(ifcopenshell.guid.new(), Name="Steel Warehouse")
+    site = f.createIfcSite(ifcopenshell.guid.new(), Name="Site")
+    bldg = f.createIfcBuilding(ifcopenshell.guid.new(), Name="Main Bay")
+    storey = f.createIfcBuildingStorey(ifcopenshell.guid.new(), Name="Ground Floor", Elevation=0.0)
+    col = f.createIfcColumn(ifcopenshell.guid.new(), Name="C-1", ObjectType="ISMB 350")
+    beam = f.createIfcBeam(ifcopenshell.guid.new(), Name="B-1", ObjectType="ISMB 400")
+    member = f.createIfcMember(ifcopenshell.guid.new(), Name="BR-1", ObjectType="ISA 75x75x8")
+    plate = f.createIfcPlate(ifcopenshell.guid.new(), Name="EP-1", ObjectType="END_PLATE")
+    footing = f.createIfcFooting(ifcopenshell.guid.new(), Name="F-1", ObjectType="PAD_FOOTING")
+    mat = f.createIfcMaterial(Name="E250BR")
+    f.createIfcIShapeProfileDef(
+        ProfileType="AREA",
+        ProfileName="ISMB 350",
+        OverallWidth=140.0,
+        OverallDepth=350.0,
+        WebThickness=8.1,
+        FlangeThickness=14.2,
+    )
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=proj, RelatedObjects=[site])
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=site, RelatedObjects=[bldg])
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=bldg, RelatedObjects=[storey])
+    f.createIfcRelContainedInSpatialStructure(
+        ifcopenshell.guid.new(),
+        RelatingStructure=storey,
+        RelatedElements=[col, beam, member, plate, footing],
+    )
+    f.createIfcRelAssociatesMaterial(
+        ifcopenshell.guid.new(),
+        RelatedObjects=[col, beam, member, plate],
+        RelatingMaterial=mat,
+    )
+    return f.to_string().encode("utf-8")
+
+
+def _make_valid_step() -> bytes:
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    shape = BRepPrimAPI_MakeBox(2.0, 0.4, 0.5).Shape()
+    writer = STEPControl_Writer()
+    writer.Transfer(shape, STEPControl_AsIs)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out = Path(tmpdir) / "beam.step"
+        writer.Write(str(out))
+        return out.read_bytes()
+
+
+def _make_mesh_bytes(fmt: str) -> bytes:
+    mesh = trimesh.creation.box(extents=(6.0, 0.4, 0.5))
+    exported = mesh.export(file_type=fmt)
+    return exported.encode("utf-8") if isinstance(exported, str) else bytes(exported)
+
+
+# ===========================================================================
+# 1. Multipart Upload, Strict Schema, SHA-256 & Durable Store Persistence
+# ===========================================================================
+
+
+def test_ingest_multipart_strict_schema_sha256_and_durable_persistence(assistant):
+    client, db, _mp, _app, storage_dir = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    # Strict schema enforcement: extra="forbid" and allow_inf_nan=False
+    raw = _make_crisp_png()
+    expected_sha = hashlib.sha256(raw).hexdigest()
+    resp = _ingest(client, "warehouse_sketch.png", raw, mime="image/png", project_id=1)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    summary = IngestedAttachmentSummary.model_validate(body)
+    assert summary.attachment_id
+    assert summary.filename == "warehouse_sketch.png"
+    assert summary.sha256 == expected_sha
+    assert summary.byte_size == len(raw)
+    assert summary.detected_format == "png"
+    assert summary.quarantined is False
+
+    # Verify ConfigDict(extra="forbid", allow_inf_nan=False) directly on model
+    with pytest.raises(ValidationError):
+        IngestedAttachmentSummary.model_validate({**body, "unexpected_field": 123})
+    with pytest.raises(ValidationError):
+        IngestedAttachmentSummary.model_validate({**body, "preflight_quality": {"laplacian_var": math.nan}})
+
+    # Verify bounded disk directory exists under LOCAL_STORAGE_DIR/assistant_ingest
+    ingest_dir = storage_dir / "assistant_ingest"
+    assert ingest_dir.exists() and any(ingest_dir.rglob("*")), "Expected persisted artifacts in LOCAL_STORAGE_DIR/assistant_ingest"
+
+    # Simulate server restart by building a brand-new FastAPI app + TestClient reading same disk/SQLite
+    from app.services.ingestion import store as ingest_store  # noqa: F401
+
+    restarted_app = _make_app(db, user_id=1)
+    captured_messages: list[Any] = []
+
+    async def capture_stream(messages, model, tools):
+        captured_messages.extend(messages)
+        yield {"type": "delta", "text": "Read persisted attachment."}
+        yield {
+            "type": "completion",
+            "message": {"role": "assistant", "content": "Read persisted attachment."},
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+
+    with TestClient(restarted_app) as fresh_client:
+        _mp.setattr(site_provider, "stream", capture_stream)
+        turn_resp = fresh_client.post(
+            "/api/assistant/turn",
+            json=_turn_payload(message="Inspect uploaded sketch", attachment_ids=[summary.attachment_id]),
+        )
+        assert turn_resp.status_code == 200, turn_resp.text
+        evs = _frames(turn_resp)
+        assert evs[-1]["task"]["status"] == "SUCCEEDED"
+
+    user_msg = captured_messages[-1]["content"]
+    user_text = user_msg[0]["text"] if isinstance(user_msg, list) else user_msg
+    parsed_body = json.loads(user_text)
+    assert "ingestedAttachments" in parsed_body
+    assert parsed_body["ingestedAttachments"][0]["sha256"] == expected_sha
+
+
+# ===========================================================================
+# 2. Magic-Byte Firewall & Upload Size Limit
+# ===========================================================================
+
+
+@pytest.mark.parametrize(
+    "filename,spoofed_bytes,mime",
+    [
+        ("spoof.png", b"ASCII text disguised as a PNG image", "image/png"),
+        ("spoof.jpg", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "image/jpeg"),
+        ("spoof.webp", b"RIFF\x24\x00\x00\x00AVI LIST", "image/webp"),
+        ("spoof.pdf", b"<html><body>Not a PDF</body></html>", "application/pdf"),
+        ("spoof.glb", b"solid fake\nendsolid fake", "model/gltf-binary"),
+        ("spoof.ifc", b"HEADER; FILE_SCHEMA(('IFC4')); ENDSEC;", "application/octet-stream"),
+        ("spoof.step", b"plain text not ISO-10303-21", "application/step"),
+        ("spoof.dxf", b"\x00\xff\xfe\xfdNOT_DXF_BINARY_DATA", "application/dxf"),
+        ("spoof.dwg", b"NOT_A_DWG_HEADER_BYTES_1234", "application/acad"),
+    ],
+    ids=[
+        "png_ascii",
+        "jpg_png_magic",
+        "webp_avi_riff",
+        "pdf_html",
+        "glb_stl_ascii",
+        "ifc_no_iso_header",
+        "step_plain_text",
+        "dxf_binary_garbage",
+        "dwg_bad_header",
+    ],
+)
+def test_magic_byte_firewall_rejects_spoofed_extensions(assistant, filename, spoofed_bytes, mime):
+    client, *_ = assistant
+    resp = _ingest(client, filename, spoofed_bytes, mime=mime, project_id=1)
+    assert resp.status_code != 500
+    if resp.status_code in (400, 415, 422):
+        detail = resp.json().get("detail")
+        assert detail
+    else:
+        assert resp.status_code == 200
+        summary = _summary_model().model_validate(resp.json())
+        assert summary.quarantined is True
+        assert summary.quarantine_reason
+
+
+def test_ingest_enforces_25mb_upload_limit(assistant):
+    client, *_ = assistant
+    oversized = b"%PDF-1.4\n" + (b"0" * (25 * 1024 * 1024 + 1024))
+    resp = _ingest(client, "huge_drawing.pdf", oversized, mime="application/pdf", project_id=1)
+    assert resp.status_code in (400, 413, 422)
+
+
+# ===========================================================================
+# 3. Raster & PDF Pre-Flight (raster_pdf_preflight.py)
+# ===========================================================================
+
+
+def test_raster_preflight_blurry_vs_crisp_and_exif_and_webp(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+    from app.services.ingestion import raster_pdf_preflight  # noqa: F401
+
+    # Blurry image -> laplacian < 60, requires_clarification=True, ESTIMATED_LOW_CONF
+    blur_bytes = _make_blurry_png()
+    r_blur = _ingest(client, "blurry_sketch.png", blur_bytes, mime="image/png")
+    assert r_blur.status_code == 200, r_blur.text
+    s_blur = IngestedAttachmentSummary.model_validate(r_blur.json())
+    assert s_blur.detected_format == "png"
+    assert s_blur.quarantined is False
+    assert s_blur.provenance_tag == "IMAGE_ESTIMATED"
+    assert s_blur.requires_clarification is True
+    assert s_blur.clarification_reasons
+    assert s_blur.readiness_cap == "PRELIMINARY"
+    assert "ESTIMATED_LOW_CONF" in s_blur.confidence_summary.values()
+    lap_values = [
+        v for k, v in s_blur.preflight_quality.items()
+        if isinstance(v, (int, float)) and ("laplac" in k.lower() or "blur" in k.lower() or "sharp" in k.lower())
+    ]
+    assert lap_values and min(lap_values) < 60.0
+
+    # Crisp image -> high laplacian >= 60, contrast present
+    crisp_bytes = _make_crisp_png()
+    r_crisp = _ingest(client, "crisp_plan.png", crisp_bytes, mime="image/png")
+    assert r_crisp.status_code == 200, r_crisp.text
+    s_crisp = IngestedAttachmentSummary.model_validate(r_crisp.json())
+    assert s_crisp.detected_format == "png"
+    assert s_crisp.quarantined is False
+    assert s_crisp.provenance_tag == "IMAGE_ESTIMATED"
+    crisp_lap = [
+        v for k, v in s_crisp.preflight_quality.items()
+        if isinstance(v, (int, float)) and ("laplac" in k.lower() or "blur" in k.lower() or "sharp" in k.lower())
+    ]
+    assert crisp_lap and max(crisp_lap) >= 60.0
+    assert any("contrast" in k.lower() or "dynamic_range" in k.lower() for k in s_crisp.preflight_quality)
+
+    # EXIF-rotated JPEG -> normalized without crash, orientation recorded
+    jpeg_bytes = _make_exif_rotated_jpeg(orientation=6)
+    r_jpg = _ingest(client, "site_photo.jpg", jpeg_bytes, mime="image/jpeg")
+    assert r_jpg.status_code == 200, r_jpg.text
+    s_jpg = IngestedAttachmentSummary.model_validate(r_jpg.json())
+    assert s_jpg.detected_format == "jpeg"
+    assert s_jpg.quarantined is False
+    assert any("orient" in k.lower() or "exif" in k.lower() for k in s_jpg.preflight_quality)
+
+    # WEBP support
+    r_webp = _ingest(client, "sketch.webp", _make_webp(), mime="image/webp")
+    assert r_webp.status_code == 200, r_webp.text
+    s_webp = IngestedAttachmentSummary.model_validate(r_webp.json())
+    assert s_webp.detected_format == "webp"
+    assert s_webp.quarantined is False
+
+
+def test_pdf_vector_vs_scanned_classification_without_pypdf_or_pymupdf(assistant, monkeypatch):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    # Explicitly block pypdf / PyPDF2 / fitz / pymupdf to enforce pure-Python/zlib classifier
+    for blocked in ("pypdf", "pypdf2", "PyPDF2", "fitz", "pymupdf"):
+        monkeypatch.setitem(sys.modules, blocked, None)
+
+    vec_pdf = _build_minimal_pdf(vector=True)
+    r_vec = _ingest(client, "framing_plan.pdf", vec_pdf, mime="application/pdf")
+    assert r_vec.status_code == 200, r_vec.text
+    s_vec = IngestedAttachmentSummary.model_validate(r_vec.json())
+    assert s_vec.detected_format == "pdf_vector"
+    assert s_vec.quarantined is False
+
+    scan_pdf = _build_minimal_pdf(vector=False)
+    r_scan = _ingest(client, "scanned_blueprint.pdf", scan_pdf, mime="application/pdf")
+    assert r_scan.status_code == 200, r_scan.text
+    s_scan = IngestedAttachmentSummary.model_validate(r_scan.json())
+    assert s_scan.detected_format == "pdf_scanned"
+    assert s_scan.quarantined is False
+    assert s_scan.requires_clarification is True or "ESTIMATED_LOW_CONF" in s_scan.confidence_summary.values()
+
+
+# ===========================================================================
+# 4. 2D CAD (cad_2d_ingestor.py): DXF, Unit Mismatch, Corrupt DXF & DWG
+# ===========================================================================
+
+
+def test_cad_2d_valid_dxf_extracts_insunits_layers_spans_and_dimensions(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+    from app.services.ingestion import cad_2d_ingestor  # noqa: F401
+
+    dxf_bytes = _make_valid_dxf(insunits=4, span_units=24000.0)
+    resp = _ingest(client, "portal_frame.dxf", dxf_bytes, mime="application/dxf")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+
+    assert s.detected_format == "dxf"
+    assert s.quarantined is False
+    assert s.provenance_tag == "CAD_PARSED"
+    assert "MEASURED_HIGH_CONF" in s.confidence_summary.values()
+
+    facts_dump = json.dumps(s.extracted_facts)
+    assert "GRID" in facts_dump and "COLUMNS" in facts_dump
+    assert any(tok in facts_dump.lower() for tok in ("insunits", "unit"))
+    assert any(tok in facts_dump.lower() for tok in ("span", "extent", "bounds"))
+    assert any(tok in facts_dump.lower() for tok in ("dimension", "ismb 350", "text", "label"))
+
+
+@pytest.mark.parametrize(
+    "filename,builder",
+    [
+        ("unit_mismatch_mm_small.dxf", lambda: _make_valid_dxf(insunits=4, span_units=12.0)),
+        ("unitless_ambiguous.dxf", lambda: _make_valid_dxf(insunits=0, span_units=12.0)),
+        ("empty_drawing.dxf", _make_empty_dxf),
+        ("corrupt_entities.dxf", _make_corrupt_dxf),
+    ],
+    ids=["unit_mismatch_mm_small", "unitless_ambiguous", "empty_drawing", "corrupt_entities"],
+)
+def test_cad_2d_quarantines_unit_mismatch_and_corrupt_or_empty_dxf(assistant, filename, builder):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    resp = _ingest(client, filename, builder(), mime="application/dxf")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+    assert s.detected_format == "dxf"
+    assert s.quarantined is True
+    assert s.quarantine_reason and len(s.quarantine_reason.strip()) >= 8
+
+
+def test_cad_2d_dwg_quarantined_with_plain_english_fallback_when_converter_absent(assistant, monkeypatch):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    # Ensure external DWG converter is unavailable in the test environment
+    for env_key in ("ODA_FILE_CONVERTER_PATH", "LIBREDWG_PATH", "DWG2DXF_PATH"):
+        monkeypatch.delenv(env_key, raising=False)
+    orig_which = shutil.which
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda cmd, *a, **kw: None if any(k in str(cmd).lower() for k in ("oda", "dwg", "teigha")) else orig_which(cmd, *a, **kw),
+    )
+
+    dwg_bytes = b"AC1032" + b"\x00" * 128
+    resp = _ingest(client, "legacy_shed.dwg", dwg_bytes, mime="application/acad")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+    assert s.detected_format == "dwg"
+    assert s.quarantined is True
+    msg = f"{s.quarantine_reason or ''} {' '.join(s.clarification_reasons)}".upper()
+    assert "DXF" in msg and ("IFC" in msg or "PDF" in msg)
+
+
+# ===========================================================================
+# 5. 3D Semantic BIM / CAD (bim_cad_3d_ingestor.py): .ifc & .step
+# ===========================================================================
+
+
+def test_bim_cad_3d_ifc_extracts_storeys_and_steel_elements(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+    from app.services.ingestion import bim_cad_3d_ingestor  # noqa: F401
+
+    ifc_bytes = _make_valid_ifc()
+    resp = _ingest(client, "steel_warehouse.ifc", ifc_bytes, mime="application/octet-stream")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+
+    assert s.detected_format == "ifc"
+    assert s.quarantined is False
+    assert s.provenance_tag == "IFC_PARSED"
+    assert "MEASURED_HIGH_CONF" in s.confidence_summary.values()
+
+    facts_dump = json.dumps(s.extracted_facts)
+    assert "Ground Floor" in facts_dump or "storey" in facts_dump.lower()
+    assert "IfcColumn" in facts_dump or "column" in facts_dump.lower()
+    assert "IfcBeam" in facts_dump or "beam" in facts_dump.lower()
+    assert "E250BR" in facts_dump or "ISMB 350" in facts_dump
+
+
+def test_bim_cad_3d_step_parsed_via_ocp_with_cad_parsed_provenance(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    step_bytes = _make_valid_step()
+    resp = _ingest(client, "steel_beam.step", step_bytes, mime="application/step")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+
+    assert s.detected_format == "step"
+    assert s.quarantined is False
+    assert s.provenance_tag == "CAD_PARSED"
+    assert s.extracted_facts
+
+
+# ===========================================================================
+# 6. Raw 3D Meshes (mesh_3d_ingestor.py): .glb / .stl / .obj
+# ===========================================================================
+
+
+@pytest.mark.parametrize("fmt", ["glb", "stl", "obj"])
+def test_mesh_3d_raw_meshes_tagged_geometry_reference_only_and_preliminary_cap(assistant, fmt):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+    from app.services.ingestion import mesh_3d_ingestor  # noqa: F401
+
+    mesh_bytes = _make_mesh_bytes(fmt)
+    resp = _ingest(client, f"concept_massing.{fmt}", mesh_bytes)
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+
+    assert s.detected_format == fmt
+    assert s.quarantined is False
+    assert s.provenance_tag == "GEOMETRY_REFERENCE_ONLY"
+    assert s.readiness_cap == "PRELIMINARY"
+
+    facts_dump = json.dumps(s.extracted_facts).lower()
+    assert any(k in facts_dump for k in ("bounds", "extent", "dimensions", "bbox"))
+    assert any(k in facts_dump for k in ("triangle", "face", "watertight"))
+
+    # Mandatory rule: raw triangles MUST NEVER infer steel grades, sections, or full compliance
+    for forbidden_inference in ("ismb", "ishb", "ismc", "e250", "e350", "fe410", "computationally_verified"):
+        assert forbidden_inference not in facts_dump
+
+
+# ===========================================================================
+# 7. Security (IDOR) & /api/assistant/turn Integration + Backward Compatibility
+# ===========================================================================
+
+
+def test_idor_protection_on_ingest_and_turn_attachment_ids(assistant):
+    client, db, mp, app, _ = assistant
+
+    def forbidden_stream(*a, **k):
+        raise AssertionError("Provider must not be invoked on unauthorized attachment_ids")
+
+    mp.setattr(site_provider, "stream", forbidden_stream)
+
+    # User 1 cannot ingest an attachment onto User 2's project (project_id=2)
+    r_cross_proj = _ingest(client, "sketch.png", _make_crisp_png(), mime="image/png", project_id=2)
+    assert r_cross_proj.status_code in (403, 404)
+
+    # User 1 ingests onto owned project 1
+    r_own = _ingest(client, "sketch.png", _make_crisp_png(), mime="image/png", project_id=1)
+    assert r_own.status_code == 200
+    att_id = r_own.json()["attachment_id"]
+
+    # Switch active user to User 2: passing User 1's attachment_id to /turn must fail with 403 or 404
+    app.dependency_overrides[get_current_user_id] = lambda: 2
+    r_idor = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(project_id=2, revision_id=None, selected_ids=[], attachment_ids=[att_id]),
+    )
+    assert r_idor.status_code in (403, 404)
+
+    # Non-existent attachment_id must also fail cleanly before provider call
+    app.dependency_overrides[get_current_user_id] = lambda: 1
+    r_missing = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(attachment_ids=["missing-attachment-id-0000"]),
+    )
+    assert r_missing.status_code in (403, 404, 422)
+
+
+def test_turn_attachment_ids_bypass_read_only_pruning_inject_user_body_and_forward_exec_context(assistant):
+    client, _db, mp, _app, _ = assistant
+
+    # Turn schema preserves legacy fields and accepts attachment_ids (max 10)
+    t_ok = route.Turn(**_turn_payload(attachment_ids=["a1", "a2"]))
+    assert t_ok.attachment_ids == ["a1", "a2"]
+    with pytest.raises(ValidationError):
+        route.Turn(**_turn_payload(attachment_ids=[f"id-{i}" for i in range(11)]))
+
+    # turn_tools bypasses read-only pruning for attachment_ids and attached_file (matching attached_image)
+    plain_read = route.Turn(**_turn_payload(message="Explain this drawing", revision_id=None, selected_ids=[]))
+    with_att_ids = route.Turn(**_turn_payload(message="Explain this drawing", revision_id=None, selected_ids=[], attachment_ids=["att-1"]))
+    with_att_file = route.Turn(
+        **_turn_payload(
+            message="Explain this drawing",
+            revision_id=None,
+            selected_ids=[],
+            attached_file={"name": "notes.txt", "mime": "text/plain", "content": "span 20m"},
+        )
+    )
+    plain_names = {t["function"]["name"] for t in route.turn_tools(plain_read)}
+    att_id_names = {t["function"]["name"] for t in route.turn_tools(with_att_ids)}
+    att_file_names = {t["function"]["name"] for t in route.turn_tools(with_att_file)}
+    assert "build_master_structure" not in plain_names
+    assert "build_master_structure" in att_id_names
+    assert "build_master_structure" in att_file_names
+
+    # Upload a real DXF + raw mesh and wire them through /api/assistant/turn
+    dxf_resp = _ingest(client, "shed.dxf", _make_valid_dxf(insunits=4, span_units=24000.0), mime="application/dxf")
+    assert dxf_resp.status_code == 200
+    dxf_summary = dxf_resp.json()
+
+    captured_messages: list[Any] = []
+    captured_contexts: list[Any] = []
+
+    orig_dispatch = site_tools.dispatch_model_tool
+
+    def spy_dispatch(name, args, db_sess, owner_id, exec_ctx):
+        captured_contexts.append(exec_ctx)
+        return orig_dispatch(name, args, db_sess, owner_id, exec_ctx)
+
+    async def tool_then_reply(messages, model, tools):
+        captured_messages.append(messages)
+        if len(captured_messages) == 1:
+            yield {
+                "type": "completion",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {"id": "call-ctx", "type": "function", "function": {"name": "read_context", "arguments": "{}"}}
+                    ],
+                },
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6},
+            }
+        else:
+            yield {"type": "delta", "text": "Ingested CAD drawing verified."}
+            yield {
+                "type": "completion",
+                "message": {"role": "assistant", "content": "Ingested CAD drawing verified."},
+                "usage": {"prompt_tokens": 20, "completion_tokens": 8},
+            }
+
+    mp.setattr(site_tools, "dispatch_model_tool", spy_dispatch)
+    mp.setattr(site_provider, "stream", tool_then_reply)
+
+    resp = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(
+            message="Explain this CAD shed",
+            autonomous_mode=True,
+            attachment_ids=[dxf_summary["attachment_id"]],
+        ),
+    )
+    assert resp.status_code == 200, resp.text
+    evs = _frames(resp)
+    assert evs[-1]["task"]["status"] == "SUCCEEDED"
+
+    # Verify user_body carries ingestedAttachments with exact provenance metadata
+    first_round_user_msg = next(m for m in reversed(captured_messages[0]) if m["role"] == "user")
+    user_text = first_round_user_msg["content"][0]["text"] if isinstance(first_round_user_msg["content"], list) else first_round_user_msg["content"]
+    user_body = json.loads(user_text)
+    ingested_list = user_body.get("ingestedAttachments")
+    assert isinstance(ingested_list, list) and len(ingested_list) == 1
+    entry = ingested_list[0]
+    assert entry["sha256"] == dxf_summary["sha256"]
+    assert entry["detected_format"] == "dxf"
+    assert entry["provenance_tag"] == "CAD_PARSED"
+    assert entry["quarantined"] is False
+    assert "confidence_summary" in entry
+    assert "readiness_cap" in entry
+
+    # Verify autonomous exec_context forwards attachment_ids / ingested_artifacts
+    assert captured_contexts, "Expected dispatch_model_tool to receive exec_context"
+    ctx = captured_contexts[0]
+    assert getattr(ctx, "attachment_ids", None) == [dxf_summary["attachment_id"]]
+    assert getattr(ctx, "ingested_artifacts", None)
+
+
+def test_turn_backward_compatibility_with_legacy_attached_image_and_attached_file(assistant):
+    client, _db, mp, _app, _ = assistant
+    seen_messages: list[Any] = []
+
+    async def capture_stream(messages, model, tools):
+        seen_messages.append(messages)
+        yield {"type": "delta", "text": "Legacy attachment ok."}
+        yield {
+            "type": "completion",
+            "message": {"role": "assistant", "content": "Legacy attachment ok."},
+            "usage": {"prompt_tokens": 8, "completion_tokens": 4},
+        }
+
+    mp.setattr(site_provider, "stream", capture_stream)
+
+    png_b64 = base64.b64encode(_make_crisp_png(64, 64)).decode("ascii")
+    r_img = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(
+            message="What is in this image?",
+            attached_image=f"data:image/png;base64,{png_b64}",
+            attached_image_name="legacy.png",
+        ),
+    )
+    assert r_img.status_code == 200, r_img.text
+    assert _frames(r_img)[-1]["task"]["status"] == "SUCCEEDED"
+    assert any(
+        isinstance(m["content"], list) and any(p.get("type") == "image_url" for p in m["content"])
+        for m in seen_messages[0]
+    )
+
+    seen_messages.clear()
+    r_file = client.post(
+        "/api/assistant/turn",
+        json=_turn_payload(
+            message="Summarize attached brief",
+            attached_file={"name": "brief.txt", "mime": "text/plain", "content": "Clear span 18m, eave 7m"},
+        ),
+    )
+    assert r_file.status_code == 200, r_file.text
+    assert _frames(r_file)[-1]["task"]["status"] == "SUCCEEDED"
+    user_body = json.loads(seen_messages[0][-1]["content"])
+    assert user_body["attachedFile"]["name"] == "brief.txt"

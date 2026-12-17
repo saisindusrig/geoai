@@ -7,9 +7,9 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 
@@ -215,6 +215,8 @@ export default function SiteAssistant() {
   const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string; thumbUrl?: string } | null>(null);
   const [includeMapWithAttachment, setIncludeMapWithAttachment] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{ name: string; mime: string; content: string } | null>(null);
+  const [ingestedAttachments, setIngestedAttachments] = useState<IngestedAttachmentSummary[]>([]);
+  const [uploadingAttachmentName, setUploadingAttachmentName] = useState<string | null>(null);
   const [dismissedDrawingRef, setDismissedDrawingRef] = useState<string | null>(null);
   const [approvedRevisionsByTask, setApprovedRevisionsByTask] = useState<Record<string, number>>({});
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
@@ -367,6 +369,8 @@ export default function SiteAssistant() {
     setThreadsMenuOpen(false);
     setOutgoing(null);
     setError(null);
+    setIngestedAttachments([]);
+    setUploadingAttachmentName(null);
     setDismissedDrawingRef(null);
     setApprovedRevisionsByTask({});
   }, [projectId]);
@@ -503,9 +507,10 @@ export default function SiteAssistant() {
       window.clearTimeout(timer);
     };
   }, [open, desktopProject, busy, status]);
-  const handleAttachment = (file: File) => {
+  const handleAttachment = async (file: File) => {
     setError(null);
-    if (file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name);
+    if (isImage) {
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
@@ -542,15 +547,37 @@ export default function SiteAssistant() {
         if (typeof reader.result === "string") img.src = reader.result;
       };
       reader.readAsDataURL(file);
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setAttachedFile({ name: file.name, mime: file.type || "text/plain", content: reader.result.slice(0, 110000) });
+
+    setUploadingAttachmentName(file.name);
+    try {
+      const summary = await uploadAssistantAttachment(file, projectId);
+      setIngestedAttachments((prev) => [
+        ...prev.filter((item) => item.attachment_id !== summary.attachment_id),
+        summary,
+      ].slice(0, 10));
+    } catch (err) {
+      if (isImage) {
+        setAttachedImage((prev) => (prev?.name === file.name ? null : prev));
       }
-    };
-    reader.readAsText(file);
+      if (err instanceof AssistantRequestError) {
+        setError(err.message);
+        return;
+      }
+      if (/\.(txt|csv|json|geojson)$/i.test(file.name) && file.size <= 120000) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") {
+            setAttachedFile({ name: file.name, mime: file.type || "text/plain", content: reader.result.slice(0, 110000) });
+          }
+        };
+        reader.readAsText(file);
+      } else {
+        setError(err instanceof Error ? err.message : "Attachment ingestion failed.");
+      }
+    } finally {
+      setUploadingAttachmentName((cur) => (cur === file.name ? null : cur));
+    }
   };
   const request = async (retry = false, overrideMessage?: string, opts?: { autonomousOverride?: boolean; modelOverride?: string }) => {
     if (sending.current || workspaceProgress || !canSendAssistant(status)) return;
@@ -561,7 +588,7 @@ export default function SiteAssistant() {
     if (!retry && shouldCaptureViewport && path?.endsWith("/workspace")) {
       window.dispatchEvent(new CustomEvent("geoai:capture-viewport", { detail: { onCapture: (url: string) => { capturedView = url; } } }));
     }
-    const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
+    const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile || ingestedAttachments.length > 0 ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const activeThread = threadId;
     const effectiveAutonomous = opts?.autonomousOverride ?? autonomousMode;
     const effectiveModel = opts?.modelOverride || model;
@@ -590,6 +617,7 @@ export default function SiteAssistant() {
             ...(capturedView ? { viewport_image: capturedView } : {}),
             ...(attachedImage ? { attached_image: attachedImage.dataUrl, attached_image_name: attachedImage.name, ...(attachedImage.thumbUrl ? { attached_image_thumb: attachedImage.thumbUrl } : {}) } : {}),
             ...(attachedFile ? { attached_file: attachedFile } : {}),
+            ...(ingestedAttachments.length > 0 ? { attachment_ids: ingestedAttachments.map((a) => a.attachment_id) } : {}),
           };
     if (!retry && !messageText) return;
     frozen.current = body; setRetryAvailable(true); setOutgoing(String(body.message || "")); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
@@ -616,7 +644,7 @@ export default function SiteAssistant() {
               .catch(() => {});
           }
           if (task.status === "SUCCEEDED") {
-            setInput(""); setAttachedImage(null); setAttachedFile(null); frozen.current = null;
+            setInput(""); setAttachedImage(null); setAttachedFile(null); setIngestedAttachments([]); frozen.current = null;
             for (const tr of task.events) {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "design_generation" && tr.result.jobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.jobId, scenarioId: tr.result.scenarioId } }));
@@ -1690,7 +1718,15 @@ export default function SiteAssistant() {
               <div className="assistant-answer">
                 <span className="assistant-speaker">StruvoCivil Assistant</span>
                 {response(task.events, task.reply, task.id, task.status !== "SUCCEEDED")}
-                {task.status !== "SUCCEEDED" && <p className="assistant-task-error">{task.error || "Response did not finish. Check the details before trying again."}</p>}
+                {task.status !== "SUCCEEDED" && (
+                  <div className="assistant-task-error" role="note">
+                    <AlertTriangle size={14} aria-hidden="true" className="assistant-task-error-icon" />
+                    <div className="min-w-0">
+                      <p className="assistant-task-error-title">This turn didn&apos;t complete</p>
+                      <p className="assistant-task-error-text">{task.error || "Response did not finish. Check the details before trying again."}</p>
+                    </div>
+                  </div>
+                )}
                 {isStaleNotice && <p className="assistant-context-note">Earlier or unsaved context. Re-read evidence before acting.</p>}
                 {!busy && (
                   <div className={`assistant-turn-actions${task.status !== "SUCCEEDED" || copiedTaskId === task.id ? " assistant-turn-actions--visible" : ""}`}>
@@ -1780,8 +1816,8 @@ export default function SiteAssistant() {
       </div>
       {actionStatus && <div className="assistant-action-status" aria-live="polite"><p>{actionStatus}</p>{previewPending && actionStatus.startsWith("Visual preview shown") && <button className="assistant-link" onClick={() => setOpen(false)}>Review in editor</button>}</div>}
       {error && retryAvailable && status?.state !== "RATE_LIMITED" && <button className="assistant-secondary mx-3 mb-2" disabled={busy || !canSendAssistant(status)} onClick={() => void request(true)}>Retry</button>}
-      <form className="assistant-composer" onSubmit={e => {e.preventDefault();void request();}} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleAttachment(f); }}>
-        <input ref={fileInputRef} type="file" accept="image/*,.dxf,.geojson,.json,.csv,.txt" className="sr-only" aria-label="Attach CAD file or image" onChange={e => { const f = e.target.files?.[0]; if (f) void handleAttachment(f); e.target.value = ""; }} />
+      <form className="assistant-composer" onSubmit={e => {e.preventDefault();void request();}} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); Array.from(e.dataTransfer.files || []).slice(0, 10).forEach((f) => { void handleAttachment(f); }); }}>
+        <input ref={fileInputRef} type="file" accept={ASSISTANT_ACCEPTED_EXTENSIONS} multiple className="sr-only" aria-label="Attach CAD file, BIM model, PDF, or image" onChange={e => { Array.from(e.target.files || []).slice(0, 10).forEach((f) => { void handleAttachment(f); }); e.target.value = ""; }} />
         <div className="assistant-compose-box">
           {context.selected_ids.length > 0 && (
             <div className="assistant-selection-bar" aria-label="Selected 3D components context">
@@ -1816,23 +1852,29 @@ export default function SiteAssistant() {
             </div>
           )}
           {!attachedImage && activeDrawingRef && activeDrawingRef !== dismissedDrawingRef && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] px-2 py-1 text-[11px] font-medium text-[#0F766E]">
-                <ImageIcon size={12} aria-hidden="true" />
-                <span className="max-w-[240px] truncate">Active drawing ref: {activeDrawingRef}</span>
+            <div className="assistant-attach-strip">
+              <span className="assistant-attach-pill assistant-drawing-ref" title={`Active drawing reference: ${activeDrawingRef}`}>
+                <ImageIcon size={12} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Active drawing ref: {activeDrawingRef}</span>
                 <button
                   type="button"
                   aria-label="Clear active drawing reference"
-                  className="!min-h-0 cursor-pointer rounded p-0.5 hover:bg-[#CCFBF1]"
+                  className="cursor-pointer"
                   onClick={() => setDismissedDrawingRef(activeDrawingRef)}
                 >
-                  <X size={11} />
+                  <X size={10} aria-hidden="true" />
                 </button>
               </span>
             </div>
           )}
-          {(attachedImage || attachedFile) && (
-            <div className="assistant-attach-strip">
+          {(attachedImage || attachedFile || ingestedAttachments.length > 0 || uploadingAttachmentName) && (
+            <div className="assistant-attach-strip flex-wrap">
+              {uploadingAttachmentName && (
+                <span className="assistant-attach-pill">
+                  <FileText size={11} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">Ingesting {uploadingAttachmentName}…</span>
+                </span>
+              )}
               {attachedImage && (
                 <span className="assistant-attach-pill">
                   {attachedImage.dataUrl.startsWith("data:image/") ? (
@@ -1841,7 +1883,15 @@ export default function SiteAssistant() {
                     <ImageIcon size={11} className="shrink-0" aria-hidden="true" />
                   )}
                   <span className="truncate">{attachedImage.name}</span>
-                  <button type="button" aria-label="Remove attached image" onClick={() => setAttachedImage(null)}>
+                  <button
+                    type="button"
+                    aria-label="Remove attached image"
+                    onClick={() => {
+                      const imgName = attachedImage.name;
+                      setAttachedImage(null);
+                      setIngestedAttachments((prev) => prev.filter((item) => item.filename !== imgName));
+                    }}
+                  >
                     <X size={10} />
                   </button>
                 </span>
@@ -1866,9 +1916,61 @@ export default function SiteAssistant() {
                   </button>
                 </span>
               )}
+              {ingestedAttachments.map((att) => {
+                const confValues = Object.values(att.confidence_summary || {});
+                const allHighConf = confValues.length > 0 && confValues.every((v) => v === "MEASURED_HIGH_CONF");
+                const badgeLabel = att.quarantined
+                  ? "Quarantined"
+                  : att.provenance_tag === "GEOMETRY_REFERENCE_ONLY"
+                    ? "GEOMETRY_REFERENCE_ONLY"
+                    : att.requires_clarification
+                      ? "Needs clarification"
+                      : allHighConf
+                        ? "High conf"
+                        : "Est. conf";
+                const badgeClass = att.quarantined
+                  ? "bg-destructive/15 text-destructive"
+                  : att.provenance_tag === "GEOMETRY_REFERENCE_ONLY" || att.requires_clarification
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+                const isImgMatch = attachedImage && attachedImage.name === att.filename && ["png", "jpeg", "webp"].includes(att.detected_format);
+                return (
+                  <span
+                    key={att.attachment_id}
+                    className="assistant-attach-pill !max-w-full"
+                    title={att.quarantine_reason || att.clarification_reasons?.[0] || `${att.detected_format.toUpperCase()} · ${att.provenance_tag}`}
+                  >
+                    {!isImgMatch && <FileText size={11} className="shrink-0" aria-hidden="true" />}
+                    {!isImgMatch && <span className="max-w-[130px] truncate">{att.filename}</span>}
+                    <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide ${badgeClass}`}>
+                      {badgeLabel}
+                    </span>
+                    {!isImgMatch && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${att.filename}`}
+                        onClick={() => setIngestedAttachments((prev) => prev.filter((item) => item.attachment_id !== att.attachment_id))}
+                      >
+                        <X size={10} />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           )}
-          {attachedImage && !input.trim() && !busy && (
+          {ingestedAttachments.some((att) => att.quarantined && att.quarantine_reason) && (
+            <div className="mb-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
+              {ingestedAttachments
+                .filter((att) => att.quarantined && att.quarantine_reason)
+                .map((att) => (
+                  <p key={att.attachment_id} className="truncate" title={att.quarantine_reason || undefined}>
+                    <strong>{att.filename}:</strong> {att.quarantine_reason}
+                  </p>
+                ))}
+            </div>
+          )}
+          {(attachedImage || ingestedAttachments.length > 0) && !input.trim() && !busy && (
             <div className="assistant-quick-strip" aria-label="Quick drawing actions">
               {["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar"].map((chip) => (
                 <button
@@ -1975,10 +2077,12 @@ export default function SiteAssistant() {
                   aria-expanded={modelMenuOpen}
                   aria-controls={modelMenuOpen ? "assistant-model-options" : undefined}
                   onClick={() => setModelMenuOpen((o) => !o)}
-                  title={model}
+                  title={`Model: ${formatGeminiModel(model).label}`}
+                  aria-label={`Model: ${formatGeminiModel(model).label}`}
                   className="assistant-compose-control assistant-model-trigger"
                 >
-                  <span className="truncate">{formatGeminiModel(model).label}</span>
+                  <Cpu size={12} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                  <span className="truncate">{formatGeminiModel(model).label.replace(/^Gemini\s+/i, "")}</span>
                   <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-muted-foreground" />
                 </button>
                 {modelMenuOpen && (
@@ -2070,7 +2174,7 @@ export default function SiteAssistant() {
               aria-label={busy ? "Stop response" : "Send"}
               title={busy ? "Stop response" : "Send message"}
               className="assistant-send"
-              disabled={!busy && ((!input.trim() && !attachedImage && !attachedFile) || !!workspaceProgress || !canSendAssistant(status))}
+              disabled={!busy && ((!input.trim() && !attachedImage && !attachedFile && ingestedAttachments.length === 0) || !!uploadingAttachmentName || !!workspaceProgress || !canSendAssistant(status))}
               onClick={busy ? () => { setStopped(true); controller.current?.abort(); inputRef.current?.focus(); } : undefined}
             >
               {busy ? <Square size={11} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />}
