@@ -1,9 +1,10 @@
-"""Coupled 3D 12-DOF Euler-Bernoulli Direct Stiffness Frame Solver with Global Equilibrium Proof.
+"""Coupled 3D 12-DOF Euler-Bernoulli / Timoshenko Direct Stiffness + 2nd-Order [KE]+[KG] Frame Solver.
 
 Extracts an analytical 3D structural frame directly from compiled StruvoCivil LOD 400 items,
-assembles [K]{u} = {F} across Gravity (DL, LL), Seismic (EQ), and Wind (WL) load cases,
-verifies global force equilibrium (|Sigma F| < 1e-6 kN), computes inter-story drift ratios,
-exact member end-forces (N, V, M), and support reactions for foundation/baseplate design.
+assembles ([KE] + [KG(N)]){u} = {F_ext} + {F_notional} in IEEE-754 float64 across Gravity (DL, LL),
+Seismic (EQ), and Wind (WL) load cases, verifies global force equilibrium (|Sigma F| < 1e-4 kN),
+checks Cholesky global buckling (lambda_cr <= 1.0) & IS 800 Cl. 4.4.2 B1/B2 stability amplification,
+and computes member end-forces (N, V, M) and support reactions.
 """
 
 from __future__ import annotations
@@ -43,17 +44,60 @@ class FrameMember:
     Iz_m4: float
     J_m4: float
     udl_z_kn_m: float = 0.0  # downward uniform load in global -Z (positive value = downward)
+    Asy_m2: float | None = None
+    Asz_m2: float | None = None
 
 
-def local_stiffness_3d(L: float, E: float, G: float, A: float, Iy: float, Iz: float, J: float) -> np.ndarray:
-    """Exact 12x12 Euler-Bernoulli 3D frame element stiffness matrix in local coordinates (kN, m)."""
-    k = np.zeros((12, 12), dtype=float)
-    EA_L = E * A / L
-    GJ_L = G * J / L
-    EIz = E * Iz
-    EIy = E * Iy
-    L2 = L * L
-    L3 = L2 * L
+def timoshenko_shear_factors(
+    L: float,
+    E: float,
+    G: float,
+    A: float,
+    Iy: float,
+    Iz: float,
+    *,
+    shear_area_ratio: float = 0.45,
+    Asy: float | None = None,
+    Asz: float | None = None,
+) -> tuple[float, float]:
+    """Return Timoshenko shear-deformation factors (Phi_y, Phi_z) per Manual Sec. 19.1."""
+    eff_asy = float(Asy) if (Asy is not None and Asy > 0.0) else max(1e-9, float(A) * float(shear_area_ratio))
+    eff_asz = float(Asz) if (Asz is not None and Asz > 0.0) else max(1e-9, float(A) * float(shear_area_ratio))
+    l2 = float(L) * float(L)
+    phi_z = (12.0 * float(E) * float(Iz)) / (max(float(G), 1e-9) * eff_asy * l2)
+    phi_y = (12.0 * float(E) * float(Iy)) / (max(float(G), 1e-9) * eff_asz * l2)
+    return phi_y, phi_z
+
+
+def local_stiffness_3d(
+    L: float,
+    E: float,
+    G: float,
+    A: float,
+    Iy: float,
+    Iz: float,
+    J: float,
+    *,
+    timoshenko: bool = False,
+    shear_area_ratio: float = 0.45,
+    Asy: float | None = None,
+    Asz: float | None = None,
+) -> np.ndarray:
+    """Exact 12x12 Euler-Bernoulli or Timoshenko 3D frame element stiffness matrix in float64 (kN, m)."""
+    k = np.zeros((12, 12), dtype=np.float64)
+    EA_L = float(E) * float(A) / float(L)
+    GJ_L = float(G) * float(J) / float(L)
+    EIz = float(E) * float(Iz)
+    EIy = float(E) * float(Iy)
+    L2 = float(L) * float(L)
+    L3 = L2 * float(L)
+
+    if timoshenko:
+        phi_y, phi_z = timoshenko_shear_factors(
+            L, E, G, A, Iy, Iz, shear_area_ratio=shear_area_ratio, Asy=Asy, Asz=Asz
+        )
+    else:
+        phi_y, phi_z = 0.0, 0.0
 
     # Axial (DOF 0, 6)
     k[0, 0] = k[6, 6] = EA_L
@@ -64,21 +108,87 @@ def local_stiffness_3d(L: float, E: float, G: float, A: float, Iy: float, Iz: fl
     k[3, 9] = k[9, 3] = -GJ_L
 
     # Bending about local z (v displacement: DOF 1, 7; theta_z: DOF 5, 11)
-    k[1, 1] = k[7, 7] = 12.0 * EIz / L3
-    k[1, 7] = k[7, 1] = -12.0 * EIz / L3
-    k[1, 5] = k[5, 1] = k[1, 11] = k[11, 1] = 6.0 * EIz / L2
-    k[7, 5] = k[5, 7] = k[7, 11] = k[11, 7] = -6.0 * EIz / L2
-    k[5, 5] = k[11, 11] = 4.0 * EIz / L
-    k[5, 11] = k[11, 5] = 2.0 * EIz / L
+    dz = 1.0 + phi_z
+    k[1, 1] = k[7, 7] = (12.0 * EIz) / (dz * L3)
+    k[1, 7] = k[7, 1] = -(12.0 * EIz) / (dz * L3)
+    k[1, 5] = k[5, 1] = k[1, 11] = k[11, 1] = (6.0 * EIz) / (dz * L2)
+    k[7, 5] = k[5, 7] = k[7, 11] = k[11, 7] = -(6.0 * EIz) / (dz * L2)
+    k[5, 5] = k[11, 11] = ((4.0 + phi_z) * EIz) / (dz * L)
+    k[5, 11] = k[11, 5] = ((2.0 - phi_z) * EIz) / (dz * L)
 
     # Bending about local y (w displacement: DOF 2, 8; theta_y: DOF 4, 10)
-    k[2, 2] = k[8, 8] = 12.0 * EIy / L3
-    k[2, 8] = k[8, 2] = -12.0 * EIy / L3
-    k[2, 4] = k[4, 2] = k[2, 10] = k[10, 2] = -6.0 * EIy / L2
-    k[8, 4] = k[4, 8] = k[8, 10] = k[10, 8] = 6.0 * EIy / L2
-    k[4, 4] = k[10, 10] = 4.0 * EIy / L
-    k[4, 10] = k[10, 4] = 2.0 * EIy / L
+    dy = 1.0 + phi_y
+    k[2, 2] = k[8, 8] = (12.0 * EIy) / (dy * L3)
+    k[2, 8] = k[8, 2] = -(12.0 * EIy) / (dy * L3)
+    k[2, 4] = k[4, 2] = k[2, 10] = k[10, 2] = -(6.0 * EIy) / (dy * L2)
+    k[8, 4] = k[4, 8] = k[8, 10] = k[10, 8] = (6.0 * EIy) / (dy * L2)
+    k[4, 4] = k[10, 10] = ((4.0 + phi_y) * EIy) / (dy * L)
+    k[4, 10] = k[10, 4] = ((2.0 - phi_y) * EIy) / (dy * L)
     return k
+
+
+def local_geometric_stiffness_3d(L: float, N: float) -> np.ndarray:
+    """Consistent 12x12 cubic geometric stiffness matrix [KG(N)] in float64.
+
+    Axial force N is positive in tension and negative in compression (kN).
+    """
+    kg = np.zeros((12, 12), dtype=np.float64)
+    if abs(float(N)) <= 1e-12:
+        return kg
+    L_f = float(L)
+    L2 = L_f * L_f
+    c = float(N) / (30.0 * L_f)
+
+    # Transverse plane [v1, theta_z1, v2, theta_z2] -> DOFs [1, 5, 7, 11]
+    kg[1, 1] = kg[7, 7] = 36.0 * c
+    kg[1, 7] = kg[7, 1] = -36.0 * c
+    kg[1, 5] = kg[5, 1] = kg[1, 11] = kg[11, 1] = 3.0 * L_f * c
+    kg[7, 5] = kg[5, 7] = kg[7, 11] = kg[11, 7] = -3.0 * L_f * c
+    kg[5, 5] = kg[11, 11] = 4.0 * L2 * c
+    kg[5, 11] = kg[11, 5] = -1.0 * L2 * c
+
+    # Transverse plane [w1, theta_y1, w2, theta_y2] -> DOFs [2, 4, 8, 10] (w' = -theta_y)
+    kg[2, 2] = kg[8, 8] = 36.0 * c
+    kg[2, 8] = kg[8, 2] = -36.0 * c
+    kg[2, 4] = kg[4, 2] = kg[2, 10] = kg[10, 2] = -3.0 * L_f * c
+    kg[8, 4] = kg[4, 8] = kg[8, 10] = kg[10, 8] = 3.0 * L_f * c
+    kg[4, 4] = kg[10, 10] = 4.0 * L2 * c
+    kg[4, 10] = kg[10, 4] = -1.0 * L2 * c
+    return kg
+
+
+def compute_is800_amplification_factors(
+    h_s_m: float,
+    delta_u_m: float,
+    v_h_kn: float,
+    p_storey_kn: float,
+    *,
+    pu_kn: float = 0.0,
+    pe1_kn: float = 1e12,
+    cm: float = 1.0,
+) -> dict[str, Any]:
+    """IS 800:2007 Cl. 4.4.2 elastic critical load ratio lambda_cr, B2, and B1 amplification factors."""
+    if p_storey_kn <= 1e-12 or delta_u_m <= 1e-12 or v_h_kn <= 1e-12 or h_s_m <= 1e-12:
+        lambda_cr = float("inf")
+        b2 = 1.0
+        rigorous = False
+    else:
+        lambda_cr = (float(h_s_m) / float(delta_u_m)) * (float(v_h_kn) / float(p_storey_kn))
+        rigorous = lambda_cr < 5.0
+        b2 = (1.0 / (1.0 - 1.0 / lambda_cr)) if lambda_cr > 1.0 else float("inf")
+
+    if pe1_kn > abs(float(pu_kn)) and pe1_kn > 1e-12:
+        b1 = max(1.0, float(cm) / (1.0 - abs(float(pu_kn)) / float(pe1_kn)))
+    else:
+        b1 = float("inf")
+
+    return {
+        "lambdaCr": round(lambda_cr, 4) if math.isfinite(lambda_cr) else None,
+        "B2": round(b2, 4) if math.isfinite(b2) else None,
+        "B1": round(b1, 4) if math.isfinite(b1) else None,
+        "rigorous2ndOrderMandatory": rigorous,
+        "nonSwayOrAmplifiedElasticAllowed": not rigorous,
+    }
 
 
 def transformation_matrix_3d(ni: FrameNode, nj: FrameNode) -> tuple[float, np.ndarray]:
@@ -87,14 +197,14 @@ def transformation_matrix_3d(ni: FrameNode, nj: FrameNode) -> tuple[float, np.nd
     L = math.sqrt(dx * dx + dy * dy + dz * dz)
     if L < 1e-6:
         raise ValueError("Zero-length frame member")
-    ex = np.array([dx / L, dy / L, dz / L], dtype=float)
+    ex = np.array([dx / L, dy / L, dz / L], dtype=np.float64)
     # Reference up vector: global Z unless member is nearly vertical (then global Y)
-    ref = np.array([0.0, 1.0, 0.0], dtype=float) if abs(ex[2]) > 0.99 else np.array([0.0, 0.0, 1.0], dtype=float)
+    ref = np.array([0.0, 1.0, 0.0], dtype=np.float64) if abs(ex[2]) > 0.99 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
     ey = np.cross(ref, ex)
     ey /= np.linalg.norm(ey)
     ez = np.cross(ex, ey)
     R = np.vstack([ex, ey, ez])  # 3x3
-    T = np.zeros((12, 12), dtype=float)
+    T = np.zeros((12, 12), dtype=np.float64)
     for b in range(4):
         T[3 * b : 3 * b + 3, 3 * b : 3 * b + 3] = R
     return L, T
@@ -106,75 +216,154 @@ def solve_3d_frame(
     nodal_loads: dict[int, tuple[float, float, float, float, float, float]] | None = None,
     *,
     udl_factor: float = 1.0,
+    second_order: bool = False,
+    timoshenko: bool = False,
+    notional_horizontal_loads: bool = False,
+    shear_area_ratio: float = 0.45,
 ) -> dict[str, Any]:
-    """Assemble and solve 3D linear elastic frame [K]{u} = {F} with strict global equilibrium proof."""
+    """Assemble and solve 3D frame ([KE] + [KG(N)]){u} = {F_ext} + {F_notional} with global equilibrium proof."""
     node_idx = {n.id: i for i, n in enumerate(nodes)}
     ndof = len(nodes) * 6
-    K = np.zeros((ndof, ndof), dtype=float)
-    F = np.zeros(ndof, dtype=float)
+    K_E = np.zeros((ndof, ndof), dtype=np.float64)
+    F = np.zeros(ndof, dtype=np.float64)
 
+    total_applied = np.zeros(3, dtype=np.float64)
+    gravity_by_node: dict[int, float] = {}
     if nodal_loads:
         for nid, load6 in nodal_loads.items():
             if nid in node_idx:
                 base = node_idx[nid] * 6
-                F[base : base + 6] += np.array(load6, dtype=float)
+                vec6 = np.array(load6, dtype=np.float64)
+                F[base : base + 6] += vec6
+                total_applied += vec6[:3]
+                if vec6[2] < 0.0:
+                    gravity_by_node[nid] = gravity_by_node.get(nid, 0.0) + abs(float(vec6[2]))
 
     elem_cache: list[tuple[FrameMember, float, np.ndarray, np.ndarray, np.ndarray, list[int]]] = []
-    total_applied = np.zeros(3, dtype=float)
-    if nodal_loads:
-        for load6 in nodal_loads.values():
-            total_applied += np.array(load6[:3], dtype=float)
 
     for m in members:
         ni, nj = nodes[node_idx[m.node_i]], nodes[node_idx[m.node_j]]
         L, T = transformation_matrix_3d(ni, nj)
-        k_loc = local_stiffness_3d(L, m.E_kpa, m.G_kpa, m.A_m2, m.Iy_m4, m.Iz_m4, m.J_m4)
+        k_loc = local_stiffness_3d(
+            L,
+            m.E_kpa,
+            m.G_kpa,
+            m.A_m2,
+            m.Iy_m4,
+            m.Iz_m4,
+            m.J_m4,
+            timoshenko=timoshenko,
+            shear_area_ratio=shear_area_ratio,
+            Asy=m.Asy_m2,
+            Asz=m.Asz_m2,
+        )
         k_glob = T.T @ k_loc @ T
         bi, bj = node_idx[m.node_i] * 6, node_idx[m.node_j] * 6
         dofs = list(range(bi, bi + 6)) + list(range(bj, bj + 6))
-        for a, da in enumerate(dofs):
-            for b, db in enumerate(dofs):
-                K[da, db] += k_glob[a, b]
+        K_E[np.ix_(dofs, dofs)] += k_glob
 
         # Equivalent nodal forces for downward global-Z UDL on horizontal/inclined members
         w = m.udl_z_kn_m * udl_factor
-        f_fixed_loc = np.zeros(12, dtype=float)
+        f_fixed_loc = np.zeros(12, dtype=np.float64)
         if abs(w) > 1e-9:
-            # Project global -Z UDL onto local z axis (ez[2])
-            ez_z = T[2, 2]
-            w_loc_z = -w * ez_z  # force per unit length in local +z
-            # Fixed-end reactions in local z (bending about local y):
-            # f_z_i = -w_loc_z * L / 2, m_y_i = +w_loc_z * L^2 / 12
-            # f_z_j = -w_loc_z * L / 2, m_y_j = -w_loc_z * L^2 / 12
+            w_loc_x = -w * T[0, 2]
+            w_loc_y = -w * T[1, 2]
+            w_loc_z = -w * T[2, 2]
+            f_fixed_loc[0] = -w_loc_x * L * 0.5
+            f_fixed_loc[1] = -w_loc_y * L * 0.5
             f_fixed_loc[2] = -w_loc_z * L * 0.5
             f_fixed_loc[4] = w_loc_z * L * L / 12.0
+            f_fixed_loc[5] = -w_loc_y * L * L / 12.0
+            f_fixed_loc[6] = -w_loc_x * L * 0.5
+            f_fixed_loc[7] = -w_loc_y * L * 0.5
             f_fixed_loc[8] = -w_loc_z * L * 0.5
             f_fixed_loc[10] = -w_loc_z * L * L / 12.0
+            f_fixed_loc[11] = w_loc_y * L * L / 12.0
             f_eq_glob = T.T @ (-f_fixed_loc)
-            for a, da in enumerate(dofs):
-                F[da] += f_eq_glob[a]
+            F[dofs] += f_eq_glob
             total_applied[2] += -w * L
+            if w > 0.0:
+                gravity_by_node[m.node_i] = gravity_by_node.get(m.node_i, 0.0) + 0.5 * w * L
+                gravity_by_node[m.node_j] = gravity_by_node.get(m.node_j, 0.0) + 0.5 * w * L
 
         elem_cache.append((m, L, T, k_loc, f_fixed_loc, dofs))
 
-    fixed_dofs = []
-    free_dofs = []
+    # IS 800 Cl. 4.3.6 Notional Horizontal Loads NH = 0.005 * sum(alpha_i * P_i)
+    notional_total_kn = 0.0
+    if notional_horizontal_loads and nodes:
+        min_z = min(n.z for n in nodes)
+        for n in nodes:
+            if not n.fixed and n.z > min_z + 1e-6:
+                p_node = gravity_by_node.get(n.id, 0.0)
+                if p_node > 0.0:
+                    nh = 0.005 * p_node
+                    base = node_idx[n.id] * 6
+                    F[base] += nh
+                    total_applied[0] += nh
+                    notional_total_kn += nh
+
+    free_dofs: list[int] = []
     for n in nodes:
         base = node_idx[n.id] * 6
-        if n.fixed:
-            fixed_dofs.extend(range(base, base + 6))
-        else:
+        if not n.fixed:
             free_dofs.extend(range(base, base + 6))
 
-    u = np.zeros(ndof, dtype=float)
-    if free_dofs:
-        K_ff = K[np.ix_(free_dofs, free_dofs)]
-        F_f = F[free_dofs]
-        u_f = np.linalg.solve(K_ff, F_f)
-        u[free_dofs] = u_f
+    u = np.zeros(ndof, dtype=np.float64)
+    K_tan = K_E.copy()
+    axial_forces_n = [0.0] * len(elem_cache)
+    global_buckling = False
+    converged = True
+    iterations = 0
+    rel_norm = 0.0
 
-    # Reactions at fixed DOFs: R = K u - F
-    R_full = K @ u - F
+    if free_dofs:
+        K_ff = K_E[np.ix_(free_dofs, free_dofs)]
+        F_f = F[free_dofs]
+        try:
+            np.linalg.cholesky(0.5 * (K_ff + K_ff.T))
+        except np.linalg.LinAlgError:
+            global_buckling = True
+        u[free_dofs] = np.linalg.solve(K_ff, F_f)
+
+        if second_order and not global_buckling:
+            converged = False
+            for idx_e, (_m, _L, T, k_loc, f_fixed_loc, dofs) in enumerate(elem_cache):
+                f_loc = k_loc @ (T @ u[dofs]) + f_fixed_loc
+                axial_forces_n[idx_e] = 0.5 * (float(f_loc[6]) - float(f_loc[0]))
+
+            for it in range(1, 26):
+                iterations = it
+                K_G = np.zeros((ndof, ndof), dtype=np.float64)
+                k_g_locs: list[np.ndarray] = []
+                for idx_e, (_m, L, T, _k_loc, _f_fix, dofs) in enumerate(elem_cache):
+                    kg_loc = local_geometric_stiffness_3d(L, axial_forces_n[idx_e])
+                    k_g_locs.append(kg_loc)
+                    K_G[np.ix_(dofs, dofs)] += T.T @ kg_loc @ T
+
+                K_tan = K_E + K_G
+                K_tan_ff = K_tan[np.ix_(free_dofs, free_dofs)]
+                try:
+                    np.linalg.cholesky(0.5 * (K_tan_ff + K_tan_ff.T))
+                except np.linalg.LinAlgError:
+                    global_buckling = True
+                    converged = False
+                    break
+
+                u_new = np.zeros(ndof, dtype=np.float64)
+                u_new[free_dofs] = np.linalg.solve(K_tan_ff, F_f)
+                rel_norm = float(np.linalg.norm(u_new - u) / max(float(np.linalg.norm(u_new)), 1e-12))
+                u = u_new
+
+                for idx_e, (_m, _L, T, k_loc, f_fixed_loc, dofs) in enumerate(elem_cache):
+                    f_loc = (k_loc + k_g_locs[idx_e]) @ (T @ u[dofs]) + f_fixed_loc
+                    axial_forces_n[idx_e] = 0.5 * (float(f_loc[6]) - float(f_loc[0]))
+
+                if rel_norm < 1e-7:
+                    converged = True
+                    break
+
+    # Reactions at fixed DOFs: R = ([KE] + [KG]) u - F
+    R_full = K_tan @ u - F
     reactions: dict[int, dict[str, float]] = {}
     sum_rx, sum_ry, sum_rz = 0.0, 0.0, 0.0
     for n in nodes:
@@ -201,9 +390,10 @@ def solve_3d_frame(
 
     # Member end-forces & mid-span moments
     member_forces: dict[str, dict[str, float]] = {}
-    for m, L, T, k_loc, f_fixed_loc, dofs in elem_cache:
+    for idx_e, (m, L, T, k_loc, f_fixed_loc, dofs) in enumerate(elem_cache):
         u_e = u[dofs]
-        f_loc = k_loc @ (T @ u_e) + f_fixed_loc
+        kg_loc = local_geometric_stiffness_3d(L, axial_forces_n[idx_e]) if second_order else np.zeros((12, 12), dtype=np.float64)
+        f_loc = (k_loc + kg_loc) @ (T @ u_e) + f_fixed_loc
         n_max = max(abs(float(f_loc[0])), abs(float(f_loc[6])))
         n_comp = float(f_loc[0])  # positive = compression at node i along +ex
         v_max = max(abs(float(f_loc[1])), abs(float(f_loc[2])), abs(float(f_loc[7])), abs(float(f_loc[8])))
@@ -232,9 +422,35 @@ def solve_3d_frame(
         max_lat_mm = max(max_lat_mm, math.hypot(ux, uy))
         max_vert_mm = max(max_vert_mm, abs(uz))
 
+    # IS 800 Cl. 4.4.2 stability summary across frame height
+    min_z = min((n.z for n in nodes), default=0.0)
+    max_z = max((n.z for n in nodes), default=1.0)
+    h_s = max(1e-3, max_z - min_z)
+    delta_u_m = max_lat_mm / 1000.0
+    v_h_kn = math.hypot(float(total_applied[0]), float(total_applied[1]))
+    p_storey_kn = abs(float(total_applied[2]))
+    stability = compute_is800_amplification_factors(h_s, delta_u_m, v_h_kn, p_storey_kn)
+    if global_buckling:
+        stability["lambdaCr"] = 0.99
+        stability["B2"] = None
+        stability["rigorous2ndOrderMandatory"] = True
+        stability["nonSwayOrAmplifiedElasticAllowed"] = False
+
+    second_order_summary = {
+        "enabled": second_order,
+        "timoshenko": timoshenko,
+        "notionalHorizontalLoads": notional_horizontal_loads,
+        "notionalHorizontalLoadKn": round(notional_total_kn, 4),
+        "globalBucklingDetected": global_buckling,
+        "converged": converged,
+        "iterations": iterations,
+        "convergenceRelNorm": rel_norm,
+        **stability,
+    }
+
     return {
         "equilibriumProof": {
-            "verified": max_res < 1e-4,
+            "verified": (not global_buckling) and (max_res < 1e-4),
             "maxResidualKn": round(max_res, 8),
             "residualFxKn": round(res_fx, 8),
             "residualFyKn": round(res_fy, 8),
@@ -244,6 +460,16 @@ def solve_3d_frame(
             "totalLateralLoadKn": round(math.hypot(float(total_applied[0]), float(total_applied[1])), 2),
             "totalBaseShearReactionKn": round(math.hypot(sum_rx, sum_ry), 2),
         },
+        "secondOrder": second_order,
+        "timoshenko": timoshenko,
+        "notionalHorizontalLoads": notional_horizontal_loads,
+        "notionalHorizontalLoadKn": round(notional_total_kn, 4),
+        "globalBucklingDetected": global_buckling,
+        "converged": converged,
+        "iterations": iterations,
+        "convergenceRelNorm": rel_norm,
+        "stability": stability,
+        "secondOrderAnalysis": second_order_summary,
         "maxLateralDispMm": round(max_lat_mm, 2),
         "maxVerticalDispMm": round(max_vert_mm, 2),
         "displacements": displacements,
