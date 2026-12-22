@@ -15,13 +15,15 @@ let bytes = 0;
 
 export function nativeKey(c: EditableModelComponent, detail: Detail) {
   const u = c.universal;
-  if (!u) return "";
+  if (!u?.geometry || !u.identity) return "";
   const { centerline_m, shell_grid, elevation_grid } = u.geometry;
-  const origin = (centerline_m && !u.identity.catalog_id.startsWith("det.")) || shell_grid || elevation_grid ? u.placement.position_m : null;
+  const origin = (centerline_m && !u.identity.catalog_id?.startsWith("det.")) || shell_grid || elevation_grid
+    ? (u.placement?.position_m ?? null)
+    : null;
   const dimensions = { ...u.geometry, ports: undefined, bar_mark: undefined,
     analytical_node_i: undefined, analytical_node_j: undefined, floor_index: undefined, room_name: undefined };
   return JSON.stringify([detail, u.identity.catalog_id, u.identity.variant, u.bim?.ifc_entity, dimensions,
-    origin, c.geometry, c.transform.scale]);
+    origin, c.geometry, c.transform?.scale]);
 }
 
 function pack(result: Result): Entry {
@@ -47,7 +49,8 @@ function store(key: string, entry: Entry) {
 export async function loadNativeGeometry(components: EditableModelComponent[], detail: Detail = "detailed") {
   const wanted = new Map<string, EditableModelComponent>();
   for (const c of components) {
-    if (c.universal) wanted.set(nativeKey(c, detail), c);
+    const key = c.universal ? nativeKey(c, detail) : "";
+    if (key) wanted.set(key, c);
   }
   const keys = Array.from(wanted.keys());
   for (let i = 0; i < keys.length; i += 16) {
@@ -60,7 +63,7 @@ export async function loadNativeGeometry(components: EditableModelComponent[], d
           const { id, geometry, transform, universal } = wanted.get(key)!;
           const u = universal!;
           return { id, geometry, transform, universal: {
-            identity: u.identity, geometry: u.geometry, bim: { ifc_entity: u.bim?.ifc_entity }, placement: { position_m: u.placement.position_m },
+            identity: u.identity, geometry: u.geometry, bim: { ifc_entity: u.bim?.ifc_entity }, placement: { position_m: u.placement?.position_m ?? transform.position },
           }};
         }),
       }).then(results => {
@@ -75,8 +78,10 @@ export async function loadNativeGeometry(components: EditableModelComponent[], d
 }
 
 export function nativeGeometry(c: EditableModelComponent, detail: Detail) {
-  if (!c.universal) return null;
-  const entry = cache.get(nativeKey(c, detail));
+  if (!c.universal?.geometry) return null;
+  const key = nativeKey(c, detail);
+  if (!key) return null;
+  const entry = cache.get(key);
   if (!entry?.positions || !entry.indices) return null;
   if (entry.geometry) return entry.geometry;
   const geometry = new THREE.BufferGeometry();
@@ -90,12 +95,19 @@ export function nativeGeometry(c: EditableModelComponent, detail: Detail) {
 
 export function evaluatedComponent(c: EditableModelComponent, detail: Detail): EditableModelComponent {
   const u = c.universal;
-  const cad = cache.get(nativeKey(c, detail))?.metrics;
-  if (!u || !cad) return c;
+  if (!u?.geometry || !u.quantities || !u.material) return c;
+  const key = nativeKey(c, detail);
+  const cad = key ? cache.get(key)?.metrics : undefined;
+  if (!cad) return c;
   const volume = cad.volume_m3 * u.quantities.count;
-  const snap_points = u.placement.snap_points.map(snap =>
-    cad.anchors[snap.id] ? { ...snap, local_m: cad.anchors[snap.id] } : snap);
-  return { ...c, universal: { ...u, cad, placement: { ...u.placement, snap_points }, quantities: {
+  const placement = u.placement
+    ? {
+        ...u.placement,
+        snap_points: (u.placement.snap_points ?? []).map(snap =>
+          cad.anchors[snap.id] ? { ...snap, local_m: cad.anchors[snap.id] } : snap),
+      }
+    : u.placement;
+  return { ...c, universal: { ...u, cad, placement, quantities: {
     ...u.quantities, length_m: cad.length_m ?? u.quantities.length_m, volume_m3: volume,
     mass_kg: volume * u.material.density_kg_m3, surface_area_m2: cad.surface_area_m2 * u.quantities.count,
   }}};
@@ -104,15 +116,15 @@ export function evaluatedComponent(c: EditableModelComponent, detail: Detail): E
 /** Refresh the local cuts on an editable copy. The server repeats this on exchange. */
 export function syncHostedOpenings(components: EditableModelComponent[], removed: string[] = []) {
   const walls = new Map(components.filter(c =>
-    ["masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel"].includes(c.universal?.geometry.profile ?? "")
+    ["masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel"].includes(c.universal?.geometry?.profile ?? "")
   ).map(c => [c.id, c]));
   if (!walls.size) return;
   const openings = new Map<string, Array<Record<string, unknown>>>();
   for (const c of components) {
     const u = c.universal;
-    if (!u || !["window_assembly", "door_assembly"].includes(u.geometry.profile)) continue;
-    const wall = walls.get(u.connections.host_component_id ?? "");
-    if (!wall?.universal) continue;
+    if (!u?.geometry || !["window_assembly", "door_assembly"].includes(u.geometry.profile)) continue;
+    const wall = walls.get(u.connections?.host_component_id ?? "");
+    if (!wall?.universal?.geometry) continue;
     const g = u.geometry;
     const host = wall.universal.geometry;
     const length = (host.length_mm ?? host.width_mm ?? 4000) / 1000;
@@ -125,7 +137,7 @@ export function syncHostedOpenings(components: EditableModelComponent[], removed
     const pos = c.transform.position;
     const offset = (pos[0] - x) * Math.cos(angle) + (pos[1] - y) * Math.sin(angle);
     pos[2] = Number((z + (h - height) / 2 + sill).toFixed(4));
-    u.placement.position_m = [...pos];
+    if (u.placement) u.placement.position_m = [...pos];
     const list = openings.get(wall.id) ?? [];
     list.push({
       offset_m: Number(offset.toFixed(6)), component_id: c.id,
@@ -152,7 +164,7 @@ export function syncHostedOpenings(components: EditableModelComponent[], removed
 
 export async function resolveNativeQuantities(components: EditableModelComponent[]) {
   syncHostedOpenings(components);
-  const inputs = components.filter(c => c.universal);
+  const inputs = components.filter(c => Boolean(c.universal?.geometry && c.universal?.identity));
   const completed: EditableModelComponent[] = [];
   for (let i = 0; i < inputs.length; i += 128) {
     const batch = inputs.slice(i, i + 128);

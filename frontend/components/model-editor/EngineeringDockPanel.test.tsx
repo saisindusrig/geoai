@@ -51,4 +51,24 @@ describe("engineering dock",()=>{
     expect(screen.getByText("46,200 kg")).toBeVisible();
     expect(within(screen.getByText("Foundations", { selector: "dt" }).parentElement!).getByText("2 objects")).toBeVisible();
   });
+  it("renders safely when legacy components omit material, color, or universal geometry",()=>{
+    const legacyEditor={
+      document:{components:[
+        {id:"legacy-road",name:"Legacy Road",category:"road",visible:true,geometry:{kind:"box",size:[10,4,0.5]},transform:{position:[0,0,0],rotation_deg:[0,0,0],scale:[1,1,1]},universal:{}},
+        {id:"legacy-curb",name:"Legacy Curb",category:"road",visible:true,geometry:{kind:"box",size:[10,0.3,0.2]},transform:{position:[0,2,0.1],rotation_deg:[0,0,0],scale:[1,1,1]},material:{color:""}},
+        {id:"civil-pavement-1",name:"Highway Pavement Segment Stn 0m",category:"road",visible:true,geometry:{kind:"box",size:[14,25,0.62]},material:null,transform:{position:[0,0,0.31],rotation_deg:[0,0,0],scale:[1,1,1]},universal:{identity:{component_id:"civil-pavement-1",catalog_id:"tr.road.flexible_pavement",family:"roads",variant:"HWY-4LANE-FLEX",revision:1},quantities:{count:1,length_m:25,area_m2:350,volume_m3:217,mass_kg:503440,unit:"m3",included:true},material:{material_id:"asphalt"}}},
+        {id:"legacy-no-geom",name:"Missing Geom",category:"road",visible:true,material:null,transform:{position:[0,0,0],rotation_deg:[0,0,0],scale:[1,1,1]}},
+        {id:"legacy-unknown-geom",name:"Unknown Geom",category:"road",visible:true,geometry:{kind:"unsupported_kind"},material:null,transform:{position:[0,0,0],rotation_deg:[0,0,0],scale:[1,1,1]}},
+      ]},
+      baseRevision:{id:23,revision_number:23},
+      dirty:false,
+      select:vi.fn(),
+      validateDraft:vi.fn().mockResolvedValue({}),
+    } as unknown as EditableModelEditor;
+    const view=render(<EngineeringDockPanel project={project} editor={legacyEditor} initialTab="SECTION"/>);
+    const scope=within(view.container);
+    expect(scope.getByRole("img",{name:"Design cross section"}).querySelectorAll("polyline").length).toBeGreaterThan(0);
+    fireEvent.click(scope.getByRole("tab",{name:"QUANTITIES"}));
+    expect(scope.getByText(/Revision 23/)).toBeVisible();
+  });
 });

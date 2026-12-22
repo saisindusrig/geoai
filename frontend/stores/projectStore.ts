@@ -2,15 +2,25 @@ import { create } from "zustand";
 
 import type { AccuracyTier, EditableModelComponent, GeoJSONFeature, GeoJSONGeometry, GeometrySpec, JobStatus, Project } from "@/lib/types";
 import type { RenderResolution } from "@/lib/bim-lod-4d";
-
-import type { MasterBuildStage } from "@/lib/site-assistant";
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { extractDesignMeshLayers } from "@/lib/design-mesh-layers";
-import type { AnalysisClip } from "@/lib/editor-clipping";
+import type { AnalysisClip, SectionClipLine } from "@/lib/editor-clipping";
 import type { Scene3DObjectInfo, Scene3DLayerKey } from "@/lib/cesium-scene";
 import { defaultScene3DLayers } from "@/lib/cesium-scene";
 import { defaultCorridorWidth, geometryToVertices, type ToolHint } from "@/lib/map-draw";
 import type { MeasurementMode, MeasurementReadout } from "@/lib/engineering-measurement";
+import { STUDIO_REGISTRY, defaultStudioForProjectType } from "@/lib/studio-registry";
+import type { MasterBuildStage } from "@/lib/site-assistant";
+import {
+  createStudioWorkflowSlice,
+  INITIAL_STUDIO_WORKFLOW_STATE,
+  type StudioWorkflowSlice,
+} from "@/stores/slices/studioWorkflowSlice";
+import {
+  createStudioCollaborationSlice,
+  INITIAL_STUDIO_COLLAB_STATE,
+  type StudioCollaborationSlice,
+} from "@/stores/slices/studioCollaborationSlice";
 
 export type MapTool =
   | "select"
@@ -248,7 +258,7 @@ function scene3dPatchToLayers(partial: Partial<Scene3DLayerVisibility>): Partial
   return patch;
 }
 
-interface ProjectState {
+interface ProjectState extends StudioWorkflowSlice, StudioCollaborationSlice {
   project: Project | null;
   setProject: (p: Project | null) => void;
   activeTool: MapTool;
@@ -443,6 +453,8 @@ interface ProjectState {
   setInstancedTreesEnabled: (enabled: boolean) => void;
   viewportClip: AnalysisClip;
   setViewportClip: (clip: AnalysisClip) => void;
+  sectionClipLine: SectionClipLine | null;
+  setSectionClipLine: (line: SectionClipLine | null) => void;
   renderResolution: RenderResolution;
   setRenderResolution: (resolution: RenderResolution) => void;
   componentVisibilityOverrides: Record<string, boolean>;
@@ -455,6 +467,24 @@ interface ProjectState {
   progressiveBuildLabel: string | null;
   startProgressiveLayerBuild: (stages?: MasterBuildStage[] | null, label?: string | null) => void;
   clearProgressiveBuild: () => void;
+  // Collaborative Staged Project Pipeline Slice (shared snapshot + strictly client-local view state)
+  pipelineState: import("@/lib/project-events").ProjectPipelineState | null;
+  pipelineLoaded: boolean;
+  pipelineSseStatus: "connecting" | "connected" | "reconnecting" | "closed";
+  pipelineHeadEtag: string | null;
+  pipelineHeadRevisionId: number | null;
+  pipelineEventSequence: number;
+  pipelineActorRole: "viewer" | "reviewer" | "editor" | "owner";
+  pipelineAllowedStudios: import("@/lib/project-events").PipelineStudioId[];
+  activePipelineZoneId: string | null;
+  activePipelineStageId: import("@/lib/project-events").PipelineStageId;
+  pipelineGhostBoxes: import("@/lib/project-events").GhostPreviewBox[];
+  setPipelineSnapshot: (snap: import("@/lib/project-events").PipelineSnapshotResponse | null) => void;
+  setPipelineSseStatus: (status: "connecting" | "connected" | "reconnecting" | "closed") => void;
+  setActivePipelineZoneId: (zoneId: string | null) => void;
+  setActivePipelineStageId: (stageId: import("@/lib/project-events").PipelineStageId) => void;
+  setPipelineGhostBoxes: (boxes: import("@/lib/project-events").GhostPreviewBox[]) => void;
+  resetPipelineState: () => void;
 }
 
 export function isComponentDisplayVisible(
@@ -468,23 +498,37 @@ export function isComponentDisplayVisible(
   if (hiddenIds && hiddenIds.includes(component.id)) {
     return false;
   }
-  return component.visible;
+  return component.visible !== false;
 }
 
 const DEFAULT_CLIP: AnalysisClip = { mode: "off", value: 0, size: 50 };
 
 export const useProjectStore = create<ProjectState>((set, get) => ({
   project: null,
-  setProject: (project) => set((state) => state.project?.id === project?.id ? { project } : {
-    project, drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawingError: null,
-    activeTool: "select", toolHint: null, drawVertices: [], drawingReadyFor: null, editVertices: [], editSnapshot: [],
-    geometrySaving: false, scene3dMeasureTool: "none", scene3dMeasureReadout: null, siteEditOrder: 0,
-    selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
-    measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
-    designMeshCatalog: [], designMeshVisibility: {},
-    xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
-    renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [],
-    siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
+  setProject: (project) => set((state) => {
+    if (state.project?.id === project?.id) return { project };
+    const preservePinned = Boolean(state.studioPinnedFromUrl && project);
+    const nextStudio = preservePinned
+      ? state.activeStudio
+      : defaultStudioForProjectType(project?.project_type);
+    return {
+      project, drawnBoundary: null, drawnAlignment: null, pendingSave: null, drawingError: null,
+      activeTool: "select", toolHint: null, drawVertices: [], drawingReadyFor: null, editVertices: [], editSnapshot: [],
+      geometrySaving: false, scene3dMeasureTool: "none", scene3dMeasureReadout: null, siteEditOrder: 0,
+      selectedObject3d: null, activeJob: null, siteSuggestions: [], highlightedSuggestionId: null,
+      measureHistory: [], engineeringLayerFeatures: [], surveyGcpFeatures: [],
+      designMeshCatalog: [], designMeshVisibility: {},
+      xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
+      sectionClipLine: null,
+      renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [],
+      siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
+      ...INITIAL_STUDIO_WORKFLOW_STATE,
+      ...INITIAL_STUDIO_COLLAB_STATE,
+      activeStudio: nextStudio,
+      viewportMode: preservePinned ? state.viewportMode : STUDIO_REGISTRY[nextStudio].defaultViewportEngine,
+      active2dViewKind: preservePinned ? state.active2dViewKind : STUDIO_REGISTRY[nextStudio].default2DViewKind,
+      studioPinnedFromUrl: false,
+    };
   }),
   activeTool: "select",
   setActiveTool: (activeTool) =>
@@ -921,6 +965,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setInstancedTreesEnabled: (instancedTreesEnabled) => set({ instancedTreesEnabled }),
   viewportClip: DEFAULT_CLIP,
   setViewportClip: (viewportClip) => set({ viewportClip }),
+  sectionClipLine: null,
+  setSectionClipLine: (sectionClipLine) => set({ sectionClipLine }),
   renderResolution: "detailed",
   setRenderResolution: (renderResolution) => set({ renderResolution }),
   componentVisibilityOverrides: {},
@@ -944,5 +990,69 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }),
   clearComponentVisibilityOverrides: () =>
     set({ componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
-  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP, renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
+  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP, sectionClipLine: null, renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
+  // Unified 4-Studio Workflow & Collaboration Slices
+  ...createStudioWorkflowSlice<ProjectState>(set),
+  ...createStudioCollaborationSlice<ProjectState>(set),
+  // Collaborative Staged Project Pipeline Slice
+  pipelineState: null,
+  pipelineLoaded: false,
+  pipelineSseStatus: "closed",
+  pipelineHeadEtag: null,
+  pipelineHeadRevisionId: null,
+  pipelineEventSequence: 0,
+  pipelineActorRole: "viewer",
+  pipelineAllowedStudios: [],
+  activePipelineZoneId: null,
+  activePipelineStageId: "concept",
+  pipelineGhostBoxes: [],
+  setPipelineSnapshot: (snap) =>
+    set((s) => {
+      if (!snap || !snap.pipeline) {
+        return {
+          pipelineState: null,
+          pipelineLoaded: true,
+          pipelineHeadEtag: snap?.etag ?? null,
+          pipelineHeadRevisionId: snap?.head_revision_id ?? null,
+          pipelineEventSequence: snap?.event_sequence ?? 0,
+          pipelineActorRole: snap?.actor_role ?? "viewer",
+          pipelineAllowedStudios: snap?.actor_allowed_studios ?? [],
+          activePipelineZoneId: null,
+          pipelineGhostBoxes: [],
+        };
+      }
+      const zones = snap.pipeline.concept?.zones ?? [];
+      const keepZone =
+        s.activePipelineZoneId && zones.some((z) => z.zone_id === s.activePipelineZoneId)
+          ? s.activePipelineZoneId
+          : zones[0]?.zone_id ?? null;
+      return {
+        pipelineState: snap.pipeline,
+        pipelineLoaded: true,
+        pipelineHeadEtag: snap.etag,
+        pipelineHeadRevisionId: snap.head_revision_id,
+        pipelineEventSequence: snap.event_sequence,
+        pipelineActorRole: snap.actor_role,
+        pipelineAllowedStudios: snap.actor_allowed_studios,
+        activePipelineZoneId: keepZone,
+      };
+    }),
+  setPipelineSseStatus: (pipelineSseStatus) => set({ pipelineSseStatus }),
+  setActivePipelineZoneId: (activePipelineZoneId) => set({ activePipelineZoneId }),
+  setActivePipelineStageId: (activePipelineStageId) => set({ activePipelineStageId }),
+  setPipelineGhostBoxes: (pipelineGhostBoxes) => set({ pipelineGhostBoxes }),
+  resetPipelineState: () =>
+    set({
+      pipelineState: null,
+      pipelineLoaded: false,
+      pipelineSseStatus: "closed",
+      pipelineHeadEtag: null,
+      pipelineHeadRevisionId: null,
+      pipelineEventSequence: 0,
+      pipelineActorRole: "viewer",
+      pipelineAllowedStudios: [],
+      activePipelineZoneId: null,
+      activePipelineStageId: "concept",
+      pipelineGhostBoxes: [],
+    }),
 }));

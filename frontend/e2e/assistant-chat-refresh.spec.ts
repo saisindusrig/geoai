@@ -212,3 +212,26 @@ test("assistant keeps draft and approval controls available through a mocked con
   await expect(assistant).toHaveCount(0);
   await expect(ask).toBeFocused();
 });
+
+test("assistant preserves draft message and updates surface colors across live device theme switches", async ({ page }) => {
+  await mockAssistant(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+
+  const assistant = await openAssistant(page);
+  const input = assistant.getByLabel("Message StruvoCivil Assistant");
+  await input.fill("Draft retained across theme switch");
+
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  const lightBg = await assistant.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(input).toHaveValue("Draft retained across theme switch");
+  const darkBg = await assistant.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(darkBg).not.toBe(lightBg);
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await expect(input).toHaveValue("Draft retained across theme switch");
+});

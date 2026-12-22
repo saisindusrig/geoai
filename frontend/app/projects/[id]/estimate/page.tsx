@@ -23,6 +23,8 @@ import { toast } from "@/lib/toast";
 import { NumberField } from "@/components/model-editor/NumberField";
 import type { LineItem, QuantityEstimate } from "@/lib/types";
 import { formatBoqAmount, fromMinorUnits, lineMinorUnits, percentMinorUnits } from "@/lib/boq-money";
+import { formatEngineeringQty, formatMoney, fxDisclosureText, normalizeCurrency } from "@/lib/engineering-format";
+import { useUserPreferences } from "@/lib/user-preferences";
 
 const PHASES = ["all", "foundation", "structure", "road", "pipeline", "finishing"] as const;
 
@@ -55,6 +57,7 @@ export default function EstimatePage() {
 function EstimateContent({projectId}:{projectId:number}) {
   const { project, scenarios, scenarioSummaries, scenario, selectScenario, summaryStats, loading, error, load } =
     useProjectData(projectId);
+  const { preferences } = useUserPreferences();
   const scenarioId = scenario?.id;
   const scopeKey = `${projectId}:${scenarioId ?? "none"}`;
   const currentScope = useRef(scopeKey);
@@ -142,7 +145,7 @@ function EstimateContent({projectId}:{projectId:number}) {
     return { categorySubtotals: [...subtotals.entries()].sort((a, b) => Number(b[1] - a[1])), filteredSubtotal: total };
   }, [filteredRows]);
 
-  const contingencyPercent = estimate?.cost_summary?.contingency_percent ?? 10;
+  const contingencyPercent = estimate?.cost_summary?.contingency_percent ?? preferences.contingencyPct;
   const designPercent = estimate?.cost_summary?.design_survey_approval_percent ?? 6;
   const directCost = quantifiedRows.reduce((total, row) => total + row.minorUnits, BigInt(0));
   const contingency = percentMinorUnits(directCost, contingencyPercent);
@@ -150,8 +153,12 @@ function EstimateContent({projectId}:{projectId:number}) {
   const planningTotal = directCost + contingency + designAllowance;
   const totalSteelKg = (estimate?.steel_kg ?? 0) + (estimate?.rebar_kg ?? 0);
   const unpricedCount = items.filter((item) => item.quantity > 0 && item.rate === 0).length;
-  const currency = (items[0]?.currency || estimate?.cost_summary?.currency || summaryStats.currency || "INR").toUpperCase();
-  const mixedCurrency = items.some((item) => (item.currency || "INR").toUpperCase() !== currency);
+  const currency = normalizeCurrency(items[0]?.currency || estimate?.cost_summary?.currency || summaryStats.currency || "INR");
+  const mixedCurrency = items.some((item) => normalizeCurrency(item.currency || "INR") !== currency);
+  const displayCurrency = preferences.currency;
+  const fxNote = !mixedCurrency ? fxDisclosureText(currency, displayCurrency) : null;
+  const displaySum = (amount: number) =>
+    formatMoney(amount, displayCurrency, { compact: false, decimals: 2, convertFrom: currency });
   const recordedTotalDiffers = estimate && items.length > 0 && !dirty &&
     lineMinorUnits(estimate.total_cost_estimate) !== planningTotal;
 
@@ -270,20 +277,23 @@ function EstimateContent({projectId}:{projectId:number}) {
       {!estimateLoading && estimate && (
         <>
           <section aria-labelledby="planning-cost-heading">
-            <h2 id="planning-cost-heading" className="mb-2 text-sm font-semibold">Planning cost{!mixedCurrency && ` · ${currency}`}</h2>
+            <h2 id="planning-cost-heading" className="mb-2 text-sm font-semibold">
+              Planning cost{!mixedCurrency && ` · ${displayCurrency}`}
+              {fxNote && <span className="ml-2 text-[11px] font-normal text-muted-foreground">{fxNote}</span>}
+            </h2>
             {mixedCurrency ? (
               <p role="alert" className="text-sm text-warning-text">Rows use multiple currencies. A combined total requires rates in one currency.</p>
             ) : items.length === 0 ? (
               <div>
-                <MetricCard label="Recorded planning total" value={formatBoqAmount(estimate.total_cost_estimate)} highlight />
+                <MetricCard label="Recorded planning total" value={displaySum(estimate.total_cost_estimate)} highlight />
                 <p className="mt-2 text-xs text-muted-foreground">This estimate has a saved total and no itemized BOQ.</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <MetricCard label="Direct BOQ subtotal" value={formatBoqAmount(fromMinorUnits(directCost))} />
-                <MetricCard label={`Contingency · ${contingencyPercent}%`} value={formatBoqAmount(fromMinorUnits(contingency))} />
-                <MetricCard label={`Design, survey & approvals · ${designPercent}%`} value={formatBoqAmount(fromMinorUnits(designAllowance))} />
-                <MetricCard label={unpricedCount ? "Partial planning total" : "Planning total"} value={formatBoqAmount(fromMinorUnits(planningTotal))} highlight />
+                <MetricCard label="Direct BOQ subtotal" value={displaySum(fromMinorUnits(directCost))} />
+                <MetricCard label={`Contingency · ${contingencyPercent}%`} value={displaySum(fromMinorUnits(contingency))} />
+                <MetricCard label={`Design, survey & approvals · ${designPercent}%`} value={displaySum(fromMinorUnits(designAllowance))} />
+                <MetricCard label={unpricedCount ? "Partial planning total" : "Planning total"} value={displaySum(fromMinorUnits(planningTotal))} highlight />
               </div>
             )}
             {unpricedCount > 0 && (
@@ -293,7 +303,8 @@ function EstimateContent({projectId}:{projectId:number}) {
             )}
             {recordedTotalDiffers && !mixedCurrency && (
               <p className="mt-2 text-xs text-muted-foreground">
-                The saved estimate records {formatBoqAmount(estimate.total_cost_estimate)} {currency}. The breakdown above applies the displayed allowances to its saved line amounts.
+                The saved estimate records {formatBoqAmount(estimate.total_cost_estimate, currency)} {currency}
+                {fxNote ? ` (${displaySum(estimate.total_cost_estimate)})` : ""}. The breakdown above applies the displayed allowances to its saved line amounts.
               </p>
             )}
           </section>
@@ -311,7 +322,7 @@ function EstimateContent({projectId}:{projectId:number}) {
               <table className="data-table w-full min-w-[900px]" style={{ overflow: "visible" }}>
                 <thead>
                   <tr>
-                    {["Code", "Item", "Category", "Qty", "Unit", "Rate / unit", "Rate source", mixedCurrency ? "Amount" : `Amount (${currency})`].map((h, i) => (
+                    {["Code", "Item", "Category", "Qty", "Unit", "Rate / unit", "Rate source", mixedCurrency ? "Amount" : `Amount (${items.length ? currency : displayCurrency})`].map((h, i) => (
                       <th key={h} className={i >= 3 ? "text-right" : undefined}>
                         {h}
                       </th>
@@ -367,7 +378,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                           {item.rate_updated_at && <p>Updated {item.rate_updated_at.slice(0, 10)}</p>}
                         </td>
                         <td className="text-right font-medium font-data">
-                          {formatBoqAmount(fromMinorUnits(minorUnits))}{mixedCurrency && ` ${item.currency || "INR"}`}
+                          {formatBoqAmount(fromMinorUnits(minorUnits), item.currency || currency)}{mixedCurrency && ` ${item.currency || "INR"}`}
                         </td>
                       </tr>
                     );
@@ -381,7 +392,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                       </td>
                       <td />
                       <td className="text-right font-medium text-foreground-secondary py-1.5">
-                        {formatBoqAmount(fromMinorUnits(amt))}
+                        {formatBoqAmount(fromMinorUnits(amt), currency)}
                       </td>
                     </tr>
                   ))}
@@ -391,7 +402,7 @@ function EstimateContent({projectId}:{projectId:number}) {
                     </td>
                     <td />
                     <td className="text-right py-2.5 font-data text-primary">
-                      {formatBoqAmount(fromMinorUnits(filteredSubtotal))}
+                      {formatBoqAmount(fromMinorUnits(filteredSubtotal), currency)}
                     </td>
                   </tr>
                 </tfoot>}
@@ -401,10 +412,10 @@ function EstimateContent({projectId}:{projectId:number}) {
           <section aria-labelledby="takeoff-heading">
             <h2 id="takeoff-heading" className="mb-2 text-sm font-semibold">Recorded model takeoff</h2>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <MetricCard label="Concrete" value={estimate.concrete_m3.toLocaleString()} unit="m³" icon={Layers} />
-              <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString()} unit="bags" icon={Box} />
-              <MetricCard label="Steel & Rebar" value={totalSteelKg.toLocaleString()} unit="kg" icon={Layers} />
-              <MetricCard label="Excavation" value={estimate.excavation_m3.toLocaleString()} unit="m³" icon={Shovel} />
+              <MetricCard label="Concrete" value={formatEngineeringQty(estimate.concrete_m3, "m³", preferences.units)} icon={Layers} />
+              <MetricCard label="Cement" value={estimate.cement_bags.toLocaleString(preferences.units === "imperial" ? "en-US" : "en-IN")} unit="bags" icon={Box} />
+              <MetricCard label="Steel & Rebar" value={formatEngineeringQty(totalSteelKg, "kg", preferences.units)} icon={Layers} />
+              <MetricCard label="Excavation" value={formatEngineeringQty(estimate.excavation_m3, "m³", preferences.units)} icon={Shovel} />
             </div>
           </section>
         </>

@@ -10,7 +10,11 @@ const workspace = path.join(desktop, '.build', 'workspace');
 const output = path.join(desktop, '.release', 'workspace');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|APPDATA|LOCALAPPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|PROCESSOR_.*|NUMBER_OF_PROCESSORS)$/i.test(key)));
-Object.assign(env, { NEXT_TELEMETRY_DISABLED: '1', CI: '1' });
+Object.assign(env, {
+  NEXT_TELEMETRY_DISABLED: '1',
+  CI: '1',
+  NEXT_PUBLIC_STRUVOCIVIL_DESKTOP: 'true',
+});
 
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: workspace, env, stdio: 'inherit' });
@@ -32,15 +36,16 @@ fs.copyFileSync(path.join(repo, 'backend/app/core/asset-types.json'), path.join(
 fs.copyFileSync(path.join(desktop, 'frontend/next.config.mjs'), path.join(workspace, 'next.config.mjs'));
 fs.copyFileSync(path.join(desktop, 'frontend/credentials.tsx'), path.join(workspace, 'app/settings/api-keys/page.tsx'));
 fs.copyFileSync(path.join(desktop, 'frontend/home.tsx'), path.join(workspace, 'app/page.tsx'));
+// Desktop root navigation (href="/" -> "/dashboard") is handled in DashboardShell.tsx
+// via NEXT_PUBLIC_STRUVOCIVIL_DESKTOP; only rewrite literal root links if still present.
 const shellFile = path.join(workspace, 'components/layout/DashboardShell.tsx');
-const shell = fs.readFileSync(shellFile, 'utf8').replaceAll('\r\n', '\n');
-const demoLink = /          <NavLink\n            href=\{[^\n]*\$\{demoId\}[^\n]*\n[^]*?          \/>\n/;
-if (!demoLink.test(shell)) throw new Error('Review the desktop demo navigation exclusion.');
-fs.writeFileSync(shellFile, shell.replace(demoLink, '')
-  .replace('  Building2,\n', '')
-  .replace('import { useDemoProjectId } from "@/lib/useDemoProjectId";\n', '')
-  .replace('  const demoId = useDemoProjectId();\n', '')
-  .replaceAll('href="/"', 'href="/dashboard"'));
+if (fs.existsSync(shellFile)) {
+  const shell = fs.readFileSync(shellFile, 'utf8').replaceAll('\r\n', '\n');
+  const updatedShell = shell.replaceAll('href="/"', 'href="/dashboard"');
+  if (updatedShell !== shell) {
+    fs.writeFileSync(shellFile, updatedShell);
+  }
+}
 const rootLayout = path.join(workspace, 'app/layout.tsx');
 const layout = fs.readFileSync(rootLayout, 'utf8');
 if (!layout.includes('export default function RootLayout') || !layout.includes('<ThemeProvider>')) {

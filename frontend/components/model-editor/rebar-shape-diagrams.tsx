@@ -74,14 +74,14 @@ export function BarShapeDiagramSvg({
       role="img"
       aria-label={`Shape code ${code} mandrel radius ${mandR} mm`}
     >
-      <rect x="1" y="1" width="118" height="48" rx="4" fill="rgba(15,23,42,0.45)" stroke="rgba(148,163,184,0.28)" />
-      <path d={pathD} fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="1" y="1" width="118" height="48" rx="4" fill="var(--background-secondary, #F8FAFC)" stroke="var(--border-strong, #CBD5E1)" />
+      <path d={pathD} fill="none" stroke="var(--primary-text, #0F766E)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
       {labels.map((lb, idx) => (
         <text
           key={idx}
           x={lb.x}
           y={lb.y}
-          fill="#e2e8f0"
+          fill="var(--foreground, #0F172A)"
           fontSize="8.5"
           fontFamily="ui-monospace, monospace"
           textAnchor="middle"
@@ -110,37 +110,37 @@ export function AppendixACoverSectionSvg({
   return (
     <svg
       viewBox="0 0 220 120"
-      className="h-24 w-full rounded border border-border/70 bg-slate-950/60"
+      className="h-24 w-full rounded border border-border/70 bg-background-secondary"
       role="img"
       aria-label={`Appendix A section cover ${coverMm}mm to outermost link surface`}
     >
       {/* Concrete Section */}
-      <rect x="20" y="14" width="76" height="92" fill="rgba(148,163,184,0.12)" stroke="#94a3b8" strokeWidth="1.5" />
+      <rect x="20" y="14" width="76" height="92" fill="rgba(148,163,184,0.16)" stroke="var(--border-strong, #94a3b8)" strokeWidth="1.5" />
       {/* Closed Stirrup/Link (outer surface @ coverMm from concrete face) */}
-      <rect x="30" y="24" width="56" height="72" rx="4" fill="none" stroke="#f59e0b" strokeWidth="2.5" />
+      <rect x="30" y="24" width="56" height="72" rx="4" fill="none" stroke="var(--warning, #d97706)" strokeWidth="2.5" />
       {/* 135-deg inward seismic hooks */}
-      <line x1="31" y1="25" x2="43" y2="37" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
-      <line x1="33" y1="23" x2="45" y2="35" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
+      <line x1="31" y1="25" x2="43" y2="37" stroke="var(--warning, #d97706)" strokeWidth="2" strokeLinecap="round" />
+      <line x1="33" y1="23" x2="45" y2="35" stroke="var(--warning, #d97706)" strokeWidth="2" strokeLinecap="round" />
       {/* Longitudinal corner bars inside tie */}
-      <circle cx="36" cy="30" r="3.4" fill="#38bdf8" />
-      <circle cx="80" cy="30" r="3.4" fill="#38bdf8" />
-      <circle cx="36" cy="90" r="3.4" fill="#38bdf8" />
-      <circle cx="80" cy="90" r="3.4" fill="#38bdf8" />
+      <circle cx="36" cy="30" r="3.4" fill="var(--primary-text, #0f766e)" />
+      <circle cx="80" cy="30" r="3.4" fill="var(--primary-text, #0f766e)" />
+      <circle cx="36" cy="90" r="3.4" fill="var(--primary-text, #0f766e)" />
+      <circle cx="80" cy="90" r="3.4" fill="var(--primary-text, #0f766e)" />
       {/* Cover Dimension Callout */}
-      <line x1="20" y1="60" x2="29" y2="60" stroke="#22c55e" strokeWidth="1.5" />
-      <text x="106" y="30" fill="#e2e8f0" fontSize="9" fontFamily="ui-monospace, monospace">
+      <line x1="20" y1="60" x2="29" y2="60" stroke="var(--success, #15803d)" strokeWidth="1.5" />
+      <text x="106" y="30" fill="var(--foreground, #0f172a)" fontSize="9" fontFamily="ui-monospace, monospace">
         {Math.round(widthMm)} x {Math.round(depthMm)} mm
       </text>
-      <text x="106" y="47" fill="#22c55e" fontSize="8.5" fontFamily="ui-monospace, monospace">
+      <text x="106" y="47" fill="var(--success-text, #15803d)" fontSize="8.5" fontFamily="ui-monospace, monospace">
         Cover c = {coverMm} mm (outer link)
       </text>
-      <text x="106" y="64" fill="#f59e0b" fontSize="8.5" fontFamily="ui-monospace, monospace">
+      <text x="106" y="64" fill="var(--warning-text, #b45309)" fontSize="8.5" fontFamily="ui-monospace, monospace">
         Link CL = c + Øt/2 = {(coverMm + tieDiaMm * 0.5).toFixed(1)}
       </text>
-      <text x="106" y="81" fill="#38bdf8" fontSize="8.5" fontFamily="ui-monospace, monospace">
+      <text x="106" y="81" fill="var(--primary-text, #0f766e)" fontSize="8.5" fontFamily="ui-monospace, monospace">
         Main CL = c + Øt + Øb/2 = {(coverMm + tieDiaMm + mainDiaMm * 0.5).toFixed(1)}
       </text>
-      <text x="106" y="98" fill="#cbd5e1" fontSize="8" fontFamily="ui-sans-serif, sans-serif">
+      <text x="106" y="98" fill="var(--muted-foreground, #475569)" fontSize="8" fontFamily="ui-sans-serif, sans-serif">
         135° seismic hooks lock into core
       </text>
     </svg>

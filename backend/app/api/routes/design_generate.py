@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.project_catalog import asset_supports_generation
 from app.core.generator_capabilities import GENERATOR_CAPABILITY_MATRIX, REGISTRY_GENERATION_CONTRACTS
 from app.core.security import get_current_user, get_current_user_id
@@ -38,7 +38,7 @@ class GenerateRequest(BaseModel):
 @router.get("/design/capabilities")
 def list_generation_capabilities(project_id: int, db: Session = Depends(get_db),
                                 user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     entries = []
     for contract in REGISTRY_GENERATION_CONTRACTS.values():
         if not contract.capability_ids:
@@ -67,7 +67,7 @@ def create_manual_scenario(project_id: int, payload: ManualScenarioRequest,
     The empty geometry is a draft starter, not a saved model revision. The
     existing explicit model Save route is still the only revision publisher.
     """
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     name = payload.name.strip()
     if not name:
         raise HTTPException(422, 'Enter a scenario name')
@@ -91,7 +91,7 @@ async def generate_design(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     if any(key.startswith("approved_building") or key == "building_spec" for key in payload.parameters):
         raise HTTPException(422, "Use the building plan approval endpoint to build an AI specification.")
     if payload.intent is not None:
@@ -197,7 +197,8 @@ def list_scenarios(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     scenarios = (
         db.query(DesignScenario)
         .filter(DesignScenario.project_id == project_id)
@@ -215,7 +216,8 @@ def get_scenario_detail(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     scenario = db.get(DesignScenario, scenario_id)
     if scenario is None or scenario.project_id != project_id:
         raise HTTPException(404, "Scenario not found")
@@ -229,7 +231,8 @@ def compare_project_scenarios(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     return compare_scenarios(db, project, payload.scenario_ids)
 
 
@@ -241,7 +244,8 @@ def update_assumptions(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="editor")
     scenario = db.get(DesignScenario, scenario_id)
     if scenario is None or scenario.project_id != project_id:
         raise HTTPException(404, "Scenario not found")

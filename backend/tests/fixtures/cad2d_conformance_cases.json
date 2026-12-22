@@ -1,0 +1,211 @@
+{
+  "schema_version": "cad2d-conformance/1",
+  "linear_tol_m": 1e-6,
+  "wall_joins": [
+    {
+      "case_id": "l_corner_cavity_wall_priority_join",
+      "description": "Two orthogonal multi-layer cavity walls meeting at (6.0, 0.0) resolve outer brick leaf, air gap, insulation, and inner core cleanly at priority order.",
+      "walls": [
+        {
+          "entity_id": "w_south",
+          "start": [0.0, 0.0],
+          "end": [6.0, 0.0],
+          "thickness_m": 0.30,
+          "bulge": 0.0,
+          "wall_layers": [
+            { "name": "brick_outer", "thickness_m": 0.10, "priority": 10 },
+            { "name": "cavity", "thickness_m": 0.05, "priority": 5 },
+            { "name": "masonry_core", "thickness_m": 0.15, "priority": 100 }
+          ]
+        },
+        {
+          "entity_id": "w_east",
+          "start": [6.0, 0.0],
+          "end": [6.0, 5.0],
+          "thickness_m": 0.30,
+          "bulge": 0.0,
+          "wall_layers": [
+            { "name": "brick_outer", "thickness_m": 0.10, "priority": 10 },
+            { "name": "cavity", "thickness_m": 0.05, "priority": 5 },
+            { "name": "masonry_core", "thickness_m": 0.15, "priority": 100 }
+          ]
+        }
+      ],
+      "expected": {
+        "joined_node_count": 1,
+        "corner_xy": [6.0, 0.0],
+        "expected_outer_area_m2": 3.21,
+        "jamb_wrap_supported": true
+      }
+    },
+    {
+      "case_id": "t_junction_interior_partition_into_exterior_core",
+      "description": "Lower-priority interior partition abuts exterior wall core without penetrating exterior brick leaf.",
+      "walls": [
+        {
+          "entity_id": "w_ext",
+          "start": [0.0, 0.0],
+          "end": [10.0, 0.0],
+          "thickness_m": 0.30,
+          "wall_layers": [
+            { "name": "brick_outer", "thickness_m": 0.10, "priority": 10 },
+            { "name": "masonry_core", "thickness_m": 0.20, "priority": 100 }
+          ]
+        },
+        {
+          "entity_id": "w_int",
+          "start": [5.0, 0.0],
+          "end": [5.0, 4.0],
+          "thickness_m": 0.12,
+          "wall_layers": [
+            { "name": "gypsum_partition", "thickness_m": 0.12, "priority": 200 }
+          ]
+        }
+      ],
+      "expected": {
+        "t_junction_at": [5.0, 0.0],
+        "exterior_outer_face_continuous": true,
+        "interior_stops_at_core_y_m": 0.15
+      }
+    }
+  ],
+  "bulge_arcs": [
+    {
+      "case_id": "semicircle_ccw_bulge_1",
+      "start": [0.0, 0.0],
+      "end": [4.0, 0.0],
+      "bulge": 1.0,
+      "expected": {
+        "center": [2.0, 0.0],
+        "radius_m": 2.0,
+        "sweep_deg": 180.0,
+        "arc_length_m": 6.283185307179586,
+        "max_sagitta_tessellation_m": 0.005,
+        "min_tessellated_segments": 23,
+        "max_pairwise_aabb_iou": 0.88
+      }
+    },
+    {
+      "case_id": "quarter_circle_cw_bulge_neg",
+      "start": [0.0, 2.0],
+      "end": [2.0, 0.0],
+      "bulge": -0.41421356237309503,
+      "expected": {
+        "center": [0.0, 0.0],
+        "radius_m": 2.0,
+        "sweep_deg": -90.0,
+        "arc_length_m": 3.141592653589793,
+        "max_sagitta_tessellation_m": 0.005
+      }
+    }
+  ],
+  "constraints": [
+    {
+      "case_id": "right_triangle_horizontal_vertical_distance",
+      "entities": [
+        { "entity_id": "l1", "kind": "line", "start": [0.0, 0.0], "end": [3.2, 0.4] },
+        { "entity_id": "l2", "kind": "line", "start": [3.2, 0.4], "end": [2.9, 4.1] }
+      ],
+      "constraints": [
+        { "constraint_id": "c_fix", "kind": "fix", "entity_ids": ["l1"], "anchor_indices": [0] },
+        { "constraint_id": "c_h", "kind": "horizontal", "entity_ids": ["l1"] },
+        { "constraint_id": "c_d1", "kind": "distance", "entity_ids": ["l1"], "target_value": 3.0 },
+        { "constraint_id": "c_coin", "kind": "coincident", "entity_ids": ["l1", "l2"], "anchor_indices": [1, 0] },
+        { "constraint_id": "c_v", "kind": "vertical", "entity_ids": ["l2"] },
+        { "constraint_id": "c_d2", "kind": "distance", "entity_ids": ["l2"], "target_value": 4.0 }
+      ],
+      "expected": {
+        "converged": true,
+        "max_residual_m": 1e-7,
+        "dof": 0,
+        "l1_end": [3.0, 0.0],
+        "l2_end": [3.0, 4.0]
+      }
+    },
+    {
+      "case_id": "overconstrained_conflicting_distances",
+      "entities": [
+        { "entity_id": "l1", "kind": "line", "start": [0.0, 0.0], "end": [5.0, 0.0] }
+      ],
+      "constraints": [
+        { "constraint_id": "c_fix", "kind": "fix", "entity_ids": ["l1"], "anchor_indices": [0] },
+        { "constraint_id": "c_d_3m", "kind": "distance", "entity_ids": ["l1"], "target_value": 3.0 },
+        { "constraint_id": "c_d_5m", "kind": "distance", "entity_ids": ["l1"], "target_value": 5.0 }
+      ],
+      "expected": {
+        "converged": false,
+        "conflict_culprits": ["c_d_3m", "c_d_5m"]
+      }
+    }
+  ],
+  "dimensions": [
+    {
+      "case_id": "aligned_archtick_dim",
+      "dim_kind": "aligned",
+      "p1": [0.0, 0.0],
+      "p2": [4.5, 0.0],
+      "offset_m": 0.8,
+      "arrow_style": "_ARCHTICK",
+      "expected_value_m": 4.5,
+      "expected_label": "4.50 m"
+    },
+    {
+      "case_id": "angular_90_deg_dim",
+      "dim_kind": "angular",
+      "p1": [1.0, 0.0],
+      "p2": [0.0, 0.0],
+      "p3": [0.0, 1.0],
+      "expected_value_deg": 90.0,
+      "expected_label": "90.0 deg"
+    }
+  ],
+  "ctb_styles": [
+    {
+      "table_id": "monochrome.ctb",
+      "aci_7_hex": "#000000",
+      "aci_1_hex": "#000000",
+      "screening_pct": 100
+    },
+    {
+      "table_id": "grayscale.ctb",
+      "aci_1_is_grayscale": true,
+      "screening_pct": 100
+    },
+    {
+      "table_id": "xref-screened-50.ctb",
+      "screening_pct": 50
+    },
+    {
+      "table_id": "presentation-color.ctb",
+      "aci_1_hex": "#dc2626",
+      "aci_4_hex": "#0284c7",
+      "screening_pct": 100
+    }
+  ],
+  "view_projections": [
+    {
+      "case_id": "y_up_floor_plan_projection",
+      "coord_system": "y_up",
+      "bounds": [-10.0, -8.0, 10.0, 8.0],
+      "pad_x": 1.0,
+      "pad_y": 1.0,
+      "expected_viewbox": { "x": -11.0, "y": -9.0, "w": 22.0, "h": 18.0 },
+      "group_transform": "scale(1,-1)",
+      "sample_text_raw_y": 5.0,
+      "expected_rendered_text_y": -5.0,
+      "expected_dimension_text_y": -5.0
+    },
+    {
+      "case_id": "y_down_legacy_projection",
+      "coord_system": "y_down",
+      "bounds": [0.0, 0.0, 100.0, 50.0],
+      "pad_x": 5.0,
+      "pad_y": 5.0,
+      "expected_viewbox": { "x": -5.0, "y": -5.0, "w": 110.0, "h": 60.0 },
+      "group_transform": null,
+      "sample_text_raw_y": 25.0,
+      "expected_rendered_text_y": 25.0,
+      "expected_dimension_text_y": 25.0
+    }
+  ]
+}

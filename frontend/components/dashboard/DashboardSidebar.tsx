@@ -18,8 +18,8 @@ export default function DashboardSidebar({folders,selected,onFolder,onManage}:{f
   return <aside className="hub-sidebar">
     <div className="hub-brand">
       <Link href="/" aria-label="StruvoCivil home">
-        <BrandWordmark size="sm" className="hub-wordmark" decorative />
-        <BrandLogo variant="icon" className="hub-brand-icon w-9 rounded-full" decorative />
+        <BrandWordmark variant="compact" size="md" className="hub-wordmark" decorative />
+        <BrandLogo variant="icon" className="hub-brand-icon w-10" decorative />
       </Link>
     </div>
     <div className="hub-folders"><div className="hub-folder-heading"><span className="hub-sidebar-label">Folders</span><button onClick={()=>onManage()} aria-label="New folder" title="New folder"><FolderPlus size={15}/></button></div>{folders.length===0&&<p>No folders yet. Organize saved projects here.</p>}{folders.map(folder=><div className="hub-folder" key={folder.id}><button title={folder.name} aria-pressed={selected===folder.id} onClick={()=>onFolder(folder.id)}><Folder size={15}/><span>{folder.name}</span></button><button title={`Manage ${folder.name}`} aria-label={`Manage ${folder.name}`} onClick={()=>onManage(folder)}><FolderCog size={14}/></button></div>)}</div>

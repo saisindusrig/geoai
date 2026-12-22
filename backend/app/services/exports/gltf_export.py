@@ -714,18 +714,18 @@ def _vectorized_cylinders_mesh(cyl_segs: list[dict], *, sections: int = 8) -> tr
     radial = radii[:, None, None] * (v[:, None, :] * cos_t + w[:, None, :] * sin_t)
     ring0 = starts[:, None, :] + radial
     ring1 = ends[:, None, :] + radial
-    verts = np.concatenate([ring0, ring1, starts[:, None, :], ends[:, None, :]], axis=1).reshape(-1, 3)
+    verts = np.concatenate([ring0, ring1], axis=1).reshape(-1, 3)
 
     base_faces_list: list[tuple[int, int, int]] = []
-    c0, c1 = 2 * s, 2 * s + 1
     for i in range(s):
         j = (i + 1) % s
         base_faces_list.append((i, j, s + j))
         base_faces_list.append((i, s + j, s + i))
-        base_faces_list.append((c0, j, i))
-        base_faces_list.append((c1, s + i, s + j))
+    for k in range(1, s - 1):
+        base_faces_list.append((0, k + 1, k))
+        base_faces_list.append((s, s + k, s + k + 1))
     base_faces = np.asarray(base_faces_list, dtype=np.int64)
-    offsets = (np.arange(valid, dtype=np.int64) * (2 * s + 2))[:, None, None]
+    offsets = (np.arange(valid, dtype=np.int64) * (2 * s))[:, None, None]
     faces = (base_faces[None, :, :] + offsets).reshape(-1, 3)
     return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
 
@@ -740,7 +740,7 @@ def _make_batched_mesh(obj: dict, *, sections: int) -> trimesh.Trimesh | None:
     thin_segs: list[dict] = []
     layer_low = str(obj.get("layer") or "").lower()
     is_rebar = layer_low in ("rebar_cages", "pt_ducts")
-    seg_sections = 5 if is_rebar else max(6, min(sections, 10))
+    seg_sections = 4 if is_rebar else max(6, min(sections, 10))
     for seg in segments:
         try:
             if seg.get("kind") == "box":

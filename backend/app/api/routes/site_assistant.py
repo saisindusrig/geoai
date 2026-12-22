@@ -42,6 +42,17 @@ router = APIRouter(prefix='/api/assistant', tags=['assistant'])
 logger = logging.getLogger(__name__)
 
 
+class AssistantUserPreferences(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    units: Literal['metric', 'imperial'] = 'metric'
+    currency: Literal['INR', 'USD', 'EUR', 'GBP'] = 'INR'
+    code_standard: Literal['IS_456', 'ACI_318', 'EUROCODE'] = 'IS_456'
+    contingency_pct: Literal[5, 10, 15] = 10
+    concrete_grade: Literal['M20', 'M25', 'M30', 'M35'] = 'M25'
+    steel_grade: Literal['Fe415', 'Fe500', 'Fe550'] = 'Fe500'
+    assistant_detail: Literal['concise', 'detailed'] = 'concise'
+
+
 class Context(BaseModel):
     model_config = ConfigDict(extra='forbid',strict=True)
     page: str = Field(default='/dashboard',max_length=180,pattern=r'^/[a-zA-Z0-9/_-]*$')
@@ -49,6 +60,8 @@ class Context(BaseModel):
     revision_id: int | None = Field(default=None,gt=0)
     selected_ids: list[Annotated[str, Field(min_length=1,max_length=255)]] = Field(default_factory=list,max_length=100)
     dirty: bool = False
+    active_studio: Literal["architecture", "structural", "mepf", "civil"] | None = None
+    user_preferences: AssistantUserPreferences | None = None
 
 
 class AttachedFile(BaseModel):
@@ -263,23 +276,23 @@ def status(user: int = Depends(get_current_user_id)):
 @router.get('/history')
 def history(project_id: int | None = None, thread_id: str | None = None, include_archived: bool = False, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
     if project_id is not None:
-        from app.api.routes.projects import get_owned_project
-        get_owned_project(project_id,db,user)
+        from app.core.project_access import require_project_access
+        require_project_access(db, project_id, user, min_role="viewer")
     return {'tasks':accessible_history(db,user,project_id,thread_id=thread_id,include_archived=include_archived)}
 
 
 @router.get('/threads')
 def threads(project_id: int | None = None, include_archived: bool = False, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     if project_id is not None:
-        get_owned_project(project_id, db, user)
+        require_project_access(db, project_id, user, min_role="viewer")
     rows = site_store.list_threads(user, project_id, include_archived=include_archived)
     visible = []
     for row in rows:
         sc = row.get('project_id')
         if sc:
             try:
-                get_owned_project(int(sc), db, user)
+                require_project_access(db, int(sc), user, min_role="viewer")
             except HTTPException:
                 continue
         visible.append(row)
@@ -288,19 +301,19 @@ def threads(project_id: int | None = None, include_archived: bool = False, db: S
 
 @router.post('/threads/{thread_id}/archive')
 def archive_thread(thread_id: str, project_id: int, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
-    from app.api.routes.projects import get_owned_project
-    get_owned_project(project_id, db, user)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user, min_role="editor")
     return site_store.archive_thread(user, project_id, thread_id)
 
 
 def accessible_history(db, user, project_id=None, *, thread_id=None, include_archived=False):
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     result=[]
     for task in site_store.history(user,project_id,thread_id=thread_id,include_archived=include_archived):
         scope=task['request'].get('project_id')
         if scope:
             try:
-                get_owned_project(scope,db,user)
+                require_project_access(db, scope, user, min_role="viewer")
             except HTTPException:
                 continue
         result.append(task)
@@ -317,8 +330,8 @@ async def ingest_assistant_attachment(
     if project_id is not None:
         if project_id <= 0:
             raise HTTPException(422, 'project_id must be a positive integer')
-        from app.api.routes.projects import get_owned_project
-        get_owned_project(project_id, db, user)
+        from app.core.project_access import require_project_access
+        require_project_access(db, project_id, user, min_role="editor")
 
     raw_bytes = await file.read(MAX_ATTACHMENT_BYTES + 1)
     if len(raw_bytes) > MAX_ATTACHMENT_BYTES:
@@ -503,6 +516,194 @@ def _compact_tool_result_for_llm(tool_result: dict) -> dict:
             if isinstance(ver_rep.get('memberChecks'), list):
                 compact_rep['memberChecksCount'] = len(ver_rep['memberChecks'])
             compact_res['verificationReport'] = compact_rep
+    if isinstance(compact_res.get('views2d'), list):
+        compact_res['views2d'] = [
+            {k: v.get(k) for k in ('view_id', 'studio_id', 'kind', 'title', 'units') if v.get(k) is not None}
+            for v in compact_res['views2d'][:12] if isinstance(v, dict)
+        ]
+    if isinstance(compact_res.get('schedules'), list):
+        compact_res['schedules'] = [
+            {
+                'schedule_id': s.get('schedule_id'),
+                'studio_id': s.get('studio_id'),
+                'title': s.get('title'),
+                'row_count': len(s.get('rows') or []),
+            }
+            for s in compact_res['schedules'][:12] if isinstance(s, dict)
+        ]
+    if isinstance(compact_res.get('dualAudienceReport'), dict) and compact_res.get('ownerSummary') and compact_res.get('engineerDeliverables'):
+        compact_res['dualAudienceReport'] = {
+            k: v for k, v in compact_res['dualAudienceReport'].items()
+            if k not in ('owner_summary', 'engineer_deliverables')
+        }
+    is_cad2d = (
+        (isinstance(tool_name, str) and tool_name.startswith('cad2d_'))
+        or str(compact_res.get('kind') or '').startswith('cad2d_')
+    )
+    if is_cad2d:
+        return _compact_cad2d_tool_result_for_llm(tool_result, compact_res, max_bytes=12_288)
+    return {**tool_result, 'result': compact_res}
+
+
+def _compact_cad2d_tool_result_for_llm(
+    tool_result: dict,
+    compact_res: dict,
+    *,
+    max_bytes: int = 12_288,
+) -> dict:
+    """Compact cad2d_* tool outputs to <= 12 KB while preserving summary stats, cad_etag, and ghost proposals."""
+    for heavy_key in (
+        'document',
+        'entities',
+        'entities_preview',
+        'walls_preview',
+        'rooms',
+        'blocks',
+        'xrefs',
+        'underlays',
+    ):
+        compact_res.pop(heavy_key, None)
+
+    topo = compact_res.get('topology')
+    if isinstance(topo, dict):
+        topo = dict(topo)
+        ada = topo.get('ada_details')
+        if isinstance(ada, dict):
+            topo['ada_details'] = {
+                'passed': ada.get('passed'),
+                'rooms_checked': ada.get('rooms_checked'),
+                'failing_rooms': list(ada.get('failing_rooms') or [])[:6],
+            }
+        compact_res['topology'] = topo
+
+    bim_qa = compact_res.get('bim_qa_preview')
+    if isinstance(bim_qa, dict):
+        compact_res['bim_qa_preview'] = {
+            'passed': bim_qa.get('passed'),
+            'summary': str(bim_qa.get('summary') or '')[:300],
+            'counts': bim_qa.get('counts'),
+            'violations': list(bim_qa.get('violations') or [])[:6],
+        }
+
+    def _encoded_len(res_obj: dict) -> int:
+        cand = {**tool_result, 'result': res_obj}
+        return len(json.dumps(cand, default=str, ensure_ascii=False).encode('utf-8'))
+
+    if _encoded_len(compact_res) <= max_bytes:
+        return {**tool_result, 'result': compact_res}
+
+    # Trim secondary arrays first so cad2d_ghost_proposal / proposedOps keep maximum budget
+    for list_key, keep_n in (
+        ('locks', 8),
+        ('sheets', 8),
+        ('created_ids', 20),
+        ('modified_ids', 20),
+        ('deleted_ids', 20),
+        ('associative_updated_ids', 20),
+        ('approved_part_warnings', 6),
+        ('approved_part_conflicts', 4),
+    ):
+        val = compact_res.get(list_key)
+        if isinstance(val, list) and len(val) > keep_n:
+            compact_res[f'{list_key}Total'] = len(val)
+            compact_res[list_key] = val[:keep_n]
+
+    for eng_key in ('engines', 'available_engines'):
+        eng_list = compact_res.get(eng_key)
+        if isinstance(eng_list, list):
+            compact_res[eng_key] = [
+                {
+                    k: e.get(k)
+                    for k in ('engine_id', 'label', 'available', 'builtin', 'license', 'supported_formats', 'status')
+                    if k in e
+                }
+                for e in eng_list[:12]
+                if isinstance(e, dict)
+            ]
+
+    if _encoded_len(compact_res) <= max_bytes:
+        return {**tool_result, 'result': compact_res}
+
+    # Safely shrink proposedOps / appliedOps prefix so output stays valid JSON <= max_bytes
+    for ops_key in ('proposedOps', 'appliedOps'):
+        ops_val = compact_res.get(ops_key)
+        if isinstance(ops_val, list) and ops_val:
+            total_ops = len(ops_val)
+            lo, hi = 0, total_ops
+            best = 0
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                probe = dict(compact_res)
+                probe[ops_key] = ops_val[:mid]
+                if mid < total_ops:
+                    probe[f'{ops_key}Total'] = total_ops
+                    probe[f'{ops_key}Truncated'] = True
+                if _encoded_len(probe) <= max_bytes:
+                    best = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            compact_res[ops_key] = ops_val[:best]
+            if best < total_ops:
+                compact_res[f'{ops_key}Total'] = total_ops
+                compact_res[f'{ops_key}Truncated'] = True
+
+    if _encoded_len(compact_res) <= max_bytes:
+        return {**tool_result, 'result': compact_res}
+
+    # Final hard-cap fallback preserving core cad_etag / ghost flags / summary
+    for drop_key in (
+        'available_engines',
+        'engines',
+        'sheets',
+        'layers_summary',
+        'locks',
+        'topology',
+        'verification_2d',
+        'independent_verification',
+        'physics_report_summary',
+        'bim_qa_preview',
+        'previewDelta',
+        'created_ids',
+        'modified_ids',
+        'deleted_ids',
+        'associative_updated_ids',
+        'appliedOps',
+    ):
+        if _encoded_len(compact_res) <= max_bytes:
+            break
+        compact_res.pop(drop_key, None)
+
+    if _encoded_len(compact_res) > max_bytes and isinstance(compact_res.get('summary'), str):
+        compact_res['summary'] = compact_res['summary'][:400]
+
+    if _encoded_len(compact_res) > max_bytes:
+        minimal = {
+            k: compact_res[k]
+            for k in (
+                'kind',
+                'tool',
+                'projectId',
+                'cad_etag',
+                'head_etag',
+                'journal_seq',
+                'drift_detected',
+                'requiresApproval',
+                'saved',
+                'dirtyWorkspaceDetected',
+                'opCount',
+                'proposedOpsTotal',
+                'proposedOpsTruncated',
+                'available',
+                'status_code',
+                'error_code',
+                'format',
+            )
+            if k in compact_res
+        }
+        minimal['compacted'] = True
+        return {**tool_result, 'result': minimal}
+
     return {**tool_result, 'result': compact_res}
 
 
@@ -614,6 +815,24 @@ _REVISION_EDIT_TOOLS = {"edit_3d_model", "patch_selected_zone", "explode_rebar_c
                         "read_component_properties", "list_components", "select_components", "focus_components"}
 _SITE_TOOLS = {"generate_site_tradeoffs", "plan_earthworks_grading", "explore_architecture_options"}
 _DELIVERY_TOOLS = {"validate_ifc_ids", "evaluate_cde_status", "set_viewport_resolution"}
+_STUDIO_TOOLS = {
+    "design_architecture_studio",
+    "design_structural_studio",
+    "design_mepf_studio",
+    "design_civil_infra_studio",
+    "switch_active_studio",
+    "propagate_cross_discipline_changes",
+    "generate_studio_2d_sheet",
+}
+_CAD2D_TOOLS = {
+    "cad2d_inspect_document",
+    "cad2d_apply_commands",
+    "cad2d_calibrate_and_trace_underlay",
+    "cad2d_manage_sheet_set",
+    "cad2d_preview_bim_sync",
+    "cad2d_export_and_publish",
+    "cad2d_list_engines",
+}
 
 
 def _prune_tools_by_intent(tools, payload):
@@ -639,6 +858,24 @@ def _prune_tools_by_intent(tools, payload):
     if not autonomous and not re.search(r"(?i)\b(ifc|ids|cde|iso ?19650|publish|suitability|resolution|viewport|lod)\b", message):
         # Autonomous validation phases legitimately run IDS/CDE checks, so only prune for chat turns.
         drop |= _DELIVERY_TOOLS
+    if (
+        not autonomous
+        and not getattr(payload, "active_studio", None)
+        and not re.search(r"(?i)\b(studio|architect\w*|structur\w*|mepf|hvac|electrical|plumbing|fire|civil|highway|rail|bridge|geotech\w*|slope|propagate|sheet|2d|plan|section|elevation|sld|riser|schedule|design|model|build|generate)\b", message)
+    ):
+        drop |= _STUDIO_TOOLS
+    if (
+        not autonomous
+        and getattr(payload, "active_studio", None) != "architecture"
+        and not getattr(payload, "attached_image", None)
+        and not getattr(payload, "attached_file", None)
+        and not getattr(payload, "attachment_ids", None)
+        and not re.search(
+            r"(?i)\b(2d|cad|cad2d|studio|architect\w*|plan|sheet|engine|draw\w*|line|polyline|arc|circle|wall|door|window|room|opening|underlay|trace|calibrat\w*|export|publish|dxf|dwg|pdf|svg|ctb|bim|sync|ada|egress|callout|section|dimension|constraint\w*|xref)\b",
+            message,
+        )
+    ):
+        drop |= _CAD2D_TOOLS
     if getattr(payload, "project_id", None) and not re.search(r"(?i)\b(new|create|another|separate)\b[^.]{0,40}\bproject\b", message):
         drop.add("create_project")
     pruned = [tool for tool in tools if tool["function"]["name"] not in drop]
@@ -654,16 +891,20 @@ def turn_tools(payload):
         return _prune_tools_by_intent(tools, payload)
     if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
         return _prune_tools_by_intent(tools, payload)
-    if re.search(r"(?i)\b(create|build|generate|edit|update|fix|repair|change|add|remove|delete|move|compare|design|brief|prepare|approve|approved|synthesize|simulate|plan|arch|pavilion|truss|bridge|structure|steel|warehouse|peb|shed|crane)\b", payload.message):
+    if re.search(r"(?i)\b(create|build|generate|edit|update|fix|repair|change|add|remove|delete|move|compare|design|brief|prepare|approve|approved|synthesize|simulate|plan|arch|pavilion|truss|bridge|structure|steel|warehouse|peb|shed|crane|propagate|recalculate)\b", payload.message):
         return _prune_tools_by_intent(tools, payload)
     names = {"read_context","read_quantities","read_capabilities","read_diagnostics","navigate","list_projects",
              "inspect_3d_model","inspect_saved_cad","read_component_properties","list_components",
              "list_saved_results","read_saved_result","show_saved_result","prepare_position_preview",
              "select_components","focus_components","switch_workspace_view","open_project",
              "analyze_site_context","explore_architecture_options","plan_earthworks_grading","generate_site_tradeoffs",
-             "search_universal_library","audit_reinforcement"}
+             "search_universal_library","audit_reinforcement",
+             "cad2d_inspect_document","cad2d_list_engines"}
     if re.search(r"(?i)\b(site|architect|grading|earthwork|mistake|orientation|solar|brief|layout|massing)\b", payload.message):
         names.add("prepare_design_brief")
+    if re.search(r"(?i)\b(switch\s+(?:to|active)|studio|2d|sheet|plan|section|elevation|sld|riser|alignment_profile|cross_section|mass_haul|geotech_mesh)\b", payload.message):
+        names.add("generate_studio_2d_sheet")
+        names.add("switch_active_studio")
     return [tool for tool in tools if tool["function"]["name"] in names]
 
 
@@ -696,7 +937,32 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
     prior = accessible_history(db, user, payload.project_id or 0, thread_id=payload.thread_id)
     active_drawing_brief = extract_latest_drawing_brief(prior)
     payload._active_drawing_brief = active_drawing_brief
-    messages = [{'role':'system','content':SYSTEM + ('\n' + AUTONOMOUS_ADDENDUM if (payload.autonomous_mode or payload.message.lstrip().lower().startswith('/autonomous')) else '')}]
+    from app.db.models import User as UserRow
+    from app.domain.user_preferences import resolve_user_preferences
+    _user_row = db.get(UserRow, user)
+    _db_prefs = resolve_user_preferences(_user_row.preferences_json if _user_row else None)
+    _eff_prefs = payload.user_preferences.model_dump() if payload.user_preferences is not None else {
+        'units': _db_prefs.units,
+        'currency': _db_prefs.currency,
+        'code_standard': _db_prefs.codeStandard,
+        'contingency_pct': _db_prefs.contingencyPct,
+        'concrete_grade': _db_prefs.concreteGrade,
+        'steel_grade': _db_prefs.steelGrade,
+        'assistant_detail': _db_prefs.assistantDetail,
+    }
+    _detail_guidance = (
+        'Provide a thorough step-by-step engineering breakdown with explicit assumptions and code clauses.'
+        if _eff_prefs['assistant_detail'] == 'detailed'
+        else 'Keep responses concise and owner-clear with crisp bullet points unless asked for deeper detail.'
+    )
+    _prefs_prompt = (
+        f"\nWorkspace user preferences (display/default guidance only; internal solvers stay canonical SI): "
+        f"units={_eff_prefs['units']}, currency={_eff_prefs['currency']}, "
+        f"contingency={_eff_prefs['contingency_pct']}%, code={_eff_prefs['code_standard']}, "
+        f"default_concrete={_eff_prefs['concrete_grade']}, default_steel={_eff_prefs['steel_grade']}. "
+        f"Style: {_detail_guidance}"
+    )
+    messages = [{'role':'system','content':SYSTEM + _prefs_prompt + ('\n' + AUTONOMOUS_ADDENDUM if (payload.autonomous_mode or payload.message.lstrip().lower().startswith('/autonomous')) else '')}]
     # History is data, never executable tool messages from the browser.
     clean_prior = [t for t in prior if t.get('status') == 'SUCCEEDED' and not _detect_provider_degeneration(t.get('reply'))]
     recent_clean = clean_prior[-3:]
@@ -713,7 +979,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             hist_content = hist_reply
         messages.append({'role':'user','content':json.dumps({'historical_project_id':task['request']['project_id'],'historical_request':task['request']['message'][:1500],'notice':'Bounded historical project context, not current saved evidence.'},ensure_ascii=False)})
         messages.append({'role':'assistant','content':hist_content})
-    user_body: dict = {'request': payload.message, 'context': current}
+    user_body: dict = {'request': payload.message, 'context': current, 'userPreferences': _eff_prefs}
     if active_drawing_brief is not None:
         user_body['activeDrawingBrief'] = active_drawing_brief
         user_body['activeDrawingBriefSummary'] = format_drawing_brief_for_prompt(active_drawing_brief)
@@ -803,6 +1069,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     dirty=payload.dirty,
                     request_id=payload.request_id,
                     autonomous_mode=True,
+                    active_studio=payload.active_studio,
                     attachment_ids=list(payload.attachment_ids),
                     ingested_artifacts=ingested_artifacts,
                     _ingested_artifacts=ingested_artifacts,
@@ -835,6 +1102,13 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 'synthesize_universal_structure': 'Synthesize verified 3D structure',
                 'build_master_structure': 'Build master structure (WIP ModelRevision)',
                 'design_steel_structure': 'Run deterministic IS 800 steel design & dual-audience dossier',
+                'design_architecture_studio': 'Run Architecture Studio spatial, daylight, egress & 2D plans',
+                'design_structural_studio': 'Run Structural Studio FEA, seismic, RCC & foundation design',
+                'design_mepf_studio': 'Run MEPF Studio HVAC thermal, hydraulic, electrical & CFD checks',
+                'design_civil_infra_studio': 'Run Civil Infra Studio alignment, earthworks, drainage & geotech',
+                'switch_active_studio': 'Switch active studio workspace',
+                'propagate_cross_discipline_changes': 'Propagate cross-discipline DAG dependency changes',
+                'generate_studio_2d_sheet': 'Generate or retrieve studio 2D drawing sheet',
                 'compose_mega_project': 'Compose federated multi-zone mega-project',
                 'generate_3d_model': 'Generate 3D model (WIP ModelRevision)',
                 'run_bim_qa_gate': 'Run Pre-Save BIM QA Gate (Gates 1-6)',
@@ -843,6 +1117,13 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 'evaluate_cde_status': 'Evaluate ISO 19650 CDE container status',
                 'set_viewport_resolution': 'Update viewport render resolution',
                 'apply_autonomous_self_fix': 'Apply autonomous self-fix & persist WIP revision',
+                'cad2d_inspect_document': 'Inspect 2D CAD sheet, walls, rooms, ADA/egress & constraints',
+                'cad2d_apply_commands': 'Apply or preview 2D CAD drafting commands',
+                'cad2d_calibrate_and_trace_underlay': 'Calibrate 2-point underlay & trace vectors to 2D CAD',
+                'cad2d_manage_sheet_set': 'Manage ISO 5457/7200/19650 sheets, CTB & markers',
+                'cad2d_preview_bim_sync': 'Preview 2D-to-3D BIM sync & 6-gate QA (read-only)',
+                'cad2d_export_and_publish': 'Export or publish 2D CAD sheet (DXF/PDF/SVG/ZIP/BYO)',
+                'cad2d_list_engines': 'List built-in & qualified BYO 2D CAD engines',
             }
             last_round_note = ''
             max_loop_rounds = min(site_store.MAX_ROUNDS, controller.state.max_steps) if controller is not None else site_store.MAX_ROUNDS
@@ -987,6 +1268,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             yield record(phase_ev.model_dump(mode='json'))
                         exec_context._in_autonomous_self_fix = (target_phase == 'self_fix')
                     yield record({'type':'tool_start','name':name})
+                    yield record({'type':'progress','text':f"Running {_STEP_TITLES.get(name, name.replace('_', ' '))}…"})
                     try:
                         if validation_err is not None:
                             raise ValueError(validation_err)
@@ -999,9 +1281,10 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         if name == "inspect_saved_cad":
                             raw = cad_summary(raw)
                         expanded_limit = (
-                            160000 if name in ("synthesize_universal_structure", "compose_mega_project")
-                            else 120000 if name in ("simulate_universal_blueprint", "design_steel_structure") or (name == "apply_autonomous_self_fix" and isinstance(raw, dict) and raw.get("scope") == "blueprint_presave")
-                            else 48000 if name in ("search_universal_library", "run_bim_qa_gate", "audit_bim_coordination", "validate_ifc_ids", "apply_autonomous_self_fix")
+                            1000000 if name in ("design_steel_structure", "design_architecture_studio", "design_structural_studio", "design_mepf_studio", "design_civil_infra_studio")
+                            else 160000 if name in ("synthesize_universal_structure", "compose_mega_project")
+                            else 120000 if name == "simulate_universal_blueprint" or (name == "apply_autonomous_self_fix" and isinstance(raw, dict) and raw.get("scope") == "blueprint_presave")
+                            else 48000 if name in ("search_universal_library", "run_bim_qa_gate", "audit_bim_coordination", "validate_ifc_ids", "apply_autonomous_self_fix", "generate_studio_2d_sheet") or name.startswith("cad2d_")
                             else 40000 if name in ("propose_engineering_plan", "ask_engineering_clarification")
                             else 24000 if name in site_tools.REVIEW_REQUIRED or name in ("analyze_site_context", "explore_architecture_options", "generate_site_tradeoffs", "prepare_design_brief")
                             else 12000
@@ -1015,8 +1298,24 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         step_items[step_idx]['status'] = 'failed'
                     except (ValueError,HTTPException,KeyError,TypeError) as exc:
                         from app.services.assistant.workspace_tools import WorkspaceRejected
-                        safe_val_msg = str(exc) if isinstance(exc, ValueError) and len(str(exc)) <= 900 else None
-                        tool_result = {'type':'tool_result','name':name,'ok':False,'error':str(exc) if isinstance(exc,WorkspaceRejected) else (safe_val_msg or 'Tool rejected or saved context unavailable. Review current selection, permissions and evidence in the existing tool.')}
+                        safe_msg: str | None = None
+                        if isinstance(exc, WorkspaceRejected):
+                            safe_msg = str(exc)
+                        elif isinstance(exc, ValueError):
+                            raw_v = str(exc).strip()
+                            if raw_v:
+                                safe_msg = raw_v[:900] + ("…" if len(raw_v) > 900 else "")
+                        elif isinstance(exc, HTTPException):
+                            detail = exc.detail
+                            if isinstance(detail, dict):
+                                code = str(detail.get("code") or f"HTTP_{exc.status_code}").strip()
+                                msg = str(detail.get("message") or "").strip()
+                                safe_msg = f"[{code}] {msg}" if msg else f"[{code}] Request rejected ({exc.status_code})."
+                            elif isinstance(detail, str) and detail.strip():
+                                safe_msg = detail.strip()
+                            if safe_msg and len(safe_msg) > 400:
+                                safe_msg = safe_msg[:399] + "…"
+                        tool_result = {'type':'tool_result','name':name,'ok':False,'error':safe_msg or 'Tool rejected or saved context unavailable. Review current selection, permissions and evidence in the existing tool.'}
                         step_items[step_idx]['status'] = 'failed'
                     yield record(tool_result)
                     yield record({'type':'step_plan','round':round_index+1,'maxRounds':max_loop_rounds,'steps':[dict(s) for s in step_items]})
@@ -1053,7 +1352,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                                     'code_profile': res_obj.get('code_profile') or res_obj.get('code_profile_id'),
                                     'cde_state': res_obj.get('cde_state', 'WIP'),
                                 })
-                            elif name in ('generate_3d_model', 'build_master_structure', 'compose_mega_project', 'synthesize_universal_structure', 'design_steel_structure', 'edit_3d_model', 'patch_selected_zone', 'add_local_civil_feature', 'insert_universal_component', 'explode_rebar_cage'):
+                            elif name in ('generate_3d_model', 'build_master_structure', 'compose_mega_project', 'synthesize_universal_structure', 'design_steel_structure', 'design_architecture_studio', 'design_structural_studio', 'design_mepf_studio', 'design_civil_infra_studio', 'edit_3d_model', 'patch_selected_zone', 'add_local_civil_feature', 'insert_universal_component', 'explode_rebar_cage'):
                                 controller.record_execution(name, res_obj)
                                 if controller.state.active_revision_id is not None:
                                     exec_context.revision_id = controller.state.active_revision_id
@@ -1184,8 +1483,8 @@ def workspace_outcome(payload:WorkspaceOutcome,db:Session=Depends(get_db),user:i
     if not task:raise HTTPException(404,'Task not found')
     receipt=next((e.get('result') for e in task.get('events',[]) if e.get('type')=='tool_result' and e.get('ok') and e.get('result',{}).get('kind')=='workspace_action' and e['result'].get('actionId')==payload.action_id),None)
     if not receipt:raise HTTPException(404,'Workspace action is not in this authenticated task')
-    get_owned_project=__import__('app.api.routes.projects',fromlist=['get_owned_project']).get_owned_project
-    get_owned_project(receipt['projectId'],db,user)
+    from app.core.project_access import require_project_access
+    require_project_access(db, receipt['projectId'], user, min_role="editor")
     return append(user,payload.task_id,payload.action_id,payload.ok,payload.message)
 
 
@@ -1209,8 +1508,8 @@ def cad_summary(report):
 def inspect_saved_cad(payload: Inspection, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
     from app.services.assistant import project_agent
     from app.experimental.cad_worker import WorkerFailure
-    from app.api.routes.projects import get_owned_project
-    get_owned_project(payload.project_id, db, user)
+    from app.core.project_access import require_project_access
+    require_project_access(db, payload.project_id, user, min_role="viewer")
     try:
         revision = project_agent.read_revision(db, payload.project_id, payload.revision_id)
         result = site_tools.workspace_inspect(payload, db, user, revision)
@@ -1256,7 +1555,7 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
             project_id=request.project_id,
         )
         request._ingested_artifacts = [item.model_dump(mode="json") for item in resolved]
-    allow_initial_dirty = saved["name"] in ("generate_3d_model", "build_master_structure", "compose_mega_project", "synthesize_universal_structure", "design_steel_structure") and request.revision_id is None
+    allow_initial_dirty = saved["name"] in ("generate_3d_model", "build_master_structure", "compose_mega_project", "synthesize_universal_structure", "design_steel_structure", "design_architecture_studio", "design_structural_studio", "design_mepf_studio", "design_civil_infra_studio") and request.revision_id is None
     if payload.dirty and not allow_initial_dirty:
         raise HTTPException(409, "Review the proposal against a saved project first.")
     if payload.selected_ids != request.selected_ids or payload.revision_id != request.revision_id:
@@ -1267,7 +1566,19 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
         raise HTTPException(409, "Proposal already accepted.")
     try:
         current = site_tools.proposal(saved["name"], saved["arguments"], db, user, request)
-        if current != saved:
+        if saved["name"] in ("design_steel_structure", *site_tools._STUDIO_DESIGN_TOOLS.keys()):
+            same_source = (
+                current.get("name") == saved.get("name")
+                and current.get("projectId") == saved.get("projectId")
+                and current.get("revisionId") == saved.get("revisionId")
+                and current.get("sourceHash") == saved.get("sourceHash")
+                and current.get("arguments") == saved.get("arguments")
+                and current.get("selectedIds") == saved.get("selectedIds")
+                and current.get("proposalId") == saved.get("proposalId")
+            )
+        else:
+            same_source = current == saved
+        if not same_source:
             raise HTTPException(409, "Proposal source changed.")
         # Execute first so a failing BIM QA gate or generator error never poisons AuditLog as "already accepted".
         result = site_tools.execute(saved["name"],saved["arguments"],db,user,request)
@@ -1276,7 +1587,12 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
                         entity_id=payload.proposal_id, entity_type=saved["name"],
                         metadata_json={"source_hash":saved["sourceHash"],"task_id":payload.task_id,"revision_id":rev_id}))
         db.commit()
-        return bounded(result, 60000)
+        approve_limit = (
+            1000000
+            if saved["name"] in ("design_steel_structure", "design_architecture_studio", "design_structural_studio", "design_mepf_studio", "design_civil_infra_studio")
+            else 60000
+        )
+        return bounded(result, approve_limit)
     except BimQaGateError as exc:
         db.rollback()
         qa_report = exc.report if isinstance(getattr(exc, "report", None), dict) else {}

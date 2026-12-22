@@ -47,7 +47,7 @@ SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
 )
 
 _DWG_MAGIC_VERSIONS: frozenset[bytes] = frozenset(
-    {b"AC1015", b"AC1018", b"AC1021", b"AC1024", b"AC1027", b"AC1032"}
+    {b"AC1012", b"AC1014", b"AC1015", b"AC1018", b"AC1021", b"AC1024", b"AC1027", b"AC1032"}
 )
 _BINARY_SPOOF_PREFIXES: tuple[bytes, ...] = (
     b"\x89PNG",
@@ -171,7 +171,7 @@ def _verify_magic_and_header(ext: str, raw_bytes: bytes) -> None:
         return
     if ext == ".dwg":
         if len(raw_bytes) < 6 or raw_bytes[:6] not in _DWG_MAGIC_VERSIONS:
-            raise _reject_magic(ext, "missing DWG version header (AC1015..AC1032)")
+            raise _reject_magic(ext, "missing DWG version header (AC1012..AC1032)")
         return
     if ext == ".geojson":
         text = _assert_text_safe(ext, raw_bytes)

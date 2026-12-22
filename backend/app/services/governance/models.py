@@ -30,6 +30,8 @@ DesignReadinessLiteral = Literal[
 
 CheckStatusLiteral = Literal["PASS", "WARNING", "FAIL", "BLOCKED", "UNSUPPORTED"]
 
+StudioLiteral = Literal["architecture", "structural", "mepf", "civil"]
+
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 

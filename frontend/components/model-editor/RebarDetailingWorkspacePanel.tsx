@@ -70,6 +70,21 @@ interface HoldPointState {
   checklist: Record<string, boolean>;
 }
 
+function findFirstConcreteHost(
+  components: EditableModelComponent[],
+  selectedComp: EditableModelComponent | null | undefined,
+) {
+  if (selectedComp) {
+    const m = (selectedComp.metadata as Record<string, unknown> | undefined)?.reinforcement_model as Record<string, unknown> | undefined;
+    if (m) return { comp: selectedComp, rmodel: m };
+  }
+  for (const c of components) {
+    const m = (c.metadata as Record<string, unknown> | undefined)?.reinforcement_model as Record<string, unknown> | undefined;
+    if (m) return { comp: c, rmodel: m };
+  }
+  return null;
+}
+
 export function RebarDetailingWorkspacePanel({
   editor,
   codeProfileId,
@@ -99,21 +114,17 @@ export function RebarDetailingWorkspacePanel({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [bbsViewMode, setBbsViewMode] = useState<"schedule" | "validation" | "qc">("schedule");
 
-  const components = editor.document?.components ?? [];
+  const components = useMemo(
+    () => editor.document?.components ?? [],
+    [editor.document?.components],
+  );
   const liveBbs = useMemo(() => clientAuditBbsAndClearance(components), [components]);
 
-  const firstConcreteHost = useMemo(() => {
-    const selectedComp = editor.selected;
-    if (selectedComp) {
-      const m = (selectedComp.metadata as Record<string, unknown> | undefined)?.reinforcement_model as Record<string, unknown> | undefined;
-      if (m) return { comp: selectedComp, rmodel: m };
-    }
-    for (const c of components) {
-      const m = (c.metadata as Record<string, unknown> | undefined)?.reinforcement_model as Record<string, unknown> | undefined;
-      if (m) return { comp: c, rmodel: m };
-    }
-    return null;
-  }, [components, editor.selected]);
+  const selectedComp = editor.selected;
+  const firstConcreteHost = useMemo(
+    () => findFirstConcreteHost(components, selectedComp),
+    [components, selectedComp],
+  );
 
   const runHandbookValidation = async () => {
     if (!components.length || !editor.document) return;

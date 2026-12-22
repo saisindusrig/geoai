@@ -239,6 +239,7 @@ def _entity_matches_facet(
     facet: dict[str, Any],
     *,
     length_scale_m: float = 1.0,
+    cache: dict[str, dict[int, Any]] | None = None,
 ) -> tuple[bool, str | None]:
     """Evaluate a single IDS facet against an IFC entity (explicit concrete types, no inheritance)."""
     ftype = facet["facet_type"]
@@ -272,7 +273,13 @@ def _entity_matches_facet(
         prop_c = facet.get("baseName") or {}
         pset_name = str(pset_c.get("value") or "")
         prop_name = str(prop_c.get("value") or "")
-        psets = ifc_element.get_psets(entity) or {}
+        eid = entity.id() if cache is not None else None
+        if cache is not None and eid is not None and eid in cache["psets"]:
+            psets = cache["psets"][eid]
+        else:
+            psets = ifc_element.get_psets(entity) or {}
+            if cache is not None and eid is not None:
+                cache["psets"][eid] = psets
         pset_dict = psets.get(pset_name)
         if not isinstance(pset_dict, dict) or prop_name not in pset_dict:
             if cardinality == "optional":
@@ -289,7 +296,13 @@ def _entity_matches_facet(
         return ok, (f"Property {pset_name}.{prop_name}: {err}" if not ok else None)
 
     if ftype == "material":
-        mats = ifc_element.get_materials(entity) or []
+        eid = entity.id() if cache is not None else None
+        if cache is not None and eid is not None and eid in cache["materials"]:
+            mats = cache["materials"][eid]
+        else:
+            mats = ifc_element.get_materials(entity) or []
+            if cache is not None and eid is not None:
+                cache["materials"][eid] = mats
         if not mats:
             if cardinality == "optional":
                 return True, None
@@ -326,14 +339,20 @@ def _entity_matches_facet(
         return True, None
 
     if ftype == "partOf":
-        parents: list[ifcopenshell.entity_instance] = []
-        container = ifc_element.get_container(entity)
-        if container is not None:
-            parents.append(container)
-        for rel in getattr(entity, "Decomposes", None) or []:
-            rel_obj = getattr(rel, "RelatingObject", None)
-            if rel_obj is not None:
-                parents.append(rel_obj)
+        eid = entity.id() if cache is not None else None
+        if cache is not None and eid is not None and eid in cache["parents"]:
+            parents = cache["parents"][eid]
+        else:
+            parents = []
+            container = ifc_element.get_container(entity)
+            if container is not None:
+                parents.append(container)
+            for rel in getattr(entity, "Decomposes", None) or []:
+                rel_obj = getattr(rel, "RelatingObject", None)
+                if rel_obj is not None:
+                    parents.append(rel_obj)
+            if cache is not None and eid is not None:
+                cache["parents"][eid] = parents
         if not parents:
             if cardinality == "optional":
                 return True, None
@@ -341,7 +360,7 @@ def _entity_matches_facet(
         parent_ent_facet = facet.get("entity")
         if parent_ent_facet is not None:
             for p in parents:
-                ok, _ = _entity_matches_facet(p, parent_ent_facet, length_scale_m=length_scale_m)
+                ok, _ = _entity_matches_facet(p, parent_ent_facet, length_scale_m=length_scale_m, cache=cache)
                 if ok:
                     return True, None
             p_types = [p.is_a() for p in parents]
@@ -390,6 +409,7 @@ def validate_ifc_against_ids(
     specs_parent = _find_child(root, "specifications")
     spec_nodes = _find_children(specs_parent, "specification") if specs_parent is not None else []
     all_entities = list(model)
+    entity_cache: dict[str, dict[int, Any]] = {"psets": {}, "materials": {}, "parents": {}}
 
     spec_results: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
@@ -429,7 +449,7 @@ def validate_ifc_against_ids(
         for ent in all_entities:
             if not hasattr(ent, "GlobalId"):
                 continue
-            if app_facets and all(_entity_matches_facet(ent, f, length_scale_m=length_scale_m)[0] for f in app_facets):
+            if app_facets and all(_entity_matches_facet(ent, f, length_scale_m=length_scale_m, cache=entity_cache)[0] for f in app_facets):
                 applicable_entities.append(ent)
 
         failures: list[dict[str, Any]] = []
@@ -459,7 +479,7 @@ def validate_ifc_against_ids(
         for ent in applicable_entities:
             ent_errors: list[str] = []
             for rf in req_facets:
-                ok, err = _entity_matches_facet(ent, rf, length_scale_m=length_scale_m)
+                ok, err = _entity_matches_facet(ent, rf, length_scale_m=length_scale_m, cache=entity_cache)
                 if not ok and err:
                     ent_errors.append(err)
             if ent_errors:

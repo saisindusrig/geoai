@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes.opensees import lock
 from app.core.security import get_current_user_id
 from app.db.models import ModelRevision, EngineeringAnalysis
@@ -49,8 +49,8 @@ class Run(BaseModel):
     input_record_id:int=Field(gt=0)
 
 
-def context(project_id,revision_id,component_id,db,user_id,latest_only=False):
-    project=get_owned_project(project_id,db,user_id)
+def context(project_id,revision_id,component_id,db,user_id,latest_only=False,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+    project,_,_=require_project_access(db,project_id,user_id,min_role=min_role,studio_id=studio_id)
     revision=db.query(ModelRevision).filter_by(id=revision_id,project_id=project_id).one_or_none()
     if not revision: raise HTTPException(404,'Saved model revision not found')
     latest=db.query(ModelRevision).filter_by(design_scenario_id=revision.design_scenario_id).order_by(ModelRevision.revision_number.desc()).first()
@@ -92,7 +92,7 @@ def history(project_id:int,model_revision_id:int,component_id:str,db:Session=Dep
 
 @router.post('/inputs')
 def save_inputs(project_id:int,payload:Input,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    revision,geo=context(project_id,payload.model_revision_id,payload.component_id,db,user_id,True)
+    revision,geo=context(project_id,payload.model_revision_id,payload.component_id,db,user_id,True,min_role="editor",studio_id="structural")
     inputs=payload.model_dump(exclude={'model_revision_id','component_id','base_input_id'})
     try: physical_column.parameters(geo,inputs)
     except ValueError as error: raise HTTPException(422,str(error)) from error
@@ -111,7 +111,7 @@ def save_inputs(project_id:int,payload:Input,db:Session=Depends(get_db),user_id:
 
 @router.post('/run')
 def run(project_id:int,payload:Run,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    revision,geo=context(project_id,payload.model_revision_id,payload.component_id,db,user_id,True)
+    revision,geo=context(project_id,payload.model_revision_id,payload.component_id,db,user_id,True,min_role="editor",studio_id="structural")
     inputs=current_input(db,project_id,revision.design_scenario_id,payload.component_id)
     if not inputs or inputs.id!=payload.input_record_id or inputs.model_revision_id!=revision.id or inputs.result_json['model_document_sha256']!=solver.digest(revision.document_json):
         raise HTTPException(409,'Save explicit current engineering inputs for this component/revision before running.')
@@ -139,7 +139,7 @@ def run(project_id:int,payload:Run,db:Session=Depends(get_db),user_id:int=Depend
 
 @router.get('/{analysis_id}/artifacts/{filename}')
 def artifact(project_id:int,analysis_id:int,filename:str,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    get_owned_project(project_id,db,user_id)
+    require_project_access(db,project_id,user_id,min_role="viewer")
     row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN_TYPE).one_or_none()
     if not row or filename not in solver.FILES: raise HTTPException(404,'Artifact not found')
     path=solver.ARTIFACTS/str(UUID(row.result_json['run_id']))/filename

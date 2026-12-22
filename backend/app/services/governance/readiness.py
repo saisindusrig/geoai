@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Any, Final
 
 from app.services.governance.models import (
     DesignReadinessLiteral,
@@ -37,6 +37,74 @@ READINESS_LABELS: Final[dict[DesignReadinessLiteral, str]] = {
 
 def readiness_label(state: DesignReadinessLiteral) -> str:
     return READINESS_LABELS[state]
+
+
+def evaluate_lod_status(components: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """Deterministically evaluate achieved LOD level (0/200/300/350/400) from actual component detailing."""
+    comps = [c for c in (components or []) if isinstance(c, dict)]
+    if not comps:
+        return {"lod_level": 0, "lod_detailed": False, "reasons": ["No components present."]}
+
+    total = len(comps)
+    with_identity = 0
+    with_universal_core = 0
+    with_detailing = 0
+    with_fab = 0
+    has_primary_structural = False
+
+    for c in comps:
+        ident = c.get("identity") if isinstance(c.get("identity"), dict) else {}
+        if c.get("catalog_id") or ident.get("catalog_id"):
+            with_identity += 1
+        u = c.get("universal") if isinstance(c.get("universal"), dict) else {}
+        if isinstance(u.get("geometry"), dict) and isinstance(u.get("material"), dict) and isinstance(u.get("quantities"), dict):
+            with_universal_core += 1
+        cat = str(c.get("category") or c.get("layer") or "").lower()
+        cid = str(c.get("catalog_id") or ident.get("catalog_id") or "").lower()
+        meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
+        if any(k in cat for k in ("col", "beam", "slab", "footing", "foundation", "pier", "girder", "deck", "wall")):
+            has_primary_structural = True
+        if (
+            cid.startswith(("hw.", "det.", "str_conn_"))
+            or any(k in cat for k in ("base_plate", "connection", "bolt", "anchor", "rebar", "stirrup", "mep", "pipe", "duct", "barrier", "drain"))
+            or any(meta.get(k) for k in ("baseplate", "anchor_bolt", "rebar_cage", "reinforcement_model", "hsfg_bolt_group"))
+        ):
+            with_detailing += 1
+        if meta.get("piece_mark") and (meta.get("section_name") or meta.get("steel_profile")):
+            with_fab += 1
+
+    id_ratio = with_identity / total
+    univ_ratio = with_universal_core / total
+    reasons: list[str] = []
+    if id_ratio < 0.8:
+        reasons.append(f"Only {with_identity}/{total} components carry registered catalog identity.")
+    if univ_ratio < 0.5:
+        reasons.append(f"Only {with_universal_core}/{total} components carry universal geometry/material/quantities.")
+
+    if id_ratio < 0.5:
+        lod = 200
+    elif univ_ratio < 0.5:
+        lod = 300
+    elif with_fab > 0 and with_detailing > 0:
+        lod = 400
+    elif with_detailing > 0 or (not has_primary_structural and univ_ratio >= 0.8):
+        lod = 350
+    else:
+        lod = 300
+        reasons.append("Primary structural members lack secondary detailing (baseplates, anchors, rebar, connections, or MEP/civil coordination elements).")
+
+    return {
+        "lod_level": lod,
+        "lod_detailed": lod >= 350,
+        "counts": {
+            "total": total,
+            "with_identity": with_identity,
+            "with_universal_core": with_universal_core,
+            "with_detailing": with_detailing,
+            "with_fabrication_marks": with_fab,
+        },
+        "reasons": reasons,
+    }
 
 
 def is_readiness_at_least(

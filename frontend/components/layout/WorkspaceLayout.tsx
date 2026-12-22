@@ -88,6 +88,7 @@ export default function WorkspaceLayout({
   const [leftControlsContainer, setLeftControlsContainer] = useState<HTMLDivElement | null>(null);
   const [rightControlsContainer, setRightControlsContainer] = useState<HTMLDivElement | null>(null);
   const setWorkspaceFullscreen = useProjectStore((s) => s.setWorkspaceFullscreen);
+  const viewportMode = useProjectStore((s) => s.viewportMode);
   const { size: rightWidth, onResizePointerDown: onRightWidthPointerDown } = useHorizontalPanelResize({
     storageKey: "geoai-workspace-right-width",
     defaultSize: RIGHT_WIDTH_DEFAULT,
@@ -219,7 +220,7 @@ export default function WorkspaceLayout({
             <div className="workspace-map-viewport flex-1 min-w-0 min-h-0 relative overflow-hidden">
               <div className="absolute inset-0">{map}</div>
 
-              {toolRail && (
+              {toolRail && viewportMode !== "canvas_2d" && (
                 <div className="workspace-map-tools absolute left-3 top-3 z-30 pointer-events-none">
                   {toolRail}
                 </div>

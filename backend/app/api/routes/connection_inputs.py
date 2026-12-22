@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.models import EngineeringAnalysis
 from app.db.session import get_db
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes.anchor_contacts_3d import audit as source_audit
 from app.services.design import connection_inputs as calc, anchor_contact_3d as benchmark, opensees_benchmark as common
 
@@ -35,8 +35,8 @@ def output(row,db,user):
   if common.digest(rev.document_json)!=r['model_document_sha256'] or common.digest(src.result_json)!=r['source_evidence_sha256'] or (row.id if row.analysis_type==INPUT else r['input_record_id'])!=(i.id if i else None):status='STALE'
  except HTTPException:status='STALE'
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=r)
-def owned(pid,id,kind,db,user):
- get_owned_project(pid,db,user);row=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
+def owned(pid,id,kind,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);row=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
  if not row:raise HTTPException(404,'Owned connection input evidence required')
  return row
 def record(pid,rid,kind,status,r,db,user):
@@ -47,11 +47,12 @@ def inspect(project_id:int,model_revision_id:int,db:Session=Depends(get_db),user
  return dict(actual=a,template=q,assessment=calc.assess(q,a),anchor_fields=calc.ANCHOR_FIELDS,contact_fields=calc.CONTACT_FIELDS,flags=calc.FLAGS)
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all()
+ require_project_access(db,project_id,user_id,min_role="viewer");rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all()
  return dict(records=[output(r,db,user_id) for r in rows])
 @router.post('/inputs')
 def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  rev,src,a=audit(project_id,payload.model_revision_id,db,user_id);old=latest(project_id,rev.design_scenario_id,db)
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural")
  if payload.base_input_id!=(old.id if old else None):raise HTTPException(409,'Engineering inputs changed; reload the latest draft before saving')
  try:assessment=calc.assess(payload.inputs.model_dump(),a)
  except (ValueError,TypeError) as e:raise HTTPException(422,str(e))
@@ -59,7 +60,7 @@ def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depe
  return output(record(project_id,rev.id,INPUT,assessment['status'],r,db,user_id),db,user_id)
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- row=owned(project_id,payload.input_id,INPUT,db,user_id);r=row.result_json
+ row=owned(project_id,payload.input_id,INPUT,db,user_id,min_role="editor",studio_id="structural");r=row.result_json
  if payload.input_sha256!=r['input_sha256'] or output(row,db,user_id)['status']=='STALE':raise HTTPException(409,'Exact current saved inputs and source revision required')
  rev,src,a=audit(project_id,row.model_revision_id,db,user_id)
  try:

@@ -179,6 +179,9 @@ export interface SystemStatus {
   };
   maps: {
     google_maps_configured: boolean;
+    google_geocoding_configured?: boolean;
+    google_geocoding_enabled?: boolean;
+    osm_provider_mode?: string;
     mapbox_configured: boolean;
     cesium_ion_configured: boolean;
     osm_fallback: boolean;
@@ -532,6 +535,7 @@ export interface ModelImpact {
   };
   total_cost_estimate: number;
   currency: string;
+  unknown_quantity_component_ids?: string[];
 }
 
 export interface CostSummary {
@@ -640,6 +644,9 @@ export interface RateItem {
   unit: string;
   rate: number;
   currency: string;
+  updated_at?: string | null;
+  is_custom?: boolean;
+  scope?: "default" | "custom";
 }
 
 export interface ProjectTemplate {
@@ -649,9 +656,37 @@ export interface ProjectTemplate {
   default_parameters_json: Record<string, unknown>;
 }
 
+export type GeocodeMapContext = "osm" | "mapbox" | "google";
+
+export interface RenderedBasemapState {
+  provider: GeocodeMapContext;
+  verifiedGoogleBasemap: boolean;
+  reason?: string;
+}
+
 export interface GeocodeResult {
   name: string;
   lat: number;
   lng: number;
   provider: string;
+  source_type?: "SITE_DATA" | "ASSUMED";
+  readiness?: "PRELIMINARY" | "CONCEPTUAL";
+  accuracy_label?: string | null;
+  granularity?: string | null;
+  place_id?: string | null;
+  persistable?: boolean | "place_id_only";
+  cache_expires_at?: string | null;
+  attribution?: string | null;
+}
+
+export interface GeocodeResponse {
+  results: GeocodeResult[];
+  status: "OK" | "ZERO_RESULTS" | "UNAVAILABLE";
+  map_context: GeocodeMapContext;
+  provider_used: string | null;
+  osm_provider_mode?: string;
+  fallback_used: boolean;
+  fallback_reason: string | null;
+  cached: boolean;
+  message: string | null;
 }

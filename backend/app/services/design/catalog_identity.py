@@ -87,6 +87,50 @@ def is_registered_catalog_id(catalog_id: Any) -> bool:
     return cid in get_catalog_registry_index()
 
 
+def is_registered_variant(catalog_id: Any, variant_id: Any) -> bool:
+    if not isinstance(catalog_id, str) or not isinstance(variant_id, str):
+        return False
+    entry = get_catalog_registry_index().get(catalog_id.strip())
+    if not entry:
+        return False
+    vid = variant_id.strip()
+    if not vid:
+        return False
+    variants = entry.get("variants") or ()
+    return vid in variants
+
+
+@lru_cache(maxsize=1)
+def get_supported_ocp_profiles() -> frozenset[str]:
+    """Return all native profile names handled by ``native_catalog.CatalogSolid`` and ``catalog_geometry``."""
+    import ast
+    from pathlib import Path
+
+    design_dir = Path(__file__).resolve().parent
+    sources = (
+        design_dir / "native_catalog.py",
+        design_dir.parents[1] / "domain" / "catalog_geometry.py",
+    )
+    profiles: set[str] = set()
+    for src in sources:
+        if not src.exists():
+            continue
+        tree = ast.parse(src.read_text(encoding="utf-8"), filename=str(src))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Compare):
+                continue
+            if not (isinstance(node.left, ast.Name) and node.left.id in ("p", "profile")):
+                continue
+            for op, comp in zip(node.ops, node.comparators):
+                if isinstance(op, ast.Eq) and isinstance(comp, ast.Constant) and isinstance(comp.value, str):
+                    profiles.add(comp.value)
+                elif isinstance(op, ast.In) and isinstance(comp, (ast.Tuple, ast.Set, ast.List)):
+                    for elt in comp.elts:
+                        if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                            profiles.add(elt.value)
+    return frozenset(profiles)
+
+
 def get_catalog_entry_summary(catalog_id: str) -> dict[str, Any] | None:
     return get_catalog_registry_index().get(catalog_id.strip())
 
@@ -362,7 +406,9 @@ def resolve_catalog_identity(
         or meta.get("variant_id")
         or ""
     ).strip()
-    if cand_var and (cand_var in entry["variants"] or not cand_var.upper().startswith("GENERIC")):
+    if entry["variants"]:
+        vid = cand_var if cand_var in entry["variants"] else entry["default_variant"]
+    elif cand_var and not cand_var.upper().startswith("GENERIC"):
         vid = cand_var
     else:
         vid = entry["default_variant"]
@@ -401,7 +447,7 @@ def ensure_component_identity(
     if isinstance(meta, dict):
         if not is_registered_catalog_id(meta.get("catalog_id")):
             meta["catalog_id"] = cid
-        if not meta.get("variant_id"):
+        if not meta.get("variant_id") or (get_catalog_registry_index().get(cid, {}).get("variants") and not is_registered_variant(cid, meta.get("variant_id"))):
             meta["variant_id"] = vid
     else:
         out["metadata"] = {"catalog_id": cid, "variant_id": vid}
@@ -411,7 +457,7 @@ def ensure_component_identity(
         u_id = univ.setdefault("identity", {})
         if not is_registered_catalog_id(u_id.get("catalog_id")):
             u_id["catalog_id"] = cid
-        if not u_id.get("variant"):
+        if not u_id.get("variant") or (get_catalog_registry_index().get(cid, {}).get("variants") and not is_registered_variant(cid, u_id.get("variant"))):
             u_id["variant"] = vid
         if not u_id.get("component_id"):
             u_id["component_id"] = comp_id

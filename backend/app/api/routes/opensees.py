@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user_id
 from app.db.models import EngineeringAnalysis, ModelRevision
 from app.db.session import get_db
@@ -37,7 +37,7 @@ def output(row, db):
 
 @router.get('')
 def history(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = db.query(EngineeringAnalysis).filter_by(project_id=project_id, analysis_type='OPENSEES_AXIAL_BENCHMARK').order_by(EngineeringAnalysis.id.desc()).limit(30).all()
     try:
         available = solver.provenance()
@@ -48,7 +48,7 @@ def history(project_id: int, db: Session = Depends(get_db), user_id: int = Depen
 
 @router.post('')
 def run(project_id: int, payload: BenchmarkInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor", studio_id="structural")
     revision = db.query(ModelRevision).filter_by(id=payload.model_revision_id, project_id=project_id).one_or_none()
     if revision is None:
         raise HTTPException(404, 'Model revision not found')
@@ -84,7 +84,7 @@ def run(project_id: int, payload: BenchmarkInput, db: Session = Depends(get_db),
 
 @router.get('/{analysis_id}/artifacts/{filename}')
 def artifact(project_id: int, analysis_id: int, filename: str, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     row = db.query(EngineeringAnalysis).filter_by(id=analysis_id, project_id=project_id, analysis_type='OPENSEES_AXIAL_BENCHMARK').one_or_none()
     if row is None or filename not in solver.FILES:
         raise HTTPException(404, 'Artifact not found')

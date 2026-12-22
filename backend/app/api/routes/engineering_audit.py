@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user
 from app.db.models import AuditLog, DesignScenario, ModelRevision, User
@@ -511,7 +511,7 @@ def run_project_engineering_audit(
     user: User = Depends(get_current_user),
 ):
     """Run coupled 3D direct stiffness analysis + multi-code auditable checks + governance report."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(db, project_id)
     cfg = config or DesignBasisConfig()
     audit_out = run_engineering_code_audit(comps, archetype=archetype, dims=dims_meta, config=cfg)
@@ -549,7 +549,7 @@ def get_project_engineering_audit(
     user: User = Depends(get_current_user),
 ):
     """Return persisted or deterministic read-only GovernanceReport overlaid with AuditLog sign-off."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(db, project_id)
 
     gov, effective_readiness, signoff_receipt = _resolve_governance_for_revision(
@@ -585,7 +585,7 @@ def export_engineering_dossier(
     user: User = Depends(get_current_user),
 ):
     """Export complete JSON/Markdown/HTML engineering calculation & governance dossier."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(
         db,
         project_id,
@@ -655,7 +655,17 @@ def record_engineering_signoff(
     user: User = Depends(get_current_user),
 ):
     """Record an auditable PE/Engineer Review Sign-Off bound to the exact model revision SHA-256."""
-    project = get_owned_project(project_id, db, user.id)
+    project, role, _ = require_project_access(db, project_id, user.id, min_role="reviewer")
+    if role not in ("reviewer", "owner"):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "INSUFFICIENT_PROJECT_ROLE",
+                "message": "Only a project reviewer or owner may record a licensed engineering sign-off.",
+                "required_role": "reviewer",
+                "actual_role": role,
+            },
+        )
     rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(db, project_id)
 
     if payload.document_sha256 is not None and payload.document_sha256.lower() != doc_sha.lower():
@@ -689,16 +699,56 @@ def record_engineering_signoff(
         )
         gov = _build_fallback_governance(rev, archetype, dims_meta, comps, cfg=legacy_cfg)
 
+    from app.db.models import StudioWorkingModel
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
+
+    has_studio_models = (
+        db.query(StudioWorkingModel.id)
+        .filter(StudioWorkingModel.project_id == project.id)
+        .first()
+        is not None
+    )
+    gate_decision = ExportReadinessGate.evaluate_export_readiness(
+        db,
+        project.id,
+        revision_id=rev.id,
+        require_professional_approval=has_studio_models,
+        confirmed_site_geotech=bool(payload.confirmed_site_geotech),
+    )
+    if not gate_decision.eligible:
+        only_empty_legacy = (
+            not has_studio_models
+            and len(gate_decision.blockers) == 1
+            and gate_decision.blockers[0].code == "NO_FEDERATED_MODEL"
+        )
+        if not only_empty_legacy:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "EXPORT_BLOCKED_BY_QUALITY_GATE",
+                    "message": "Professional engineering sign-off is blocked by unresolved quality, clash, or revalidation blockers.",
+                    "blockers": [b.model_dump(mode="json") for b in gate_decision.blockers],
+                    "readiness_state": gate_decision.readiness_state,
+                    "blocking_clash_count": gate_decision.blocking_clash_count,
+                    "stale_or_failed_studios": list(gate_decision.stale_or_failed_studios),
+                },
+            )
+
     if any(entry.status == "BLOCKED" for entry in gov.audit_entries):
         raise HTTPException(
             422,
             "One or more engineering checks are BLOCKED; resolve all blockers before professional sign-off.",
         )
 
-    if not is_readiness_at_least(gov.readiness_state, "DETAILED"):
+    effective_readiness = (
+        gate_decision.readiness_state
+        if (has_studio_models and is_readiness_at_least(gate_decision.readiness_state, gov.readiness_state))
+        else gov.readiness_state
+    )
+    if not is_readiness_at_least(effective_readiness, "DETAILED"):
         raise HTTPException(
             422,
-            f"Model readiness '{gov.readiness_state}' is below DETAILED and cannot be professionally approved.",
+            f"Model readiness '{effective_readiness}' is below DETAILED and cannot be professionally approved.",
         )
 
     signed_at = datetime.now(timezone.utc).isoformat()

@@ -16,6 +16,8 @@ import { useState, useEffect } from "react";
 import type { RefCallback } from "react";
 import { SidebarSection } from "@/components/ui/collapsible-section";
 import { cn, formatCurrency, formatQty } from "@/lib/utils";
+import { fxDisclosureText, normalizeCurrency } from "@/lib/engineering-format";
+import { useUserPreferences, type CurrencyCode, type UnitSystem } from "@/lib/user-preferences";
 import EngineeringDockPanel, { type DockBaselineEstimate } from "@/components/model-editor/EngineeringDockPanel";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { Project } from "@/lib/types";
@@ -37,28 +39,29 @@ const ITEMS = [
     label: "Cost",
     icon: DollarSign,
     accent: "text-primary",
-    format: (v: number, c?: string) => formatCurrency(v, c),
+    format: (v: number, displayCurrency: CurrencyCode, _units: UnitSystem, sourceCurrency?: string) =>
+      formatCurrency(v, displayCurrency, { convertFrom: sourceCurrency || "INR" }),
   },
   {
     key: "cementBags",
     label: "Cement",
     icon: Box,
     accent: "text-accent",
-    format: (v: number) => formatQty(v, "bags"),
+    format: (v: number, _c: CurrencyCode, units: UnitSystem) => formatQty(v, "bags", units),
   },
   {
     key: "steelKg",
     label: "Steel",
     icon: Layers,
     accent: "text-foreground-secondary",
-    format: (v: number) => formatQty(v, "kg"),
+    format: (v: number, _c: CurrencyCode, units: UnitSystem) => formatQty(v, "kg", units),
   },
   {
     key: "excavationM3",
     label: "Excavation",
     icon: Shovel,
     accent: "text-warning",
-    format: (v: number) => formatQty(v, "m³"),
+    format: (v: number, _c: CurrencyCode, units: UnitSystem) => formatQty(v, "m³", units),
   },
   {
     key: "timelineMonths",
@@ -72,7 +75,7 @@ const ITEMS = [
     label: "Area",
     icon: MapPin,
     accent: "text-muted-foreground",
-    format: (v: number) => formatQty(v, "m²"),
+    format: (v: number, _c: CurrencyCode, units: UnitSystem) => formatQty(v, "m²", units),
   },
   {
     key: "riskScore",
@@ -87,10 +90,14 @@ function formatValue(
   key: string,
   raw: SummaryStats[keyof SummaryStats],
   stats: SummaryStats,
-  format: (v: number, c?: string) => string,
+  displayCurrency: CurrencyCode,
+  units: UnitSystem,
+  format: (v: number, displayCurrency: CurrencyCode, units: UnitSystem, sourceCurrency?: string) => string,
 ) {
   if (raw == null || typeof raw !== "number") return "—";
-  return key === "totalCost" ? format(raw, stats.currency) : format(raw);
+  return key === "totalCost"
+    ? format(raw, displayCurrency, units, stats.currency)
+    : format(raw, displayCurrency, units);
 }
 
 export default function BottomSummaryBar({
@@ -118,6 +125,11 @@ export default function BottomSummaryBar({
   project?: Project;
   baselineEstimate?: DockBaselineEstimate | null;
 }) {
+  const { preferences } = useUserPreferences();
+  const displayCurrency = preferences.currency;
+  const units = preferences.units;
+  const sourceCurrency = normalizeCurrency(stats.currency || "INR");
+  const costFxNote = fxDisclosureText(sourceCurrency, displayCurrency);
   const [expanded, setExpanded] = useState(false);
   const [dockTab,setDockTab]=useState("QUANTITIES");
   useEffect(()=>{const open=(event:Event)=>{setDockTab((event as CustomEvent<string>).detail ?? "QUANTITIES");setExpanded(true);};window.addEventListener("geoai:open-dock",open);return()=>window.removeEventListener("geoai:open-dock",open);},[]);
@@ -149,12 +161,13 @@ export default function BottomSummaryBar({
             <ul className="space-y-1.5">
               {ITEMS.map(({ key, label, icon: Icon, accent, format }) => {
                 const raw = stats[key as keyof SummaryStats];
-                const value = loading ? "…" : formatValue(key, raw, stats, format);
+                const value = loading ? "…" : formatValue(key, raw, stats, displayCurrency, units, format);
+                const tooltip = key === "totalCost" && costFxNote ? `${label}: ${value} · ${costFxNote}` : `${label}: ${value}`;
                 return (
                   <li
                     key={key}
                     className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background-secondary/50 px-2 py-1.5 text-[11px]"
-                    title={`${label}: ${value}`}
+                    title={tooltip}
                   >
                     <span className="flex items-center gap-1.5 min-w-0 text-muted-foreground">
                       <Icon className={cn("h-3.5 w-3.5 shrink-0", accent)} aria-hidden />
@@ -205,12 +218,13 @@ export default function BottomSummaryBar({
         {!hideMetrics && ITEMS.map((item) => {
           const { key, label, icon: Icon, accent, format } = item;
           const raw = stats[key as keyof SummaryStats];
-          const value = loading ? "…" : formatValue(key, raw, stats, format);
+          const value = loading ? "…" : formatValue(key, raw, stats, displayCurrency, units, format);
           const href = metricHref(key);
+          const tooltip = key === "totalCost" && costFxNote ? `${label}: ${value} · ${costFxNote}` : `${label}: ${value}`;
           const chip = (
             <div
               className="flex items-center gap-1.5 rounded-lg border border-border bg-card/80 px-2.5 py-1 transition-colors hover:bg-surface-hover"
-              title={`${label}: ${value}`}
+              title={tooltip}
             >
               <Icon className={cn("h-3 w-3 shrink-0", accent)} />
               <span className="hidden text-[9px] text-muted-foreground xl:inline">{label}</span>

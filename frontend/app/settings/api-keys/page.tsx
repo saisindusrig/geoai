@@ -14,15 +14,18 @@ import type { SystemStatus } from "@/lib/types";
 interface Providers {
   cesium_ion_available: boolean;
   google_3d_tiles_available: boolean;
+  google_geocoding_available?: boolean;
+  osm_provider_mode?: string;
   mapbox_available: boolean;
   satellite_config: SatelliteTileConfig;
   terrain_config: TerrainTileConfig;
 }
 
 const PROVIDERS = [
-  { env: "GOOGLE_MAPS_API_KEY", label: "Google Maps Platform", use: "Photorealistic 3D Tiles + geocoding" },
+  { env: "GOOGLE_MAPS_API_KEY", label: "Google Maps Platform (Browser)", use: "Photorealistic 3D Tiles (HTTP-referrer restricted; Map Tiles API)" },
+  { env: "GOOGLE_MAPS_SERVER_API_KEY", label: "Google Maps Platform (Server)", use: "Geocoding API v4 (backend-only; IP restricted, opt-in via GOOGLE_MAPS_GEOCODE_ENABLED)" },
   { env: "CESIUM_ION_READ_TOKEN", label: "Cesium ion (restricted read)", use: "Browser access to world terrain & OSM 3D buildings; keep upload/write keys on the server" },
-  { env: "MAPBOX_TOKEN", label: "Mapbox", use: "Geocoding + HD satellite imagery" },
+  { env: "MAPBOX_TOKEN", label: "Mapbox", use: "Temporary geocoding (no cache) + HD satellite imagery" },
   { env: "OPENAI_API_KEY", label: "OpenAI", use: "AI design generation" },
   { env: "ANTHROPIC_API_KEY", label: "Anthropic", use: "AI design generation" },
   { env: "GEMINI_API_KEY", label: "Google AI Studio (Gemini)", use: "Active primary AI provider (gemini-2.5-flash, gemini-2.5-pro)" },
@@ -57,10 +60,14 @@ export default function ProviderStatusPage() {
       if (env === "OPENAI_API_KEY") return systemStatus.ai.openai_configured;
       if (env === "ANTHROPIC_API_KEY") return systemStatus.ai.anthropic_configured;
       if (env === "GEMINI_API_KEY") return systemStatus.ai.gemini_configured;
+      if (env === "GOOGLE_MAPS_SERVER_API_KEY" && systemStatus.maps?.google_geocoding_configured !== undefined) {
+        return Boolean(systemStatus.maps.google_geocoding_configured && systemStatus.maps.google_geocoding_enabled);
+      }
     }
     if (!providers) return null;
     if (env === "CESIUM_ION_READ_TOKEN") return providers.cesium_ion_available;
     if (env === "GOOGLE_MAPS_API_KEY") return providers.google_3d_tiles_available;
+    if (env === "GOOGLE_MAPS_SERVER_API_KEY") return providers.google_geocoding_available ?? null;
     if (env === "MAPBOX_TOKEN") return providers.mapbox_available;
     return null;
   };
@@ -85,7 +92,7 @@ export default function ProviderStatusPage() {
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Provider Status</h1>
           <p className="mt-1.5 text-sm text-foreground-secondary">
             Live status from <code className="font-data text-xs">/api/system/status</code> and tile providers.
-            Keys are configured in backend <code className="font-data text-xs">.env</code> — not entered in this UI.
+            Keys are configured in backend <code className="font-data text-xs">.env</code>, not entered in this UI.
           </p>
         </div>
 
@@ -199,6 +206,27 @@ export default function ProviderStatusPage() {
                     : "fallback"}
               </Badge>
             </CardContent>
+            <CardContent className="py-3 px-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-medium">Geocoding</div>
+                <div className="text-xs text-muted-foreground">
+                  {providers.google_geocoding_available
+                    ? "Google v4 (verified Google 3D layer only) + OSM fallback"
+                    : providers.mapbox_available
+                      ? "Mapbox temporary (no cache) + OSM fallback"
+                      : `OSM geocoder (${(providers.osm_provider_mode || "public_nominatim").replace(/_/g, " ")})`}
+                </div>
+              </div>
+              <Badge variant={providers.google_geocoding_available || providers.osm_provider_mode === "self_hosted_nominatim" || providers.osm_provider_mode === "commercial_osm" ? "success" : "warning"}>
+                {providers.google_geocoding_available
+                  ? "Google v4"
+                  : providers.osm_provider_mode === "self_hosted_nominatim"
+                    ? "Self-hosted"
+                    : providers.osm_provider_mode === "commercial_osm"
+                      ? "Commercial OSM"
+                      : "Public OSM"}
+              </Badge>
+            </CardContent>
           </Card>
         )}
 
@@ -210,7 +238,7 @@ export default function ProviderStatusPage() {
                 <div className="flex-1">
                   <div className="text-sm font-medium">{k.label}</div>
                   <div className="text-xs text-muted-foreground">
-                    <code className="font-data">{k.env}</code> — {k.use}
+                    <code className="font-data">{k.env}</code>: {k.use}
                   </div>
                 </div>
                 {s === null ? (

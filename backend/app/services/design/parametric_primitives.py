@@ -2225,7 +2225,7 @@ def build_steel_column_pedestal_and_stepped_footing(
         },
     )
 
-    # Cast-in anchor bolts + steel setting template plate (inside pedestal concrete)
+    # Cast-in anchor bolts + leveling nuts + washers + top heavy hex nuts + template plate
     cols_ab = 2
     rows_ab = max(2, math.ceil(anchor_bolt_count / 2))
     bx_off = min(bp_w * 0.5 - 0.050, max(col_flange_m * 0.5 + 0.055, bp_w * 0.34))
@@ -2234,12 +2234,24 @@ def build_steel_column_pedestal_and_stepped_footing(
     y_coords = [(-by_off + (2.0 * by_off) * (r / max(1, rows_ab - 1))) for r in range(rows_ab)]
     bolt_segs: list[dict[str, Any]] = []
     bolt_r_m = max(0.010, (anchor_bolt_dia_mm / 2000.0))
+    nut_af = round(bolt_r_m * 3.1, 4)
+    nut_h = round(max(0.014, bolt_r_m * 1.65), 4)
+    w_outer = round(bolt_r_m * 2.1, 4)
+    w_inner = round(bolt_r_m * 1.08, 4)
     z_anch_bot = z_ped_top - embedment_m
-    z_anch_top = z_bp_top + 0.055
+    z_anch_top = z_bp_top + 0.068
     for lx in x_coords:
         for ly in y_coords:
             wx, wy = _wxy(lx, ly)
+            # Threaded anchor rod shank
             bolt_segs.append({"kind": "cylinder", "start": [wx, wy, round(z_anch_bot, 4)], "end": [wx, wy, round(z_anch_top, 4)], "radius_m": bolt_r_m})
+            # Leveling washer + hex leveling nut under baseplate (Diagram 4A)
+            bolt_segs.append({"kind": "washer", "center": [wx, wy, round(z_bp_bot - 0.003, 4)], "outer_radius_m": w_outer, "inner_radius_m": w_inner, "thickness_m": 0.006})
+            bolt_segs.append({"kind": "hex_nut", "center": [wx, wy, round(z_bp_bot - 0.006 - nut_h * 0.5, 4)], "across_flats_m": nut_af, "height_m": nut_h, "bore_radius_m": bolt_r_m * 0.9})
+            # Hardened top washer + primary heavy hex nut + jam lock nut
+            bolt_segs.append({"kind": "washer", "center": [wx, wy, round(z_bp_top + 0.003, 4)], "outer_radius_m": w_outer, "inner_radius_m": w_inner, "thickness_m": 0.006})
+            bolt_segs.append({"kind": "hex_nut", "center": [wx, wy, round(z_bp_top + 0.006 + nut_h * 0.5, 4)], "across_flats_m": nut_af, "height_m": nut_h, "bore_radius_m": bolt_r_m * 0.9})
+            bolt_segs.append({"kind": "hex_nut", "center": [wx, wy, round(z_bp_top + 0.006 + nut_h * 1.45, 4)], "across_flats_m": nut_af, "height_m": round(nut_h * 0.72, 4), "bore_radius_m": bolt_r_m * 0.9})
     # Thin anchor setting template plate embedded near pedestal top
     bolt_segs.append({
         "kind": "box",
@@ -2259,10 +2271,11 @@ def build_steel_column_pedestal_and_stepped_footing(
             "batched_segments": bolt_segs,
             "anchor_bolt_group": True,
             "template_plate_included": True,
+            "leveling_nuts_included": True,
             "bolt_count": len(x_coords) * len(y_coords),
             "bolt_dia_mm": int(anchor_bolt_dia_mm),
             "bolt_grade": "ASTM F1554 Gr.55 / IS 5624",
-            "fastener_spec": f"M{anchor_bolt_dia_mm}x{int((z_anch_top - z_anch_bot) * 1000)} Cast-In Anchor Bolt + Setting Template Plate + Heavy Hex Nuts/Washers",
+            "fastener_spec": f"M{anchor_bolt_dia_mm}x{int((z_anch_top - z_anch_bot) * 1000)} Cast-In Anchor Bolt + Leveling Nut + Template Plate + Heavy Hex Nuts/Washers",
             "catalog_id": "hw.bolt.anchor_cast_in",
             "variant_id": "M24x450-J" if anchor_bolt_dia_mm == 24 else "M20x400-L",
             "connection_clearance": {

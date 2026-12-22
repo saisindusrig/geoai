@@ -27,8 +27,25 @@ def test_alembic_upgrade_head_sqlite(tmp_path):
     engine = create_engine(url)
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
-        assert version == "014"
-        for table in ("terrain_dataset_versions", "model_placements", "ground_samples", "survey_validation_runs", "engineering_analyses", "engineering_audit_events"):
+        assert version == "018"
+        for table in (
+            "terrain_dataset_versions",
+            "model_placements",
+            "ground_samples",
+            "survey_validation_runs",
+            "engineering_analyses",
+            "engineering_audit_events",
+            "cad_document_blobs",
+            "cad_command_journal",
+            "cad_entity_locks",
+            "cad_external_refs",
+            "cad_sheet_publications",
+            "studio_working_models",
+            "studio_publish_history",
+            "studio_revalidation_runs",
+            "model_element_leases",
+            "studio_presence",
+        ):
             assert conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name=:name"), {"name": table}).scalar() == table
 
         inspector = inspect(conn)
@@ -65,3 +82,43 @@ def test_alembic_upgrade_head_sqlite(tmp_path):
         columns = {c["name"] for c in inspector.get_columns("building_plans")}
         assert {"spec_json", "context_hash", "approved_at", "job_id", "scenario_id"}.issubset(columns)
         assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "007"
+
+    # Exercise incremental 016 -> 017 upgrade and verify ORM/schema parity for all 5 CAD 2D tables.
+    from app.db.models import (
+        CadCommandJournal,
+        CadDocumentBlob,
+        CadEntityLock,
+        CadExternalRef,
+        CadSheetPublication,
+    )
+    from app.db.readiness import relational_contract_errors
+
+    cad2d_models = (
+        CadDocumentBlob,
+        CadCommandJournal,
+        CadEntityLock,
+        CadExternalRef,
+        CadSheetPublication,
+    )
+    with engine.begin() as conn:
+        for model in reversed(cad2d_models):
+            conn.execute(text(f"DROP TABLE IF EXISTS {model.__tablename__}"))
+        conn.execute(text("UPDATE alembic_version SET version_num='016'"))
+
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "017"], cwd=BACKEND_ROOT, env=env, check=True)
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "017"
+        inspector = inspect(conn)
+        for model in cad2d_models:
+            table = model.__table__
+            assert inspector.has_table(table.name), f"missing table {table.name}"
+            actual_cols = {c["name"]: c for c in inspector.get_columns(table.name)}
+            assert set(actual_cols) == set(table.columns.keys()), f"column mismatch on {table.name}"
+            for col in table.columns:
+                assert not (not col.nullable and actual_cols[col.name]["nullable"]), f"nullability mismatch on {table.name}.{col.name}"
+            rel_errs = relational_contract_errors(inspector, table)
+            assert rel_errs == [], f"relational contract errors on {table.name}: {rel_errs}"
+
+        pk_blobs = tuple(inspector.get_pk_constraint("cad_document_blobs").get("constrained_columns") or ())
+        assert pk_blobs == ("project_id", "blob_sha256")

@@ -73,7 +73,7 @@ async def _mock_urban_osm(bbox):
     }
 
 
-async def _mock_sloped_elevations(points):
+async def _mock_sloped_elevations(points, project_id=None, pre_resolved=None):
     # Tilts down toward South-West (lower lat & lower lng) at ~8% across polygon
     min_lng = min(lng for _, lng in points)
     min_lat = min(lat for lat, _ in points)

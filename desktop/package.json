@@ -6,6 +6,7 @@
   "private": true,
   "main": "shell/main.cjs",
   "scripts": {
+    "test": "node scripts/test-cad2d-desktop.cjs",
     "build:workspace": "node scripts/build-workspace.cjs",
     "build:backend": "powershell -NoProfile -File scripts/build-backend.ps1",
     "dev": "node scripts/stage-backend.cjs && electron .",

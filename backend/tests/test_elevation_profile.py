@@ -133,3 +133,37 @@ def test_geometry_spec_metadata_fields():
     assert "min_elevation_m" in meta
     assert "max_elevation_m" in meta
     assert "max_grade_percent" in meta
+
+
+def test_missing_elevation_never_substitutes_zero_ground(monkeypatch):
+    import asyncio
+    from unittest.mock import patch
+    from app.services.design.elevation_profile import build_elevation_profile
+    from app.services.geospatial import terrain
+
+    async def missing_elev(pts, project_id=None, pre_resolved=None):
+        return {
+            "elevations_m": [None for _ in pts],
+            "provider": "NONE",
+            "assumed": True,
+            "accuracy_tier": "UNKNOWN",
+            "source_type": "ASSUMED",
+            "readiness": "CONCEPTUAL",
+            "point_sources": ["NONE" for _ in pts],
+            "reference_signature": ("UNKNOWN", "UNKNOWN", "UNKNOWN"),
+            "datum_mismatch": False,
+        }
+
+    ctx = resolve_alignment_context(SAMPLE_ALIGNMENT, CENTER_LNG, CENTER_LAT)
+    with patch("app.services.geospatial.terrain.sample_elevations", side_effect=missing_elev):
+        prof = asyncio.run(build_elevation_profile(SAMPLE_ALIGNMENT, ctx, purpose="conceptual"))
+        assert prof.ground_elevation_known is False
+        assert prof.min_elevation_m is None
+        assert prof.max_elevation_m is None
+        assert prof.stations[0]["elevation_m"] is None
+
+        try:
+            asyncio.run(build_elevation_profile(SAMPLE_ALIGNMENT, ctx, purpose="engineering"))
+            assert False, "Expected TerrainVerificationError"
+        except terrain.TerrainVerificationError:
+            pass

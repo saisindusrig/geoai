@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { buildHardwareComponent } from "./hardware-catalog";
-import { evaluatedComponent, loadNativeGeometry, nativeGeometry, resolveNativeQuantities, syncHostedOpenings } from "./native-catalog";
+import { buildHardwareComponent, syncUniversalComponentEdits } from "./hardware-catalog";
+import { evaluatedComponent, loadNativeGeometry, nativeGeometry, nativeKey, resolveNativeQuantities, syncHostedOpenings } from "./native-catalog";
 import { componentObject, releaseComponentObject } from "./sandbox-geometry";
 
 vi.mock("./api", () => ({ api: { post: vi.fn() } }));
@@ -73,5 +73,45 @@ describe("native catalog cache", () => {
     vi.mocked(api.post).mockResolvedValueOnce([result, result]);
     await loadNativeGeometry([a,b]);
     expect(nativeGeometry(a, "detailed")).toBeTruthy();
+  });
+
+  it("safely ignores legacy components whose universal geometry or placement is missing", async () => {
+    vi.mocked(api.post).mockClear();
+    const legacy = plate();
+    delete (legacy.universal as unknown as Record<string, unknown>).geometry;
+    expect(nativeKey(legacy, "detailed")).toBe("");
+    expect(nativeGeometry(legacy, "detailed")).toBeNull();
+    expect(evaluatedComponent(legacy, "detailed")).toBe(legacy);
+    await loadNativeGeometry([legacy]);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(() => syncHostedOpenings([legacy])).not.toThrow();
+    expect(syncUniversalComponentEdits(legacy)).toBe(legacy);
+
+    const noPlacement = plate();
+    noPlacement.universal!.identity.catalog_id = "civil.custom.legacy";
+    delete (noPlacement.universal as unknown as Record<string, unknown>).placement;
+    expect(() => syncUniversalComponentEdits(noPlacement)).not.toThrow();
+    expect(nativeKey(noPlacement, "detailed")).not.toBe("");
+
+    // Known hardware catalog entry missing placement/connections/visualization/engineering
+    const catalogNoPlacement = plate();
+    delete (catalogNoPlacement.universal as unknown as Record<string, unknown>).placement;
+    delete (catalogNoPlacement.universal as unknown as Record<string, unknown>).connections;
+    delete (catalogNoPlacement.universal as unknown as Record<string, unknown>).visualization;
+    delete (catalogNoPlacement.universal as unknown as Record<string, unknown>).engineering;
+    catalogNoPlacement.universal!.geometry.hole_dia_mm = 25;
+    expect(() => syncUniversalComponentEdits(catalogNoPlacement)).not.toThrow();
+
+    // Cached evaluation when placement is missing must not throw on snap_points
+    catalogNoPlacement.universal!.geometry.pitch_x_mm = 199;
+    vi.mocked(api.post).mockResolvedValueOnce([result]);
+    await loadNativeGeometry([catalogNoPlacement], "metrics");
+    const evaluated = evaluatedComponent(catalogNoPlacement, "metrics");
+    expect(evaluated.universal?.cad).toBeDefined();
+
+    // Missing material/quantities returns early without throwing
+    const missingQty = plate();
+    delete (missingQty.universal as unknown as Record<string, unknown>).quantities;
+    expect(syncUniversalComponentEdits(missingQty)).toBe(missingQty);
   });
 });

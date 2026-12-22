@@ -48,15 +48,15 @@ export function summarizeLodDistribution(components: EditableModelComponent[]): 
   for (const comp of components) {
     const u = comp.universal;
     if (!u) continue;
-    const req = Number(u.bim.requested_lod ?? 300);
-    const ach = Number(u.bim.achieved_lod ?? 200);
+    const req = Number(u.bim?.requested_lod ?? 300);
+    const ach = Number(u.bim?.achieved_lod ?? 200);
     const nearest = tiers.reduce((best, cur) => (Math.abs(cur - ach) < Math.abs(best - ach) ? cur : best), 200);
     counts[nearest] = (counts[nearest] ?? 0) + 1;
     if (ach >= 500) verifiedLod500Count += 1;
     if (ach < req) lodGapCount += 1;
-    if (u.bim.lod_tbd_requirement) tbdCount += 1;
-    totalVolumeM3 += Number(u.quantities.volume_m3 ?? 0);
-    totalMassKg += Number(u.quantities.mass_kg ?? 0);
+    if (u.bim?.lod_tbd_requirement) tbdCount += 1;
+    totalVolumeM3 += Number(u.quantities?.volume_m3 ?? 0);
+    totalMassKg += Number(u.quantities?.mass_kg ?? 0);
   }
 
   return {

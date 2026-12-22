@@ -75,6 +75,26 @@ class LongSpanSpec(BaseModel):
     live_load_kn_m2: float = Field(default=1.5, ge=0.25, le=15.0)
 
 
+def euler_zyx_from_basis(
+    ex: tuple[float, float, float],
+    ey: tuple[float, float, float],
+    ez: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    """Return ZYX Euler angles (deg) for orthonormal basis columns [ex, ey, ez]."""
+    r00, r10, r20 = ex[0], ex[1], ex[2]
+    r01, r11, r21 = ey[0], ey[1], ey[2]
+    r22 = ez[2]
+
+    pitch = math.asin(max(-1.0, min(1.0, -r20)))
+    if math.cos(pitch) > 1e-6:
+        roll = math.atan2(r21, r22)
+        yaw = math.atan2(r10, r00)
+    else:
+        roll = 0.0
+        yaw = math.atan2(-r01, r11)
+    return (round(math.degrees(roll), 2), round(math.degrees(pitch), 2), round(math.degrees(yaw), 2))
+
+
 def _rotation_deg_from_endpoints(
     start: tuple[float, float, float],
     end: tuple[float, float, float],
@@ -107,19 +127,7 @@ def _rotation_deg_from_endpoints(
             ez[0] * ex[1] - ez[1] * ex[0],
         )
 
-    # Rotation matrix columns = [ex, ey, ez]
-    r00, r10, r20 = ex[0], ex[1], ex[2]
-    r01, r11, r21 = ey[0], ey[1], ey[2]
-    r22 = ez[2]
-
-    pitch = math.asin(max(-1.0, min(1.0, -r20)))
-    if math.cos(pitch) > 1e-6:
-        roll = math.atan2(r21, r22)
-        yaw = math.atan2(r10, r00)
-    else:
-        roll = 0.0
-        yaw = math.atan2(-r01, r11)
-    return (round(math.degrees(roll), 2), round(math.degrees(pitch), 2), round(math.degrees(yaw), 2))
+    return euler_zyx_from_basis(ex, ey, ez)
 
 
 def _line_member(

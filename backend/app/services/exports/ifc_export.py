@@ -251,7 +251,15 @@ def _enrich_logeoref_bytes(
         return ifc_bytes
 
     site = sites[0]
-    context = contexts[0]
+    context = next(
+        (
+            c
+            for c in contexts
+            if str(getattr(c, "ContextType", "") or "").upper() == "MODEL"
+            or getattr(c, "CoordinateSpaceDimension", None) == 3
+        ),
+        contexts[0],
+    )
     addr = crs_meta.get("postal_address") or {}
     if site.SiteAddress is None:
         street = addr.get("street") or f"{project_name} Site"
@@ -340,7 +348,15 @@ def _enrich_ifcopenshell_steel(
                 prof.FilletRadius = round(min(tw, tf) * 0.8, 4)
 
     sub_contexts = model.by_type("IfcGeometricRepresentationSubContext")
-    body_ctx = sub_contexts[0] if sub_contexts else context
+    body_ctx = next(
+        (
+            sc
+            for sc in sub_contexts
+            if str(getattr(sc, "ContextIdentifier", "") or "").upper() == "BODY"
+            and getattr(sc, "ParentContext", None) == context
+        ),
+        sub_contexts[0] if sub_contexts else context,
+    )
 
     def _add_is800_pset(ifc_obj: Any, comp_dict: dict[str, Any], entity_cls: str) -> None:
         pset_map = build_struvo_is800_pset_dict(comp_dict, document, ifc_entity=entity_cls)
@@ -739,6 +755,19 @@ def generate_ifc(
         f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#{context},$,.MODEL_VIEW.,$)"
     )
 
+    plan_context = add(
+        f"IFCGEOMETRICREPRESENTATIONCONTEXT($,'Plan',2,1.E-05,#{world_axis},#{true_north})"
+    )
+    footprint_sub_ctx = add(
+        f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('FootPrint','Plan',*,*,*,*,#{plan_context},$,.PLAN_VIEW.,$)"
+    )
+    axis_sub_ctx = add(
+        f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Axis','Plan',*,*,*,*,#{plan_context},$,.PLAN_VIEW.,$)"
+    )
+    annotation_sub_ctx = add(
+        f"IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Annotation','Plan',*,*,*,*,#{plan_context},$,.PLAN_VIEW.,$)"
+    )
+
     unit_len = add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)")
     unit_area = add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")
     unit_vol = add("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)")
@@ -746,7 +775,7 @@ def generate_ifc(
     units = add(f"IFCUNITASSIGNMENT((#{unit_len},#{unit_area},#{unit_vol},#{unit_mass}))")
 
     ifc_project = add(
-        f"IFCPROJECT('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)}','{desc}',$,$,$,(#{context}),#{units})"
+        f"IFCPROJECT('{_ifc_guid()}',#{owner_hist},'{_escape_step(project_name)}','{desc}',$,$,$,(#{context},#{plan_context}),#{units})"
     )
 
     can_map_convert = (

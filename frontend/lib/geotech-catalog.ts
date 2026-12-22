@@ -257,7 +257,7 @@ export function buildGeotechComponent(opts: BuildGeotechComponentOptions): Edita
       yield_strength_mpa: variant.yield_strength_mpa ?? null,
       standards: [...entry.standards],
       source_type: "standard_catalog",
-      evidence: missing.length ? `Preliminary — missing: ${missing.join(", ")}` : `Geotech catalog spec (${entry.standards.join(", ")})`,
+      evidence: missing.length ? `Preliminary (missing: ${missing.join(", ")})` : `Geotech catalog spec (${entry.standards.join(", ")})`,
       engineering_status: missing.length ? "preliminary_unvalidated" : "catalog_standard_unverified_project",
       missing_evidence: missing,
     },

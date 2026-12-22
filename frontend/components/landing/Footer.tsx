@@ -5,13 +5,12 @@ const FOOTER_LINKS = {
   Product: [
     { label: "Intelligence", href: "/#intelligence" },
     { label: "Workflow", href: "/#how-it-works" },
-    { label: "Launch Platform", href: "/projects/new" },
+    { label: "Launch Platform", href: "/dashboard" },
   ],
   Resources: [
     { label: "About", href: "/about" },
-    { label: "Workspace", href: "/projects/new" },
+    { label: "Workspace", href: "/dashboard" },
     { label: "Dashboard", href: "/dashboard" },
-    { label: "Demo Project", href: "/dashboard" },
   ],
   Legal: [
     { label: "Privacy", href: "/privacy" },
@@ -56,11 +55,10 @@ export default function Footer() {
 
         <div className="mt-12 flex items-center justify-between gap-2 border-t border-border pt-8">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} StruvoCivil. Preliminary planning only — not for construction
-            approval.
+            © {new Date().getFullYear()} StruvoCivil.
           </p>
           <p className="text-xs text-muted-foreground">
-            Updated {new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(new Date())} · Final drawings require licensed engineer verification.
+            Updated {new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(new Date())}
           </p>
         </div>
       </div>

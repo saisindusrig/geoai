@@ -75,7 +75,7 @@ export default function ViewportPreferencesCard() {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card className="h-full rounded-2xl border-border bg-white shadow-xs">
+        <Card className="h-full rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
           <CardHeader className="flex-row items-start gap-3 space-y-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Monitor className="h-5 w-5" />
@@ -101,7 +101,7 @@ export default function ViewportPreferencesCard() {
                       className={`flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition ${
                         active
                           ? "border-primary bg-primary/8 text-foreground shadow-xs"
-                          : "border-border bg-[#f8fafc] text-foreground-secondary hover:border-[#cbd5e1] hover:bg-white"
+                          : "border-border bg-[#f8fafc] text-foreground-secondary hover:border-[#cbd5e1] hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C] dark:hover:border-[#4A505A]"
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-1">
@@ -116,7 +116,7 @@ export default function ViewportPreferencesCard() {
             </div>
 
             <div className="space-y-2.5 border-t border-border pt-4">
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white">
+              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C]">
                 <div>
                   <p className="text-xs font-semibold text-foreground">Satellite map labels</p>
                   <p className="text-[11px] text-muted-foreground">Show roads and landmark names over imagery</p>
@@ -125,11 +125,11 @@ export default function ViewportPreferencesCard() {
                   type="checkbox"
                   checked={preferences.showMapLabels}
                   onChange={() => toggleSetting("showMapLabels", "Satellite map labels")}
-                  className="size-4 accent-[#0f766e]"
+                  className="size-4 accent-[#0f766e] dark:accent-white"
                 />
               </label>
 
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white">
+              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C]">
                 <div>
                   <p className="text-xs font-semibold text-foreground">Snap structures to terrain</p>
                   <p className="text-[11px] text-muted-foreground">Automatically align base elevations to ground DEM</p>
@@ -138,11 +138,11 @@ export default function ViewportPreferencesCard() {
                   type="checkbox"
                   checked={preferences.autoSnapTerrain}
                   onChange={() => toggleSetting("autoSnapTerrain", "Terrain snapping")}
-                  className="size-4 accent-[#0f766e]"
+                  className="size-4 accent-[#0f766e] dark:accent-white"
                 />
               </label>
 
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white">
+              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C]">
                 <div>
                   <p className="text-xs font-semibold text-foreground">Show 3D reference grid</p>
                   <p className="text-[11px] text-muted-foreground">Display ground plane scale grid in 3D Model mode</p>
@@ -151,7 +151,7 @@ export default function ViewportPreferencesCard() {
                   type="checkbox"
                   checked={preferences.showGridHelper}
                   onChange={() => toggleSetting("showGridHelper", "3D reference grid")}
-                  className="size-4 accent-[#0f766e]"
+                  className="size-4 accent-[#0f766e] dark:accent-white"
                 />
               </label>
             </div>
@@ -159,7 +159,7 @@ export default function ViewportPreferencesCard() {
         </Card>
 
         <div className="flex flex-col gap-6">
-          <Card className="rounded-2xl border-border bg-white shadow-xs">
+          <Card className="rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
             <CardHeader className="flex-row items-start gap-3 space-y-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 <Sparkles className="h-5 w-5" />
@@ -187,7 +187,7 @@ export default function ViewportPreferencesCard() {
                       className={`flex items-center justify-between rounded-xl border px-3.5 py-3 text-left transition ${
                         active
                           ? "border-primary bg-primary/8 text-foreground shadow-xs"
-                          : "border-border bg-[#f8fafc] text-foreground-secondary hover:border-[#cbd5e1] hover:bg-white"
+                          : "border-border bg-[#f8fafc] text-foreground-secondary hover:border-[#cbd5e1] hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C] dark:hover:border-[#4A505A]"
                       }`}
                     >
                       <div>
@@ -202,7 +202,7 @@ export default function ViewportPreferencesCard() {
             </CardContent>
           </Card>
 
-          <Card className="flex-1 rounded-2xl border-border bg-white shadow-xs">
+          <Card className="flex-1 rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
             <CardHeader className="flex-row items-start gap-3 space-y-0 pb-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground-secondary">
                 <Keyboard className="h-4 w-4" />
@@ -216,7 +216,7 @@ export default function ViewportPreferencesCard() {
               {VIEWPORT_CONTROLS.map((item) => (
                 <div key={item.keys} className="flex items-center justify-between py-2.5 text-xs">
                   <span className="text-foreground-secondary">{item.label}</span>
-                  <kbd className="rounded-lg border border-border bg-[#f8fafc] px-2 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                  <kbd className="rounded-lg border border-border bg-[#f8fafc] px-2 py-0.5 font-mono text-[11px] font-medium text-foreground dark:bg-[#18191C]">
                     {item.keys}
                   </kbd>
                 </div>
@@ -226,7 +226,7 @@ export default function ViewportPreferencesCard() {
         </div>
       </div>
 
-      <Card className="rounded-2xl border-border bg-white shadow-xs">
+      <Card className="rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
         <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -240,14 +240,14 @@ export default function ViewportPreferencesCard() {
             </div>
           </div>
           {hardware && (
-            <span className="rounded-full border border-border bg-[#f8fafc] px-2.5 py-1 text-[11px] font-medium text-foreground-secondary">
-              Auto recommends: <strong className="capitalize text-foreground">{hardware.recommendedQuality}</strong>
+            <span className="text-[11px] font-medium text-foreground-secondary">
+              Auto recommends: <strong className="capitalize text-primary">{hardware.recommendedQuality}</strong>
             </span>
           )}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3">
+            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3 dark:bg-[#18191C]">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Local GPU</p>
               <p className="mt-1 truncate text-xs font-semibold text-foreground" title={hardware?.gpuRenderer ?? "Detecting"}>
                 {hardware?.gpuRenderer ?? "Browser WebGL GPU"}
@@ -257,7 +257,7 @@ export default function ViewportPreferencesCard() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3">
+            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3 dark:bg-[#18191C]">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Local CPU</p>
               <p className="mt-1 text-xs font-semibold text-foreground">
                 {hardware ? `${hardware.cpuCores} logical cores` : "Detecting…"}
@@ -267,7 +267,7 @@ export default function ViewportPreferencesCard() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3">
+            <div className="rounded-xl border border-border bg-[#f8fafc] px-3.5 py-3 dark:bg-[#18191C]">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Local RAM &amp; Cache</p>
               <p className="mt-1 text-xs font-semibold text-foreground">
                 {hardware
@@ -283,7 +283,7 @@ export default function ViewportPreferencesCard() {
           </div>
 
           <div className="grid gap-2.5 border-t border-border pt-4 md:grid-cols-2">
-            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white">
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C]">
               <div>
                 <p className="text-xs font-semibold text-foreground">Offload geometry to local Web Workers</p>
                 <p className="text-[11px] text-muted-foreground">Decode CAD meshes and overlap checks off the UI thread</p>
@@ -292,11 +292,11 @@ export default function ViewportPreferencesCard() {
                 type="checkbox"
                 checked={preferences.enableLocalWorkers}
                 onChange={() => toggleSetting("enableLocalWorkers", "Local Web Workers")}
-                className="size-4 accent-[#0f766e]"
+                className="size-4 accent-[#0f766e] dark:accent-white"
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white">
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 transition hover:bg-white dark:hover:bg-[#2E3137] dark:bg-[#18191C]">
               <div>
                 <p className="text-xs font-semibold text-foreground">Cache verified meshes locally</p>
                 <p className="text-[11px] text-muted-foreground">Store SHA-256 verified mesh buffers in IndexedDB after auth</p>
@@ -305,12 +305,12 @@ export default function ViewportPreferencesCard() {
                 type="checkbox"
                 checked={preferences.enableLocalAssetCache}
                 onChange={() => toggleSetting("enableLocalAssetCache", "Local mesh cache")}
-                className="size-4 accent-[#0f766e]"
+                className="size-4 accent-[#0f766e] dark:accent-white"
               />
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-[#f8fafc] px-3.5 py-2.5 dark:bg-[#18191C]">
             <div className="flex items-center gap-2 text-xs text-foreground-secondary">
               <HardDrive className="size-4 text-muted-foreground" />
               <span>Authoritative BOQ, structural checks, and signed exports always stay on the StruvoCivil server.</span>

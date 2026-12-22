@@ -9,10 +9,12 @@ from app.db.models import EngineeringAnalysis,Project
 from app.db.session import get_db
 from app.core.security import get_current_user_id
 from app.core.config import settings
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes.physical_frames import context
 from app.services.assistant.storage import lock_project
 from app.services.design import drawing_review as drawing,engineering_codes as codes,opensees_benchmark as common
+from app.services.ingestion.gateway import ingest_attachment
+from app.services.ingestion.store import AttachmentRejectedError
 
 router=APIRouter(prefix='/api/projects/{project_id}/engineering/study',tags=['engineering'])
 SOURCE='DRAWING_REFERENCE';REVIEW='DRAWING_REVIEW';INPUT='ANCHOR_STEEL_INPUT';RUN='ANCHOR_STEEL_RESULT'
@@ -25,8 +27,8 @@ def checked(pid,rid,db,user,marker):
  return rev
 def latest(pid,sid,kind,db):
  return db.query(EngineeringAnalysis).filter_by(project_id=pid,analysis_type=kind).filter(EngineeringAnalysis.result_json['scenario_id'].as_integer()==sid).order_by(EngineeringAnalysis.id.desc()).first()
-def owned(pid,id,kind,db,user):
- get_owned_project(pid,db,user);r=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
+def owned(pid,id,kind,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);r=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
  if not r:raise HTTPException(404,'Owned engineering evidence not found')
  return r
 def output(row,db,user):
@@ -66,11 +68,15 @@ class Authorize(drawing.Strict):
  authorize_nominal_steel_term:Literal[True]
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([SOURCE,REVIEW,INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
+ require_project_access(db,project_id,user_id,min_role="viewer");rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([SOURCE,REVIEW,INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
  return dict(records=[dict(analysis_type=r.analysis_type,**output(r,db,user_id)) for r in rows],code_registry=codes.REGISTRY,capabilities=dict(dxf='Local 2D reference: LINE/POLYLINE, circle/text annotations; no inferred structural semantics',ifc='Structural IFC import NOT IMPLEMENTED; experimental CAD representations are not a tested IFC file importer',dwg='NOT IMPLEMENTED',pdf='Manual source reference only; automatic drawing-to-structure extraction NOT IMPLEMENTED',legacy_survey_dxf='PostGIS gated; LINE/LWPOLYLINE/POLYLINE without structural semantics or reliable millimetre handling'))
 @router.post('/drawings/import')
 async def upload(project_id:int,model_revision_id:int=Form(...),classification:drawing.Classification=Form(...),file:UploadFile=File(...),db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  lock_project(db,project_id);rev=checked(project_id,model_revision_id,db,user_id,'drawing_review');content=await file.read(2_000_001);name=Path(file.filename or '').name
+ if len(content)>2_000_000:raise HTTPException(413,'DXF reference must be at most 2 MB')
+ if not name.lower().endswith('.dxf'):raise HTTPException(422,'Only text DXF reference import is supported; IFC/DWG/PDF structural extraction is unavailable')
+ try:ingest_attachment(content,filename=name,user_id=user_id,project_id=project_id)
+ except AttachmentRejectedError as e:raise HTTPException(e.status_code,str(e))
  try:r=drawing.extract(content,name,classification)
  except ValueError as e:raise HTTPException(422,str(e))
  path=ROOT/str(project_id)/(r['source_sha256']+'.dxf');path.parent.mkdir(parents=True,exist_ok=True)
@@ -86,14 +92,14 @@ def download(project_id:int,reference_id:int,db:Session=Depends(get_db),user_id:
  return Response(content,media_type='application/dxf',headers={'Content-Disposition':'attachment; filename="source.dxf"'})
 @router.post('/drawings/review')
 def save_review(project_id:int,payload:ReviewSave,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- lock_project(db,project_id);rev=checked(project_id,payload.model_revision_id,db,user_id,'drawing_review');src=owned(project_id,payload.source_reference_id,SOURCE,db,user_id);old=latest(project_id,rev.design_scenario_id,REVIEW,db)
+ lock_project(db,project_id);rev=checked(project_id,payload.model_revision_id,db,user_id,'drawing_review');src=owned(project_id,payload.source_reference_id,SOURCE,db,user_id,min_role="editor",studio_id="structural");old=latest(project_id,rev.design_scenario_id,REVIEW,db)
  if output(src,db,user_id)['status']=='STALE' or payload.base_review_id!=(old.id if old else None):raise HTTPException(409,'Current drawing and latest review required')
  try:r=drawing.review(src.result_json,payload.inputs.model_dump(),rev.document_json)
  except ValueError as e:raise HTTPException(422,str(e))
  return output(record(project_id,rev,REVIEW,'REVIEWED_REFERENCE_ANALYSIS_BLOCKED',{**r,'source_reference_id':src.id},db,user_id),db,user_id)
 @router.get('/linkable-drawings')
 def references(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);rows=db.query(EngineeringAnalysis).join(Project,EngineeringAnalysis.project_id==Project.id).filter(Project.user_id==user_id,EngineeringAnalysis.analysis_type==SOURCE).order_by(EngineeringAnalysis.id.desc()).limit(100).all()
+ require_project_access(db,project_id,user_id,min_role="viewer");rows=db.query(EngineeringAnalysis).join(Project,EngineeringAnalysis.project_id==Project.id).filter(Project.user_id==user_id,EngineeringAnalysis.analysis_type==SOURCE).order_by(EngineeringAnalysis.id.desc()).limit(100).all()
  return dict(references=[dict(id=r.id,project_id=r.project_id,filename=r.result_json['filename'],classification=r.result_json['classification'],status=output(r,db,user_id)['status'],anchor_reference_entities=[dict(id=e['id'],layer=e['layer'],kind=e['kind']) for e in r.result_json['entities'] if e['kind']=='CIRCLE']) for r in rows])
 def link(q,db,user):
  id=q.get('linked_drawing_reference_id');entity=q.get('linked_drawing_entity_id')
@@ -102,7 +108,7 @@ def link(q,db,user):
   return None
  src=db.query(EngineeringAnalysis).filter_by(id=id,analysis_type=SOURCE).first()
  if not src:raise ValueError('Source drawing not found')
- get_owned_project(src.project_id,db,user)
+ require_project_access(db,src.project_id,user,min_role="viewer")
  if output(src,db,user)['status']=='STALE':raise ValueError('Linked source drawing is stale')
  if not any(e['id']==entity and e['kind']=='CIRCLE' for e in src.result_json['entities']):raise ValueError('Explicit known anchor-reference circle identity required; circle is not a physical bolt or tensile area')
  if src.result_json['classification']!='REAL_PROJECT' and q['input_classification']=='REAL_PROJECT':raise ValueError('Non-real drawing reference cannot authorize real-project property classification')

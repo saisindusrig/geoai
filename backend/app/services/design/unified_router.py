@@ -53,6 +53,16 @@ _SYNONYMS = {
     "industrial shed": "STRUC-05-003",
     "peb shed": "STRUC-05-003",
     "pre engineered building": "STRUC-05-003",
+    "warehouse": "STRUC-05-005",
+    "steel warehouse": "STRUC-05-005",
+    "peb warehouse": "STRUC-05-005",
+    "pre engineered warehouse": "STRUC-05-005",
+    "pre engineered steel warehouse": "STRUC-05-005",
+    "distribution center": "STRUC-05-005",
+    "logistics warehouse": "STRUC-05-005",
+    "logistics hub": "STRUC-05-005",
+    "cold storage": "STRUC-05-006",
+    "refrigerated warehouse": "STRUC-05-006",
     "grain silo": "STRUC-05-008",
     "tank farm": "STRUC-05-009",
     "cooling tower": "STRUC-05-024",
@@ -237,8 +247,14 @@ class UnifiedStructureRouter:
             confidence = 1.0
         else:
             choices = _candidates(intent, project_type)
+            same_capability_tie = False
+            if len(choices) > 1 and choices[0].score >= MIN_CONFIDENCE:
+                top_tied = [c for c in choices if choices[0].score - c.score < AMBIGUITY_MARGIN]
+                top_caps = {tuple(_find(c.registry_id).capability_ids) for c in top_tied}
+                if len(top_caps) == 1 and next(iter(top_caps)):
+                    same_capability_tie = True
             if (not choices or choices[0].score < MIN_CONFIDENCE
-                    or len(choices) > 1 and choices[0].score - choices[1].score < AMBIGUITY_MARGIN):
+                    or (len(choices) > 1 and choices[0].score - choices[1].score < AMBIGUITY_MARGIN and not same_capability_tie)):
                 raise AmbiguousStructureIntentError(
                     "Select the intended structure before generating.",
                     details={"candidates": [choice.model_dump(mode="json") for choice in choices]},

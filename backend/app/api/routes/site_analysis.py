@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user, get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.db.models import SiteAnalysis, User
 from app.db.session import get_db
 from app.services.geospatial import spatial_analysis, terrain
@@ -44,7 +44,7 @@ async def run_site_analysis(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     enforce_usage_limit(db, user, "site_analysis.run", project_id=project.id, request=request)
     geojson = project.boundary_geojson or project.alignment_geojson
     if geojson is None:
@@ -76,10 +76,20 @@ async def run_site_analysis(
     waterways = [f for f in features if f["properties"].get("category") == "waterway"]
     clashes = spatial_analysis.find_intersections(geojson, features) if geojson["type"] == "Polygon" else []
 
-    # Sample elevations at bbox corners + center
+    # Sample elevations at bbox corners + center (resolve Tier-1 PostGIS on caller thread first)
     s, w, n, e = bbox
     sample_points = [(s, w), (s, e), (n, w), (n, e), ((s + n) / 2, (w + e) / 2)]
-    elev = await terrain.sample_elevations(sample_points, project_id=project_id)
+    pre_survey = terrain.resolve_authoritative_survey_points(db, project_id, sample_points, user_id=user.id)
+    try:
+        elev = await terrain.sample_elevations(
+            sample_points,
+            project_id=project_id,
+            pre_resolved=pre_survey,
+            db=db,
+            user_id=user.id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     elevations = [value for value in elev["elevations_m"] if value is not None]
     diag_m = spatial_analysis.line_length_m(
         {"type": "LineString", "coordinates": [[w, s], [e, n]]}
@@ -92,6 +102,12 @@ async def run_site_analysis(
     ]
     if elev["assumed"]:
         risks.append("Elevation data unavailable: terrain and slope are unknown")
+    elif elev.get("datum_mismatch"):
+        risks.append(f"Terrain datum/unit mismatch prevented combining sources: {elev.get('combine_blocked_reason')}")
+    elif elev.get("accuracy_tier") == "EXTERNAL_ESTIMATE" or elev.get("mixed_sources"):
+        risks.append(
+            "Elevation includes public external estimates (not survey-grade): upload a Drone DEM with declared datum/units or activate PostGIS survey terrain for final engineering calculations"
+        )
     if osm_data.get("mock"):
         risks.append("OSM data unavailable: mock context shown")
     if waterways:
@@ -133,7 +149,7 @@ async def elevation_profile(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     alignment = project.alignment_geojson
     if alignment is None or alignment.get("type") != "LineString":
         raise HTTPException(422, "Draw an alignment line first for elevation profile")
@@ -141,7 +157,17 @@ async def elevation_profile(
     coords = alignment["coordinates"]
     total_m = spatial_analysis.line_length_m(alignment)
     sample_pts = spatial_analysis.sample_line_points(alignment, num_samples=30)
-    elev = await terrain.sample_elevations(sample_pts, project_id=project_id)
+    pre_survey = terrain.resolve_authoritative_survey_points(db, project_id, sample_pts, user_id=user_id)
+    try:
+        elev = await terrain.sample_elevations(
+            sample_pts,
+            project_id=project_id,
+            pre_resolved=pre_survey,
+            db=db,
+            user_id=user_id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     elevations = elev["elevations_m"]
     distances = [total_m * i / max(1, len(elevations) - 1) for i in range(len(elevations))]
 
@@ -153,8 +179,15 @@ async def elevation_profile(
         "total_length_m": round(total_m, 1),
         "elevation_min_m": min((v for v in elevations if v is not None), default=None),
         "elevation_max_m": max((v for v in elevations if v is not None), default=None),
+        "ground_elevation_known": any(v is not None for v in elevations),
         "provider": elev["provider"],
         "assumed": elev["assumed"],
+        "accuracy_tier": elev.get("accuracy_tier", "UNKNOWN" if elev["assumed"] else "EXTERNAL_ESTIMATE"),
+        "source_type": elev.get("source_type", "ASSUMED" if elev["assumed"] else "SITE_DATA"),
+        "readiness": elev.get("readiness", "CONCEPTUAL" if elev["assumed"] else "PRELIMINARY"),
+        "mixed_sources": bool(elev.get("mixed_sources", False)),
+        "datum_mismatch": bool(elev.get("datum_mismatch", False)),
+        "combine_blocked_reason": elev.get("combine_blocked_reason"),
         "disclaimer": DISCLAIMER,
     }
 
@@ -165,7 +198,7 @@ def get_latest_analysis(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     analysis = (
         db.query(SiteAnalysis)
         .filter(SiteAnalysis.project_id == project_id)

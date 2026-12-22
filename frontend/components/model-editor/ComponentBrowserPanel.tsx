@@ -85,10 +85,47 @@ import {
 
 type BrowserViewMode = "hardware" | "detailing" | "geotech" | "structural" | "arch" | "mep" | "transport" | "special_infra" | "bim_lod_4d" | "review_10" | "registry";
 
-export default function ComponentBrowserPanel({ editor }: { editor: EditableModelEditor }) {
+const CATALOG_CATEGORIES: { mode: BrowserViewMode; label: string; icon: typeof Wrench }[] = [
+  { mode: "hardware", label: "Hardware & Plates", icon: Wrench },
+  { mode: "detailing", label: "Rebar & PT", icon: ShieldAlert },
+  { mode: "geotech", label: "Terrain & Found", icon: Mountain },
+  { mode: "structural", label: "Structural Frame", icon: Building2 },
+  { mode: "arch", label: "Arch & Envelope", icon: DoorOpen },
+  { mode: "mep", label: "MEPF & Smart", icon: Zap },
+  { mode: "transport", label: "Transport & Civil", icon: Route },
+  { mode: "special_infra", label: "Hydraulic & Energy", icon: Waves },
+  { mode: "bim_lod_4d", label: "BIM, LOD & 4D", icon: CalendarClock },
+  { mode: "review_10", label: "Generate & Review", icon: CheckCircle2 },
+  { mode: "registry", label: "Coverage Registry", icon: Database },
+];
+export interface ComponentBrowserPanelProps {
+  editor: EditableModelEditor;
+  allowedCategories?: string[];
+  compactStudioMode?: boolean;
+}
+
+export default function ComponentBrowserPanel({
+  editor,
+  allowedCategories,
+  compactStudioMode = false,
+}: ComponentBrowserPanelProps) {
   const [generationIssue, setGenerationIssue] = useState<RoutingIssue>();
   const [generationEval, setGenerationEval] = useState<GenerationEvaluation>();
-  const [viewMode, setViewMode] = useState<BrowserViewMode>("hardware");
+  const visibleCategories = useMemo(() => {
+    const base = compactStudioMode
+      ? CATALOG_CATEGORIES.filter((c) => c.mode !== "review_10" && c.mode !== "registry")
+      : CATALOG_CATEGORIES;
+    if (!allowedCategories || allowedCategories.length === 0) return base;
+    const allowed = new Set(allowedCategories);
+    const filtered = base.filter((c) => allowed.has(c.mode));
+    return filtered.length > 0 ? filtered : base;
+  }, [allowedCategories, compactStudioMode]);
+  const [selectedViewMode, setViewMode] = useState<BrowserViewMode>(
+    () => visibleCategories[0]?.mode ?? "hardware",
+  );
+  const viewMode: BrowserViewMode = visibleCategories.some((c) => c.mode === selectedViewMode)
+    ? selectedViewMode
+    : (visibleCategories[0]?.mode ?? "hardware");
   const [familyFilter, setFamilyFilter] = useState<string>("");
   const [query, setQuery] = useState<string>("");
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>("hw.bolt.hsfg_hex");
@@ -1308,140 +1345,43 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
 
   return (
     <section className="space-y-3 p-3" aria-label="Universal Component Catalog">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Package className="size-4 text-primary" />
-          <div>
-            <h3 className="text-sm font-semibold">Universal Component Library</h3>
-            <p className="text-[10px] text-muted-foreground">
-              Hardware, Rebar/PT, Geotech &amp; {COVERAGE_REGISTRY_SUMMARY.total_registry_entries} tracked items
+      {!compactStudioMode && (
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden="true">
+            <Package className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-sm font-semibold tracking-tight" title="Universal Component Library">Universal Component Library</h3>
+            <p className="truncate text-[11px] text-muted-foreground">
+              Hardware, Rebar/PT, Geotech &amp; more ·{" "}
+              <span className="font-medium tabular-nums text-foreground">{COVERAGE_REGISTRY_SUMMARY.total_registry_entries}</span> items
             </p>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-black/20 p-1">
-        <button
-          type="button"
-          onClick={() => setViewMode("hardware")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "hardware"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Wrench className="size-3" /> Hardware &amp; Plates
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("detailing")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "detailing"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ShieldAlert className="size-3" /> Rebar &amp; PT
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("geotech")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "geotech"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Mountain className="size-3" /> Terrain &amp; Found
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("structural")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "structural"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Building2 className="size-3" /> Structural Frame
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("arch")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "arch"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <DoorOpen className="size-3" /> Arch &amp; Envelope
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("mep")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "mep"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Zap className="size-3" /> MEPF &amp; Smart
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("transport")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "transport"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Route className="size-3" /> Transport &amp; Civil
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("special_infra")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "special_infra"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Waves className="size-3" /> Hydraulic &amp; Energy
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("bim_lod_4d")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "bim_lod_4d"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CalendarClock className="size-3" /> BIM, LOD &amp; 4D
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("review_10")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "review_10"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CheckCircle2 className="size-3" /> Generate &amp; Review
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("registry")}
-          className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition ${
-            viewMode === "registry"
-              ? "bg-primary/15 font-semibold text-primary"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Database className="size-3" /> Coverage Registry
-        </button>
+      <div className="grid grid-cols-2 gap-1" role="group" aria-label="Component library categories">
+        {visibleCategories.map(({ mode, label, icon: Icon }, index) => {
+          const active = viewMode === mode;
+          const spanFull = index === visibleCategories.length - 1 && visibleCategories.length % 2 === 1;
+          return (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={active}
+              title={label}
+              onClick={() => setViewMode(mode)}
+              className={`flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-[11px] font-medium transition-colors ${spanFull ? "col-span-2 justify-center" : ""} ${
+                active
+                  ? "border-primary/40 bg-primary/10 text-primary shadow-sm"
+                  : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              <Icon className={`size-3.5 shrink-0 ${active ? "text-primary" : "text-muted-foreground"}`} aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="relative">
@@ -1511,7 +1451,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-muted/60 p-1.5">
             {filteredHardware.length === 0 ? (
               <p className="p-2 text-center text-[11px] text-muted-foreground">No matching hardware found.</p>
             ) : (
@@ -1523,7 +1463,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs transition ${
                     activeItem?.catalog_id === item.catalog_id
                       ? "bg-primary/15 text-primary"
-                      : "hover:bg-white/5"
+                      : "hover:bg-muted"
                   }`}
                 >
                   <span className="truncate font-medium">{item.name}</span>
@@ -1565,7 +1505,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                 </select>
               </label>
 
-              <dl className="grid grid-cols-2 gap-x-2 gap-y-1 rounded bg-black/20 px-2 py-1.5 text-[11px]">
+              <dl className="grid grid-cols-2 gap-x-2 gap-y-1 rounded bg-muted/60 px-2 py-1.5 text-[11px]">
                 <div>
                   <dt className="text-[10px] text-muted-foreground">Grade / Finish</dt>
                   <dd className="truncate font-medium">
@@ -1626,7 +1566,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                 )}
               </div>
 
-              <details className="rounded border border-border/70 bg-black/15 px-2 py-1.5">
+              <details className="rounded border border-border/70 bg-muted/60 px-2 py-1.5">
                 <summary className="cursor-pointer text-[11px] font-medium">
                   Array Placement &amp; Bolted Plate Assembly
                 </summary>
@@ -1806,7 +1746,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-muted/60 p-1.5">
             {filteredDetailing.map((item) => (
               <button
                 key={item.catalog_id}
@@ -1816,7 +1756,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedDetailingVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeDetailingItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeDetailingItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -1891,7 +1831,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             </div>
           </div>
 
-          <details className="rounded border border-border/80 bg-black/20 p-2">
+          <details className="rounded border border-border/80 bg-muted/60 p-2">
             <summary className="cursor-pointer text-[11px] font-semibold">
               Survey CSV, Boreholes &amp; Strata ({geoCrs})
             </summary>
@@ -1963,7 +1903,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border border-border/80 bg-muted/60 p-1.5">
             {filteredGeotech.map((item) => (
               <button
                 key={item.catalog_id}
@@ -1973,7 +1913,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedGeoVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeGeoItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeGeoItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2040,7 +1980,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               </Button>
             </div>
             {strAnalysisSummary && (
-              <div role="status" aria-label="Structural analysis readout" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="Structural analysis readout" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>Status: <strong>{strAnalysisSummary.status}</strong> ({strAnalysisSummary.connected ? "Connected" : "Gaps"})</div>
                 <div>Max Util: <strong>{strAnalysisSummary.maxUtilPct}%</strong></div>
                 <div>Max Disp: <strong>{strAnalysisSummary.maxDispMm.toFixed(1)} mm</strong></div>
@@ -2069,7 +2009,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1.5">
             {filteredStructural.map((item) => (
               <button
                 key={item.catalog_id}
@@ -2079,7 +2019,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedStrVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeStrItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeStrItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2152,7 +2092,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               </Button>
             </div>
             {archScheduleSummary && (
-              <div role="status" aria-label="Architectural schedule summary" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="Architectural schedule summary" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>Doors / Windows: <strong>{archScheduleSummary.doors} / {archScheduleSummary.windows}</strong></div>
                 <div>Net Wall Area: <strong>{archScheduleSummary.netWallSqm} m²</strong></div>
                 <div>Finish Floor: <strong>{archScheduleSummary.floorSqm} m²</strong></div>
@@ -2181,7 +2121,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1.5">
             {filteredArch.map((item) => (
               <button
                 key={item.catalog_id}
@@ -2191,7 +2131,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedArchVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeArchItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeArchItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2244,7 +2184,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               Run Clash &amp; Maintenance Clearance Audit
             </Button>
             {mepAuditSummary && (
-              <div role="status" aria-label="MEPF coordination audit readout" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="MEPF coordination audit readout" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>Status: <strong>{mepAuditSummary.passed ? "PASS" : "WARNINGS"}</strong></div>
                 <div>Ports Linked: <strong>{mepAuditSummary.connectedPorts}</strong></div>
                 <div>Hard Clashes: <strong>{mepAuditSummary.hardClashes}</strong></div>
@@ -2273,7 +2213,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1.5">
             {filteredMep.map((item) => (
               <button
                 key={item.catalog_id}
@@ -2283,7 +2223,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedMepVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeMepItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeMepItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2353,7 +2293,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               </Button>
             </div>
             {trSummary && (
-              <div role="status" aria-label="Transport alignment readout" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="Transport alignment readout" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>System: <strong className="uppercase">{trSummary.system}</strong></div>
                 <div>Length: <strong>{trSummary.totalLengthM} m</strong></div>
                 <div>Volume: <strong>{trSummary.totalVolumeM3} m3</strong></div>
@@ -2382,7 +2322,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1.5">
             {filteredTransport.map((item) => (
               <button
                 key={item.catalog_id}
@@ -2392,7 +2332,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedTrVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeTrItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeTrItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2447,7 +2387,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               Generate Infrastructure Project
             </Button>
             {siSummary && (
-              <div role="status" aria-label="Specialized infrastructure summary" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="Specialized infrastructure summary" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>System: <strong className="uppercase">{siSummary.system}</strong></div>
                 <div>Items: <strong>{siSummary.componentCount}</strong></div>
                 <div>Volume: <strong>{siSummary.totalVolumeM3} m3</strong></div>
@@ -2476,7 +2416,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
             ))}
           </div>
 
-          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1.5">
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1.5">
             {filteredSpecialInfra.map((item) => (
               <button
                 key={item.catalog_id}
@@ -2486,7 +2426,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                   if (item.variants[0]) setSelectedSiVariantId(item.variants[0].variant_id);
                 }}
                 className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                  activeSiItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                  activeSiItem?.catalog_id === item.catalog_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                 }`}
               >
                 <span className="truncate font-medium">{item.name}</span>
@@ -2529,7 +2469,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+            <div className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
               <div>Tracked Elements: <strong>{lodReadout.componentCount}</strong></div>
               <div>LOD 500 Verified: <strong>{lodReadout.verifiedLod500Count}</strong></div>
               <div>Total Volume: <strong>{lodReadout.totalVolumeM3} m3</strong></div>
@@ -2555,7 +2495,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
               Run Coordination &amp; 4D BOQ Audit
             </Button>
             {bimSummary && (
-              <div role="status" aria-label="BIM coordination and 4D summary" className="grid grid-cols-2 gap-1 rounded bg-black/25 px-2 py-1.5 text-[10px]">
+              <div role="status" aria-label="BIM coordination and 4D summary" className="grid grid-cols-2 gap-1 rounded bg-muted/60 px-2 py-1.5 text-[10px]">
                 <div>Clashes / Dup: <strong>{bimSummary.clashes} / {bimSummary.duplicates}</strong></div>
                 <div>Disconnected: <strong>{bimSummary.disconnected}</strong></div>
                 <div>Earned Value: <strong>{bimSummary.earnedValuePct}%</strong></div>
@@ -2656,14 +2596,14 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
                 </option>
               ))}
             </select>
-            <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-border/80 bg-black/20 p-1">
+            <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-border/80 bg-muted/60 p-1">
               {filteredMasterStructures.map((ms) => (
                 <button
                   key={ms.registry_id}
                   type="button"
                   onClick={() => setSelectedMasterId(ms.registry_id)}
                   className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-[11px] ${
-                    selectedMasterId === ms.registry_id ? "bg-primary/15 text-primary" : "hover:bg-white/5"
+                    selectedMasterId === ms.registry_id ? "bg-primary/15 text-primary" : "hover:bg-muted"
                   }`}
                 >
                   <span className="truncate font-medium">{ms.label}</span>
@@ -2687,7 +2627,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
           </div>
 
           {reviewSummary && (
-            <div role="status" aria-label="Deliverables and signoff summary" className="grid grid-cols-2 gap-1 rounded border border-border bg-black/25 px-2 py-1.5 text-[10px]">
+            <div role="status" aria-label="Deliverables and signoff summary" className="grid grid-cols-2 gap-1 rounded border border-border bg-muted/60 px-2 py-1.5 text-[10px]">
               <div className="col-span-2 truncate font-semibold">{reviewSummary.structureLabel}</div>
               <div>Review: <strong>{reviewSummary.signoffStatus}</strong></div>
               <div>Missing Inputs: <strong>{reviewSummary.missingCount}</strong></div>
@@ -2699,7 +2639,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
         </div>
       ) : (
         <div className="space-y-2.5 text-xs">
-          <div className="grid grid-cols-2 gap-1.5 rounded border border-border/80 bg-black/20 p-2 text-[10px]">
+          <div className="grid grid-cols-2 gap-1.5 rounded border border-border/80 bg-muted/60 p-2 text-[10px]">
             <div>
               <span className="text-muted-foreground">Structures:</span>{" "}
               <strong>{COVERAGE_REGISTRY_SUMMARY.master_structures_count}</strong> ({COVERAGE_REGISTRY_SUMMARY.master_categories_count} cats)
@@ -2747,7 +2687,7 @@ export default function ComponentBrowserPanel({ editor }: { editor: EditableMode
 
           <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
             {registryMatches.map((entry) => (
-              <div key={entry.registry_id} className="rounded border border-border/70 bg-black/20 p-2">
+              <div key={entry.registry_id} className="rounded border border-border/70 bg-muted/60 p-2">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-mono text-[10px] text-primary">{entry.registry_id}</span>
                   <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-medium">

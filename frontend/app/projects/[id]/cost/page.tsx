@@ -33,6 +33,8 @@ import { useProjectData } from "@/hooks/useProjectData";
 import { api } from "@/lib/api";
 import { pctDiff } from "@/lib/format-display";
 import { CHART } from "@/lib/chart-theme";
+import { formatEngineeringQty, formatMoney, fxDisclosureText, normalizeCurrency } from "@/lib/engineering-format";
+import { useUserPreferences } from "@/lib/user-preferences";
 import { formatCurrency } from "@/lib/utils";
 import type { QuantityEstimate } from "@/lib/types";
 
@@ -44,6 +46,7 @@ export default function CostDashboardPage() {
   const projectId = Number(params.id);
   const { project, scenarios, scenarioSummaries, scenario, selectScenario, calc, summaryStats, loading, error, load } =
     useProjectData(projectId);
+  const { preferences } = useUserPreferences();
   const [phase, setPhase] = useState<(typeof PHASES)[number]>("all");
   const [retryVersion, setRetryVersion] = useState(0);
   const [resource, setResource] = useState<{key:string;value:QuantityEstimate|null;error:string}|null>(null);
@@ -115,7 +118,12 @@ export default function CostDashboardPage() {
   if (loading) return <ProjectLoading />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
-  const cost = activeCalc?.cost_summary;
+  const cost = activeEstimate?.cost_summary ?? activeCalc?.cost_summary;
+  const sourceCurrency = normalizeCurrency(cost?.currency || activeEstimate?.line_items?.[0]?.currency || "INR");
+  const displayCurrency = preferences.currency;
+  const fxNote = fxDisclosureText(sourceCurrency, displayCurrency);
+  const moneyFmt = (val: number) => formatCurrency(val, displayCurrency, { convertFrom: sourceCurrency });
+  const axisFmt = (val: number) => formatMoney(val, displayCurrency, { compact: true, convertFrom: sourceCurrency });
 
   return (
     <ProjectResultShell projectId={projectId} stats={summaryStats}>
@@ -168,23 +176,26 @@ export default function CostDashboardPage() {
           </div>
 
           {cost && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <MetricCard
-                label="Low estimate"
-                value={formatCurrency(cost.total_low, cost.currency)}
-                unit={pctDiff(cost.total_low, cost.total_medium) ? `${pctDiff(cost.total_low, cost.total_medium)} vs medium` : undefined}
-              />
-              <MetricCard
-                label="Medium estimate"
-                value={formatCurrency(cost.total_medium, cost.currency)}
-                unit="Default planning estimate"
-                highlight
-              />
-              <MetricCard
-                label="High estimate"
-                value={formatCurrency(cost.total_high, cost.currency)}
-                unit={pctDiff(cost.total_medium, cost.total_high) ? `${pctDiff(cost.total_medium, cost.total_high)} vs medium` : undefined}
-              />
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <MetricCard
+                  label="Low estimate"
+                  value={moneyFmt(cost.total_low)}
+                  unit={pctDiff(cost.total_low, cost.total_medium) ? `${pctDiff(cost.total_low, cost.total_medium)} vs medium` : undefined}
+                />
+                <MetricCard
+                  label="Medium estimate"
+                  value={moneyFmt(cost.total_medium)}
+                  unit={`Default planning estimate · ${cost.contingency_percent ?? preferences.contingencyPct}% cont.`}
+                  highlight
+                />
+                <MetricCard
+                  label="High estimate"
+                  value={moneyFmt(cost.total_high)}
+                  unit={pctDiff(cost.total_medium, cost.total_high) ? `${pctDiff(cost.total_medium, cost.total_high)} vs medium` : undefined}
+                />
+              </div>
+              {fxNote && <p className="text-[11px] text-muted-foreground">{fxNote}</p>}
             </div>
           )}
 
@@ -195,14 +206,14 @@ export default function CostDashboardPage() {
                 Largest cost driver:{" "}
                 <span className="font-medium text-foreground">{largestDriver.name}</span>
                 <span className="font-data text-primary ml-2">
-                  {formatCurrency(largestDriver.value, cost?.currency)}
+                  {moneyFmt(largestDriver.value)}
                 </span>
               </p>
             </GlassCard>
           )}
 
           <div className="grid gap-6 lg:grid-cols-2 lg:items-stretch">
-            <ChartCard title="Cost by category" subtitle="Amount in INR">
+            <ChartCard title="Cost by category" subtitle={`Amount in ${displayCurrency}`}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={categoryData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} vertical={false} />
@@ -211,9 +222,9 @@ export default function CostDashboardPage() {
                     tick={{ fontSize: 9, fill: CHART.tick }}
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={(v) => (v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : `${(v / 1e5).toFixed(0)}L`)}
+                    tickFormatter={(v) => axisFmt(Number(v))}
                   />
-                  <Tooltip contentStyle={CHART.tooltip} formatter={(v) => formatCurrency(Number(v), cost?.currency)} />
+                  <Tooltip contentStyle={CHART.tooltip} formatter={(v) => moneyFmt(Number(v))} />
                   <Bar dataKey="value" fill={CHART.primary} radius={[6, 6, 0, 0]} maxBarSize={40} />
                 </BarChart>
               </ResponsiveContainer>
@@ -236,7 +247,7 @@ export default function CostDashboardPage() {
                       <Cell key={i} fill={CAT_COLORS[i % CAT_COLORS.length]} />
                     ))}
                   </Pie>
-                  <Tooltip contentStyle={CHART.tooltip} formatter={(v) => formatCurrency(Number(v), cost?.currency)} />
+                  <Tooltip contentStyle={CHART.tooltip} formatter={(v) => moneyFmt(Number(v))} />
                   <Legend
                     wrapperStyle={{ fontSize: 11, color: CHART.tick }}
                     formatter={(value, entry) => {
@@ -283,11 +294,13 @@ export default function CostDashboardPage() {
                         </td>
                         <td className="text-xs text-muted-foreground">{item.category}</td>
                         <td className="text-right font-data text-xs">
-                          {item.quantity.toLocaleString("en-IN")} {item.unit}
+                          {formatEngineeringQty(item.quantity, item.unit, preferences.units)}
                         </td>
-                        <td className="text-right font-data text-xs">{item.rate.toLocaleString("en-IN")}</td>
+                        <td className="text-right font-data text-xs">
+                          {formatMoney(item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
+                        </td>
                         <td className="text-right font-medium font-data">
-                          {(item.quantity * item.rate).toLocaleString("en-IN")}
+                          {formatMoney(item.quantity * item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
                         </td>
                       </tr>
                     );
@@ -296,10 +309,10 @@ export default function CostDashboardPage() {
                 <tfoot className="border-t border-border bg-background/95">
                   <tr className="font-semibold text-foreground">
                     <td colSpan={4} className="text-right py-2.5">
-                      Subtotal
+                      Subtotal ({displayCurrency})
                     </td>
                     <td className="text-right py-2.5 font-data text-primary">
-                      {lineSubtotal.toLocaleString("en-IN")}
+                      {formatMoney(lineSubtotal, displayCurrency, { compact: false, decimals: 2, convertFrom: sourceCurrency })}
                     </td>
                   </tr>
                 </tfoot>

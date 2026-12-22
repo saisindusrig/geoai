@@ -57,3 +57,39 @@ it("displays active Google AI Studio (Gemini) provider status without stale plac
   expect(screen.getByText(/Active primary AI provider \(gemini-2\.5-flash, gemini-2\.5-pro\)/)).toBeInTheDocument();
   expect(screen.queryByText(/Not implemented yet/i)).not.toBeInTheDocument();
 });
+
+it("displays browser and server Google Maps keys independently with OSM mode status", async () => {
+  vi.mocked(api.get).mockImplementation(async (path) =>
+    path.includes("tile-providers")
+      ? {
+          cesium_ion_available: false,
+          google_3d_tiles_available: true,
+          google_geocoding_available: false,
+          osm_provider_mode: "public_nominatim",
+          mapbox_available: false,
+          satellite_config: { provider: "esri" },
+          terrain_config: { max_zoom: 17 },
+        }
+      : {
+          database_mode_label: "Local database",
+          postgis_available: false,
+          job_store: "in_memory",
+          storage_mode: "local",
+          redis_available: false,
+          ai: { active_provider: "mock", mock_mode: true },
+          maps: {
+            google_maps_configured: true,
+            google_geocoding_configured: true,
+            google_geocoding_enabled: false,
+            osm_provider_mode: "public_nominatim",
+            mapbox_configured: false,
+            cesium_ion_configured: false,
+            osm_fallback: true,
+          },
+        },
+  );
+  render(<ProviderStatusPage />);
+  expect(await screen.findByText("Google Maps Platform (Browser)")).toBeInTheDocument();
+  expect(screen.getByText("Google Maps Platform (Server)")).toBeInTheDocument();
+  expect(screen.getByText("Public OSM")).toBeInTheDocument();
+});

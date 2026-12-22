@@ -143,7 +143,13 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
   let rebarModeledKg = 0;
   let timberM3 = 0;
   let pipeLengthM = 0;
+  const unknownQuantityComponentIds: string[] = [];
   const concreteWithModeledRebar = new Set<string>();
+  const readFiniteNumber = (val: unknown): number | null => {
+    if (val === null || val === undefined || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
   for (const component of document.components) {
     const matFam = (component.universal?.material?.family || component.material_family || "").toLowerCase();
     const hostCid = component.universal?.connections?.host_component_id;
@@ -160,47 +166,78 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
       continue;
     }
     if (component.universal) {
-      const uQty = component.universal.quantities;
+      const uQty = component.universal.quantities as Record<string, unknown> | undefined | null;
+      const uGeom = component.universal.geometry as Record<string, unknown> | undefined | null;
       const matFam = (component.universal.material?.family || component.material_family || "steel").toLowerCase();
+      if (!uQty || typeof uQty !== "object") {
+        unknownQuantityComponentIds.push(component.id);
+        continue;
+      }
       if (matFam === "rebar") {
-        rebarModeledKg += Number(uQty.mass_kg || 0);
+        const mass = readFiniteNumber(uQty.mass_kg);
+        if (mass === null) unknownQuantityComponentIds.push(component.id);
+        else rebarModeledKg += mass;
       } else if (matFam === "steel") {
-        steel += Number(uQty.mass_kg || 0);
+        const mass = readFiniteNumber(uQty.mass_kg);
+        if (mass === null) unknownQuantityComponentIds.push(component.id);
+        else steel += mass;
       } else if (matFam === "timber") {
-        timberM3 += Number(uQty.volume_m3 || 0);
+        const vol = readFiniteNumber(uQty.volume_m3);
+        if (vol === null) unknownQuantityComponentIds.push(component.id);
+        else timberM3 += vol;
+      } else if (matFam === "asphalt") {
+        const vol = readFiniteNumber(uQty.volume_m3);
+        if (vol === null) unknownQuantityComponentIds.push(component.id);
+        else asphalt += vol;
       } else if (matFam === "glazing") {
         concrete += 0; // explicitly exclude facade glazing from RCC concrete
       } else if (matFam === "envelope" || matFam === "masonry") {
         concrete += 0; // exclude brickwork/envelope finishes from RCC concrete
       } else if (matFam === "concrete") {
-        const catL = component.category.toLowerCase();
+        const catL = (component.category || "").toLowerCase();
         if (catL === "blinding" || catL === "grout_pad") {
           concrete += 0; // blinding & grout pads are excluded from structural RCC concrete
         } else {
-          const volM3 = Number(uQty.volume_m3 || 0);
-          concrete += volM3;
-          if (!concreteWithModeledRebar.has(component.id)) {
-            concreteUnmodeledRebar += volM3;
+          const volM3 = readFiniteNumber(uQty.volume_m3);
+          if (volM3 === null) {
+            unknownQuantityComponentIds.push(component.id);
+          } else {
+            concrete += volM3;
+            if (!concreteWithModeledRebar.has(component.id)) {
+              concreteUnmodeledRebar += volM3;
+            }
           }
         }
       } else if (matFam === "earthwork") {
-        const uGeom = component.universal.geometry;
-        const cutV = Number(uGeom.cut_volume_m3 || 0);
-        const fillV = Number(uGeom.fill_volume_m3 || 0);
-        const volM3 = Number(uQty.volume_m3 || 0);
-        const catL = component.category.toLowerCase();
+        const cutV = readFiniteNumber(uGeom?.cut_volume_m3) ?? 0;
+        const fillV = readFiniteNumber(uGeom?.fill_volume_m3) ?? 0;
+        const volM3 = readFiniteNumber(uQty.volume_m3);
+        const catL = (component.category || "").toLowerCase();
         if (cutV > 0) excavation += cutV;
-        else if (catL.includes("excav") || catL.includes("trench")) excavation += volM3;
+        else if (catL.includes("excav") || catL.includes("trench")) {
+          if (volM3 === null) unknownQuantityComponentIds.push(component.id);
+          else excavation += volM3;
+        }
         if (fillV > 0) backfill += fillV;
-        else if (catL.includes("backfill") || catL.includes("embank")) backfill += volM3;
+        else if (catL.includes("backfill") || catL.includes("embank")) {
+          if (volM3 === null) unknownQuantityComponentIds.push(component.id);
+          else backfill += volM3;
+        }
       }
-      const mepProf = String(component.universal.geometry.profile || "").toLowerCase();
+      const mepProf = String(uGeom?.profile || "").toLowerCase();
       if (["mep_pipe", "mep_duct_round", "mep_duct_rect", "mep_cable_tray"].includes(mepProf)) {
-        pipeLengthM += Number(uQty.length_m || 0);
+        const lenM = readFiniteNumber(uQty.length_m);
+        if (lenM === null) {
+          if (!unknownQuantityComponentIds.includes(component.id)) {
+            unknownQuantityComponentIds.push(component.id);
+          }
+        } else {
+          pipeLengthM += lenM;
+        }
       }
       continue;
     }
-    const layer = component.category.toLowerCase();
+    const layer = (component.category || "").toLowerCase();
     if (
       layer.includes("rebar") ||
       layer.includes("pt_duct") ||
@@ -215,6 +252,10 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
       continue;
     }
     let volume = 0;
+    if (!component.geometry || !component.transform?.scale) {
+      unknownQuantityComponentIds.push(component.id);
+      continue;
+    }
     if (component.geometry.kind === "box" || component.geometry.kind === "extrusion") {
       const ext = component.geometry as { footprint_xy?: [number, number][]; height_m?: number; size: [number, number, number] };
       if (component.geometry.kind === "extrusion" && Array.isArray(ext.footprint_xy) && ext.footprint_xy.length >= 3) {
@@ -269,5 +310,6 @@ export function estimateDocument(document: EditableModelDocument | null): ModelI
     },
     total_cost_estimate: total,
     currency: "INR",
+    unknown_quantity_component_ids: unknownQuantityComponentIds,
   };
 }

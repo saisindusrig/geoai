@@ -128,7 +128,7 @@ export default function SectionXrayPopover({
       role="region"
       aria-label="Section & X-Ray controls"
       className={cn(
-        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95",
         !dockCardSlot && (opensUp ? "absolute bottom-full left-0 z-50 mb-2" : "absolute top-full left-0 z-50 mt-2"),
       )}
     >
@@ -304,8 +304,8 @@ export default function SectionXrayPopover({
         className={cn(
           "workspace-dock-panel-trigger relative flex size-7 items-center justify-center rounded-lg border transition-colors",
           activeCount > 0 || open
-            ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
-            : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]",
+            ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] dark:border-white/45 dark:bg-white/12 dark:text-white"
+            : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:border-white/60 dark:hover:bg-white/10 dark:hover:text-white",
         )}
       >
         <ScanEye className="size-3.5 shrink-0" aria-hidden="true" />

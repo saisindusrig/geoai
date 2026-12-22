@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="900" viewBox="0 0 840 600" font-family="Segoe UI, Arial, sans-serif">
+<title>Three dark palettes for the same illustrative StruvoCivil drawing</title>
+<defs>
+<pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" stroke="#B3CBE2" stroke-opacity=".115" fill="none"/></pattern>
+<g id="plan" fill="none" stroke="currentColor">
+<path d="M0 0H284V98H208M180 98H0V0 M108 0V42M108 66V98M214 0V15M214 40V50H284" stroke-width="3.5"/>
+<path d="M214 15H239A25 25 0 0 1 214 40 M108 42H84A24 24 0 0 0 108 66 M180 98V70A28 28 0 0 1 208 98" stroke-width="1.25"/>
+<path d="M11 12H64V39H11Z M17 17V33H26V17Z M17 45H26V61H17Z M11 39V66H64V39 M32 13V65 M250 9H273V39H250Z M250 19H273" stroke-opacity=".55"/>
+<path d="M192 36h-54v28h54z M145 32v-6h13v6 M170 32v-6h13v6 M145 68v6h13v-6 M170 68v6h13v-6" stroke-opacity=".72"/>
+<path d="M0 -8V-28M284 -8V-28M-5 -20H111M173 -20H289 M-4 -16L4 -24M280 -16L288 -24" />
+</g>
+</defs>
+<rect width="840" height="600" fill="#E5E8EB"/>
+<g transform="translate(0,0)" fill="#E7EFF3">
+<rect width="840" height="196" fill="#111B23"/>
+<rect x="222" width="390" height="196" fill="url(#grid)"/>
+<rect width="222" height="196" fill="#172630"/>
+<rect x="612" width="228" height="196" fill="#172630"/>
+<path d="M222 0V196M612 0V196M632 50H820" stroke="#385360"/>
+<text x="20" y="34" font-size="21" font-weight="700">1. Deep slate</text>
+<rect x="20" y="53" width="28" height="28" rx="6" fill="#111B23" stroke="#A3B6C0" stroke-opacity=".5"/>
+<text x="58" y="72" font-size="15" fill="#A3B6C0">Canvas</text><text x="202" y="72" text-anchor="end" font-family="Consolas, monospace" font-size="16">#111B23</text>
+<rect x="20" y="95" width="28" height="28" rx="6" fill="#172630" stroke="#A3B6C0" stroke-opacity=".5"/>
+<text x="58" y="114" font-size="15" fill="#A3B6C0">Panel</text><text x="202" y="114" text-anchor="end" font-family="Consolas, monospace" font-size="16">#172630</text>
+<rect x="20" y="137" width="28" height="28" rx="6" fill="#75D4C5" stroke="#75D4C5" stroke-opacity=".5"/>
+<text x="58" y="156" font-size="15" fill="#A3B6C0">Accent</text><text x="202" y="156" text-anchor="end" font-family="Consolas, monospace" font-size="16">#75D4C5</text>
+<g transform="translate(275,58)" color="#E7EFF3"><use href="#plan"/><text x="142" y="-15" text-anchor="middle" fill="#A3B6C0" font-size="15">8.40 m</text>
+<path d="M108 0H214" stroke="#75D4C5" stroke-width="5"/><path d="M103 -5h10v10h-10zM209 -5h10v10h-10z" stroke="#75D4C5" stroke-width="2" fill="#111B23"/>
+</g>
+<text x="632" y="33" font-size="18" font-weight="600">Ground floor</text>
+<text x="632" y="78" font-size="16" fill="#A3B6C0">Scale</text><text x="818" y="78" text-anchor="end" font-size="16">1:100</text>
+<rect x="632" y="92" width="82" height="30" rx="5" fill="#294451"/><text x="673" y="113" text-anchor="middle" fill="#75D4C5" font-size="14" font-weight="600">GRID</text>
+<rect x="724" y="92" width="94" height="30" rx="5" fill="none" stroke="#708994"/><text x="771" y="113" text-anchor="middle" fill="#A3B6C0" font-size="14" font-weight="600">SNAP</text>
+<rect x="632" y="137" width="186" height="40" rx="7" fill="#75D4C5"/><text x="725" y="163" text-anchor="middle" fill="#102923" font-size="17" font-weight="700">Export PDF</text>
+</g>
+<g transform="translate(0,202)" fill="#F1F2F4">
+<rect width="840" height="196" fill="#18191C"/>
+<rect x="222" width="390" height="196" fill="url(#grid)"/>
+<rect width="222" height="196" fill="#25272B"/>
+<rect x="612" width="228" height="196" fill="#25272B"/>
+<path d="M222 0V196M612 0V196M632 50H820" stroke="#484C54"/>
+<text x="20" y="34" font-size="21" font-weight="700">2. Graphite</text>
+<rect x="20" y="53" width="28" height="28" rx="6" fill="#18191C" stroke="#B8C0CC" stroke-opacity=".5"/>
+<text x="58" y="72" font-size="15" fill="#B8C0CC">Canvas</text><text x="202" y="72" text-anchor="end" font-family="Consolas, monospace" font-size="16">#18191C</text>
+<rect x="20" y="95" width="28" height="28" rx="6" fill="#25272B" stroke="#B8C0CC" stroke-opacity=".5"/>
+<text x="58" y="114" font-size="15" fill="#B8C0CC">Panel</text><text x="202" y="114" text-anchor="end" font-family="Consolas, monospace" font-size="16">#25272B</text>
+<rect x="20" y="137" width="28" height="28" rx="6" fill="#94BCFF" stroke="#94BCFF" stroke-opacity=".5"/>
+<text x="58" y="156" font-size="15" fill="#B8C0CC">Accent</text><text x="202" y="156" text-anchor="end" font-family="Consolas, monospace" font-size="16">#94BCFF</text>
+<g transform="translate(275,58)" color="#F1F2F4"><use href="#plan"/><text x="142" y="-15" text-anchor="middle" fill="#B8C0CC" font-size="15">8.40 m</text>
+<path d="M108 0H214" stroke="#94BCFF" stroke-width="5"/><path d="M103 -5h10v10h-10zM209 -5h10v10h-10z" stroke="#94BCFF" stroke-width="2" fill="#18191C"/>
+</g>
+<text x="632" y="33" font-size="18" font-weight="600">Ground floor</text>
+<text x="632" y="78" font-size="16" fill="#B8C0CC">Scale</text><text x="818" y="78" text-anchor="end" font-size="16">1:100</text>
+<rect x="632" y="92" width="82" height="30" rx="5" fill="#393E45"/><text x="673" y="113" text-anchor="middle" fill="#94BCFF" font-size="14" font-weight="600">GRID</text>
+<rect x="724" y="92" width="94" height="30" rx="5" fill="none" stroke="#818995"/><text x="771" y="113" text-anchor="middle" fill="#B8C0CC" font-size="14" font-weight="600">SNAP</text>
+<rect x="632" y="137" width="186" height="40" rx="7" fill="#94BCFF"/><text x="725" y="163" text-anchor="middle" fill="#0C203F" font-size="17" font-weight="700">Export PDF</text>
+</g>
+<g transform="translate(0,404)" fill="#EDF3FF">
+<rect width="840" height="196" fill="#080C19"/>
+<rect x="222" width="390" height="196" fill="url(#grid)"/>
+<rect width="222" height="196" fill="#131C33"/>
+<rect x="612" width="228" height="196" fill="#131C33"/>
+<path d="M222 0V196M612 0V196M632 50H820" stroke="#32436A"/>
+<text x="20" y="34" font-size="21" font-weight="700">3. Midnight</text>
+<rect x="20" y="53" width="28" height="28" rx="6" fill="#080C19" stroke="#A9BCDA" stroke-opacity=".5"/>
+<text x="58" y="72" font-size="15" fill="#A9BCDA">Canvas</text><text x="202" y="72" text-anchor="end" font-family="Consolas, monospace" font-size="16">#080C19</text>
+<rect x="20" y="95" width="28" height="28" rx="6" fill="#131C33" stroke="#A9BCDA" stroke-opacity=".5"/>
+<text x="58" y="114" font-size="15" fill="#A9BCDA">Panel</text><text x="202" y="114" text-anchor="end" font-family="Consolas, monospace" font-size="16">#131C33</text>
+<rect x="20" y="137" width="28" height="28" rx="6" fill="#86DEFF" stroke="#86DEFF" stroke-opacity=".5"/>
+<text x="58" y="156" font-size="15" fill="#A9BCDA">Accent</text><text x="202" y="156" text-anchor="end" font-family="Consolas, monospace" font-size="16">#86DEFF</text>
+<g transform="translate(275,58)" color="#EDF3FF"><use href="#plan"/><text x="142" y="-15" text-anchor="middle" fill="#A9BCDA" font-size="15">8.40 m</text>
+<path d="M108 0H214" stroke="#86DEFF" stroke-width="5"/><path d="M103 -5h10v10h-10zM209 -5h10v10h-10z" stroke="#86DEFF" stroke-width="2" fill="#080C19"/>
+</g>
+<text x="632" y="33" font-size="18" font-weight="600">Ground floor</text>
+<text x="632" y="78" font-size="16" fill="#A9BCDA">Scale</text><text x="818" y="78" text-anchor="end" font-size="16">1:100</text>
+<rect x="632" y="92" width="82" height="30" rx="5" fill="#213057"/><text x="673" y="113" text-anchor="middle" fill="#86DEFF" font-size="14" font-weight="600">GRID</text>
+<rect x="724" y="92" width="94" height="30" rx="5" fill="none" stroke="#647DA6"/><text x="771" y="113" text-anchor="middle" fill="#A9BCDA" font-size="14" font-weight="600">SNAP</text>
+<rect x="632" y="137" width="186" height="40" rx="7" fill="#86DEFF"/><text x="725" y="163" text-anchor="middle" fill="#092337" font-size="17" font-weight="700">Export PDF</text>
+</g>
+</svg>
+
+

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { buildInstancedComponentsGroup, componentObject, ENU_TO_GRID, releaseComponentObject } from "./sandbox-geometry";
+import {
+  buildBatchedSegmentsGeometry,
+  buildInstancedComponentsGroup,
+  componentObject,
+  ENU_TO_GRID,
+  releaseComponentObject,
+  resolveComponentBufferGeometry,
+} from "./sandbox-geometry";
 import type { EditableModelComponent } from "./types";
 
 const box: EditableModelComponent = {
@@ -133,5 +140,68 @@ describe("sandbox geometry coordinate parity", () => {
     const disposeSpy = vi.spyOn(instancedMeshes[0], "dispose");
     releaseComponentObject(group);
     expect(disposeSpy).toHaveBeenCalledOnce();
+  });
+
+  it("merges hex_nut, hex_head, washer, box, and cylinder batched_segments and prioritizes them over single-bolt hardware defaults", () => {
+    const boltCluster: EditableModelComponent = {
+      ...box,
+      id: "eave-bolts-cluster",
+      category: "bolts_fasteners",
+      geometry: { kind: "box", size: [0.2, 0.3, 0.6] },
+      transform: { position: [0, 0, 9], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+      metadata: {
+        catalog_key: "m24_hex_bolt",
+        batched_segments: [
+          { kind: "cylinder", start: [-0.08, 0.05, 8.9], end: [0.08, 0.05, 8.9], radius_m: 0.012 },
+          { kind: "hex_head", center: [-0.085, 0.05, 8.9], normal: [-1, 0, 0], across_flats_m: 0.036, height_m: 0.016 },
+          { kind: "washer", center: [0.072, 0.05, 8.9], normal: [1, 0, 0], outer_radius_m: 0.022, inner_radius_m: 0.013, thickness_m: 0.004 },
+          { kind: "hex_nut", center: [0.088, 0.05, 8.9], normal: [1, 0, 0], across_flats_m: 0.036, height_m: 0.022, bore_radius_m: 0.012 },
+          { kind: "box", center: [0, 0, 9.0], size: [0.04, 0.25, 0.02], rotation_z_deg: 0 },
+        ],
+      },
+    };
+
+    const directMerged = buildBatchedSegmentsGeometry(
+      boltCluster.metadata!.batched_segments as NonNullable<Parameters<typeof buildBatchedSegmentsGeometry>[0]>,
+      [0, 0, 9],
+      [0, 0, 0],
+    );
+    expect(directMerged).not.toBeNull();
+    const resolved = resolveComponentBufferGeometry(boltCluster, "detailed");
+    expect(resolved).not.toBeNull();
+    expect(resolved!.bufferGeometry.getAttribute("position").count).toBeGreaterThan(200);
+    resolved!.bufferGeometry.dispose();
+    directMerged!.dispose();
+  });
+
+  it("does not batch legacy components lacking universal.geometry when box sizes differ and falls back on null/empty material color", () => {
+    const mk = (id: string, size: [number, number, number], material: unknown) => ({
+      id,
+      parent_id: null,
+      name: id,
+      category: "road",
+      visible: true,
+      locked: false,
+      geometry: { kind: "box", size },
+      transform: { position: [0, 0, 0], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+      material,
+      universal: {
+        identity: { component_id: id, catalog_id: "tr.road.flexible_pavement", variant: "HWY-4LANE-FLEX" },
+      },
+    }) as unknown as EditableModelComponent;
+
+    const a = mk("seg-1", [14, 25, 0.62], null);
+    const b = mk("seg-2", [14, 10, 0.62], { color: "" });
+    const group = buildInstancedComponentsGroup([a, b]);
+    const instanced = group.children.filter((c) => c instanceof THREE.InstancedMesh);
+    expect(instanced).toHaveLength(0);
+    expect(group.children).toHaveLength(2);
+    const objA = componentObject(a);
+    const matA = (objA.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(matA.color.getHexString()).toBe("94a3b8");
+    releaseComponentObject(objA);
+    group.children.forEach((child) => {
+      if (child instanceof THREE.Group) releaseComponentObject(child);
+    });
   });
 });

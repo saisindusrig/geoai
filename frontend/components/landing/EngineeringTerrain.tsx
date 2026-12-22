@@ -335,7 +335,13 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
 
         float gridLine(float coord, float widthScale) {
           float d = abs(fract(coord - 0.5) - 0.5);
-          float w = max(0.00045, fwidth(coord) * widthScale);
+          float w = max(0.0025, fwidth(coord) * widthScale);
+          return 1.0 - smoothstep(w * 0.15, w, d);
+        }
+
+        float softHalo(float coord, float blurWidth) {
+          float d = abs(fract(coord - 0.5) - 0.5);
+          float w = max(blurWidth, fwidth(coord) * 4.5);
           return 1.0 - smoothstep(0.0, w, d);
         }
 
@@ -344,53 +350,48 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
           vec3 geoN = normalize(cross(dFdx(vP), dFdy(vP)));
           if (geoN.y < 0.0) geoN = -geoN;
           vec3 N = normalize(mix(normalize(vN), geoN, clamp(vSockMask * 0.95 + vGraded * 0.65, 0.0, 1.0)));
-          float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+          vec3 softN = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.10));
+          float slope = 1.0 - clamp(softN.y, 0.0, 1.0);
 
-          // Pure luminous architectural white relief with crisp directional hillshade modeling
+          // Crisp architectural relief shading
           vec3 lightDir = normalize(vec3(-0.62, 0.72, 0.34));
-          float ndl = clamp(dot(N, lightDir), 0.0, 1.0);
+          float ndl = clamp(dot(softN, lightDir), 0.0, 1.0);
           vec3 base = mix(uValley, uPaper, smoothstep(0.28, 2.55, vP.y) * 0.62 + ndl * 0.38);
-          base = mix(base, uSlope, smoothstep(0.14, 0.62, slope) * 0.52);
+          base = mix(base, uSlope, smoothstep(0.14, 0.62, slope) * 0.42);
 
-          // Geotechnical excavation pit shading & stratified soil/bedrock bench lines
+          // Geotechnical excavation pit shading & crisp soil/bedrock bench lines
           float pitWallBand = smoothstep(0.05, 0.35, vSockMask) * (1.0 - smoothstep(0.75, 0.98, vSockMask));
           float pitFloor = smoothstep(0.78, 0.96, vSockMask);
-          base = mix(base, uPitWall, pitWallBand * 0.58 + pitFloor * 0.35);
-          float pitStrata = gridLine(vP.y * 5.2, 1.1) * pitWallBand;
-          base = mix(base, uContourMajor, pitStrata * 0.38 * uContours);
+          base = mix(base, uPitWall, pitWallBand * 0.48 + pitFloor * 0.28);
+          float pitStrata = gridLine(vP.y * 5.2, 1.55) * pitWallBand;
+          base = mix(base, uContourMajor, pitStrata * 0.26 * uContours);
 
-          // Crisp irregular TIN (Triangulated Irregular Network) civil survey wireframe mesh
-          vec2 tinUv = vP.xz * 0.78 + vec2(sin(vP.z * 0.45 + vP.y * 0.55), cos(vP.x * 0.42 - vP.y * 0.5)) * 0.2;
-          float tA = gridLine(tinUv.x, 1.05);
-          float tB = gridLine(tinUv.x * 0.5 + tinUv.y * 0.866025, 1.05);
-          float tC = gridLine(-tinUv.x * 0.5 + tinUv.y * 0.866025, 1.05);
-          float tin = max(tA, max(tB, tC));
-          // Show TIN survey triangles strongly across riverbanks, valley benches, and near-field slopes
-          float tinMask = (1.0 - smoothstep(2.15, 3.65, vP.y)) * (1.0 - smoothstep(19.0, 35.0, vDistance));
-          base = mix(base, uTinColor, tin * tinMask * 0.42 * uContours);
+          // Crisp 3-tier emerald-teal topographic contours with minimal halo
+          float microLine = gridLine(vP.y * 7.2, 1.35);
+          float minorLine = gridLine(vP.y * 3.6, 1.55);
+          float minorHalo = softHalo(vP.y * 3.6, 0.045);
+          float majorLine = gridLine(vP.y * 1.2, 1.85);
+          float majorHalo = softHalo(vP.y * 1.2, 0.06);
+          float contourDistFade = 1.0 - smoothstep(28.0, 48.0, vDistance) * 0.42;
+          float contourBoost = (1.0 + uTopDown * 0.28) * contourDistFade * uContours;
 
-          // Subtle architectural survey coordinate grid ticks on elevated benches
-          float coordGrid = max(gridLine(vP.x * 0.25, 0.85), gridLine(vP.z * 0.25, 0.85));
-          float coordMask = (1.0 - smoothstep(18.0, 30.0, vDistance)) * (1.0 - pitFloor);
-          base = mix(base, uTinColor, coordGrid * coordMask * 0.14 * uContours);
+          base = mix(base, uContourMinor, microLine * smoothstep(0.18, 0.52, slope) * 0.16 * contourBoost);
+          base = mix(base, uContourMinor, minorHalo * 0.03 * contourBoost);
+          base = mix(base, uContourMinor, minorLine * (0.34 + uTopo * 0.14) * contourBoost);
+          base = mix(base, uContourMajor, majorHalo * 0.04 * contourBoost);
+          base = mix(base, uContourMajor, majorLine * (0.56 + uTopo * 0.16) * contourBoost);
 
-          // Razor-sharp 3-tier emerald-teal topographic contours (micro + minor + bold index contours)
-          float microLine = gridLine(vP.y * 7.2, 0.92);
-          float minorLine = gridLine(vP.y * 3.6, 1.12);
-          float majorLine = gridLine(vP.y * 1.2, 1.48);
-          float contourDistFade = 1.0 - smoothstep(28.0, 48.0, vDistance) * 0.48;
-          float contourBoost = (1.0 + uTopDown * 0.32) * contourDistFade * uContours;
+          // Excavation pit crest rim line
+          float rimLine = smoothstep(0.02, 0.09, vSockMask) * (1.0 - smoothstep(0.09, 0.22, vSockMask));
+          base = mix(base, uContourMajor, rimLine * 0.34 * uContours);
 
-          base = mix(base, uContourMinor, microLine * smoothstep(0.18, 0.52, slope) * 0.22 * contourBoost);
-          base = mix(base, uContourMinor, minorLine * (0.42 + uTopo * 0.18) * contourBoost);
-          base = mix(base, uContourMajor, majorLine * (0.72 + uTopo * 0.2) * contourBoost);
-
-          // Crisp excavation pit crest rim line
-          float rimLine = smoothstep(0.03, 0.08, vSockMask) * (1.0 - smoothstep(0.08, 0.15, vSockMask));
-          base = mix(base, uContourMajor, rimLine * 0.48 * uContours);
+          // Light veil on terrain (keeps crisp contours while staying airy)
+          vec3 frostTint = mix(uPaper, vec3(0.955, 0.982, 0.992), 0.30);
+          float frostMix = 0.06 + 0.04 * smoothstep(14.0, 38.0, vDistance);
+          base = mix(base, frostTint, frostMix);
 
           // Seamless white horizon dissolve so hero headline & outer edges blend into #ffffff
-          float edgeFog = smoothstep(17.5, 29.5, length(vP.xz * vec2(0.55, 0.9)));
+          float edgeFog = smoothstep(19.0, 31.0, length(vP.xz * vec2(0.55, 0.9)));
           float distFog = smoothstep(26.0, 48.0, vDistance) * 0.7 * (1.0 - uTopDown);
           float fog = clamp(max(edgeFog, distFog), 0.0, 1.0);
           base = mix(base, uPaper, uData * 0.18);
@@ -800,7 +801,10 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
       if (groundShadow.current) {
         groundShadow.current.visible = state.terrain;
         groundShadow.current.scale.y = ground.current.scale.y;
-        resources.shadowMat.opacity = 0.18 * modelOpacity;
+        const shadowMaterial = groundShadow.current.material;
+        if (shadowMaterial && !Array.isArray(shadowMaterial) && "opacity" in shadowMaterial) {
+          shadowMaterial.opacity = 0.18 * modelOpacity;
+        }
       }
     }
 
@@ -948,8 +952,12 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
     if (reservoir.current) {
       const damGrade = resources.mat.uniforms.uDam.value;
       reservoir.current.visible = state.hydrology && damGrade > 0.002;
-      resources.reservoirMat.uniforms.uTime.value = ambientTime.current;
-      resources.reservoirMat.uniforms.uOpacity.value = 0.94 * damGrade;
+      const surfaceMesh = reservoir.current.children[0] as THREE.Mesh | undefined;
+      const surfaceMat = surfaceMesh?.material as THREE.ShaderMaterial | undefined;
+      if (surfaceMat?.uniforms) {
+        surfaceMat.uniforms.uTime.value = ambientTime.current;
+        surfaceMat.uniforms.uOpacity.value = 0.94 * damGrade;
+      }
       for (const shoreline of reservoir.current.children.slice(1) as THREE.Mesh[]) {
         (shoreline.material as THREE.MeshBasicMaterial).opacity = 0.65 * damGrade;
       }
@@ -959,15 +967,15 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
 
   return (
     <>
-      <ambientLight intensity={0.78} color="#f8fafc" />
-      <hemisphereLight args={["#ffffff", "#cbd5e1", 0.55]} />
+      <ambientLight intensity={0.62} color="#f6f9fb" />
+      <hemisphereLight args={["#ffffff", "#b8c7d4", 0.62]} />
       <directionalLight
-        position={[-11, 13.5, 10]}
-        intensity={1.85}
-        color="#ffffff"
+        position={[-11, 14.5, 10.5]}
+        intensity={2.15}
+        color="#fffdf8"
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.00035}
+        shadow-bias={-0.0003}
         shadow-camera-left={-18}
         shadow-camera-right={18}
         shadow-camera-top={18}
@@ -975,7 +983,7 @@ function Landscape({ state: requestedState, pointer }: { state: TerrainState; po
         shadow-camera-near={1}
         shadow-camera-far={56}
       />
-      <directionalLight position={[12, 9, -11]} intensity={0.45} color="#e2e8f0" />
+      <directionalLight position={[12, 8.5, -10.5]} intensity={0.55} color="#d6e4ee" />
 
       {/* Architectural White Contoured + TIN Wireframe Terrain + Synced Displaced Shadow Receiver */}
       <mesh ref={ground} geometry={resources.geo} material={resources.mat} />

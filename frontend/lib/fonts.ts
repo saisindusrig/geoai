@@ -1,31 +1,21 @@
-import { DM_Sans, Geist_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 
-export const dmSans = DM_Sans({
+export const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-dm-sans",
+  variable: "--font-inter",
   display: "swap",
 });
 
-export const ibmPlexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-ibm-plex-sans",
-  display: "swap",
-});
-
-export const geistMono = Geist_Mono({
+export const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-geist-mono",
+  variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
-/** @deprecated use `dmSans` */
-export const inter = dmSans;
-
-/** @deprecated use `dmSans` */
-export const publicSans = dmSans;
-
-/** @deprecated use `geistMono` */
-export const jetbrainsMono = geistMono;
+/** Compatibility aliases pointing to MASTER.md Inter / JetBrains Mono fonts */
+export const dmSans = inter;
+export const ibmPlexSans = inter;
+export const publicSans = inter;
+export const geistMono = jetbrainsMono;

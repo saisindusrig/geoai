@@ -1,26 +1,63 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import BrandLogo from "@/components/brand/BrandLogo";
+import BrandWordmark from "@/components/landing/BrandWordmark";
+import "./about.css";
 
 export const metadata: Metadata = {
   title: "About",
-  description: "Learn how StruvoCivil supports early-stage civil and structural design on real terrain.",
+  description:
+    "StruvoCivil brings Architecture, Structural, MEPF, and Civil & Infra into one connected 2D, 3D, and real-site workspace.",
 };
 
 export default function AboutPage() {
   return (
-    <article className="mx-auto grid w-full max-w-5xl items-center gap-8 px-6 py-12 md:grid-cols-[1fr_18rem] md:gap-12 md:px-10 md:py-20">
-      <div className="space-y-5">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">About StruvoCivil</h1>
-        <p className="text-base leading-7 text-muted-foreground">
-          StruvoCivil is a 3D workspace for early-stage civil and structural design. Use real terrain to model
-          infrastructure concepts, review site constraints, and estimate preliminary quantities and costs.
-        </p>
-        <p className="text-base leading-7 text-muted-foreground">
-          The workspace supports concepts for roads, bridges, pipelines, and dams. A licensed engineer must
-          verify engineering outputs before they are used for construction.
-        </p>
-      </div>
-      <BrandLogo variant="primary" className="w-56 md:w-72" />
-    </article>
+    <div className="about-page">
+      <header className="about-nav">
+        <Link href="/" aria-label="StruvoCivil home">
+          <BrandWordmark
+            variant="horizontal"
+            size="nav"
+            className="w-[172px] sm:w-[206px]"
+            animate="enter"
+            decorative
+          />
+        </Link>
+        <div className="about-nav-right">
+          <Link href="/" className="about-nav-link">
+            Home
+          </Link>
+          <Link href="/dashboard" className="about-btn">
+            Launch
+          </Link>
+        </div>
+      </header>
+
+      <section className="about-main" aria-labelledby="about-heading">
+        <div>
+          <h1 id="about-heading">About StruvoCivil</h1>
+          <p className="about-lead">
+            StruvoCivil unites Architecture, Structural, MEPF, and Civil &amp; Infra inside one connected 2D, 3D, and
+            real-site workspace. Move from plain-English briefs, sketches, or CAD/BIM files through Plan, Design,
+            Analyze, Review, and Deliver with StruvoCivil Assistant, federated studio sync, live schedules, revision
+            history, and GLB, PDF, CSV, GeoJSON, STEP, and IFC4 exports.
+          </p>
+          <p className="about-meta">
+            Architecture &nbsp;·&nbsp; Structural &nbsp;·&nbsp; MEPF &nbsp;·&nbsp; Civil &amp; Infra
+          </p>
+          <p className="about-flow">
+            Plan &nbsp;→&nbsp; Design &nbsp;→&nbsp; Analyze &nbsp;→&nbsp; Review &nbsp;→&nbsp; Deliver
+          </p>
+        </div>
+
+        <div className="about-logo-wrap">
+          <BrandLogo variant="primary" animate="enter" className="w-60 sm:w-72 md:w-80" />
+        </div>
+      </section>
+
+      <footer className="about-footer">
+        <span>© {new Date().getFullYear()} StruvoCivil</span>
+      </footer>
+    </div>
   );
 }

@@ -3,7 +3,6 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { Box, ChevronDown, ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Folder, FolderOpen, Layers3, Lock, RotateCcw, ScanEye, Search, Unlock, X } from "lucide-react";
 
-import { Input } from "@/components/ui/input";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import type { EditableModelComponent } from "@/lib/types";
 import {
@@ -201,69 +200,80 @@ export default function SceneLayersPanel({ editor, onClose }: { editor: Editable
     ...(visibilityBeforeIsolation ? [{ label: "Restore previous visibility", icon: RotateCcw, run: restoreVisibility, disabled: editsBlocked }] : []),
   ];
 
+  const allVisible = visibleCount === doc.components.length;
+
   return <div className="workspace-layer-explorer flex min-h-full flex-col" aria-label="Scene layer explorer">
     <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-card">
       <header className="workspace-panel-heading flex items-center justify-between gap-2 px-2.5 py-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-sm font-semibold">Layers</h2>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">{visibleCount}/{doc.components.length}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-pressed={xrayMode === "concrete"}
-            title="Toggle X-Ray Concrete without editing saved geometry"
-            onClick={() => setXrayMode(xrayMode === "concrete" ? "off" : "concrete")}
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+          <h2 className="shrink-0 text-sm font-semibold tracking-tight">Layers</h2>
+          <span
+            title={allVisible ? "All components visible" : `${doc.components.length - visibleCount} hidden`}
             className={cn(
-              "flex min-h-7 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
-              xrayMode === "concrete"
-                ? "border-primary bg-primary/15 text-primary"
-                : "border-border bg-background text-muted-foreground hover:text-foreground",
+              "min-w-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+              allVisible ? "bg-muted text-muted-foreground" : "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-[#332714] dark:text-[#FCD581] dark:ring-[#F5B94A]/35",
             )}
           >
-            <ScanEye className="size-3" aria-hidden="true" />
-            <span>X-Ray</span>
-          </button>
-          <select
-            aria-label="Viewport render resolution"
-            title="Display-only mesh detail (preserves BIM LOD & saved model)"
-            value={renderResolution}
-            onChange={(event) => setRenderResolution(event.target.value as RenderResolution)}
-            className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium capitalize text-foreground"
-          >
-            <option value="simplified">Simplified</option>
-            <option value="standard">Standard</option>
-            <option value="detailed">Detailed</option>
-          </select>
-          {onClose && <button type="button" aria-label="Close inspector" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>}
+            {visibleCount}/{doc.components.length}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <div className="workspace-layer-segment relative flex h-7 items-center rounded-md border border-border bg-background">
+            <select
+              aria-label="Viewport render resolution"
+              title="Display-only mesh detail (preserves BIM LOD & saved model)"
+              value={renderResolution}
+              onChange={(event) => setRenderResolution(event.target.value as RenderResolution)}
+              className="h-full shrink-0 cursor-pointer rounded-md bg-transparent pl-2 pr-1 text-[11px] font-medium capitalize text-foreground hover:bg-muted/60"
+            >
+              <option value="simplified">Simplified</option>
+              <option value="standard">Standard</option>
+              <option value="detailed">Detailed</option>
+            </select>
+          </div>
+          {onClose && <button type="button" aria-label="Close inspector" title="Close" onClick={onClose} className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X className="size-4" /></button>}
         </div>
       </header>
       <div className="workspace-layer-options grid gap-1.5 px-2.5 pb-2">
-        {editsBlocked && <p role="status" className="text-xs text-amber-600">Finish pending edits before changing layers.</p>}
-        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-1.5">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-9 border-border bg-background pl-8 pr-7 text-xs" />
-            {query && (
-              <button type="button" aria-label="Clear layer search" onClick={() => setQuery("")} className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-muted">
-                <X className="size-3" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          <div className="relative">
-            <select aria-label="Component filter" value={filter} onChange={event => setFilter(event.target.value)} className="h-9 w-full appearance-none rounded-md border border-border bg-background pl-2 pr-5 text-xs font-medium">
+        {editsBlocked && <p role="status" className="rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-700 dark:bg-[#332714] dark:text-[#FCD581]">Finish pending edits before changing layers.</p>}
+        <div className="workspace-layer-field flex h-8 min-w-0 items-center rounded-lg border border-border bg-background transition-shadow focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/15">
+          <Search className="ml-2.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input aria-label="Search scene components" placeholder="Search layers…" value={query} onChange={event => setQuery(event.target.value)} className="h-full min-w-0 flex-1 bg-transparent px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground" />
+          {query && (
+            <button type="button" aria-label="Clear layer search" onClick={() => setQuery("")} className="mr-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          )}
+          <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+          <div className="shrink-0">
+            <select aria-label="Component filter" value={filter} onChange={event => setFilter(event.target.value)} className={cn("h-full cursor-pointer whitespace-nowrap rounded-r-lg bg-transparent py-1.5 pl-2 pr-1 text-[11px] font-medium outline-none hover:bg-muted/60", filter !== "all" ? "text-primary" : "text-foreground")}>
               <option value="all">All layers</option>
               <option value="selected">Selected</option>
               <option value="visible">Visible</option>
               <option value="hidden">Hidden</option>
               <option value="locked">Locked</option>
             </select>
-            <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           </div>
         </div>
 
         <div className="workspace-layer-actions flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-0.5" role="group" aria-label="Layer visibility and tree controls">
+          <div className="flex min-w-0 items-center gap-0.5" role="group" aria-label="Layer visibility and tree controls">
+            <button
+              type="button"
+              aria-pressed={xrayMode === "concrete"}
+              title="Toggle X-Ray Concrete without editing saved geometry"
+              onClick={() => setXrayMode(xrayMode === "concrete" ? "off" : "concrete")}
+              className={cn(
+                "workspace-layer-tool flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium transition-colors",
+                xrayMode === "concrete"
+                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              <ScanEye className="size-3.5" aria-hidden="true" />
+              <span>X-Ray</span>
+            </button>
+            <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
             {visibilityTools.map(({ label, icon: Icon, run, disabled }) => (
               <button key={label} type="button" aria-label={label} title={label} disabled={disabled} onClick={run} className="workspace-layer-tool grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">
                 <Icon className="size-3.5" aria-hidden="true" />

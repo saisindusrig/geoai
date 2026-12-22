@@ -513,4 +513,33 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     expect(lockedNc1Btn).toBeDisabled();
     expect(screen.getByTestId("dstv-lock-reason")).toHaveTextContent(/Gate 1 locked: UR_max 1\.18 > 1\.0/);
   });
+
+  it("preserves explicit backend nextActionAfterAnswers on EngineeringClarificationCard instead of forcing propose_engineering_plan", () => {
+    const onSubmitAnswers = vi.fn();
+    render(
+      <EngineeringClarificationCard
+        clarification={{
+          kind: "engineering_clarification",
+          title: "Quick Plain-English Decisions Before Steel Design",
+          contextSummary: "Answer these quick choices so we size the right steel building.",
+          questions: [
+            {
+              id: "crane",
+              question: "Will you have an overhead crane inside the building?",
+              options: ["No overhead crane", "10 t crane"],
+              recommendedIndex: 0,
+            },
+          ],
+          nextActionAfterAnswers: "Call design_steel_structure with the chosen options.",
+        }}
+        onSubmitAnswers={onSubmitAnswers}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Continue/i }));
+    expect(onSubmitAnswers).toHaveBeenCalledTimes(1);
+    const sent = onSubmitAnswers.mock.calls[0][0] as string;
+    expect(sent).toContain("Call design_steel_structure with the chosen options.");
+    expect(sent).not.toContain("propose_engineering_plan");
+  });
 });

@@ -300,7 +300,7 @@ export default function WorkspaceMouseControls(props: Props) {
       <div className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-background p-5 text-xs leading-relaxed text-foreground shadow-2xl" onClick={e => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between border-b border-border pb-3">
           <div>
-            <h2 className="text-sm font-semibold">StruvoCivil 3D Workspace — Complete Tool Guide</h2>
+            <h2 className="text-sm font-semibold">StruvoCivil 3D Workspace: Complete Tool Guide</h2>
             <p className="text-[11px] text-muted-foreground">How to navigate, draw site geometry, generate 3D models, inspect, analyze, and export.</p>
           </div>
           <button type="button" aria-label="Close workspace help" onClick={() => setHelp(false)} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted/60 hover:text-foreground"><X className="size-4" /></button>
@@ -324,7 +324,7 @@ export default function WorkspaceMouseControls(props: Props) {
           </section>
           <section className="space-y-1.5 rounded-xl border border-border bg-card/50 p-3">
             <h3 className="font-semibold text-primary">3. StruvoCivil Assistant (Right Panel)</h3>
-            <p><strong>Generate 3D Model:</strong> Ask for a bridge, building, flyover, road, or pipeline on your site — the Assistant reasons through span, piers, girders, and clearance before generating.</p>
+            <p><strong>Generate 3D Model:</strong> Ask for a bridge, building, flyover, road, or pipeline on your site. The Assistant reasons through span, piers, girders, and clearance before generating.</p>
             <p><strong>Attach (Import):</strong> Upload CAD (<code>.dxf</code>), GeoJSON/JSON, or photos/sketches (or paste an image) to generate a matching 3D model.</p>
             <p><strong>Eye toggle:</strong> Shares a snapshot of the 3D viewport so the Assistant can see your model and inspect/fix issues.</p>
           </section>

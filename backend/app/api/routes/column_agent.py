@@ -11,7 +11,7 @@ from app.db.models import EngineeringAnalysis,ModelRevision
 from app.core.security import get_current_user_id
 from app.core.config import settings
 from app.api.routes import physical_columns as columns
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.services.ai import column_agent as agent
 from app.services.ai.gemini import sanitized
 from app.services.design.opensees_benchmark import digest
@@ -40,14 +40,14 @@ class Authorize(BaseModel):
     proposal_sha256:str=Field(min_length=64,max_length=64)
     authorize_solver:Literal[True]
 
-def owned(db,pid,rowid,kind,user):
-    get_owned_project(pid,db,user)
+def owned(db,pid,rowid,kind,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+    require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id)
     row=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=rowid,analysis_type=kind).first()
     if not row:raise HTTPException(404,'Agent record not found')
     return row
 
-def snapshot(pid,rid,cid,db,user):
-    revision,geo=columns.context(pid,rid,cid,db,user,True)
+def snapshot(pid,rid,cid,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+    revision,geo=columns.context(pid,rid,cid,db,user,True,min_role=min_role,studio_id=studio_id)
     inputs=columns.current_input(db,pid,revision.design_scenario_id,cid)
     current=inputs and inputs.model_revision_id==rid and inputs.result_json['model_document_sha256']==digest(revision.document_json)
     return revision,geo,inputs if current else None
@@ -141,13 +141,13 @@ async def invoke(stage,payload,model,provider,pid,rid,db,user):
 
 @router.get('/availability')
 def availability(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    get_owned_project(project_id,db,user_id);result=agent.availability()
+    require_project_access(db,project_id,user_id,min_role="viewer");result=agent.availability()
     result['budget_accounted_usd']=sum(float(r.result_json.get('budget_accounted_usd',0)) for r in db.query(EngineeringAnalysis).filter_by(analysis_type=USAGE).all())
     return result
 
 @router.get('')
 def history(project_id:int,component_id:str,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    get_owned_project(project_id,db,user_id)
+    require_project_access(db,project_id,user_id,min_role="viewer")
     rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([PROPOSAL,EXPLANATION]),EngineeringAnalysis.result_json['component_id'].as_string()==component_id).order_by(EngineeringAnalysis.id.desc()).limit(20).all()
     return {'records':[view(r,db,user_id) for r in rows]}
 
@@ -164,10 +164,10 @@ class ReviewRequest(BaseModel):
         if value not in agent.MODELS:raise ValueError('Unsupported Gemini model')
         return value
 
-def project_context(project_id,revision_id,db,user):
+def project_context(project_id,revision_id,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
     from app.services.design.editable_model import validate_document
     from collections import Counter
-    project=get_owned_project(project_id,db,user)
+    project,_,_=require_project_access(db,project_id,user,min_role=min_role,studio_id=studio_id)
     revision=db.query(ModelRevision).filter_by(project_id=project_id,id=revision_id).first()
     if not revision:raise HTTPException(404,'Saved model revision not found')
     latest=db.query(ModelRevision).filter_by(design_scenario_id=revision.design_scenario_id).order_by(ModelRevision.revision_number.desc()).first()
@@ -186,7 +186,7 @@ def project_context(project_id,revision_id,db,user):
 
 @router.post('/project-reviews')
 async def project_review(project_id:int,payload:ReviewRequest,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    revision,context=project_context(project_id,payload.model_revision_id,db,user_id)
+    revision,context=project_context(project_id,payload.model_revision_id,db,user_id,min_role="editor",studio_id="structural")
     context['user_request']=payload.request
     answer,usage=await invoke('review',context,payload.model,payload.provider,project_id,revision.id,db,user_id)
     fresh,current_context=project_context(project_id,revision.id,db,user_id)
@@ -196,12 +196,12 @@ async def project_review(project_id:int,payload:ReviewRequest,db:Session=Depends
 
 @router.get('/project-reviews')
 def project_reviews(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    get_owned_project(project_id,db,user_id)
+    require_project_access(db,project_id,user_id,min_role="viewer")
     return {'records':[view(r,db,user_id) for r in db.query(EngineeringAnalysis).filter_by(project_id=project_id,analysis_type=REVIEW).order_by(EngineeringAnalysis.id.desc()).limit(20).all()]}
 
 @router.post('/proposals')
 async def prepare(project_id:int,payload:Prepare,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    revision,geo,inputs=snapshot(project_id,payload.model_revision_id,payload.component_id,db,user_id)
+    revision,geo,inputs=snapshot(project_id,payload.model_revision_id,payload.component_id,db,user_id,min_role="editor",studio_id="structural")
     engineering=inputs.result_json['engineering_inputs'] if inputs else None
     missing=[] if inputs else agent.FIELDS
     arguments={'model_revision_id':revision.id,'component_id':payload.component_id,'input_record_id':inputs.id if inputs else None}
@@ -217,7 +217,7 @@ async def prepare(project_id:int,payload:Prepare,db:Session=Depends(get_db),user
 
 @router.post('/authorize-run')
 def authorize(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    row=owned(db,project_id,payload.proposal_id,PROPOSAL,user_id);r=row.result_json
+    row=owned(db,project_id,payload.proposal_id,PROPOSAL,user_id,min_role="editor",studio_id="structural");r=row.result_json
     if payload.proposal_sha256!=r['proposal_sha256']:raise HTTPException(409,'Proposal identity mismatch')
     current=view(row,db,user_id)
     if current['status']=='STALE' or r['missing']:raise HTTPException(409,'Proposal is stale or missing explicit engineering inputs')
@@ -237,7 +237,7 @@ def authorize(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_i
 
 @router.post('/proposals/{proposal_id}/explain')
 async def explain(project_id:int,proposal_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
-    row=owned(db,project_id,proposal_id,PROPOSAL,user_id);r=row.result_json
+    row=owned(db,project_id,proposal_id,PROPOSAL,user_id,min_role="editor",studio_id="structural");r=row.result_json
     if not r.get('solver_analysis_id') or view(row,db,user_id)['status']=='STALE':raise HTTPException(409,'A current authorized solver result is required')
     analysis=owned(db,project_id,r['solver_analysis_id'],columns.RUN_TYPE,user_id)
     revision=db.get(ModelRevision,row.model_revision_id);inputs=columns.current_input(db,project_id,revision.design_scenario_id,r['component_id'])

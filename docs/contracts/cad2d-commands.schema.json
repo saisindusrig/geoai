@@ -1,0 +1,639 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://struvocivil.local/contracts/cad2d-commands.schema.json",
+  "title": "StruvoCivil Universal CAD 2D Contracts",
+  "description": "Shared JSON Schema for CadDocumentV1, discriminated CadCommandOp, union-free Gemini CadToolOpEnvelope, and Studio2DViewCoordSystem.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "document": {
+      "$ref": "#/$defs/CadDocumentV1"
+    },
+    "command": {
+      "$ref": "#/$defs/CadCommandOp"
+    },
+    "tool_envelope": {
+      "$ref": "#/$defs/CadToolOpEnvelope"
+    }
+  },
+  "$defs": {
+    "CoordSystem": {
+      "type": "string",
+      "enum": ["y_up", "y_down"],
+      "default": "y_up"
+    },
+    "Point2D": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "PolyVertex2D": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "bulge": { "type": "number", "default": 0.0 }
+      }
+    },
+    "LayerDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "aci_color": { "type": "integer", "minimum": 1, "maximum": 255, "default": 7 },
+        "color_hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#0f172a" },
+        "linetype": { "type": "string", "default": "CONTINUOUS" },
+        "lineweight_mm": { "type": "number", "minimum": 0.05, "maximum": 2.11, "default": 0.25 },
+        "frozen": { "type": "boolean", "default": false },
+        "locked": { "type": "boolean", "default": false },
+        "plottable": { "type": "boolean", "default": true }
+      }
+    },
+    "EntityBase": {
+      "type": "object",
+      "required": ["entity_id", "kind", "layer"],
+      "properties": {
+        "entity_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dxf_handle": { "type": "string", "maxLength": 32 },
+        "kind": { "type": "string" },
+        "layer": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sheet_id": { "type": "string", "maxLength": 128 },
+        "color_hex": { "type": ["string", "null"] },
+        "linetype": { "type": ["string", "null"] },
+        "lineweight_mm": { "type": ["number", "null"] },
+        "annotative_scales": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "xdata": { "type": "object" }
+      }
+    },
+    "WallLayerSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "thickness_m", "priority"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "thickness_m": { "type": "number", "exclusiveMinimum": 0.0 },
+        "priority": { "type": "integer", "minimum": 1, "maximum": 999 },
+        "material_family": { "type": "string", "default": "masonry" },
+        "wraps_at_openings": { "type": "boolean", "default": false }
+      }
+    },
+    "CadConstraint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["constraint_id", "kind", "entity_ids"],
+      "properties": {
+        "constraint_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": {
+          "type": "string",
+          "enum": ["coincident", "horizontal", "vertical", "parallel", "perpendicular", "distance", "angle", "radius", "equal_length", "fix"]
+        },
+        "entity_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "anchor_indices": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "target_value": { "type": ["number", "null"] },
+        "active": { "type": "boolean", "default": true }
+      }
+    },
+    "CadSheetSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet_id", "title", "paper_size", "scale_label"],
+      "properties": {
+        "sheet_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "view_kind": { "type": "string", "enum": ["plan", "section", "elevation", "detail", "sheet_set"], "default": "plan" },
+        "storey_index": { "type": "integer", "minimum": 0, "default": 0 },
+        "paper_size": { "type": "string", "enum": ["A0", "A1", "A2", "A3", "A4"], "default": "A3" },
+        "orientation": { "type": "string", "enum": ["landscape", "portrait"], "default": "landscape" },
+        "scale_label": { "type": "string", "default": "1:100" },
+        "plot_style": { "type": "string", "default": "monochrome.ctb" },
+        "frozen": { "type": "boolean", "default": false }
+      }
+    },
+    "CadDocumentV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "units", "coord_system", "layers", "entities"],
+      "properties": {
+        "schema_version": { "const": "cad2d/1" },
+        "units": { "const": "m" },
+        "coord_system": { "$ref": "#/$defs/CoordSystem" },
+        "linear_tol_m": { "type": "number", "default": 1e-6 },
+        "active_sheet_id": { "type": "string", "default": "sheet-plan-0" },
+        "plot_style_table": { "type": "string", "default": "monochrome.ctb" },
+        "layers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LayerDef" }
+        },
+        "blocks": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "entities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EntityBase" }
+        },
+        "walls": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "openings": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "rooms": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "constraints": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CadConstraint" },
+          "default": []
+        },
+        "sheets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CadSheetSpec" },
+          "default": []
+        },
+        "xrefs": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "underlays": {
+          "type": "array",
+          "items": { "type": "object" },
+          "default": []
+        },
+        "metadata": {
+          "type": "object",
+          "default": {}
+        }
+      }
+    },
+    "CadCommandOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "start", "end"],
+          "properties": {
+            "op": { "const": "add_line" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "start": { "$ref": "#/$defs/Point2D" },
+            "end": { "$ref": "#/$defs/Point2D" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "vertices"],
+          "properties": {
+            "op": { "const": "add_polyline" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "vertices": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/PolyVertex2D" },
+              "minItems": 2
+            },
+            "closed": { "type": "boolean", "default": false }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "center", "radius_m", "start_deg", "end_deg"],
+          "properties": {
+            "op": { "const": "add_arc" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "center": { "$ref": "#/$defs/Point2D" },
+            "radius_m": { "type": "number", "exclusiveMinimum": 0.0 },
+            "start_deg": { "type": "number" },
+            "end_deg": { "type": "number" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "center", "radius_m"],
+          "properties": {
+            "op": { "const": "add_circle" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "center": { "$ref": "#/$defs/Point2D" },
+            "radius_m": { "type": "number", "exclusiveMinimum": 0.0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "center", "major_axis", "ratio"],
+          "properties": {
+            "op": { "const": "add_ellipse" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "center": { "$ref": "#/$defs/Point2D" },
+            "major_axis": { "$ref": "#/$defs/Point2D" },
+            "ratio": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+            "start_param": { "type": "number", "default": 0.0 },
+            "end_param": { "type": "number", "default": 6.283185307179586 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "control_points"],
+          "properties": {
+            "op": { "const": "add_bspline" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "control_points": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/Point2D" },
+              "minItems": 2
+            },
+            "degree": { "type": "integer", "minimum": 1, "maximum": 5, "default": 3 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "outer_loop"],
+          "properties": {
+            "op": { "const": "add_hatch" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-WALL-PATT" },
+            "sheet_id": { "type": "string" },
+            "pattern": { "type": "string", "default": "ANSI31" },
+            "scale": { "type": "number", "exclusiveMinimum": 0.0, "default": 1.0 },
+            "angle_deg": { "type": "number", "default": 0.0 },
+            "outer_loop": { "type": "array", "items": { "$ref": "#/$defs/Point2D" }, "minItems": 3 },
+            "islands": {
+              "type": "array",
+              "items": { "type": "array", "items": { "$ref": "#/$defs/Point2D" }, "minItems": 3 },
+              "default": []
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "position", "text"],
+          "properties": {
+            "op": { "const": "add_text" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-ANNO-TEXT" },
+            "sheet_id": { "type": "string" },
+            "position": { "$ref": "#/$defs/Point2D" },
+            "text": { "type": "string" },
+            "height_m": { "type": "number", "exclusiveMinimum": 0.0, "default": 0.25 },
+            "rotation_deg": { "type": "number", "default": 0.0 },
+            "multiline": { "type": "boolean", "default": false },
+            "annotative_scales": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "block_name", "insert"],
+          "properties": {
+            "op": { "const": "add_block_insert" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "0" },
+            "sheet_id": { "type": "string" },
+            "block_name": { "type": "string", "minLength": 1 },
+            "insert": { "$ref": "#/$defs/Point2D" },
+            "scale_x": { "type": "number", "default": 1.0 },
+            "scale_y": { "type": "number", "default": 1.0 },
+            "rotation_deg": { "type": "number", "default": 0.0 },
+            "attributes": { "type": "object", "default": {} }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "dim_kind", "p1", "p2"],
+          "properties": {
+            "op": { "const": "add_dimension" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-DIMS" },
+            "sheet_id": { "type": "string" },
+            "dim_kind": { "type": "string", "enum": ["aligned", "linear", "angular", "radius"] },
+            "p1": { "$ref": "#/$defs/Point2D" },
+            "p2": { "$ref": "#/$defs/Point2D" },
+            "p3": { "$ref": "#/$defs/Point2D" },
+            "offset_m": { "type": "number", "default": 0.6 },
+            "arrow_style": { "type": "string", "default": "_ARCHTICK" },
+            "override_text": { "type": ["string", "null"] },
+            "associated_entity_ids": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "points", "text"],
+          "properties": {
+            "op": { "const": "add_leader" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-ANNO-NOTE" },
+            "sheet_id": { "type": "string" },
+            "points": { "type": "array", "items": { "$ref": "#/$defs/Point2D" }, "minItems": 2 },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "vertices"],
+          "properties": {
+            "op": { "const": "add_revision_cloud" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-REVCLOUD" },
+            "sheet_id": { "type": "string" },
+            "vertices": { "type": "array", "items": { "$ref": "#/$defs/Point2D" }, "minItems": 3 },
+            "arc_chord_m": { "type": "number", "exclusiveMinimum": 0.0, "default": 0.5 },
+            "revision_tag": { "type": "string", "default": "REV-1" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "center", "radius_m", "callout_id"],
+          "properties": {
+            "op": { "const": "add_detail_callout" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-ANNO-SYMB" },
+            "sheet_id": { "type": "string" },
+            "center": { "$ref": "#/$defs/Point2D" },
+            "radius_m": { "type": "number", "exclusiveMinimum": 0.0 },
+            "callout_id": { "type": "string" },
+            "target_sheet_id": { "type": "string" },
+            "target_scale": { "type": "string", "default": "1:20" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "start", "end", "section_label"],
+          "properties": {
+            "op": { "const": "add_section_cut_marker" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-ANNO-SYMB" },
+            "sheet_id": { "type": "string" },
+            "start": { "$ref": "#/$defs/Point2D" },
+            "end": { "$ref": "#/$defs/Point2D" },
+            "section_label": { "type": "string", "default": "A-A" },
+            "view_direction": { "type": "string", "enum": ["left", "right"], "default": "left" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "start", "end", "thickness_m"],
+          "properties": {
+            "op": { "const": "add_wall" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-WALL" },
+            "sheet_id": { "type": "string" },
+            "storey_index": { "type": "integer", "minimum": 0, "default": 0 },
+            "start": { "$ref": "#/$defs/Point2D" },
+            "end": { "$ref": "#/$defs/Point2D" },
+            "thickness_m": { "type": "number", "exclusiveMinimum": 0.0 },
+            "height_m": { "type": "number", "exclusiveMinimum": 0.0, "default": 3.2 },
+            "bulge": { "type": "number", "default": 0.0 },
+            "is_exterior": { "type": "boolean", "default": true },
+            "assembly_id": { "type": "string", "default": "masonry_230" },
+            "wall_layers": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/WallLayerSpec" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "host_wall_id", "opening_kind", "offset_m", "width_m"],
+          "properties": {
+            "op": { "const": "add_opening" },
+            "entity_id": { "type": "string" },
+            "layer": { "type": "string", "default": "A-DOOR" },
+            "sheet_id": { "type": "string" },
+            "host_wall_id": { "type": "string" },
+            "opening_kind": { "type": "string", "enum": ["door", "window"] },
+            "offset_m": { "type": "number" },
+            "width_m": { "type": "number", "exclusiveMinimum": 0.0 },
+            "height_m": { "type": "number", "exclusiveMinimum": 0.0, "default": 2.1 },
+            "sill_height_m": { "type": "number", "minimum": 0.0, "default": 0.0 },
+            "swing_side": { "type": "string", "enum": ["left", "right"], "default": "left" },
+            "swing_inward": { "type": "boolean", "default": true },
+            "accessible": { "type": "boolean", "default": true }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_ids", "dx", "dy"],
+          "properties": {
+            "op": { "const": "move_entities" },
+            "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "dx": { "type": "number" },
+            "dy": { "type": "number" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_ids", "pivot", "angle_deg"],
+          "properties": {
+            "op": { "const": "rotate_entities" },
+            "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "pivot": { "$ref": "#/$defs/Point2D" },
+            "angle_deg": { "type": "number" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_ids", "pivot", "factor"],
+          "properties": {
+            "op": { "const": "scale_entities" },
+            "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "pivot": { "$ref": "#/$defs/Point2D" },
+            "factor": { "type": "number", "exclusiveMinimum": 0.0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_ids", "axis_p1", "axis_p2"],
+          "properties": {
+            "op": { "const": "mirror_entities" },
+            "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "axis_p1": { "$ref": "#/$defs/Point2D" },
+            "axis_p2": { "$ref": "#/$defs/Point2D" },
+            "keep_original": { "type": "boolean", "default": true }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_id", "distance_m", "side_point"],
+          "properties": {
+            "op": { "const": "offset_entity" },
+            "entity_id": { "type": "string" },
+            "distance_m": { "type": "number", "exclusiveMinimum": 0.0 },
+            "side_point": { "$ref": "#/$defs/Point2D" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_id_a", "entity_id_b", "radius_m"],
+          "properties": {
+            "op": { "const": "fillet_entities" },
+            "entity_id_a": { "type": "string" },
+            "entity_id_b": { "type": "string" },
+            "radius_m": { "type": "number", "minimum": 0.0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "entity_ids"],
+          "properties": {
+            "op": { "const": "delete_entities" },
+            "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "constraint"],
+          "properties": {
+            "op": { "const": "add_constraint" },
+            "constraint": { "$ref": "#/$defs/CadConstraint" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op"],
+          "properties": {
+            "op": { "const": "solve_constraints" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "command_line"],
+          "properties": {
+            "op": { "const": "parse_command_line" },
+            "command_line": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "CadToolOpEnvelope": {
+      "type": "object",
+      "description": "Flat, union-free command envelope for Gemini structured output losslessness (F1).",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "add_line",
+            "add_polyline",
+            "add_arc",
+            "add_circle",
+            "add_ellipse",
+            "add_bspline",
+            "add_hatch",
+            "add_text",
+            "add_block_insert",
+            "add_dimension",
+            "add_leader",
+            "add_revision_cloud",
+            "add_detail_callout",
+            "add_section_cut_marker",
+            "add_wall",
+            "add_opening",
+            "move_entities",
+            "rotate_entities",
+            "scale_entities",
+            "mirror_entities",
+            "offset_entity",
+            "fillet_entities",
+            "delete_entities",
+            "add_constraint",
+            "solve_constraints",
+            "parse_command_line"
+          ]
+        },
+        "entity_id": { "type": "string" },
+        "entity_ids": { "type": "array", "items": { "type": "string" } },
+        "layer": { "type": "string" },
+        "sheet_id": { "type": "string" },
+        "x1": { "type": "number" },
+        "y1": { "type": "number" },
+        "x2": { "type": "number" },
+        "y2": { "type": "number" },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "radius_m": { "type": "number" },
+        "start_deg": { "type": "number" },
+        "end_deg": { "type": "number" },
+        "points_xy": { "type": "array", "items": { "$ref": "#/$defs/Point2D" } },
+        "bulges": { "type": "array", "items": { "type": "number" } },
+        "closed": { "type": "boolean" },
+        "thickness_m": { "type": "number" },
+        "height_m": { "type": "number" },
+        "width_m": { "type": "number" },
+        "offset_m": { "type": "number" },
+        "bulge": { "type": "number" },
+        "storey_index": { "type": "integer" },
+        "is_exterior": { "type": "boolean" },
+        "host_wall_id": { "type": "string" },
+        "opening_kind": { "type": "string" },
+        "dim_kind": { "type": "string" },
+        "text": { "type": "string" },
+        "block_name": { "type": "string" },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" },
+        "angle_deg": { "type": "number" },
+        "factor": { "type": "number" },
+        "distance_m": { "type": "number" },
+        "constraint_kind": { "type": "string" },
+        "target_value": { "type": "number" },
+        "command_lines": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

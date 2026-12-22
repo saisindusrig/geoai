@@ -1,9 +1,7 @@
-export default function DisclaimerBanner({
-  compact: _compact = false,
-  className: _className,
-}: {
+export default function DisclaimerBanner(props: {
   compact?: boolean;
   className?: string;
 }) {
+  void props;
   return null;
 }

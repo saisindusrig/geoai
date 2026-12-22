@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user_id
 from app.db.session import get_db, IS_POSTGRES
 from app.db.models import (ActiveTerrainConfiguration, EngineeringAnalysis, EngineeringAuditEvent,
@@ -84,7 +84,7 @@ class ProfileInput(StrictPayload):
 
 @router.post("/analyses/profile")
 def calculate_profile(project_id: int, payload: ProfileInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     if db.get_bind().dialect.name != "postgresql":
         raise HTTPException(503, "Profile analysis requires authoritative PostGIS terrain; SQLite supports visual context only")
     revision = db.query(ModelRevision).filter_by(id=payload.model_revision_id, project_id=project_id).one_or_none()
@@ -128,7 +128,7 @@ def calculate_profile(project_id: int, payload: ProfileInput, db: Session = Depe
 
 @router.get("/analyses")
 def analyses(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = db.query(EngineeringAnalysis).filter_by(project_id=project_id).order_by(EngineeringAnalysis.id.desc()).limit(100).all()
     return [{"id": r.id, "type": r.analysis_type, "status": r.status, "model_revision_id": r.model_revision_id, "terrain_version_id": r.terrain_version_id,
         "constraint_versions": r.constraint_versions_json, "dependencies": r.dependency_ids_json, "algorithm_version": r.algorithm_version, "timestamp": r.created_at.isoformat(), "actor": r.actor_user_id, "result": r.result_json} for r in rows]
@@ -136,7 +136,7 @@ def analyses(project_id: int, db: Session = Depends(get_db), user_id: int = Depe
 
 @router.get("/revisions/{revision_id}/spatial-manifest")
 def spatial_manifest(project_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     revision = db.query(ModelRevision).filter_by(id=revision_id, project_id=project_id).one_or_none()
     if not revision:
         raise HTTPException(404, "Model revision not found")
@@ -188,14 +188,14 @@ class MapPreferencesInput(StrictPayload):
 
 @router.get("/map-preferences")
 def map_preferences(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     row = db.query(ProjectMapPreferences).filter_by(project_id=project_id).one_or_none()
     return {"preferences": row.preferences_json if row else None}
 
 
 @router.put("/map-preferences")
 def save_map_preferences(project_id: int, payload: MapPreferencesInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     row = db.query(ProjectMapPreferences).filter_by(project_id=project_id).one_or_none()
     if row is None:
         row = ProjectMapPreferences(project_id=project_id)
@@ -207,13 +207,13 @@ def save_map_preferences(project_id: int, payload: MapPreferencesInput, db: Sess
 
 @router.get("/camera-views")
 def camera_views(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     return [{"id": row.id, "name": row.name, **row.camera_json} for row in db.query(SavedCameraView).filter_by(project_id=project_id).all()]
 
 
 @router.post("/camera-views")
 def save_camera_view(project_id: int, payload: CameraInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     row = SavedCameraView(project_id=project_id, name=payload.name, camera_json=payload.model_dump(exclude={"name"}))
     db.add(row); db.commit()
     return {"id": row.id}
@@ -221,7 +221,7 @@ def save_camera_view(project_id: int, payload: CameraInput, db: Session = Depend
 
 @router.post("/terrain-datasets/{dataset_id}/versions")
 def create_version(project_id: int, dataset_id: int, payload: TerrainVersionInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     dataset = db.query(TerrainDataset).filter_by(id=dataset_id, project_id=project_id).with_for_update().one_or_none()
     if not dataset:
         raise HTTPException(404, "Terrain dataset not found")
@@ -260,7 +260,7 @@ def create_version(project_id: int, dataset_id: int, payload: TerrainVersionInpu
 
 @router.get("/terrain-datasets")
 def terrain_datasets(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     active = db.query(ActiveTerrainConfiguration).filter_by(project_id=project_id).one_or_none()
     rows = db.query(TerrainDatasetVersion).filter_by(project_id=project_id).order_by(TerrainDatasetVersion.id.desc()).all()
     return {"active_version_id": active.terrain_version_id if active else None, "versions": [{"id": r.id, "dataset_id": r.terrain_dataset_id, "version": r.version,
@@ -270,7 +270,7 @@ def terrain_datasets(project_id: int, db: Session = Depends(get_db), user_id: in
 
 @router.post("/ground-samples")
 def ground_sample(project_id: int, payload: SampleInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     result = resolve_ground(db, project_id, payload.longitude, payload.latitude)
     row = GroundSample(project_id=project_id, longitude=payload.longitude, latitude=payload.latitude,
         elevation=result["elevation"], status=result["status"], source=result["source"],
@@ -284,7 +284,7 @@ def ground_sample(project_id: int, payload: SampleInput, db: Session = Depends(g
 
 @router.get("/ground-samples/{sample_id}")
 def sample_provenance(project_id: int, sample_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     row = db.query(GroundSample).filter_by(id=sample_id, project_id=project_id).one_or_none()
     if not row:
         raise HTTPException(404, "Sample not found")
@@ -308,7 +308,7 @@ def audit(db, project_id, user_id, action, before=None, after=None, terrain_vers
 
 @router.post("/control-points")
 def create_control(project_id: int, payload: PointInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     row = SurveyControlPoint(project_id=project_id, name=payload.name, role=payload.role,
         reference_json={"coordinates": payload.coordinates, "horizontal_crs": payload.horizontal_crs, "vertical_reference": payload.vertical_reference})
     db.add(row); db.flush()
@@ -319,7 +319,7 @@ def create_control(project_id: int, payload: PointInput, db: Session = Depends(g
 
 @router.post("/validation-runs")
 def validate_checkpoints(project_id: int, payload: ValidationInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     version = version_for_project(db, project_id, payload.terrain_version_id)
     if len({p.checkpoint_id for p in payload.checkpoints}) != len(payload.checkpoints):
         raise HTTPException(422, "Duplicate checkpoint identifiers")
@@ -349,7 +349,7 @@ def validate_checkpoints(project_id: int, payload: ValidationInput, db: Session 
 
 @router.get("/evidence")
 def evidence(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     active = db.query(ActiveTerrainConfiguration).filter_by(project_id=project_id).one_or_none()
     version = version_for_project(db, project_id, active.terrain_version_id) if active else None
     run = db.query(SurveyValidationRun).filter_by(project_id=project_id, terrain_version_id=version.id).order_by(SurveyValidationRun.id.desc()).first() if version else None
@@ -377,7 +377,7 @@ def evidence(project_id: int, db: Session = Depends(get_db), user_id: int = Depe
 
 @router.put("/placements/{revision_id}")
 def put_placement(project_id: int, revision_id: int, payload: PlacementInput, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     revision = db.query(ModelRevision).filter_by(id=revision_id, project_id=project_id).one_or_none()
     if not revision:
         raise HTTPException(404, "Model revision not found")
@@ -419,7 +419,7 @@ def put_placement(project_id: int, revision_id: int, payload: PlacementInput, db
 
 @router.get("/placements/{revision_id}")
 def get_placement(project_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     row = db.query(ModelPlacement).filter_by(project_id=project_id, model_revision_id=revision_id).one_or_none()
     if not row:
         return {"placement": None}
@@ -433,6 +433,6 @@ def get_placement(project_id: int, revision_id: int, db: Session = Depends(get_d
 
 @router.get("/log")
 def engineering_log(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = db.query(EngineeringAuditEvent).filter_by(project_id=project_id).order_by(EngineeringAuditEvent.id.desc()).limit(200).all()
     return [{"id": r.id, "actor": r.actor_user_id, "action": r.action, "before": r.before_json, "after": r.after_json, "terrain_version_id": r.terrain_version_id, "timestamp": r.created_at.isoformat()} for r in rows]

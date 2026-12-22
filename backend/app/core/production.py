@@ -123,6 +123,38 @@ def collect_production_warnings() -> list[dict]:
             )
         )
 
+    google_geocode_ready = bool(
+        getattr(settings, "GOOGLE_MAPS_GEOCODE_ENABLED", False)
+        and settings.effective_google_maps_server_api_key
+    )
+    if not google_geocode_ready and not settings.MAPBOX_TOKEN:
+        warnings.append(
+            _warning(
+                "geocoding_key_missing",
+                "No enabled Google Maps server geocoding key or Mapbox token configured — geocoding falls back to OSM.",
+            )
+        )
+
+    from urllib.parse import urlsplit
+    from app.core.startup_security import is_secure_environment
+
+    osm_host = (urlsplit(getattr(settings, "GEOCODE_OSM_BASE_URL", "") or "").hostname or "").lower()
+    if is_secure_environment(settings.ENVIRONMENT) and osm_host == "nominatim.openstreetmap.org":
+        warnings.append(
+            _warning(
+                "public_nominatim_in_production",
+                "Production is configured against donated public nominatim.openstreetmap.org (1 req/s max). Configure self-hosted Nominatim or a commercial OSM geocoder as usage grows.",
+            )
+        )
+
+    if getattr(settings, "GOOGLE_MAPS_GEOCODE_ENABLED", False) and is_secure_environment(settings.ENVIRONMENT) and not jobs._get_redis():
+        warnings.append(
+            _warning(
+                "google_geocode_quota_backend_missing",
+                "GOOGLE_MAPS_GEOCODE_ENABLED is true without a healthy shared Redis quota backend — Google geocoding will fail closed to OSM.",
+            )
+        )
+
     if not settings.CESIUM_ION_READ_TOKEN:
         warnings.append(
             _warning(

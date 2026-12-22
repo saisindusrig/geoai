@@ -9,7 +9,7 @@ const TOGGLES: {
   short: string;
   hint?: string;
 }[] = [
-  { key: "visualBasemap", label: "Visual satellite", short: "Satellite", hint: "Reference only — not for quantity takeoff" },
+  { key: "visualBasemap", label: "Visual satellite", short: "Satellite", hint: "Reference only, not for quantity takeoff" },
   { key: "surveyOrtho", label: "Survey ortho", short: "Ortho" },
   { key: "surveyDem", label: "DEM terrain mesh", short: "DEM" },
   { key: "surveyVectors", label: "Engineering vectors", short: "Vectors" },

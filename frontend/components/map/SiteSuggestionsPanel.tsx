@@ -116,7 +116,7 @@ export default function SiteSuggestionsPanel({
       {displayList.length === 0 ? (
         <p className="text-[10px] text-muted-foreground px-1 py-2 leading-snug">
           {sidebar
-            ? "No suggestions yet — use Suggest tool and click the map, or tap Refresh."
+            ? "No suggestions yet. Use Suggest tool and click the map, or tap Refresh."
             : "Use Smart Suggest in Drawing Tools, then click the map."}
         </p>
       ) : (
@@ -167,7 +167,7 @@ export default function SiteSuggestionsPanel({
         </div>
         {buildingFeatures.length > 0 && (
           <p className="mb-1 shrink-0 text-[9px] text-muted-foreground px-0.5">
-            {buildingFeatures.length} building(s) — clashes highlighted
+            {buildingFeatures.length} building(s) (clashes highlighted)
           </p>
         )}
         {suggestionList}
@@ -206,7 +206,7 @@ export default function SiteSuggestionsPanel({
 
       {buildingFeatures.length > 0 && (
         <p className="text-[9px] text-muted-foreground px-1">
-          {buildingFeatures.length} building(s) from analysis — clashes highlighted
+          {buildingFeatures.length} building(s) from analysis (clashes highlighted)
         </p>
       )}
 

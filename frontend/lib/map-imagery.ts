@@ -20,6 +20,8 @@ export interface TileProvidersResponse {
   mapbox_available: boolean;
   cesium_ion_available: boolean;
   google_3d_tiles_available: boolean;
+  google_geocoding_available?: boolean;
+  osm_provider_mode?: string;
 }
 
 export interface MapRuntimeConfig {

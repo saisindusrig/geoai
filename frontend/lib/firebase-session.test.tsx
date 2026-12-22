@@ -165,6 +165,16 @@ it.each([
   expect(b.firebaseSignedIn()).toBe(false); expect(mock.signOut).toHaveBeenCalledOnce();
   expect(localStorage.length).toBe(0); expect(fetch).not.toHaveBeenCalled();
 });
+it("distinguishes the Firebase sign-up restriction from a disabled provider without exposing SDK details", async () => {
+  vi.stubEnv("NEXT_PUBLIC_FIREBASE_GOOGLE_PROVIDER_ENABLED", "true");
+  const b = await import("./firebase-auth");
+  await b.prepareFirebase({ ...configuration, registration_allowed: true });
+  mock.popup.mockRejectedValueOnce({ code: "auth/admin-restricted-operation", message: "private@example.test secret" });
+  await expect(b.firebaseGoogleSignIn()).rejects.toThrow("auth/admin-restricted-operation");
+  mock.signIn.mockRejectedValueOnce({ code: "auth/operation-not-allowed", message: "sensitive SDK data" });
+  await expect(b.firebaseSignIn("synthetic@example.test", "synthetic")).rejects.toThrow(/Email\/Password.*auth\/operation-not-allowed/);
+  expect(b.firebaseSignedIn()).toBe(false);
+});
 it("rejects late popup completion after logout and concurrent provider attempts", async () => {
   vi.stubEnv("NEXT_PUBLIC_FIREBASE_GOOGLE_PROVIDER_ENABLED", "true");
   const b = await import("./firebase-auth"); await b.prepareFirebase(configuration);

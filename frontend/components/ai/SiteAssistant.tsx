@@ -7,17 +7,19 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, Sparkles, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, Square, Terminal, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type DualAudienceReport, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type DualAudienceReport, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type StudioId, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
+import { resolveProjectPreferences, useUserPreferences } from "@/lib/user-preferences";
 
 import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/lib/workspace-assistant";
 import ArchitecturalSiteCard from "./ArchitecturalSiteCard";
 import AssistantMarkdown from "./AssistantMarkdown";
 import DesktopProjectAgent from "./DesktopProjectAgent";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
+import { PipelineStageCard, type PipelineStageCardPayload } from "./PipelineStageCard";
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
 import ToolActivityGroup, { AutonomousAgentPanel, PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
 import {
@@ -173,12 +175,224 @@ function renderHighlightedText(text: string, query?: string): ReactNode {
 
 const emptyContext: AssistantContext = { project_id: null, revision_id: null, selected_ids: [], dirty: false };
 
+type WorkflowStage = "plan" | "design" | "analyze" | "review" | "deliver";
+type ExtendedAssistantContext = AssistantContext & {
+  activeStudio?: StudioId | null;
+  activeStage?: WorkflowStage | string | null;
+  active_stage?: WorkflowStage | string | null;
+  workingRevision?: number | null;
+  working_revision?: number | null;
+  openClashes?: number | null;
+  open_clashes?: number | null;
+  staleDependencies?: string[] | null;
+  stale_dependencies?: string[] | null;
+};
+
+const VALID_STUDIOS = new Set<StudioId>(["architecture", "structural", "mepf", "civil"]);
+const VALID_STAGES = new Set<WorkflowStage>(["plan", "design", "analyze", "review", "deliver"]);
+const RAW_TECHNICAL_SLASH_COMMANDS = new Set(["/shell", "/plaxis", "/etap", "/cde", "/propagate"]);
+
+const STUDIO_LABELS: Record<StudioId, string> = {
+  architecture: "Architecture Studio",
+  structural: "Structural Studio",
+  mepf: "Building Systems (MEPF)",
+  civil: "Site & Civil Works",
+};
+
+const STAGE_LABELS: Record<WorkflowStage, string> = {
+  plan: "Plan",
+  design: "Design",
+  analyze: "Safety & Comfort Check",
+  review: "Review & Clashes",
+  deliver: "Deliverables",
+};
+
+function getStudioStarterPrompts(
+  studio: StudioId,
+  stage: WorkflowStage,
+  openClashes: number,
+  staleCount: number,
+): string[] {
+  const byStudioAndStage: Record<StudioId, Record<WorkflowStage, string[]>> = {
+    architecture: {
+      plan: [
+        "Sketch a 3-storey office floor plan",
+        "Check site boundaries and best building direction",
+        "Import my sketch or drawing to start",
+      ],
+      design: [
+        "Sketch a 3-storey office floor plan",
+        "Add windows and natural daylight to rooms",
+        "Check room sizes and emergency exits",
+      ],
+      analyze: [
+        "Check daylight and energy comfort for this layout",
+        "Check emergency exits and accessibility",
+        "Summarize room sizes in plain English",
+      ],
+      review: [
+        "Find and fix clashes with ducts",
+        "Check what changed before sharing this draft",
+        "Compare my draft with the latest shared model",
+      ],
+      deliver: [
+        "Check what is still needed before downloading drawings",
+        "Prepare floor plan drawings for review",
+        "Summarize the building layout for the owner",
+      ],
+    },
+    structural: {
+      plan: [
+        "Recommend a frame and foundation type",
+        "Design a 20m x 40m steel warehouse with 8m clear height",
+        "Check which ground details are still assumed",
+      ],
+      design: [
+        "Check if this structure is safe",
+        "Resize columns and beams to save cost",
+        "Add footings and base plates to the frame",
+      ],
+      analyze: [
+        "Check if this structure is safe",
+        "Explain which beams or columns are working hardest",
+        "Check foundation bearing and settlement",
+      ],
+      review: [
+        "Find and fix clashes with ducts",
+        "Review suggested structural updates",
+        "Compare my structural draft with the shared model",
+      ],
+      deliver: [
+        "Check what is needed before structural sign-off",
+        "Summarize steel and concrete quantities in plain English",
+        "Check if steel and bar schedules are ready",
+      ],
+    },
+    mepf: {
+      plan: [
+        "Estimate cooling, power, and water needs",
+        "Plan main equipment room and shaft spaces",
+        "Check ceiling space left for ducts and pipes",
+      ],
+      design: [
+        "Route air conditioning ducts and water pipes",
+        "Size main power panels and backup supply",
+        "Add fire sprinklers and lighting layout",
+      ],
+      analyze: [
+        "Check indoor airflow and cooling comfort",
+        "Check electrical safety and breaker sizing",
+        "Verify water pressure and pipe sizing",
+      ],
+      review: [
+        "Find and fix clashes with ducts",
+        "Adjust pipe and duct paths around structural beams",
+        "Summarize system updates before publishing",
+      ],
+      deliver: [
+        "Check if equipment schedules and diagrams are ready",
+        "Summarize energy and utility loads for the owner",
+        "Check what is still blocking final delivery",
+      ],
+    },
+    civil: {
+      plan: [
+        "Plan a road corridor and drainage layout",
+        "Estimate earthwork cut and fill balance",
+        "Check ground slope and flood safety",
+      ],
+      design: [
+        "Design a smooth road curve and grading profile",
+        "Add stormwater drains and retaining walls",
+        "Size bridge spans and supports for the crossing",
+      ],
+      analyze: [
+        "Check slope stability and groundwater safety",
+        "Check drainage capacity for heavy rain",
+        "Explain cut-and-fill earthwork quantities",
+      ],
+      review: [
+        "Check if ground grading affects building foundations",
+        "Compare road draft with the latest shared model",
+        "Summarize civil updates before publishing",
+      ],
+      deliver: [
+        "Check if civil drawings and exports are ready",
+        "Summarize earthworks and drainage for the owner",
+        "Check what items still need field survey confirmation",
+      ],
+    },
+  };
+
+  const base = [...(byStudioAndStage[studio]?.[stage] ?? byStudioAndStage.architecture.plan)];
+  if (openClashes > 0 && !base.includes("Find and fix clashes with ducts")) {
+    base.unshift("Find and fix clashes with ducts");
+  }
+  if (staleCount > 0) {
+    base.push("Check what changed in other studios and update my draft");
+  }
+  return base.slice(0, 4);
+}
+
 export default function SiteAssistant() {
   const path = usePathname(); const router = useRouter();
   const projectId = Number(path?.match(/^\/projects\/(\d+)/)?.[1]) || null;
   const desktopProject = process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true" ? projectId : null;
-  const [editorContext, setEditorContext] = useState<AssistantContext>(emptyContext);
-  const context = editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
+  const { preferences: userPreferences } = useUserPreferences();
+  const [editorContext, setEditorContext] = useState<ExtendedAssistantContext>(emptyContext);
+  const context: ExtendedAssistantContext =
+    editorContext.project_id === projectId ? editorContext : { ...emptyContext, project_id: projectId };
+  const storeActiveStudio = useProjectStore((s) => s.activeStudio);
+  const storeDirtyDagNodes = useProjectStore((s) => s.dirtyDagNodes);
+  const storeWorkflowStage = useProjectStore(
+    (s) => (s as unknown as { activeWorkflowStage?: string }).activeWorkflowStage,
+  );
+  const storeWorkingStates = useProjectStore(
+    (s) =>
+      (
+        s as unknown as {
+          studioWorkingStates?: Record<
+            string,
+            {
+              working_revision_number?: number;
+              open_clashes_for_studio?: unknown[];
+              upstream_update_summaries?: string[];
+            }
+          >;
+        }
+      ).studioWorkingStates,
+  );
+
+  const routeStudioMatch = path?.match(/^\/projects\/\d+\/studios\/(architecture|structural|mepf|civil)(?:\/|$)/)?.[1] as StudioId | undefined;
+  const rawStudio = context.activeStudio ?? context.active_studio ?? routeStudioMatch ?? storeActiveStudio;
+  const activeStudio: StudioId = rawStudio && VALID_STUDIOS.has(rawStudio) ? rawStudio : "architecture";
+  const rawStage = context.activeStage ?? context.active_stage ?? storeWorkflowStage;
+  const activeStage: WorkflowStage =
+    rawStage && VALID_STAGES.has(rawStage as WorkflowStage) ? (rawStage as WorkflowStage) : "plan";
+  const workingState = storeWorkingStates?.[activeStudio];
+  const workingRevision =
+    typeof context.workingRevision === "number"
+      ? context.workingRevision
+      : typeof context.working_revision === "number"
+        ? context.working_revision
+        : typeof workingState?.working_revision_number === "number"
+          ? workingState.working_revision_number
+          : context.revision_id ?? null;
+  const openClashes =
+    typeof context.openClashes === "number"
+      ? context.openClashes
+      : typeof context.open_clashes === "number"
+        ? context.open_clashes
+        : Array.isArray(workingState?.open_clashes_for_studio)
+          ? workingState.open_clashes_for_studio.length
+          : 0;
+  const staleDependencies = Array.isArray(context.staleDependencies)
+    ? context.staleDependencies
+    : Array.isArray(context.stale_dependencies)
+      ? context.stale_dependencies
+      : Array.isArray(workingState?.upstream_update_summaries) && workingState.upstream_update_summaries.length > 0
+        ? workingState.upstream_update_summaries
+        : storeDirtyDagNodes ?? [];
   const [open, setOpen] = useState(false), [input, setInput] = useState(""), [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
   const modelTouchedRef = useRef(false);
   const [reasoningMode, setReasoningMode] = useState<"balanced" | "deep">("deep");
@@ -207,11 +421,11 @@ export default function SiteAssistant() {
   }, [open]);
   const [includeView, setIncludeView] = useState(true);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const toolsButtonRef = useRef<HTMLButtonElement>(null);
-  const modelMenuRef = useRef<HTMLDivElement>(null);
-  const modelButtonRef = useRef<HTMLButtonElement>(null);
+  const advancedMenuRef = useRef<HTMLDivElement>(null);
+  const advancedButtonRef = useRef<HTMLButtonElement>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [attachedImage, setAttachedImage] = useState<{ name: string; dataUrl: string; thumbUrl?: string } | null>(null);
   const [includeMapWithAttachment, setIncludeMapWithAttachment] = useState(false);
@@ -262,9 +476,16 @@ export default function SiteAssistant() {
   const [workspaceOutcomes,setWorkspaceOutcomes]=useState<Record<string,WorkspaceOutcome>>({});
   const [workspaceProgress,setWorkspaceProgress]=useState<string|null>(null);
   const dispatched=useRef(new Set<string>()),queuedWorkspace=useRef<WorkspaceCommand|null>(null);
+  const isProjectStudioOrWorkspacePath = (targetPath: string | null | undefined, targetProjectId: number) =>
+    Boolean(
+      targetPath &&
+        new RegExp(
+          `^/projects/${targetProjectId}/(?:workspace|studios/(?:architecture|structural|mepf|civil))(?:$|/)`,
+        ).test(targetPath),
+    );
   useEffect(()=>{
     const c=queuedWorkspace.current;
-    if(c&&c.projectId===editorContext.project_id&&c.revisionId===editorContext.revision_id&&path===`/projects/${c.projectId}/workspace`){queuedWorkspace.current=null;window.dispatchEvent(new CustomEvent('geoai:workspace-command',{detail:c}));}
+    if(c&&c.projectId===editorContext.project_id&&c.revisionId===editorContext.revision_id&&isProjectStudioOrWorkspacePath(path,c.projectId)){queuedWorkspace.current=null;window.dispatchEvent(new CustomEvent('geoai:workspace-command',{detail:c}));}
   },[path,editorContext]);
   const runWorkspace=async(commands:WorkspaceCommand[],taskId:string)=>{
     for(const prepared of commands.slice(0,3)){
@@ -277,8 +498,8 @@ export default function SiteAssistant() {
         const verified=await api.post<WorkspaceCommand>('/api/assistant/workspace/validate',{...context,page:path,name:command.validation.name,arguments:command.validation.arguments,action_id:command.actionId});
         if(verified.actionId!==command.actionId||verified.documentHash!==command.documentHash)throw Error('Workspace source validation did not match.');
         const confirmation=waitForWorkspace(command);
-        if(path===`/projects/${command.projectId}/workspace`&&context.revision_id===command.revisionId)window.dispatchEvent(new CustomEvent('geoai:workspace-command',{detail:command}));
-        else {queuedWorkspace.current=command;router.push(`/projects/${command.projectId}/workspace`);}
+        if(isProjectStudioOrWorkspacePath(path,command.projectId)&&context.revision_id===command.revisionId)window.dispatchEvent(new CustomEvent('geoai:workspace-command',{detail:command}));
+        else {queuedWorkspace.current=command;router.push(routeStudioMatch?`/projects/${command.projectId}/studios/${activeStudio}`:`/projects/${command.projectId}/workspace`);}
         result=await confirmation;
         if(queuedWorkspace.current?.actionId===command.actionId)queuedWorkspace.current=null;
       }catch(e){result={actionId:command.actionId,ok:false,message:e instanceof Error?e.message:'Workspace action failed validation.'};}
@@ -320,6 +541,7 @@ export default function SiteAssistant() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const scrollPosition = useRef(0);
+  const skipNextHistoryLoadRef = useRef(false);
   const resizeStart = useRef<{x:number;width:number}|null>(null);
   const awaitingInspector = useRef<{tab:string;label:string}|null>(null);
   const opening = useRef<{href:string;label:string;projectId?:number}|null>(null);
@@ -334,10 +556,16 @@ export default function SiteAssistant() {
     const transcript = transcriptRef.current;
     if (!open || !pane || !transcript) return;
     const sync = () => {
-      if (follow.current) pane.scrollTop = pane.scrollHeight;
+      if (follow.current) {
+        pane.scrollTop = pane.scrollHeight;
+        scrollPosition.current = pane.scrollTop;
+        setShowScrollBottom(false);
+        return;
+      }
       setShowScrollBottom(pane.scrollHeight - pane.scrollTop - pane.clientHeight > 64);
     };
     pane.scrollTop = follow.current ? pane.scrollHeight : scrollPosition.current;
+    scrollPosition.current = pane.scrollTop;
     sync();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(sync);
@@ -345,6 +573,14 @@ export default function SiteAssistant() {
     observer.observe(transcript);
     return () => observer.disconnect();
   }, [open, dockSlot, projectId]);
+
+  useLayoutEffect(() => {
+    const pane = historyRef.current;
+    if (!open || !pane || !follow.current) return;
+    pane.scrollTop = pane.scrollHeight;
+    scrollPosition.current = pane.scrollTop;
+    setShowScrollBottom(false);
+  }, [open, tasks.length, outgoing, events.length]);
 
   const jumpToLatest = () => {
     const pane = historyRef.current;
@@ -357,6 +593,24 @@ export default function SiteAssistant() {
   };
 
   const controller = useRef<AbortController | null>(null), sending = useRef(false);
+  const dispatchedGhostProposals = useRef<Set<string>>(new Set());
+  const dispatchCad2dGhostProposal = (res: ToolResult, fallbackId?: string) => {
+    const ops = Array.isArray(res.proposedOps) ? res.proposedOps : [];
+    if (ops.length === 0) return;
+    const pid = res.proposalId ?? fallbackId ?? `ghost-${ops.length}`;
+    if (dispatchedGhostProposals.current.has(pid)) return;
+    dispatchedGhostProposals.current.add(pid);
+    window.dispatchEvent(
+      new CustomEvent("struvo:cad2d-ghost-proposal", {
+        detail: {
+          ...res,
+          proposalId: pid,
+          label: res.label ?? res.title ?? "Assistant 2D CAD Proposal",
+          ops,
+        },
+      }),
+    );
+  };
   const frozen = useRef<Record<string, unknown> | null>(null), activeScope = useRef(projectId);
   const pendingNavigation = useRef<ToolResult | null>(null);
   useEffect(() => {
@@ -408,7 +662,14 @@ export default function SiteAssistant() {
   }, [path, editorContext]);
   useEffect(() => {
     const update = (e: Event) => setEditorContext((e as CustomEvent<AssistantContext>).detail);
-    const show = () => setOpen(true);
+    const show = (e?: Event) => {
+      setOpen(true);
+      const detail = (e as CustomEvent<{ prompt?: string }> | undefined)?.detail;
+      if (detail && typeof detail.prompt === "string" && detail.prompt.trim()) {
+        setInput(detail.prompt);
+        window.setTimeout(() => inputRef.current?.focus(), 0);
+      }
+    };
     const toggle = () => setOpen((o) => !o);
     const showInspector = () => { if (window.matchMedia("(max-width: 1599px)").matches) setOpen(false); };
     const action = (e: Event) => { const message = (e as CustomEvent<string>).detail; setActionStatus(message); setPreviewPending(message.startsWith("Visual preview shown")); };
@@ -427,8 +688,8 @@ export default function SiteAssistant() {
       if (toolsMenuRef.current && !toolsMenuRef.current.contains(event.target as Node)) {
         setToolsMenuOpen(false);
       }
-      if (modelMenuRef.current && !modelMenuRef.current.contains(event.target as Node)) {
-        setModelMenuOpen(false);
+      if (advancedMenuRef.current && !advancedMenuRef.current.contains(event.target as Node)) {
+        setAdvancedSettingsOpen(false);
       }
       if (threadsMenuRef.current && !threadsMenuRef.current.contains(event.target as Node)) {
         setThreadsMenuOpen(false);
@@ -439,6 +700,10 @@ export default function SiteAssistant() {
   }, []);
   useEffect(() => {
     if (!open || desktopProject) return;
+    if (skipNextHistoryLoadRef.current) {
+      skipNextHistoryLoadRef.current = false;
+      return;
+    }
     let active = true;
     setHistoryLoading(true);
     const params = new URLSearchParams();
@@ -466,8 +731,16 @@ export default function SiteAssistant() {
         }
         if (!sending.current) {
           if (historyRes.status === "fulfilled") {
-            setTasks(historyRes.value.tasks || []);
+            const loadedTasks = historyRes.value.tasks || [];
+            setTasks(loadedTasks);
             setError(null);
+            if (!threadId && loadedTasks.length > 0) {
+              const latestThreadId = [...loadedTasks].reverse().find((t) => typeof t.thread_id === "string" && t.thread_id.trim())?.thread_id;
+              if (latestThreadId) {
+                skipNextHistoryLoadRef.current = true;
+                setThreadId(latestThreadId);
+              }
+            }
           } else {
             setTasks([]);
             const reason = historyRes.reason;
@@ -591,18 +864,35 @@ export default function SiteAssistant() {
     const scope = projectId;
     const shouldCaptureViewport = includeView && (!attachedImage || includeMapWithAttachment);
     let capturedView: string | undefined;
-    if (!retry && shouldCaptureViewport && path?.endsWith("/workspace")) {
+    if (!retry && shouldCaptureViewport && isWorkspaceRoute) {
       window.dispatchEvent(new CustomEvent("geoai:capture-viewport", { detail: { onCapture: (url: string) => { capturedView = url; } } }));
     }
     const messageText = (overrideMessage !== undefined ? overrideMessage.trim() : input.trim()) || (attachedImage || attachedFile || ingestedAttachments.length > 0 ? "Analyze this attached drawing/image and generate the appropriate 3D model." : "");
     const activeThread = threadId;
     const effectiveAutonomous = opts?.autonomousOverride ?? autonomousMode;
     const effectiveModel = opts?.modelOverride || model;
+    const effectivePrefs = resolveProjectPreferences(context.project_id, userPreferences);
+    const apiContext = {
+      project_id: context.project_id,
+      revision_id: context.revision_id,
+      selected_ids: context.selected_ids,
+      dirty: context.dirty,
+      ...(isWorkspaceRoute ? { active_studio: activeStudio } : context.active_studio ? { active_studio: context.active_studio } : {}),
+      user_preferences: {
+        units: effectivePrefs.units,
+        currency: effectivePrefs.currency,
+        code_standard: effectivePrefs.codeStandard,
+        contingency_pct: effectivePrefs.contingencyPct,
+        concrete_grade: effectivePrefs.concreteGrade,
+        steel_grade: effectivePrefs.steelGrade,
+        assistant_detail: effectivePrefs.assistantDetail,
+      },
+    };
     const body: Record<string, unknown> =
       retry && frozen.current
         ? {
             ...frozen.current,
-            ...context,
+            ...apiContext,
             // Live context must never replace the user's original prompt on retry.
             message: frozen.current.message,
             page: path,
@@ -612,7 +902,7 @@ export default function SiteAssistant() {
             autonomous_mode: effectiveAutonomous,
           }
         : {
-            ...context,
+            ...apiContext,
             page: path,
             request_id: crypto.randomUUID(),
             message: messageText,
@@ -642,6 +932,7 @@ export default function SiteAssistant() {
           const task = event.task;
           setTasks(old => [...old.filter(t => t.id !== task.id), task]); setEvents([]); setOutgoing(null); setRetryAvailable(false);
           if (task.thread_id && task.thread_id !== threadId) {
+            skipNextHistoryLoadRef.current = true;
             setThreadId(task.thread_id);
           }
           if (scope) {
@@ -658,9 +949,125 @@ export default function SiteAssistant() {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "auto_verify_report" && tr.result.repairJobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
               }
-              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized" || tr.result?.kind === "mega_project_composed" || tr.result?.kind === "dual_audience_steel_report") && tr.result.projectId) {
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "studio_switch" && tr.result.studio_id) {
+                const st = useProjectStore.getState();
+                st.setActiveStudio(tr.result.studio_id);
+                if (tr.result.viewport_mode) {
+                  st.setViewportMode(tr.result.viewport_mode);
+                }
+              }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "studio_2d_sheet" && tr.result.view) {
+                const st = useProjectStore.getState();
+                if (tr.result.studio_id) {
+                  st.setActiveStudio(tr.result.studio_id, { syncViewport: false });
+                }
+                st.setActive2dViewKind(tr.result.view.kind);
+                st.setActive2dView(tr.result.view);
+                if (st.viewportMode !== "canvas_2d" && st.viewportMode !== "split_2d_3d") {
+                  st.setViewportMode("split_2d_3d");
+                }
+              }
+              if (
+                tr.type === "tool_result" &&
+                tr.ok &&
+                (tr.result?.kind === "dual_audience_report" || tr.result?.kind === "dual_audience_steel_report") &&
+                (tr.result.studio_id || tr.result.kind === "dual_audience_steel_report") &&
+                (Array.isArray(tr.result.views2d) ||
+                  Array.isArray(tr.result.schedules) ||
+                  Boolean(tr.result.ownerSummary) ||
+                  Boolean(tr.result.engineerDeliverables))
+              ) {
+                const st = useProjectStore.getState();
+                const studioId =
+                  tr.result.studio_id ??
+                  (tr.result.kind === "dual_audience_steel_report" ? ("structural" as const) : ("structural" as const));
+                const views2d = Array.isArray(tr.result.views2d) ? tr.result.views2d : [];
+                const schedules = Array.isArray(tr.result.schedules) ? tr.result.schedules : [];
+                const existing = st.studioResults[studioId];
+                st.setStudioResult(studioId, {
+                  studio_id: studioId,
+                  project_id: tr.result.projectId ?? scope ?? 0,
+                  revision_id: tr.result.revisionId ?? existing?.revision_id ?? null,
+                  jurisdiction: tr.result.jurisdiction ?? existing?.jurisdiction ?? st.studioJurisdiction,
+                  solver_backend:
+                    existing?.solver_backend ??
+                    (tr.result.kind === "dual_audience_steel_report" ? "multi_code_steel_solver" : "scipy_inprocess"),
+                  readiness_state:
+                    (tr.result.governance?.readiness_state as import("@/lib/site-assistant").DesignReadinessState) ??
+                    existing?.readiness_state ??
+                    "PRELIMINARY",
+                  readiness_blockers: tr.result.governance?.readiness_blockers ?? existing?.readiness_blockers ?? [],
+                  compliance_claim_allowed:
+                    tr.result.governance?.compliance_claim_allowed ?? existing?.compliance_claim_allowed ?? false,
+                  independent_verification: existing?.independent_verification ?? {
+                    verifier_id: `${studioId}_verifier`,
+                    verifier_version: "1.0",
+                    passed: Boolean(tr.result.engineerDeliverables?.independent_verifier_passed ?? true),
+                    global_equilibrium_residual_kn:
+                      Number(tr.result.engineerDeliverables?.global_equilibrium_residual_kn ?? 0),
+                    mass_reconciliation_rel_diff: 0,
+                    deltas: [],
+                    blockers: [],
+                  },
+                  bim_qa: (tr.result.qaGate as { passed: boolean }) ?? existing?.bim_qa ?? { passed: true },
+                  governance: existing?.governance ?? {
+                    readiness_state:
+                      (tr.result.governance?.readiness_state as import("@/lib/site-assistant").DesignReadinessState) ??
+                      "PRELIMINARY",
+                    readiness_blockers: tr.result.governance?.readiness_blockers ?? [],
+                    compliance_claim_allowed: tr.result.governance?.compliance_claim_allowed ?? false,
+                    compliance_disclaimer: "Automated preliminary calculation; PE/SE review required.",
+                    assumed_inputs: tr.result.governance?.assumed_inputs ?? [],
+                    code_coverage: [],
+                    audit_entries: [],
+                    independent_verification: {
+                      verifier_id: `${studioId}_verifier`,
+                      verifier_version: "1.0",
+                      passed: Boolean(tr.result.engineerDeliverables?.independent_verifier_passed ?? true),
+                      global_equilibrium_residual_kn:
+                        Number(tr.result.engineerDeliverables?.global_equilibrium_residual_kn ?? 0),
+                      mass_reconciliation_rel_diff: 0,
+                      deltas: [],
+                      blockers: [],
+                    },
+                    dependency_trace: [],
+                    solver_version: tr.result.governance?.solver_version ?? "1.0",
+                  },
+                  owner_summary: (tr.result.ownerSummary as Record<string, unknown>) ?? existing?.owner_summary ?? {},
+                  engineer_deliverables:
+                    (tr.result.engineerDeliverables as Record<string, unknown>) ?? existing?.engineer_deliverables ?? {},
+                  metrics: existing?.metrics ?? {},
+                  overlays: existing?.overlays ?? {},
+                  views_2d: views2d.length > 0 ? views2d : (existing?.views_2d ?? []),
+                  schedules: schedules.length > 0 ? schedules : (existing?.schedules ?? []),
+                  dirty_dag_nodes: existing?.dirty_dag_nodes ?? st.dirtyDagNodes,
+                });
+                if (views2d.length > 0 && st.activeStudio === studioId) {
+                  st.setActive2dViewKind(views2d[0].kind);
+                  st.setActive2dView(views2d[0]);
+                }
+              }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "cross_discipline_propagation" && Array.isArray(tr.result.dirty_nodes)) {
+                useProjectStore.getState().setDirtyDagNodes(tr.result.dirty_nodes);
+              }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "pipeline_stage_update") {
+                const pipeRes = tr.result as unknown as {
+                  ghost_preview?: Array<{ label: string; center_m: [number, number, number]; size_m: [number, number, number]; color: string }>;
+                  saved?: boolean;
+                  project_id?: number;
+                  projectId?: number;
+                };
+                if (Array.isArray(pipeRes.ghost_preview)) {
+                  useProjectStore.getState().setPipelineGhostBoxes(pipeRes.ghost_preview);
+                }
+                if (pipeRes.saved) {
+                  window.dispatchEvent(new CustomEvent("geoai:pipeline-refresh"));
+                  window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...pipeRes, projectId: pipeRes.project_id ?? pipeRes.projectId, forceRefresh: true } }));
+                }
+              }
+              if (tr.type === "tool_result" && tr.ok && (tr.result?.kind === "model_updated" || tr.result?.kind === "universal_structure_synthesized" || tr.result?.kind === "mega_project_composed" || tr.result?.kind === "dual_audience_steel_report" || tr.result?.kind === "dual_audience_report") && tr.result.projectId) {
                 window.dispatchEvent(new CustomEvent("geoai:model-updated", { detail: { ...tr.result, forceRefresh: true } }));
-                if (tr.result.kind === "universal_structure_synthesized" || tr.result.kind === "mega_project_composed" || tr.result.kind === "dual_audience_steel_report") {
+                if (tr.result.kind === "universal_structure_synthesized" || tr.result.kind === "mega_project_composed" || tr.result.kind === "dual_audience_steel_report" || tr.result.kind === "dual_audience_report") {
                   window.dispatchEvent(new CustomEvent("geoai:concept-built", { detail: { ...tr.result, forceRefresh: true } }));
                   if (tr.result.kind === "mega_project_composed" && tr.result.progressiveReveal !== false && Array.isArray(tr.result.buildStages)) {
                     useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.title || "Mega-Project");
@@ -674,12 +1081,18 @@ export default function SiteAssistant() {
                   useProjectStore.getState().startProgressiveLayerBuild(tr.result.buildStages, tr.result.structureLabel);
                 }
               }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "cad2d_ghost_proposal") {
+                dispatchCad2dGhostProposal(tr.result, task.id);
+              }
             }
             void runWorkspace(task.events.filter(e=>e.type==="tool_result"&&e.ok&&e.result?.kind==="workspace_action").map(e=>e.result as WorkspaceCommand),task.id);
           }
           else { setError(task.error || "The response did not finish. Check history before trying again."); setRetryAvailable(true); }
         } else {
           if (event.type === "tool_result" && event.ok && event.result?.kind === "position_preview") setPreviewPending(true);
+          if (event.type === "tool_result" && event.ok && event.result?.kind === "cad2d_ghost_proposal") {
+            dispatchCad2dGhostProposal(event.result);
+          }
           if (event.type === "error" && event.availability) {
             const hardLock = event.availability === "RATE_LIMITED" || event.code === "ACCOUNTING_REVIEW_REQUIRED";
             setStatus(old => ({
@@ -719,8 +1132,24 @@ export default function SiteAssistant() {
   };
   const navigate = async (result: ToolResult) => {
     let projectName = result.projectName;
-    const allowed = new Set(["/dashboard", "/diagnostics", "/settings", ...(projectId ? ["workspace", "estimate", "report"].map(s => `/projects/${projectId}/${s}`) : [])]);
-    const target = result.href?.match(/^\/projects\/(\d+)\/(workspace|estimate|report)$/);
+    const allowed = new Set([
+      "/dashboard",
+      "/diagnostics",
+      "/settings",
+      ...(projectId
+        ? [
+            ...["workspace", "estimate", "report", "cost", "scenarios", "timeline"].map(
+              (s) => `/projects/${projectId}/${s}`,
+            ),
+            ...["architecture", "structural", "mepf", "civil"].map(
+              (studio) => `/projects/${projectId}/studios/${studio}`,
+            ),
+          ]
+        : []),
+    ]);
+    const target = result.href?.match(
+      /^\/projects\/(\d+)\/(?:workspace|estimate|report|cost|scenarios|timeline|studios\/(?:architecture|structural|mepf|civil))$/,
+    );
     if (target && Number(target[1]) === result.projectId) {
       try { const project = await api.get<{ name?: string }>(`/api/projects/${target[1]}`); projectName = project.name; allowed.add(result.href!); }
       catch { setActionStatus("Navigation rejected: project is no longer accessible."); return; }
@@ -778,7 +1207,31 @@ export default function SiteAssistant() {
     const math = result?.computedEngineeringMath;
     const audit = result?.engineeringAudit;
     return <div key={key} className="assistant-action">
-      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "dual_audience_steel_report" ? `${result.title || "Steel design"} verified & saved` : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `${event.name === "patch_selected_zone" ? "Surgically updated zone" : event.name === "add_local_civil_feature" ? `Added ${(result.featureType || "civil feature").replaceAll("_", " ")}` : event.name === "edit_3d_model" ? "Edited 3D model" : "3D model updated"}${result.revisionNumber ? ` (revision ${result.revisionNumber})` : ""}` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : formatToolBadgeLabel(event.name)}</p>
+      <p className="font-medium">{primitive ? (state&&(state.phase!=='preview_pending'||activePreview)?state.message:receiptOutcome?.ok===false?`Rejected or stale · ${receiptOutcome.message}`:'Historical preview record · no active Apply approval. Review current status in the editor.') : receipt ? receiptOutcome?.message || "Workspace action prepared; waiting for frontend confirmation." : !event.ok ? "Action could not be completed" : result?.kind === "cad2d_ghost_proposal" ? `2D CAD ghost proposal ready (${Array.isArray(result.proposedOps) ? result.proposedOps.length : 0} ops · unsaved canvas preserved)` : result?.kind === "studio_switch" ? `Switched active studio to ${result.studio_id || "selected"}` : result?.kind === "studio_2d_sheet" ? `Generated 2D ${result.view?.title || result.studio_id || "studio"} sheet` : result?.kind === "cross_discipline_propagation" ? `Propagated DAG mutation (${result.dirty_nodes?.length ?? 0} affected nodes)` : (result?.kind === "dual_audience_steel_report" || result?.kind === "dual_audience_report") ? `${result.title || "Studio design"} verified & saved` : result?.kind === "design_generation" ? `3D ${result.structureType || "concept"} generation started` : result?.kind === "model_updated" ? `${event.name === "patch_selected_zone" ? "Surgically updated zone" : event.name === "add_local_civil_feature" ? `Added ${(result.featureType || "civil feature").replaceAll("_", " ")}` : event.name === "edit_3d_model" ? "Edited 3D model" : "3D model updated"}${result.revisionNumber ? ` (revision ${result.revisionNumber})` : ""}` : result?.kind === "navigation" ? `Ready to open ${result.projectName || result.destination}` : result?.kind === "position_preview" ? dismissed ? "Preview cancelled" : "Position preview ready · not applied or saved" : formatToolBadgeLabel(event.name)}</p>
+      {event.ok && result?.kind === "cad2d_ghost_proposal" && (
+        <div className="assistant-metric-strip">
+          <span className="assistant-metric-pill">2D Ghost Overlay</span>
+          {result.dirtyWorkspaceDetected && <span className="assistant-metric-pill">Unsaved 2D preserved</span>}
+          <button
+            type="button"
+            className="assistant-secondary"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent("struvo:cad2d-ghost-proposal", {
+                  detail: {
+                    ...result,
+                    proposalId: result.proposalId ?? `ghost-${String(key)}`,
+                    label: result.label ?? result.title ?? "Assistant 2D CAD Proposal",
+                    ops: Array.isArray(result.proposedOps) ? result.proposedOps : [],
+                  },
+                }),
+              );
+            }}
+          >
+            Preview on 2D Canvas
+          </button>
+        </div>
+      )}
       {event.ok && result?.kind === "model_updated" && (typeof result.affectedCount === "number" || typeof result.addedCount === "number") && (
         <div className="assistant-metric-strip">
           {typeof result.affectedCount === "number" && <span className="assistant-metric-pill">{result.affectedCount} component{result.affectedCount === 1 ? "" : "s"} modified</span>}
@@ -835,6 +1288,15 @@ export default function SiteAssistant() {
             </ul>
           )}
         </div>
+      )}
+      {event.ok && result?.kind === "pipeline_stage_update" && (
+        <PipelineStageCard
+          payload={result as PipelineStageCardPayload}
+          onSendPrompt={(promptText) => {
+            setInput(promptText);
+            inputRef.current?.focus();
+          }}
+        />
       )}
       {event.ok && (result?.kind === "architectural_site_analysis" || (event.name === "analyze_site_context" && result?.architecturalAnalysis)) && (
         <ArchitecturalSiteCard
@@ -936,7 +1398,7 @@ export default function SiteAssistant() {
               </button>
               <button
                 type="button"
-                className="rounded-md border border-border bg-white px-2 py-1 text-[10px] font-medium text-foreground hover:bg-muted"
+                className="rounded-md border border-border bg-white px-2 py-1 text-[10px] font-medium text-foreground hover:bg-muted dark:bg-[#25272B]"
                 onClick={() => clearProgressiveBuild()}
               >
                 Full 100%
@@ -956,7 +1418,7 @@ export default function SiteAssistant() {
                       setIsPlaying4D(false);
                       setConstructionPhaseIndex(stage.stage_index);
                     }}
-                    className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition ${isSelected ? "border-primary bg-primary/10" : isDone ? "border-border bg-white/90 hover:border-primary/40" : "border-border/60 bg-muted/40 opacity-75 hover:opacity-100"}`}
+                    className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2 py-1.5 text-left transition ${isSelected ? "border-primary bg-primary/10" : isDone ? "border-border bg-white/90 hover:border-primary/40 dark:bg-[#25272B]/90" : "border-border/60 bg-muted/40 opacity-75 hover:opacity-100"}`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -983,13 +1445,26 @@ export default function SiteAssistant() {
             </div>
           )}
           {Array.isArray(result.engineeringReview?.missingInputs) && result.engineeringReview!.missingInputs.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-900">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-900 dark:text-[#FDE68A]">
               <strong>Provisional brief inputs needed:</strong> {result.engineeringReview!.missingInputs.map((m) => m.field).join(", ")}
             </div>
           )}
         </div>
       )}
-      {result?.kind === "design_generation" && result.projectId && path !== `/projects/${result.projectId}/workspace` && <button className="assistant-secondary" onClick={() => router.push(`/projects/${result.projectId}/workspace`)}>Open 3D workspace</button>}
+      {result?.kind === "design_generation" && result.projectId && !isProjectStudioOrWorkspacePath(path, result.projectId) && (
+        <button
+          className="assistant-secondary"
+          onClick={() =>
+            router.push(
+              result.studio_id || routeStudioMatch
+                ? `/projects/${result.projectId}/studios/${result.studio_id ?? activeStudio}`
+                : `/projects/${result.projectId}/workspace`,
+            )
+          }
+        >
+          {result.studio_id || routeStudioMatch ? "Open Studio" : "Open Workspace"}
+        </button>
+      )}
       {primitive&&<p className="text-xs text-muted-foreground">{activePreview?'Apply is available only in the current editor review after rendering.':'History is evidence of an earlier proposal; it cannot apply or save geometry.'}</p>}
       {event.routing_error ? (
         <GenerationIssueCard
@@ -1291,7 +1766,21 @@ export default function SiteAssistant() {
   const activeRoundTag = busy && typeof latestStepPlanActive?.round === "number"
     ? `R${latestStepPlanActive.round}/${latestStepPlanActive.maxRounds ?? 12}`
     : null;
-  const slashMatches = useMemo(() => (busy ? [] : filterSlashCommands(input)), [busy, input]);
+  const slashMatches = useMemo(() => {
+    if (busy) return [];
+    const matches = filterSlashCommands(input);
+    return advancedSettingsOpen
+      ? matches
+      : matches.filter((cmd) => !RAW_TECHNICAL_SLASH_COMMANDS.has(cmd.command));
+  }, [busy, input, advancedSettingsOpen]);
+  const starterPrompts = useMemo(
+    () => getStudioStarterPrompts(activeStudio, activeStage, openClashes, staleDependencies.length),
+    [activeStudio, activeStage, openClashes, staleDependencies.length],
+  );
+  const advancedShortcutCommands = useMemo(
+    () => filterSlashCommands("/").filter((cmd) => RAW_TECHNICAL_SLASH_COMMANDS.has(cmd.command)),
+    [],
+  );
   const startNewThread = () => {
     setThreadId(`thread-${crypto.randomUUID().slice(0, 12)}`);
     setTasks([]);
@@ -1448,7 +1937,9 @@ export default function SiteAssistant() {
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [input, open, width, dockSlot]);
-  const isWorkspaceRoute = Boolean(path && /^\/projects\/\d+\/workspace(\/|$)/.test(path));
+  const isWorkspaceRoute = Boolean(
+    path && /^\/projects\/\d+\/(?:workspace|studios\/(?:architecture|structural|mepf|civil))(\/|$)/.test(path),
+  );
   useEffect(() => {
     if (!isWorkspaceRoute) setOpen(false);
   }, [isWorkspaceRoute]);
@@ -1462,7 +1953,7 @@ export default function SiteAssistant() {
           <span>Ask</span>
         </button>
       </WorkspaceControlHint>, triggerSlot
-    ) : !docked && !open && inspectorView !== "copilot" && <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" className="assistant-launcher fixed bottom-6 right-6 z-[95] inline-flex items-center gap-2 rounded-full border border-border bg-background/95 py-2 pl-2.5 pr-3.5 text-xs font-medium shadow-lg backdrop-blur-xl transition-colors hover:border-primary/50 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" onClick={() => setOpen(true)}><BrandLogo variant="icon" className="w-6 shrink-0 rounded-full" decorative />StruvoCivil Assistant</button>}
+    ) : !docked && !open && inspectorView !== "copilot" && <button ref={launcherRef} aria-expanded={false} aria-controls="site-assistant-panel" className="assistant-launcher fixed bottom-6 right-6 z-[95] inline-flex items-center gap-2 rounded-full border border-border bg-background/95 py-2 pl-2.5 pr-3.5 text-xs font-medium shadow-lg backdrop-blur-xl transition-colors hover:border-primary/50 hover:bg-muted/60 focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-primary" onClick={() => setOpen(true)}><BrandLogo variant="icon" className="w-6 shrink-0" decorative />StruvoCivil Assistant</button>}
     {open && <aside id="site-assistant-panel" aria-label="StruvoCivil Assistant" className={`site-assistant${docked ? " site-assistant-docked" : ""}${desktopProject ? "" : " assistant-chat"}`} data-busy={busy} style={{width}} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !desktopProject) {
         event.preventDefault();
@@ -1479,9 +1970,9 @@ export default function SiteAssistant() {
       } else if (toolsMenuOpen) {
         setToolsMenuOpen(false);
         toolsButtonRef.current?.focus();
-      } else if (modelMenuOpen) {
-        setModelMenuOpen(false);
-        modelButtonRef.current?.focus();
+      } else if (advancedSettingsOpen) {
+        setAdvancedSettingsOpen(false);
+        advancedButtonRef.current?.focus();
       } else if (chatSearchOpen) {
         setChatSearchOpen(false);
         setChatSearchQuery("");
@@ -1498,7 +1989,7 @@ export default function SiteAssistant() {
         onPointerUp={() => { if (resizeStart.current) persistWidth(width); resizeStart.current=null; }} onPointerCancel={() => { resizeStart.current=null; }} />
       <header className="assistant-header">
         <div className="assistant-brand">
-          <BrandLogo variant="icon" className="w-6 shrink-0 rounded-full" decorative />
+          <BrandLogo variant="icon" animate={busy ? "loading" : "hover"} className="w-6 shrink-0" decorative />
           <div className="min-w-0 flex items-center gap-1.5">
             <h2 className="truncate" title={activeThreadTitle}>{activeThreadTitle}</h2>
             <span className="assistant-status" aria-label="Latest task status" data-state={label} data-tone={statusTone} role="status" title={label}>
@@ -1630,7 +2121,7 @@ export default function SiteAssistant() {
       {desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} />}
       {desktopProject ? (
         <DesktopProjectAgent key={desktopProject} projectId={desktopProject} context={context}
-          workspace={path === `/projects/${desktopProject}/workspace`} onPreviewOpened={() => setOpen(false)} />
+          workspace={isWorkspaceRoute} onPreviewOpened={() => setOpen(false)} />
       ) : <>
       {detail && <div id="assistant-notice" className="assistant-notice flex items-center justify-between gap-2" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p>{detail}</p><button type="button" className="assistant-link shrink-0" disabled={busy} onClick={() => void refreshAvailability()}>Refresh</button></div>}
       {chatSearchOpen && (
@@ -1690,20 +2181,60 @@ export default function SiteAssistant() {
       <div className="assistant-transcript">
         <div ref={historyRef} role="region" tabIndex={0} aria-label="Assistant task history" aria-busy={historyLoading} className="assistant-conversation" onScroll={event => {
           const pane = event.currentTarget;
+          const atBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 64;
+          const scrolledUp = pane.scrollTop < scrollPosition.current - 2;
           scrollPosition.current = pane.scrollTop;
-          follow.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 64;
-          setShowScrollBottom(!follow.current);
+          if (atBottom) {
+            follow.current = true;
+            setShowScrollBottom(false);
+          } else if (scrolledUp || !follow.current) {
+            follow.current = false;
+            setShowScrollBottom(true);
+          } else {
+            pane.scrollTop = pane.scrollHeight;
+            scrollPosition.current = pane.scrollTop;
+            setShowScrollBottom(false);
+          }
         }}>
           <div ref={transcriptRef} className="assistant-thread">
             {historyLoading && !tasks.length && !outgoing && <div className="assistant-history-loading" role="status"><span className="assistant-loading-icon" aria-hidden="true"/>Loading conversation…<div aria-hidden="true" className="assistant-skeleton"><i/><i/><i/></div></div>}
             {!historyLoading && !tasks.length && !outgoing && <div className="assistant-empty">
-              <BrandLogo variant="icon" className="assistant-empty-logo" decorative />
+              <BrandLogo variant="icon" animate="enter" className="assistant-empty-logo" decorative />
               <h3>What are you working on?</h3>
               <p className="mt-1 text-[11.5px] text-muted-foreground">
-                {projectId ? `Project #${projectId}` : "Workspace"} · Civil, BIM, MEPF &amp; LOD 100–500 Engineering
+                {STUDIO_LABELS[activeStudio]} · {STAGE_LABELS[activeStage]}
+                {workingRevision != null ? ` · Draft v${workingRevision}` : ""}
               </p>
-              <div className="assistant-prompts">{["Analyze Drawing & Plan", "Generate 3D Concept", "Verify FEA & Rebar", "Run BIM QA Gate & CDE Check", "Analyze site & plan architecture", "Inspect saved model"].map(prompt => <button key={prompt} type="button" className="assistant-prompt-chip" onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>{prompt}</button>)}</div>
-              <p className="assistant-empty-note">Type <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">/</code> for commands or <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">Ctrl+F</code> to search chat.</p>
+              {(openClashes > 0 || staleDependencies.length > 0) && (
+                <div className="mt-2 flex flex-wrap justify-center gap-1.5 text-[10.5px]">
+                  {openClashes > 0 && (
+                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-800 dark:text-[#FCD581]">
+                      {openClashes} open clash{openClashes === 1 ? "" : "es"}
+                    </span>
+                  )}
+                  {staleDependencies.length > 0 && (
+                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                      {staleDependencies.length} upstream update{staleDependencies.length === 1 ? "" : "s"}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="assistant-prompts">
+                {starterPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="assistant-prompt-chip"
+                    onClick={() => {
+                      setInput(prompt);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+              <p className="assistant-empty-note">Ask in plain English, drop a sketch or CAD file, or press <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">Ctrl+F</code> to search.</p>
             </div>}
             {!historyLoading && tasks.length > 0 && isSearchFiltering && filteredTasks.length === 0 && (
               <div className="my-4 rounded-xl border border-border bg-muted/40 p-4 text-center text-xs text-muted-foreground">
@@ -1948,7 +2479,7 @@ export default function SiteAssistant() {
                   </button>
                 </span>
               )}
-              {attachedImage && includeView && path?.endsWith("/workspace") && (
+              {attachedImage && includeView && isWorkspaceRoute && (
                 <button
                   type="button"
                   aria-pressed={includeMapWithAttachment}
@@ -2084,7 +2615,7 @@ export default function SiteAssistant() {
                       <Paperclip size={13} className="text-muted-foreground" />
                       <span>Attach CAD / photo</span>
                     </button>
-                    {path?.endsWith("/workspace") && (
+                    {isWorkspaceRoute && (
                       <>
                         <button
                           type="button"
@@ -2117,109 +2648,154 @@ export default function SiteAssistant() {
                   </div>
                 )}
               </div>
-              <div ref={modelMenuRef} className="relative min-w-0">
+              <div ref={advancedMenuRef} className="relative min-w-0">
                 <select aria-label="Assistant model" disabled={busy} value={model} onChange={e => { modelTouchedRef.current = true; setModel(e.target.value); }} className="sr-only" tabIndex={-1}>
                   {(status?.models?.length ? status.models : DEFAULT_GEMINI_MODELS).map(m => <option key={m} value={m}>{formatGeminiModel(m).label}</option>)}
                 </select>
                 <button
-                  ref={modelButtonRef}
+                  ref={advancedButtonRef}
                   type="button"
                   disabled={busy}
-                  aria-haspopup="listbox"
-                  aria-expanded={modelMenuOpen}
-                  aria-controls={modelMenuOpen ? "assistant-model-options" : undefined}
-                  onClick={() => setModelMenuOpen((o) => !o)}
-                  title={`Model: ${formatGeminiModel(model).label}`}
-                  aria-label={`Model: ${formatGeminiModel(model).label}`}
-                  className="assistant-compose-control assistant-model-trigger"
+                  aria-haspopup="dialog"
+                  aria-expanded={advancedSettingsOpen}
+                  aria-controls="assistant-advanced-settings"
+                  onClick={() => setAdvancedSettingsOpen((o) => !o)}
+                  title="Advanced AI Settings"
+                  aria-label="Advanced AI Settings"
+                  className="assistant-compose-control"
                 >
-                  <Cpu size={12} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-                  <span className="truncate">{formatGeminiModel(model).label.replace(/^Gemini\s+/i, "")}</span>
-                  <ChevronDown size={11} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                  <SlidersHorizontal size={12} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                  <span>Advanced</span>
                 </button>
-                {modelMenuOpen && (
-                  <div id="assistant-model-options" role="listbox" aria-label="Model options" className="assistant-compose-menu assistant-model-menu">
-                    {modelGroups.recommended.length > 0 && (
-                      <div className="px-2 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Recommended · Gemini 3.x
-                      </div>
-                    )}
-                    {modelGroups.recommended.map((m) => {
-                      const { label, tag } = formatGeminiModel(m);
-                      const active = model === m;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            modelTouchedRef.current = true;
-                            setModel(m);
-                            setModelMenuOpen(false);
-                            modelButtonRef.current?.focus();
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
-                        >
-                          <span className="truncate">{label}</span>
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
-                        </button>
-                      );
-                    })}
-                    {modelGroups.legacy.length > 0 && (
-                      <div className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Legacy / Compatibility
-                      </div>
-                    )}
-                    {modelGroups.legacy.map((m) => {
-                      const { label, tag } = formatGeminiModel(m);
-                      const active = model === m;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            modelTouchedRef.current = true;
-                            setModel(m);
-                            setModelMenuOpen(false);
-                            modelButtonRef.current?.focus();
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
-                        >
-                          <span className="truncate">{label}</span>
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
-                        </button>
-                      );
-                    })}
+                <div
+                  id="assistant-advanced-settings"
+                  role="dialog"
+                  aria-label="Advanced AI Settings"
+                  className={advancedSettingsOpen ? "assistant-compose-menu assistant-model-menu w-[272px] space-y-2.5 p-2.5" : "sr-only"}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Cpu size={11} aria-hidden="true" />
+                      <span>Model</span>
+                    </div>
+                    <div role="listbox" aria-label="Model options" className="max-h-36 space-y-0.5 overflow-y-auto">
+                      {modelGroups.recommended.length > 0 && (
+                        <div className="px-1.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Recommended · Gemini 3.x
+                        </div>
+                      )}
+                      {modelGroups.recommended.map((m) => {
+                        const { label: modelLabel, tag } = formatGeminiModel(m);
+                        const active = model === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            tabIndex={advancedSettingsOpen ? 0 : -1}
+                            onClick={() => {
+                              modelTouchedRef.current = true;
+                              setModel(m);
+                            }}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
+                          >
+                            <span className="truncate">{modelLabel}</span>
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
+                          </button>
+                        );
+                      })}
+                      {modelGroups.legacy.length > 0 && (
+                        <div className="mt-1 border-t border-border px-1.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Legacy / Compatibility
+                        </div>
+                      )}
+                      {modelGroups.legacy.map((m) => {
+                        const { label: modelLabel, tag } = formatGeminiModel(m);
+                        const active = model === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            tabIndex={advancedSettingsOpen ? 0 : -1}
+                            onClick={() => {
+                              modelTouchedRef.current = true;
+                              setModel(m);
+                            }}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition ${active ? "bg-primary/10 font-semibold text-primary" : "text-foreground hover:bg-muted"}`}
+                          >
+                            <span className="truncate">{modelLabel}</span>
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{tag}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
+
+                  <div className="space-y-1 border-t border-border pt-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Execution Mode
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        tabIndex={advancedSettingsOpen ? 0 : -1}
+                        aria-pressed={reasoningMode === "deep"}
+                        aria-label="Toggle deep engineering reasoning"
+                        title={reasoningMode === "deep" ? "Deep Engineering Reasoning (High effort)" : "Standard Reasoning (Balanced)"}
+                        onClick={() => setReasoningMode((m) => (m === "deep" ? "balanced" : "deep"))}
+                        className="assistant-compose-control assistant-reasoning-trigger flex-1 justify-center"
+                      >
+                        <Sparkles size={11} aria-hidden="true" />
+                        <span>{reasoningMode === "deep" ? "Deep" : "Std"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        tabIndex={advancedSettingsOpen ? 0 : -1}
+                        aria-pressed={autonomousMode}
+                        aria-label="Toggle autonomous mode"
+                        title={autonomousMode ? "Autonomous Mode ON: plan, create project, build, validate, and self-fix" : "Enable Autonomous Multi-Step & Self-Fix Mode"}
+                        onClick={() => setAutonomousMode((a) => !a)}
+                        className="assistant-compose-control assistant-reasoning-trigger flex-1 justify-center"
+                      >
+                        <Bot size={11} aria-hidden="true" />
+                        <span>Auto</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {advancedShortcutCommands.length > 0 && (
+                    <div className="space-y-1 border-t border-border pt-2">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <Terminal size={11} aria-hidden="true" />
+                        <span>Specialist Commands</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {advancedShortcutCommands.map((cmd) => (
+                          <button
+                            key={cmd.command}
+                            type="button"
+                            disabled={busy}
+                            tabIndex={advancedSettingsOpen ? 0 : -1}
+                            title={cmd.description}
+                            onClick={() => {
+                              executeSlashCommand(cmd);
+                              setAdvancedSettingsOpen(false);
+                            }}
+                            className="cursor-pointer rounded-md border border-border bg-background-secondary px-2 py-1 font-mono text-[10.5px] font-medium text-foreground hover:border-primary hover:text-primary"
+                          >
+                            {cmd.command}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={reasoningMode === "deep"}
-                aria-label="Toggle deep engineering reasoning"
-                title={reasoningMode === "deep" ? "Deep Engineering Reasoning (High effort)" : "Standard Reasoning (Balanced)"}
-                onClick={() => setReasoningMode((m) => (m === "deep" ? "balanced" : "deep"))}
-                className="assistant-compose-control assistant-reasoning-trigger"
-              >
-                <Sparkles size={11} aria-hidden="true" />
-                <span>{reasoningMode === "deep" ? "Deep" : "Std"}</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={autonomousMode}
-                aria-label="Toggle autonomous mode"
-                title={autonomousMode ? "Autonomous Mode ON: plan, create project, build, validate, and self-fix" : "Enable Autonomous Multi-Step & Self-Fix Mode"}
-                onClick={() => setAutonomousMode((a) => !a)}
-                className="assistant-compose-control assistant-reasoning-trigger"
-              >
-                <Bot size={11} aria-hidden="true" />
-                <span>Auto</span>
-              </button>
             </div>
             <button
               type={busy ? "button" : "submit"}

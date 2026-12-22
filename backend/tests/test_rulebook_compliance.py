@@ -93,7 +93,7 @@ def _sample_grounded_doc(*, vertical_kind: str = "MSL", elevation_m: float | Non
         "transform": {"position": [0.0, 0.0, -0.25], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
         "material": {"name": "M25 Footing Concrete", "color": "#64748b", "roughness": 0.85, "metalness": 0.02},
         "universal": {
-            "identity": {"catalog_id": "geo.shallow.pad_footing", "family": "footing", "variant": "F1"},
+            "identity": {"catalog_id": "geo.shallow.pad_footing", "family": "footing", "variant": "PAD-FLAT-2x2"},
             "geometry": {"profile": "box", "dimension_source": "standard_catalog"},
             "material": {"family": "concrete", "grade": "M25", "density_kg_m3": 2500.0},
             "quantities": {"volume_m3": 1.62, "mass_kg": 4050.0, "count": 1},

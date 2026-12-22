@@ -50,6 +50,35 @@ class CommercialOfficeSpec(BaseModel):
     live_load_kn_m2: float = Field(default=4.0, ge=1.0, le=20.0)
 
 
+def _floor_slab_top_and_beam_soffit(
+    components: list[dict[str, Any]],
+    z_bot: float,
+    floor_height_m: float,
+    default_slab_thk_m: float,
+    fl: int,
+) -> tuple[float, float]:
+    """Compute actual RCC slab top near z_bot and upper beam soffit near z_bot + floor_height_m."""
+    slab_top = z_bot + (0.08 + 0.5 * default_slab_thk_m if fl > 0 else 0.0)
+    beam_soffit = z_bot + floor_height_m - 0.50
+    for c in components:
+        if not isinstance(c, dict):
+            continue
+        role = str((c.get("metadata") or {}).get("assembly_role") or c.get("category") or "").lower()
+        pos = (c.get("transform") or {}).get("position")
+        size = (c.get("geometry") or {}).get("size")
+        if not (isinstance(pos, (list, tuple)) and len(pos) == 3 and isinstance(size, (list, tuple)) and len(size) == 3):
+            continue
+        cz = float(pos[2])
+        hz = abs(float(size[2])) * 0.5
+        top_z = cz + hz
+        bot_z = cz - hz
+        if "slab" in role and abs(cz - z_bot) <= 0.45:
+            slab_top = max(slab_top, top_z)
+        elif "beam" in role and abs(cz - (z_bot + floor_height_m)) <= 0.55:
+            beam_soffit = min(beam_soffit, bot_z)
+    return slab_top, beam_soffit
+
+
 def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, Any]:
     """Generate an editable multi-story residential apartment building atop an RCC structural frame."""
     ox, oy, oz = spec.origin_m
@@ -126,12 +155,18 @@ def generate_residential_building(spec: ResidentialBuildingSpec) -> dict[str, An
         )
     )
 
+    default_slab_thk_m = float((solved_phys or {}).get("slab_thickness_m") or 0.16)
     for fl in range(spec.floors):
         z_bot = oz + fl * fh
         z_mid = z_bot + fh * 0.5
-        door_sill = 0.28 if (spec.residential_form == "stilt_house" and fl == 0) else (0.18 if fl > 0 else 0.0)
-        door_h_m = min(2.10, max(1.75, fh - door_sill - 0.55))
-        door_bot = z_bot + door_sill
+        slab_top, beam_soffit = _floor_slab_top_and_beam_soffit(
+            components, z_bot, fh, default_slab_thk_m, fl
+        )
+        base_door_sill = 0.28 if (spec.residential_form == "stilt_house" and fl == 0) else 0.0
+        door_bot = max(z_bot + base_door_sill, slab_top + 0.02)
+        door_sill = round(door_bot - z_bot, 4)
+        max_clear_h = max(1.75, beam_soffit - door_bot - 0.02)
+        door_h_m = round(min(2.10, max_clear_h), 4)
 
         # South Front Exterior Cavity Wall (with Main Entrance Door & Living Windows)
         w_s_id = f"{spec.assembly_id}-wS-{fl}"

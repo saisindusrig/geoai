@@ -1,0 +1,8 @@
+{
+  "database": "struvocivil_733d4e10f00347e0",
+  "exit_code": 0,
+  "cleanup": {
+    "database_absent": true,
+    "roles_absent": true
+  }
+}

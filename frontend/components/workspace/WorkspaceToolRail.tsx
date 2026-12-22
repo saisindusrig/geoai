@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  createLucideIcon, CopyPlus, Focus, MousePointer2, Move, Orbit, Pentagon, PenTool, Redo2,
-  RotateCw, Ruler, Scaling, Scan, Spline, Trash2, Undo2, X, type LucideIcon,
+  createLucideIcon, Activity, Building2, CopyPlus, Focus, Layers, MousePointer2, Move, Orbit, Pentagon, PenTool, Redo2,
+  RotateCw, Route, Ruler, Scaling, Scan, Spline, Trash2, Undo2, Wind, X, type LucideIcon,
 } from "lucide-react";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useEffect, useId, useState } from "react";
 import { cn } from "@/lib/utils";
+import { STUDIO_REGISTRY } from "@/lib/studio-registry";
 import { useProjectStore, type MapTool } from "@/stores/projectStore";
 import { useWorkspaceHistory } from "@/hooks/useWorkspaceHistory";
 import { deleteWorkspaceSelection, selectWorkspaceDrawingTool, selectWorkspaceTool, workspaceEditActions } from "@/lib/workspace-edit-actions";
@@ -73,7 +74,7 @@ function RailButton({ item, active, onClick, disabled, disabledReason }: {
     <WorkspaceControlHint label={title} side="right">
       <button type="button" title={title} aria-label={item.label} aria-describedby={hintId} aria-pressed={active} data-rail-tool={item.id}
         disabled={disabled} onClick={onClick}
-        className={cn("grid size-8 place-items-center rounded-lg border border-transparent bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] disabled:cursor-not-allowed disabled:opacity-35", active && "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] shadow-[inset_2px_0_0_#0f766e]")}>
+        className={cn("grid size-8 place-items-center rounded-lg border border-transparent bg-[#f8fafc] text-[#475569] transition-colors hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#0F766E]/55 disabled:cursor-not-allowed disabled:opacity-35 dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:border-white/60 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-white/50", active && "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] shadow-[inset_2px_0_0_#0f766e] dark:border-white/45 dark:bg-white/12 dark:text-white")}>
         <Icon className="size-5" strokeWidth={1.9} aria-hidden="true" />
       </button>
       <span id={hintId} className="sr-only">{description}</span>
@@ -109,6 +110,8 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
     };
   }, []);
   const phase = "all";
+  const activeStudio = useProjectStore(state => state.activeStudio);
+  const studioDef = STUDIO_REGISTRY[activeStudio];
   const activeTool = useProjectStore(state => state.activeTool);
   const activateTool = useProjectStore(state => state.activateTool);
   const measureMode = useProjectStore(state => state.scene3dMeasureTool);
@@ -203,10 +206,17 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
   const showActionsGroup = phase === "all" || phase === "model" || phase === "edit";
   const showHistoryGroup = phase === "all" || phase === "site" || phase === "model" || phase === "edit" || phase === "review";
   const visibleEditTools = showEditTransforms ? editTools : [editTools[0]];
+  const studioIconMap: Record<string, LucideIcon> = {
+    architecture: Building2,
+    structural: Activity,
+    mepf: Wind,
+    civil: Route,
+  };
+  const StudioIcon = studioIconMap[activeStudio] ?? Layers;
 
   return (
     <>
-      <aside className="workspace-toolrail pointer-events-auto grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 shadow-sm backdrop-blur-md" aria-label="Workspace tools" data-workflow-phase={phase}>
+      <aside className="workspace-toolrail pointer-events-auto grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 shadow-sm backdrop-blur-md" aria-label="Workspace tools" data-workflow-phase={phase} data-active-studio={activeStudio}>
         <div role="group" aria-label="Object editing" className="col-span-2 grid grid-cols-2 gap-1"><span className="col-span-2 py-1 text-center text-[8px] uppercase tracking-wider text-muted-foreground">{showEditTransforms ? "Edit" : "Mode"}</span>
           {visibleEditTools.map(item => <RailButton key={item.id} item={item} onClick={() => activate(item)}
             active={measureMode === "none" && activeTool === "select" && item.editorTool === editor.tool && (item.id !== "select" || navMode === "select")}
@@ -238,6 +248,34 @@ export default function WorkspaceToolRail({ editor }: { editor: EditableModelEdi
           <RailButton item={{ id: "redo", label: "Redo", hint: `Redo ${history.redoTarget === "site" ? "site edit" : "model edit"} · Ctrl / Cmd + Shift + Z`, icon: Redo2 }} onClick={history.redo} disabled={!history.redoTarget} disabledReason={drawing ? "Finish drawing before redoing edits" : "No edits available to redo"} />
         </>}
       </aside>
+      <div
+        role="region"
+        aria-label={`${studioDef.label} studio tools`}
+        className="workspace-toolrail pointer-events-auto mt-1.5 grid w-[78px] grid-cols-2 content-start justify-items-center gap-1 rounded-xl border border-border bg-card/95 p-1.5 shadow-sm backdrop-blur-md"
+      >
+        <span className="col-span-2 py-0.5 text-center text-[8px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {studioDef.shortLabel}
+        </span>
+        {studioDef.toolRailActions.slice(0, 2).map((act) => (
+          <RailButton
+            key={act.id}
+            item={{
+              id: act.id,
+              label: act.label,
+              hint: act.description,
+              icon: StudioIcon,
+            }}
+            onClick={() => {
+              if (act.id === "arch-sheets" || act.id === "struct-bmd") {
+                const st = useProjectStore.getState();
+                st.setViewportMode(st.viewportMode === "canvas_2d" ? "cad3d" : "split_2d_3d");
+              } else {
+                window.dispatchEvent(new Event("geoai:open-studio-inspector"));
+              }
+            }}
+          />
+        ))}
+      </div>
       {showSiteGroup && drawing && <div aria-label="Drawing tool options" className="workspace-tool-options workspace-tool-card pointer-events-auto absolute z-40 w-64 space-y-2 overflow-y-auto rounded-xl border border-border bg-card p-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <DrawingIcon size={16} className="text-primary" aria-hidden="true" />

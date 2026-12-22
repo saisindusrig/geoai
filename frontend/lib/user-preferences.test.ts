@@ -1,55 +1,77 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_BILLING_PROFILE,
   DEFAULT_USER_PREFERENCES,
+  normalizeUserPreferences,
+  readBillingProfile,
   readUserPreferences,
-  useUserPreferences,
+  USER_PREFS_UPDATED_EVENT,
+  BILLING_PROFILE_UPDATED_EVENT,
+  writeBillingProfile,
+  writeUserPreferences,
 } from "./user-preferences";
 
-afterEach(() => {
-  window.localStorage.clear();
-  cleanup();
-});
-
 describe("user-preferences", () => {
-  it("returns defaults when storage is empty or invalid", () => {
-    expect(readUserPreferences()).toEqual(DEFAULT_USER_PREFERENCES);
-    window.localStorage.setItem("struvocivil:user-prefs:v1", "{bad-json");
-    expect(readUserPreferences()).toEqual(DEFAULT_USER_PREFERENCES);
+  beforeEach(() => {
+    window.localStorage.clear();
   });
 
-  it("persists updates to localStorage and migrates legacy low quality", () => {
-    const { result } = renderHook(() => useUserPreferences());
-    act(() => {
-      result.current.updatePreferences({
-        units: "imperial",
-        currency: "USD",
-        graphicsQuality: "performance",
-        showMapLabels: false,
-        enableLocalWorkers: false,
-      });
-    });
-
-    expect(result.current.preferences).toMatchObject({
-      units: "imperial",
-      currency: "USD",
+  it("normalizes invalid or missing values back to safe defaults", () => {
+    expect(normalizeUserPreferences(null)).toEqual(DEFAULT_USER_PREFERENCES);
+    expect(
+      normalizeUserPreferences({
+        units: "weird" as never,
+        currency: "JPY" as never,
+        codeStandard: "BS_8110" as never,
+        contingencyPct: 99 as never,
+        concreteGrade: "M99" as never,
+        steelGrade: "Fe999" as never,
+        graphicsQuality: "low" as never,
+        assistantDetail: "verbose" as never,
+      }),
+    ).toEqual({
+      ...DEFAULT_USER_PREFERENCES,
       graphicsQuality: "performance",
-      showMapLabels: false,
-      enableLocalWorkers: false,
     });
-    expect(readUserPreferences()).toMatchObject({
-      units: "imperial",
-      currency: "USD",
-      graphicsQuality: "performance",
-      showMapLabels: false,
-      enableLocalWorkers: false,
-    });
+  });
 
-    window.localStorage.setItem(
-      "struvocivil:user-prefs:v1",
-      JSON.stringify({ graphicsQuality: "low" }),
-    );
-    expect(readUserPreferences().graphicsQuality).toBe("performance");
+  it("persists preferences to localStorage and broadcasts custom update events", () => {
+    const listener = vi.fn();
+    window.addEventListener(USER_PREFS_UPDATED_EVENT, listener);
+    try {
+      const next = {
+        ...DEFAULT_USER_PREFERENCES,
+        units: "imperial" as const,
+        currency: "USD" as const,
+        contingencyPct: 15 as const,
+        codeStandard: "ACI_318" as const,
+      };
+      writeUserPreferences(next);
+      expect(readUserPreferences()).toEqual(next);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual(next);
+    } finally {
+      window.removeEventListener(USER_PREFS_UPDATED_EVENT, listener);
+    }
+  });
+
+  it("persists billing profile to localStorage and broadcasts updates", () => {
+    const listener = vi.fn();
+    window.addEventListener(BILLING_PROFILE_UPDATED_EVENT, listener);
+    try {
+      expect(readBillingProfile()).toEqual(DEFAULT_BILLING_PROFILE);
+      const profile = {
+        displayName: "Engineer",
+        companyName: "Apex Civil Consultants",
+        taxId: "29ABCDE1234F1Z5",
+      };
+      writeBillingProfile(profile);
+      expect(readBillingProfile()).toEqual(profile);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual(profile);
+    } finally {
+      window.removeEventListener(BILLING_PROFILE_UPDATED_EVENT, listener);
+    }
   });
 });

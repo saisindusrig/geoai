@@ -23,41 +23,49 @@ class ElevationProfile:
     mode: str  # "profile" | "flat"
     assumed: bool
     provider: str
-    stations: list[dict[str, float]] = field(default_factory=list)
-    min_elevation_m: float = 0.0
-    max_elevation_m: float = 0.0
-    max_grade_percent: float = 0.0
+    stations: list[dict[str, float | None]] = field(default_factory=list)
+    min_elevation_m: float | None = None
+    max_elevation_m: float | None = None
+    max_grade_percent: float | None = 0.0
+    ground_elevation_known: bool = True
 
     def z_at_station(self, station_m: float) -> float:
         """Relative ground elevation (m) at chainage station_m."""
         if not self.stations:
             return 0.0
-        if station_m <= self.stations[0]["station_m"]:
-            return self.stations[0]["z_relative_m"]
-        if station_m >= self.stations[-1]["station_m"]:
-            return self.stations[-1]["z_relative_m"]
+        if station_m <= (self.stations[0]["station_m"] or 0.0):
+            return float(self.stations[0]["z_relative_m"] or 0.0)
+        if station_m >= (self.stations[-1]["station_m"] or 0.0):
+            return float(self.stations[-1]["z_relative_m"] or 0.0)
         for i in range(len(self.stations) - 1):
             a = self.stations[i]
             b = self.stations[i + 1]
-            if a["station_m"] <= station_m <= b["station_m"]:
-                span = b["station_m"] - a["station_m"]
+            a_st = float(a["station_m"] or 0.0)
+            b_st = float(b["station_m"] or 0.0)
+            if a_st <= station_m <= b_st:
+                span = b_st - a_st
+                a_z = float(a["z_relative_m"] or 0.0)
+                b_z = float(b["z_relative_m"] or 0.0)
                 if span <= 1e-6:
-                    return a["z_relative_m"]
-                t = (station_m - a["station_m"]) / span
-                return a["z_relative_m"] + t * (b["z_relative_m"] - a["z_relative_m"])
-        return self.stations[-1]["z_relative_m"]
+                    return a_z
+                t = (station_m - a_st) / span
+                return a_z + t * (b_z - a_z)
+        return float(self.stations[-1]["z_relative_m"] or 0.0)
 
     def cache_signature(self) -> str:
-        return f"{self.mode}:{self.min_elevation_m:.1f}:{self.max_elevation_m:.1f}:{self.max_grade_percent:.2f}"
+        if not self.ground_elevation_known or self.min_elevation_m is None or self.max_elevation_m is None:
+            return f"{self.mode}:unknown"
+        return f"{self.mode}:{self.min_elevation_m:.1f}:{self.max_elevation_m:.1f}:{(self.max_grade_percent or 0.0):.2f}"
 
     def to_spec_metadata(self) -> dict[str, Any]:
         return {
             "elevation_mode": self.mode,
             "elevation_assumed": self.assumed,
             "elevation_provider": self.provider,
-            "min_elevation_m": round(self.min_elevation_m, 2),
-            "max_elevation_m": round(self.max_elevation_m, 2),
-            "max_grade_percent": round(self.max_grade_percent, 2),
+            "ground_elevation_known": self.ground_elevation_known,
+            "min_elevation_m": round(self.min_elevation_m, 2) if self.min_elevation_m is not None else None,
+            "max_elevation_m": round(self.max_elevation_m, 2) if self.max_elevation_m is not None else None,
+            "max_grade_percent": round(self.max_grade_percent, 2) if self.max_grade_percent is not None else None,
         }
 
 
@@ -143,31 +151,34 @@ def flat_profile(
     *,
     assumed: bool = True,
     provider: str = "flat-fallback",
-    base_elevation_m: float = DEFAULT_FLAT_ELEVATION_M,
+    base_elevation_m: float | None = DEFAULT_FLAT_ELEVATION_M,
+    ground_elevation_known: bool = True,
 ) -> ElevationProfile:
-    stations = [
+    eff_known = ground_elevation_known and base_elevation_m is not None
+    stations: list[dict[str, float | None]] = [
         {
             "station_m": 0.0,
-            "elevation_m": base_elevation_m,
+            "elevation_m": base_elevation_m if eff_known else None,
             "z_relative_m": 0.0,
             "grade_percent": 0.0,
         },
         {
             "station_m": max(length_m, 1.0),
-            "elevation_m": base_elevation_m,
+            "elevation_m": base_elevation_m if eff_known else None,
             "z_relative_m": 0.0,
             "grade_percent": 0.0,
         },
     ]
-    logger.info("Elevation profile: flat fallback (assumed=%s)", assumed)
+    logger.info("Elevation profile: flat fallback (assumed=%s, known=%s)", assumed, eff_known)
     return ElevationProfile(
         mode="flat",
         assumed=assumed,
         provider=provider,
         stations=stations,
-        min_elevation_m=base_elevation_m,
-        max_elevation_m=base_elevation_m,
-        max_grade_percent=0.0,
+        min_elevation_m=base_elevation_m if eff_known else None,
+        max_elevation_m=base_elevation_m if eff_known else None,
+        max_grade_percent=0.0 if eff_known else None,
+        ground_elevation_known=eff_known,
     )
 
 
@@ -177,8 +188,11 @@ async def build_elevation_profile(
     site_ctx: dict | None = None,
     *,
     num_samples: int = 30,
+    project_id: int | None = None,
+    pre_resolved: dict[str, Any] | None = None,
+    purpose: str = "conceptual",
 ) -> ElevationProfile:
-    """Sample terrain elevation along alignment; fall back to flat when unavailable."""
+    """Sample terrain elevation along alignment; never disguise missing ground as 0.0 m."""
     length_m = alignment_ctx.length_m if alignment_ctx else 500.0
     line_geojson = None
     if alignment_ctx is not None:
@@ -188,21 +202,35 @@ async def build_elevation_profile(
         length_m = spatial_analysis.line_length_m(line_geojson)
 
     if line_geojson is None:
-        base = DEFAULT_FLAT_ELEVATION_M
-        if site_ctx and site_ctx.get("elevation_min_m") is not None:
-            base = float(site_ctx["elevation_min_m"])
-        return flat_profile(length_m, assumed=True, base_elevation_m=base)
+        if purpose == "engineering":
+            raise terrain.TerrainVerificationError("BLOCKED_UNVERIFIED_TERRAIN: Alignment geometry missing.")
+        base = float(site_ctx["elevation_min_m"]) if site_ctx and site_ctx.get("elevation_min_m") is not None else None
+        return flat_profile(length_m, assumed=True, base_elevation_m=base, ground_elevation_known=base is not None)
 
     sample_pts = spatial_analysis.sample_line_points(line_geojson, num_samples=num_samples)
     if len(sample_pts) < 2:
-        return flat_profile(length_m, assumed=True)
+        if purpose == "engineering":
+            raise terrain.TerrainVerificationError("BLOCKED_UNVERIFIED_TERRAIN: Insufficient alignment samples.")
+        return flat_profile(length_m, assumed=True, base_elevation_m=None, ground_elevation_known=False)
 
-    elev_result = await terrain.sample_elevations(sample_pts)
+    elev_result = await terrain.sample_elevations(
+        sample_pts,
+        project_id=project_id,
+        pre_resolved=pre_resolved,
+    )
+    if purpose == "engineering":
+        terrain.require_engineering_terrain(elev_result)
+
     elevations = elev_result["elevations_m"]
     if any(value is None for value in elevations):
-        # Conceptual geometry can still be generated in a local frame; this
-        # zero is a local design plane, never a measured terrain elevation.
-        return flat_profile(length_m, assumed=True, base_elevation_m=0, provider="conceptual-unplaced")
+        # Missing survey/terrain elevations stay None — never substitute 0.0 m as real ground.
+        return flat_profile(
+            length_m,
+            assumed=True,
+            base_elevation_m=None,
+            ground_elevation_known=False,
+            provider="conceptual-unplaced",
+        )
     distances = [length_m * i / max(1, len(elevations) - 1) for i in range(len(elevations))]
 
     profile = build_profile_from_samples(
@@ -214,4 +242,5 @@ async def build_elevation_profile(
     )
     if elev_result.get("assumed"):
         profile.mode = "flat"
+        profile.ground_elevation_known = False
     return profile

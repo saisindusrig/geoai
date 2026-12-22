@@ -5,7 +5,7 @@ const desktop = path.resolve(__dirname, '..');
 const source = path.resolve(desktop, '../backend/app');
 const target = path.join(desktop, '.build', 'backend');
 const app = path.join(target, 'app');
-const assets = new Set(['asset-types.json', 'cad_review.html', 'struvocivil-main-light.png']);
+const assets = new Set(['asset-types.json', 'cad_review.html', 'struvocivil-main-light.png', 'Osifont.ttf']);
 fs.rmSync(app, { recursive: true, force: true });
 fs.cpSync(source, app, {
   recursive: true,

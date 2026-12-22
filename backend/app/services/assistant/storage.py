@@ -37,6 +37,12 @@ def error(status, code, message):
 
 
 def lock_project(db, project_id):
+    bind = db.get_bind()
+    if bind is not None and getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
+        # FOR NO KEY UPDATE serializes concurrent project writers without blocking
+        # FOR KEY SHARE foreign-key checks (e.g. concurrent audit_logs inserts).
+        db.execute(sa.text("SELECT id FROM projects WHERE id = :pid FOR NO KEY UPDATE"), {"pid": project_id}).first()
+        return
     # An actual write serializes commands on SQLite too; FOR UPDATE alone does not.
     db.execute(sa.update(Project).where(Project.id == project_id).values(id=Project.id))
 

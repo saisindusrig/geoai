@@ -1,8 +1,8 @@
 """Project-authorized Stage 1 site, conversation and memory application commands."""
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.orm import Session
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user_id
 from app.db.models import EngineeringAnalysis
 from app.db.session import get_db
@@ -25,8 +25,9 @@ conversations=ConversationService()
 memory=MemoryService()
 
 
-def scope(project_id:int,db:Session=Depends(get_db),actor:int=Depends(get_current_user_id)):
-    get_owned_project(project_id,db,actor)
+def scope(project_id:int,request:Request,db:Session=Depends(get_db),actor:int=Depends(get_current_user_id)):
+    min_role="viewer" if request.method in ("GET","HEAD","OPTIONS") else "editor"
+    require_project_access(db,project_id,actor,min_role=min_role)
     return db,actor
 
 
@@ -58,7 +59,7 @@ def create_selection(project_id:int,body:SelectionInput,access=Depends(scope)):
 @router.post("/site-selections/from-project")
 def selection_from_project(project_id:int,access=Depends(scope)):
     db,actor=access
-    project=get_owned_project(project_id,db,actor)
+    project,_,_=require_project_access(db,project_id,actor,min_role="editor")
     if project.boundary_geojson:
         selection={"kind":"AREA","geometry":project.boundary_geojson}
     elif project.alignment_geojson:

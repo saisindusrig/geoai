@@ -184,7 +184,7 @@ def test_agent_proposal_requires_separate_approval_and_prevents_replay(assistant
     async def stream(messages,model,tools):
         msg={"role":"assistant","content":"Review the requested build"}
         if tools:
-            msg["tool_calls"]=[{"id":"p","function":{"name":"build_master_structure","arguments":'{"brief_text":"Review a bridge"}'}}]
+            msg["tool_calls"]=[{"id":"p","function":{"name":"build_master_structure","arguments":'{"registry_id":"STRUC-06-002","brief_text":"Review a PSC I-girder bridge"}'}}]
         yield {"type":"completion","message":msg,"usage":None}
     m.setattr(site_provider,"stream",stream)
     m.setattr(site_tools,"execute",lambda *args: calls.append(args[0]) or {"ok":True})

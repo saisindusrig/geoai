@@ -1,8 +1,8 @@
-import { authenticatedFetch } from "./api";
+import { api, authenticatedFetch } from "./api";
 import { assertSession, sessionRevision } from "./firebase-auth";
 import { parseApiErrorPayload } from "./api-errors";
 
-export type AssistantContext = { project_id: number | null; revision_id: number | null; selected_ids: string[]; dirty: boolean };
+export type AssistantContext = { project_id: number | null; revision_id: number | null; selected_ids: string[]; dirty: boolean; active_studio?: StudioId | null };
 export type EngineeringCheckItem = { check: string; demand: string; capacity: string; utilization: number; status: "PASS" | "WARNING" | "FAIL" };
 export type VerifyPhase = { title: string; status: "done" | "repaired" | "warning" | "pending"; detail: string };
 export type MasterBuildStage = {
@@ -116,7 +116,7 @@ export type EngineeringClarificationArtifact = {
   contextSummary: string;
   detectedAmbiguities?: string[];
   questions: ClarificationQuestionItem[];
-  nextActionAfterAnswers?: "propose_engineering_plan" | "generate_3d_directly";
+  nextActionAfterAnswers?: "propose_engineering_plan" | "generate_3d_directly" | (string & {});
   saved?: boolean;
 };
 export type EngineeringPlanArtifact = {
@@ -407,6 +407,20 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   ifcUrl?: string | null;
   escalation?: Record<string, unknown> | null;
   clarificationRequired?: boolean;
+  studio_id?: StudioId;
+  viewport_mode?: ViewportEngineMode | null;
+  view?: Studio2DViewPayload;
+  views2d?: Studio2DViewPayload[];
+  schedules?: StudioSchedulePayload[];
+  trigger_node?: string;
+  trigger_studio?: StudioId;
+  dirty_nodes?: string[];
+  affected_studios?: StudioId[];
+  recalculated_nodes?: string[];
+  proposedOps?: Array<Record<string, unknown>>;
+  requiresApproval?: boolean;
+  dirtyWorkspaceDetected?: boolean;
+  label?: string;
 };
 
 export type DesignReadinessState =
@@ -420,12 +434,13 @@ export type OwnerSummary = {
   title: string;
   plain_english_overview: string;
   dimensions_summary: string;
-  footprint_width_m: number;
-  footprint_depth_m: number;
-  clear_height_m: number;
-  floors: number;
-  steel_tonnage_t: number;
-  foundation_summary: string;
+  footprint_width_m?: number | null;
+  footprint_depth_m?: number | null;
+  clear_height_m?: number | null;
+  floors?: number | null;
+  steel_tonnage_t?: number | null;
+  foundation_summary?: string | null;
+  key_metrics?: Record<string, unknown>;
   readiness_state: DesignReadinessState | string;
   readiness_label: string;
   safety_status_plain: string;
@@ -875,14 +890,45 @@ export async function sendAssistant(body: object, onEvent: (event: AssistantEven
 }
 
 let latestAssistantContext: AssistantContext | null = null;
+let last3DContext: AssistantContext | null = null;
+let assistant2DState: { projectId: number | null; dirty: boolean } = {
+  projectId: null,
+  dirty: false,
+};
 
 export function getLatestAssistantContext() {
   return latestAssistantContext;
 }
 
 export function publishAssistantContext(context: AssistantContext) {
-  latestAssistantContext = context;
-  window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: context }));
+  last3DContext = context;
+  const mergedDirty =
+    Boolean(context.dirty) ||
+    (context.project_id !== null &&
+      assistant2DState.projectId === context.project_id &&
+      assistant2DState.dirty);
+  const merged: AssistantContext = {
+    ...context,
+    dirty: mergedDirty,
+    active_studio: context.active_studio ?? latestAssistantContext?.active_studio,
+  };
+  latestAssistantContext = merged;
+  window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: merged }));
+}
+
+export function publishAssistant2DState(projectId: number | null, dirty2d: boolean) {
+  assistant2DState = { projectId, dirty: dirty2d };
+  const base3d = last3DContext && last3DContext.project_id === projectId ? last3DContext : null;
+  const base = base3d ?? (latestAssistantContext?.project_id === projectId ? latestAssistantContext : null);
+  const next: AssistantContext = {
+    project_id: projectId,
+    revision_id: base?.revision_id ?? null,
+    selected_ids: base?.selected_ids ?? [],
+    dirty: Boolean(base3d?.dirty) || dirty2d,
+    active_studio: "architecture",
+  };
+  latestAssistantContext = next;
+  window.dispatchEvent(new CustomEvent("geoai:assistant-context", { detail: next }));
 }
 
 let pendingCatalogSelection: { catalogId: string; variantId?: string } | null = null;
@@ -1001,4 +1047,260 @@ export function getDstvNc1DownloadUrl(projectId: number, revisionId?: number | n
 export function getIfc4x3DownloadUrl(projectId: number, revisionId?: number | null): string {
   const qs = revisionId ? `?revision_id=${encodeURIComponent(String(revisionId))}` : "";
   return `/api/projects/${encodeURIComponent(String(projectId))}/exports/model.ifc${qs}`;
+}
+
+export type StudioId = "architecture" | "structural" | "mepf" | "civil";
+export type ViewportEngineMode = "cad3d" | "cesium" | "split_2d_3d" | "canvas_2d";
+export type StudioJurisdiction = "IN" | "US" | "EU" | "UK";
+export type Studio2DViewKind =
+  | "plan"
+  | "section"
+  | "elevation"
+  | "bmd_sfd"
+  | "shell_contour"
+  | "sld"
+  | "riser"
+  | "thermal_profile"
+  | "alignment_profile"
+  | "cross_section"
+  | "mass_haul"
+  | "geotech_mesh"
+  | "dag_graph";
+
+export interface Studio2DViewPayload {
+  view_id: string;
+  studio_id: StudioId;
+  kind: Studio2DViewKind;
+  title: string;
+  units: string;
+  bounds: [number, number, number, number];
+  coord_system?: "y_up" | "y_down";
+  svg?: string | null;
+  layers?: Array<{
+    id: string;
+    label: string;
+    color: string;
+    primitives: Array<Record<string, unknown>>;
+  }>;
+  graph?: {
+    nodes: Array<{ id: string; label: string; type?: string; position: { x: number; y: number }; data: Record<string, unknown> }>;
+    edges: Array<{ id: string; source: string; target: string; label?: string; data?: Record<string, unknown> }>;
+  } | null;
+  series?: Array<{
+    id: string;
+    label: string;
+    color: string;
+    points: Array<[number, number]>;
+  }> | null;
+  scalar_grid?: {
+    nx: number;
+    ny: number;
+    x_min: number;
+    x_max: number;
+    y_min: number;
+    y_max: number;
+    values: number[];
+    unit: string;
+  } | null;
+}
+
+export interface StudioScheduleColumn {
+  key: string;
+  label: string;
+  unit?: string;
+  numeric?: boolean;
+}
+
+export interface StudioSchedulePayload {
+  schedule_id: string;
+  studio_id: StudioId;
+  title: string;
+  columns: StudioScheduleColumn[];
+  rows: Array<Record<string, string | number | boolean | null> & { component_id?: string }>;
+}
+
+export interface CodeCoverageRecord {
+  code_id: string;
+  jurisdiction: string;
+  standard: string;
+  edition: string;
+  amendments?: string[];
+  catalog_edition?: string | null;
+  check_coverage?: Record<string, "SUPPORTED" | "PARTIAL" | "UNSUPPORTED" | string>;
+  unsupported_reasons?: Record<string, string>;
+  discipline?: string;
+  coverage_status?: "SUPPORTED" | "PARTIAL" | "UNSUPPORTED" | string;
+  notes?: string;
+}
+
+export interface StudioManifestItem {
+  studio_id: StudioId;
+  label: string;
+  description: string;
+  default_viewport_engine: "cad3d" | "cesium";
+  supported_2d_views: string[];
+  available_jurisdictions: string[];
+  code_coverage: CodeCoverageRecord[];
+}
+
+export interface StudioManifestResponse {
+  project_id: number;
+  default_studio: StudioId;
+  studios: StudioManifestItem[];
+  dag_nodes: Array<{
+    node_id: string;
+    studio: StudioId;
+    parents: string[];
+    children: string[];
+  }>;
+  dag_edges: Array<[string, string]>;
+  dirty_dag_nodes: string[];
+  latest_revision_id: number | null;
+}
+
+export interface StudioRunRequest {
+  jurisdiction?: StudioJurisdiction;
+  prompt?: string;
+  parameters?: Record<string, unknown>;
+  persist_revision?: boolean;
+  scenario_id?: number;
+  confirmed_inputs?: string[];
+  attachment_ids?: string[];
+  target?: "working_model" | "federated";
+  merge_mode?: "replace" | "federate_part";
+  zone_id?: string;
+  part_id?: string;
+  ifMatch?: string | null;
+  idempotencyKey?: string;
+}
+
+export interface StudioIndependentVerification {
+  verifier_id: string;
+  verifier_version: string;
+  passed: boolean;
+  global_equilibrium_residual_kn: number;
+  mass_reconciliation_rel_diff: number;
+  deltas: Array<Record<string, unknown>>;
+  blockers: string[];
+}
+
+export interface StudioRunPayload {
+  studio_id: StudioId;
+  project_id: number;
+  scenario_id?: number | null;
+  revision_id: number | null;
+  revision_number?: number | null;
+  etag?: string | null;
+  jurisdiction: string;
+  solver_backend: string;
+  geometry_backend?: string | null;
+  readiness_state: DesignReadinessState;
+  readiness_blockers: string[];
+  compliance_claim_allowed: boolean;
+  independent_verification: StudioIndependentVerification;
+  bim_qa: {
+    passed: boolean;
+    release_status?: string;
+    counts?: Record<string, number>;
+    summary?: string;
+    violations?: BimQaViolation[];
+  };
+  governance: {
+    readiness_state: DesignReadinessState;
+    readiness_blockers: string[];
+    compliance_claim_allowed: boolean;
+    compliance_disclaimer: string;
+    assumed_inputs: string[];
+    code_coverage: CodeCoverageRecord[];
+    audit_entries: Array<Record<string, unknown>>;
+    independent_verification: StudioIndependentVerification;
+    dependency_trace: Array<Record<string, unknown>>;
+    solver_version: string;
+  };
+  owner_summary: Record<string, unknown>;
+  engineer_deliverables: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  overlays: Record<string, unknown>;
+  views_2d: Studio2DViewPayload[];
+  schedules: StudioSchedulePayload[];
+  dirty_dag_nodes: string[];
+  document?: Record<string, unknown> | null;
+}
+
+export interface PropagateMutationResponse {
+  trigger_node: string;
+  trigger_studio: StudioId;
+  dirty_nodes: string[];
+  affected_studios: StudioId[];
+  recalculated_nodes: string[];
+  records: Array<Record<string, unknown>>;
+}
+
+export function getCivilLandXmlUrl(projectId: number): string {
+  return `/api/projects/${encodeURIComponent(String(projectId))}/studios/civil/exports/landxml`;
+}
+
+export async function fetchStudioManifest(projectId: number): Promise<StudioManifestResponse> {
+  return api.get<StudioManifestResponse>(`/api/projects/${encodeURIComponent(String(projectId))}/studios/manifest`);
+}
+
+export async function runStudioEngine(
+  projectId: number,
+  studioId: StudioId,
+  body: StudioRunRequest = {},
+): Promise<StudioRunPayload> {
+  const headers: Record<string, string> = {};
+  if (body.ifMatch) headers["If-Match"] = body.ifMatch;
+  if (body.idempotencyKey) headers["Idempotency-Key"] = body.idempotencyKey;
+  return api.post<StudioRunPayload>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/studios/${encodeURIComponent(studioId)}/run`,
+    {
+      jurisdiction: body.jurisdiction ?? "IN",
+      prompt: body.prompt ?? "",
+      parameters: body.parameters ?? {},
+      persist_revision: body.persist_revision ?? true,
+      ...(typeof body.scenario_id === "number" && body.scenario_id > 0 ? { scenario_id: body.scenario_id } : {}),
+      ...(body.merge_mode ? { merge_mode: body.merge_mode } : {}),
+      ...(body.zone_id ? { zone_id: body.zone_id } : {}),
+      ...(body.part_id ? { part_id: body.part_id } : {}),
+      ...(Array.isArray(body.attachment_ids) && body.attachment_ids.length > 0
+        ? { attachment_ids: body.attachment_ids }
+        : {}),
+      ...(body.target ? { target: body.target } : {}),
+      confirmed_inputs: body.confirmed_inputs ?? [],
+    },
+    Object.keys(headers).length > 0 ? headers : undefined,
+  );
+}
+
+export async function propagateStudioMutation(
+  projectId: number,
+  body: { trigger_node: string; state?: Record<string, unknown>; recalculate?: boolean },
+): Promise<PropagateMutationResponse> {
+  return api.post<PropagateMutationResponse>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/studios/propagate`,
+    {
+      trigger_node: body.trigger_node,
+      state: body.state ?? {},
+      recalculate: body.recalculate ?? false,
+    },
+  );
+}
+
+export async function fetchStudioSchedules(
+  projectId: number,
+  studioId: StudioId,
+): Promise<{ studio_id: StudioId; schedules: StudioSchedulePayload[] }> {
+  return api.get<{ studio_id: StudioId; schedules: StudioSchedulePayload[] }>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/studios/${encodeURIComponent(studioId)}/schedules`,
+  );
+}
+
+export async function fetchStudio2DViews(
+  projectId: number,
+  studioId: StudioId,
+): Promise<{ studio_id: StudioId; views: Studio2DViewPayload[] }> {
+  return api.get<{ studio_id: StudioId; views: Studio2DViewPayload[] }>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/studios/${encodeURIComponent(studioId)}/2d-views`,
+  );
 }

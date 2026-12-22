@@ -31,6 +31,8 @@ import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { useProjectData } from "@/hooks/useProjectData";
 import { api, apiUrl } from "@/lib/api";
 import type { SurveyStatus } from "@/lib/types";
+import { formatEngineeringQty, fxDisclosureText, normalizeCurrency } from "@/lib/engineering-format";
+import { useUserPreferences } from "@/lib/user-preferences";
 import { formatCurrency } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 
@@ -46,6 +48,7 @@ export default function ReportPage() {
   const desktopEditing = useWorkspaceDevice() === "desktop";
   const { project, design, summaryStats, loading, error, load, modelFile, calc, estimate, scenario, scenarioSummaries, selectScenario } =
     useProjectData(projectId);
+  const { preferences } = useUserPreferences();
   const serverAssumptions = scenario?.assumptions_json ?? [];
   const [editing, setEditing] = useState(false);
   const savingRef = useRef(false);
@@ -97,7 +100,10 @@ export default function ReportPage() {
   if (loading) return <ProjectLoading />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
-  const cost = calc?.cost_summary;
+  const cost = estimate?.cost_summary ?? calc?.cost_summary;
+  const sourceCurrency = normalizeCurrency(cost?.currency || "INR");
+  const displayCurrency = preferences.currency;
+  const fxNote = fxDisclosureText(sourceCurrency, displayCurrency);
   const timeline = calc?.timeline;
 
   return (
@@ -263,7 +269,7 @@ export default function ReportPage() {
               title="Quantity snapshot"
               body={
                 estimate
-                  ? `Concrete ${estimate.concrete_m3.toLocaleString()} m³ · Steel & Rebar ${((estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0)).toLocaleString()} kg · Cement ${estimate.cement_bags.toLocaleString()} bags`
+                  ? `Concrete ${formatEngineeringQty(estimate.concrete_m3, "m³", preferences.units)} · Steel & Rebar ${formatEngineeringQty((estimate.steel_kg ?? 0) + (estimate.rebar_kg ?? 0), "kg", preferences.units)} · Cement ${estimate.cement_bags.toLocaleString(preferences.units === "imperial" ? "en-US" : "en-IN")} bags`
                   : "BOQ available after estimate generation."
               }
             />
@@ -271,7 +277,7 @@ export default function ReportPage() {
               title="Cost summary"
               body={
                 cost
-                  ? `Medium ${formatCurrency(cost.total_medium, cost.currency)} (${formatCurrency(cost.total_low)} – ${formatCurrency(cost.total_high)})`
+                  ? `Medium ${formatCurrency(cost.total_medium, displayCurrency, { convertFrom: sourceCurrency })} (${formatCurrency(cost.total_low, displayCurrency, { convertFrom: sourceCurrency })} – ${formatCurrency(cost.total_high, displayCurrency, { convertFrom: sourceCurrency })})${fxNote ? ` · ${fxNote}` : ""}`
                   : "Cost summary pending."
               }
             />
@@ -392,13 +398,10 @@ export default function ReportPage() {
 
       <details className="rounded-xl border border-border bg-card/60 px-4 py-3 text-xs text-muted-foreground">
         <summary className="cursor-pointer font-medium text-foreground">
-          Readiness checks &amp; engineering scope disclaimer
+          Project readiness checks
         </summary>
         <div className="mt-3 space-y-3">
           <ProjectValidationPanel projectId={projectId} readOnly={!desktopEditing} />
-          <p className="text-[11px] leading-relaxed">
-            Preliminary planning outputs only. Check units, inputs, assumptions, and source evidence in each exported file. Final structural drawings, quantities, and approvals must be verified by licensed engineers and survey data.
-          </p>
         </div>
       </details>
     </ProjectResultShell>

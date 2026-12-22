@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { SCENE } from "./scene-theme";
 import { getMaterialTextures, type PbrTextureKind } from "./scene-textures";
+import { buildChamferedBlockGeometry } from "./sculptedGeometries";
 
 export type Point = [number, number, number];
 export type Member = { center: Point; size: Point; rotation?: Point };
@@ -47,8 +48,8 @@ export function CadSolid({
   metalness = 0.04,
   roughness = 0.84,
   edgeColor = SCENE.cadLine,
-  edgeOpacity = 0.72,
-  thresholdAngle = 16,
+  edgeOpacity = 0.34,
+  thresholdAngle = 22,
   position,
   rotation,
   castShadow = true,
@@ -107,7 +108,7 @@ export function CadBoxes({
   textureKind = "concrete",
   edges = true,
   edgeColor = SCENE.cadLine,
-  edgeOpacity = 0.66,
+  edgeOpacity = 0.28,
   castShadow = true,
   receiveShadow = true,
 }: {
@@ -197,7 +198,7 @@ export function TaperedMembers({
   radialSegments = 10,
   edges = false,
   edgeColor = SCENE.cadLine,
-  edgeOpacity = 0.58,
+  edgeOpacity = 0.24,
   castShadow = true,
   receiveShadow = true,
 }: {
@@ -405,8 +406,9 @@ export function BoredPileFoundation({
   const [sx, sy, sz] = capSize;
 
   const {
-    solidHalfCap,
-    blindingPad,
+    solidCapGeo,
+    solidPedestalGeo,
+    blindingPadGeo,
     walerBeams,
     pitFloorGeo,
     pitWallGeo,
@@ -417,16 +419,7 @@ export function BoredPileFoundation({
     dowelTips,
     tinLinesGeo,
   } = useMemo(() => {
-    // Rear (-Z) half of pile cap is solid CAD concrete + stepped column pedestal plinth; front (+Z) half is translucent X-Ray
-    const solidHalf: Member[] = [
-      { center: [0, 0, -sz * 0.25], size: [sx, sy, sz * 0.5] },
-      { center: [0, sy * 0.5 + 0.06, -sz * 0.25], size: [sx * 0.72, 0.12, sz * 0.36] },
-    ];
-    // Lean-concrete blinding leveling pad & plinth collar beneath pile cap
-    const blinding: Member[] = [
-      { center: [0, -sy * 0.5 - 0.03, 0], size: [sx + 0.26, 0.06, sz + 0.26] },
-      { center: [0, -sy * 0.5 - 0.08, 0], size: [sx + 0.36, 0.04, sz + 0.36] },
-    ];
+    // Rear (-Z) half of pile cap is sculpted chamfered concrete + beveled pedestal plinth; front (+Z) half is translucent X-Ray
 
     // Octagonal excavated cofferdam socket pit around the pile cap
     const rx = sx * 0.78;
@@ -472,11 +465,11 @@ export function BoredPileFoundation({
         beam([x1, wallHeight * 0.48, z1], [x2, wallHeight * 0.48, z2], 0.042, 0.042)
       );
 
-      // Vertical interlocking steel sheet-pile / soldier-pile ribs along each cofferdam wall face
-      for (const frac of [0.22, 0.5, 0.78]) {
+      // Vertical interlocking corrugated steel sheet-pile ribs along each cofferdam wall face
+      for (const frac of [0.1, 0.26, 0.42, 0.58, 0.74, 0.9]) {
         const rxWall = THREE.MathUtils.lerp(x1, x2, frac);
         const rzWall = THREE.MathUtils.lerp(z1, z2, frac);
-        walers.push({ center: [rxWall, wallHeight * 0.54, rzWall], size: [0.036, wallHeight + 0.14, 0.036] });
+        walers.push({ center: [rxWall, wallHeight * 0.54, rzWall], size: [0.032, wallHeight + 0.14, 0.048] });
       }
       // Corner diagonal steel raker strut braces inside waler ring
       if (i % 2 === 0) {
@@ -597,9 +590,17 @@ export function BoredPileFoundation({
       mergedXray.setIndex(new THREE.BufferAttribute(idxArr, 1));
     }
 
+    const capGeo = buildChamferedBlockGeometry(sx, sy, sz * 0.5, 0.12);
+    capGeo.translate(0, 0, -sz * 0.25);
+    const pedestalGeo = buildChamferedBlockGeometry(sx * 0.74, 0.12, sz * 0.38, 0.08);
+    pedestalGeo.translate(0, sy * 0.5 + 0.055, -sz * 0.25);
+    const blindingGeo = buildChamferedBlockGeometry(sx + 0.26, 0.06, sz + 0.26, 0.14);
+    blindingGeo.translate(0, -sy * 0.5 - 0.03, 0);
+
     return {
-      solidHalfCap: solidHalf,
-      blindingPad: blinding,
+      solidCapGeo: capGeo,
+      solidPedestalGeo: pedestalGeo,
+      blindingPadGeo: blindingGeo,
       walerBeams: walers,
       pitFloorGeo: floorGeo,
       pitWallGeo: wallGeo,
@@ -614,13 +615,16 @@ export function BoredPileFoundation({
 
   useEffect(
     () => () => {
+      solidCapGeo.dispose();
+      solidPedestalGeo.dispose();
+      blindingPadGeo.dispose();
       pitFloorGeo.dispose();
       pitWallGeo.dispose();
       pitRimGeo.dispose();
       tinLinesGeo.dispose();
       xrayPilesGeo?.dispose();
     },
-    [pitFloorGeo, pitWallGeo, pitRimGeo, tinLinesGeo, xrayPilesGeo]
+    [solidCapGeo, solidPedestalGeo, blindingPadGeo, pitFloorGeo, pitWallGeo, pitRimGeo, tinLinesGeo, xrayPilesGeo]
   );
 
   return (
@@ -633,19 +637,20 @@ export function BoredPileFoundation({
         <meshStandardMaterial color="#bcccd6" roughness={0.88} metalness={0.08} transparent opacity={0.55} side={THREE.DoubleSide} />
       </mesh>
       <group position={[0, -sy * 0.5 - pileDepth + 0.02, 0]}>
-        <CadBoxes items={walerBeams} color={SCENE.steel} textureKind="steel" metalness={0.72} roughness={0.36} edgeOpacity={0.45} />
+        <CadBoxes items={walerBeams} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.32} edgeOpacity={0.28} />
       </group>
       <lineSegments geometry={pitRimGeo} position={[0, -sy * 0.5 - pileDepth + 0.04, 0]}>
-        <lineBasicMaterial color={SCENE.cadLine} transparent opacity={0.72} />
+        <lineBasicMaterial color={SCENE.cadLine} transparent opacity={0.38} />
       </lineSegments>
       <lineSegments geometry={tinLinesGeo} position={[0, -sy * 0.5 - pileDepth + 0.03, 0]}>
-        <lineBasicMaterial color={SCENE.tinMesh} transparent opacity={0.55} />
+        <lineBasicMaterial color={SCENE.tinMesh} transparent opacity={0.42} />
       </lineSegments>
 
-      {/* Lean-concrete blinding pad + solid rear (-Z) pile cap + solid rear bored piles */}
-      <CadBoxes items={blindingPad} color={SCENE.concreteDark} roughness={0.9} edgeOpacity={0.48} />
-      <CadBoxes items={solidHalfCap} color={SCENE.footing} roughness={0.86} />
-      <TaperedMembers items={solidPiles} color={SCENE.concreteDark} roughness={0.84} radialSegments={14} edges />
+      {/* Chamfered blinding pad + sculpted solid rear (-Z) pile cap & pedestal + smooth bored piles */}
+      <CadSolid geometry={blindingPadGeo} color={SCENE.concreteDark} roughness={0.88} edgeOpacity={0.22} thresholdAngle={26} />
+      <CadSolid geometry={solidCapGeo} color={SCENE.footing} roughness={0.84} edgeOpacity={0.24} thresholdAngle={24} />
+      <CadSolid geometry={solidPedestalGeo} color={SCENE.concrete} roughness={0.82} edgeOpacity={0.24} thresholdAngle={24} />
+      <TaperedMembers items={solidPiles} color={SCENE.concreteDark} roughness={0.82} radialSegments={18} />
 
       {/* X-Ray front (+Z) half of pile cap + X-Ray front bored piles + 3D rebar, dowels & helical cages */}
       <XRayBox center={[0, 0, sz * 0.25]} size={[sx, sy, sz * 0.5]} opacity={0.26} />

@@ -683,26 +683,32 @@ async def run_design_generation(
             model_document["metadata"].update(building_plan_id=approved_plan.id,
                                               elevation_known=approved_plan.context_json["origin"].get("elevation_m") is not None)
             model_document["structural_layout"]["assumptions"] = design["assumptions"]
-        revision = ModelRevision(
+        from app.services.pipeline.command_service import ProjectCommandService
+        def _after_orch_flush(revision, _doc):
+            if approved_plan and approved_plan.context_json.get("placement"):
+                from app.db.models import ModelPlacement
+                fields = dict(approved_plan.context_json["placement"])
+                fields["model_revision_id"] = revision.id
+                fields["placement_state"] = "REVIEW_REQUIRED"
+                db.add(ModelPlacement(**fields))
+            design["editable_model_revision_id"] = revision.id
+            design["editable_model_revision_number"] = int(revision.revision_number)
+            scenario.design_output_json = design
+        revision = ProjectCommandService().commit_external_revision(
+            db,
             project_id=project.id,
-            design_scenario_id=scenario.id,
-            revision_number=1,
-            document_json=model_document,
+            scenario_id=scenario.id,
+            actor_id=job_user_id,
+            service_identity="design_orchestrator" if job_user_id is None else None,
+            document=model_document,
             source="ai_generate",
-            user_id=job_user_id,
-        )
-        db.add(revision)
-        db.flush()
-        if approved_plan and approved_plan.context_json.get("placement"):
-            from app.db.models import ModelPlacement
-            fields = dict(approved_plan.context_json["placement"])
-            fields["model_revision_id"] = revision.id
-            # Anchor stays fixed; new geometry needs fresh support/ground review.
-            fields["placement_state"] = "REVIEW_REQUIRED"
-            db.add(ModelPlacement(**fields))
-        design["editable_model_revision_id"] = revision.id
-        design["editable_model_revision_number"] = 1
-        scenario.design_output_json = design
+            action="orchestrator_generate",
+            allow_in_collaborative_mode=False,
+            validate_doc=False,
+            bim_qa_mode="warn",
+            after_flush_hook=_after_orch_flush,
+            commit=False,
+        ).revision
         estimate = QuantityEstimate(
             design_scenario_id=scenario.id,
             model_revision_id=revision.id,

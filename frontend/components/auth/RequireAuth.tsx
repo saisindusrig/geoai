@@ -16,13 +16,10 @@ export function useRequireAuth() {
     if (PUBLIC_APP_PATHS.has(pathname)) return;
     // This dashboard can show only the gateway's verified empty list, never account data.
     if (freshPreviewMode() && pathname === "/dashboard") return;
-    const isPublicDemoWorkspace =
-      /^\/projects\/\d+\/workspace$/.test(pathname) &&
-      new URLSearchParams(window.location.search).get("demo") === "1";
     const isLocalSandboxWorkspace =
       /^\/projects\/\d+\/workspace$/.test(pathname) &&
       new URLSearchParams(window.location.search).get("local") === "1";
-    if (!firebaseMode() && (isPublicDemoWorkspace || isLocalSandboxWorkspace)) return;
+    if (!firebaseMode() && isLocalSandboxWorkspace) return;
     if (getAuthToken() || firebaseSignedIn()) return;
     router.replace(loginPath(pathname));
   }, [pathname, router]);

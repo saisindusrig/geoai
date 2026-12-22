@@ -49,7 +49,7 @@ class BoundedUpload:
 
 def test_oversized_survey_is_rejected_before_parser_or_commit(monkeypatch):
     monkeypatch.setattr(survey,'require_postgis',lambda:None)
-    monkeypatch.setattr(survey,'get_owned_project',lambda *args:SimpleNamespace(id=1))
+    monkeypatch.setattr(survey,'require_project_access',lambda *args,**kw:(SimpleNamespace(id=1),'owner',['architecture','structural','mepf','civil']))
     monkeypatch.setattr(survey,'SURVEY_UPLOAD_MAX_BYTES',1024)
     parser=Mock(side_effect=AssertionError('Native parser must not run'))
     monkeypatch.setattr(survey,'ingest_geojson_file',parser)
@@ -61,8 +61,8 @@ def test_oversized_survey_is_rejected_before_parser_or_commit(monkeypatch):
 
 def test_unowned_survey_rejected_before_content_read(monkeypatch):
     monkeypatch.setattr(survey,'require_postgis',lambda:None)
-    def reject(*args):raise HTTPException(404,'Project not found')
-    monkeypatch.setattr(survey,'get_owned_project',reject)
+    def reject(*args,**kw):raise HTTPException(404,'Project not found')
+    monkeypatch.setattr(survey,'require_project_access',reject)
     upload=BoundedUpload(b'{}')
     with pytest.raises(HTTPException):asyncio.run(survey.import_survey_data(2,db=Mock(),user_id=1,file=upload,format='geojson'))
     assert upload.read_sizes==[]
@@ -71,7 +71,7 @@ def test_unowned_survey_rejected_before_content_read(monkeypatch):
 def test_small_valid_survey_keeps_existing_parser_boundary(monkeypatch):
     monkeypatch.setattr(survey,'require_postgis',lambda:None)
     project=SimpleNamespace(id=1)
-    monkeypatch.setattr(survey,'get_owned_project',lambda *args:project)
+    monkeypatch.setattr(survey,'require_project_access',lambda *args,**kw:(project,'owner',['architecture','structural','mepf','civil']))
     parser=Mock(return_value='synthetic-layer');monkeypatch.setattr(survey,'ingest_geojson_file',parser)
     monkeypatch.setattr(survey,'_layer_out',lambda layer:layer)
     upload=BoundedUpload(b'{}');db=Mock()

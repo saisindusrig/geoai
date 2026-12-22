@@ -107,7 +107,7 @@ export default function SystemStatusPanel() {
   const aiDetail = status.ai.gemini_configured
     ? `Configured: Google AI Studio${geminiModels ? ` (${geminiModels})` : ""}`
     : status.ai.mock_mode
-      ? "No provider configured — deterministic mock"
+      ? "No provider configured (deterministic mock)"
       : status.ai.configured_provider
         ? `Configured: ${status.ai.configured_provider}`
         : undefined;
@@ -164,7 +164,7 @@ export default function SystemStatusPanel() {
             label="AI provider"
             ok={aiReady}
             okText={aiDisplayName}
-            badText="Mock / demo"
+            badText="Mock / offline"
             detail={aiDetail}
           />
           <StatusRow

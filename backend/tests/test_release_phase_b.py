@@ -103,7 +103,7 @@ def test_valid_geojson_retains_exact_coordinates(monkeypatch):
 
 def test_native_parser_error_does_not_echo_internal_details(monkeypatch):
     monkeypatch.setattr(survey,'require_postgis',lambda:None)
-    monkeypatch.setattr(survey,'get_owned_project',lambda *a:SimpleNamespace(id=1))
+    monkeypatch.setattr(survey,'require_project_access',lambda *a,**kw:(SimpleNamespace(id=1),'owner',['architecture','structural','mepf','civil']))
     monkeypatch.setattr(survey,'ingest_geojson_file',Mock(side_effect=RuntimeError('synthetic-private-path-and-credential')))
     class Upload:
         async def read(self,n):return b'{}'

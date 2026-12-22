@@ -65,14 +65,14 @@ export default function ExportCard({
           )}
           {available && (href || hrefPage || onPreview) && (
             <div className="mt-auto flex items-center gap-3 pt-3">
-              {href && <DownloadButton path={href} filename={`project-export.${fileType.toLowerCase()}`} variant="ghost" aria-label={`${title} (${fileType})`} className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+              {href && <DownloadButton path={href} filename={`project-export.${fileType.toLowerCase()}`} variant="ghost" aria-label={`${title} (${fileType})`} className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-1 focus-visible:outline-primary">
                 <Download className="h-3.5 w-3.5" />
                 Download
               </DownloadButton>}
               {hrefPage && (
                 <Link
                   href={hrefPage}
-                  className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-medium text-primary hover:underline focus-visible:outline-1 focus-visible:outline-primary"
                 >
                   {actionLabel}
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -86,7 +86,7 @@ export default function ExportCard({
                     e.stopPropagation();
                     onPreview();
                   }}
-                  className="min-h-9 px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-9 px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-1 focus-visible:outline-primary"
                 >
                   Preview
                 </button>

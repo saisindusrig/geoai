@@ -31,9 +31,11 @@ class RateLimitRule:
 
 RATE_RULES = {
     "building.plan": RateLimitRule("rl:building-plan", 6, 60, "Too many building planning requests. Please wait a moment."),
+    "geocode.search": RateLimitRule("rl:geocode", 20, 60, "Too many location searches. Please wait a moment or enter latitude, longitude directly."),
     "auth.login": RateLimitRule("rl:login", 20, 60, "Too many login attempts. Please wait and try again."),
     "auth.login_account": RateLimitRule("rl:login-account", 10, 60, "Too many sign-in attempts. Please wait and try again."),
     "auth.register": RateLimitRule("rl:register", 10, 3600, "Too many registration attempts. Please try again later."),
+    "auth.logout_all": RateLimitRule("rl:logout-all", 10, 60, "Too many sign-out requests. Please wait a moment."),
     "generation.start": RateLimitRule("rl:gen", 10, 60, "Too many generation requests. Please wait a moment."),
     "file.download": RateLimitRule("rl:file", 60, 60, "Too many file download requests. Please slow down."),
 }
@@ -113,6 +115,49 @@ def enforce_login_account_limit(email: str) -> None:
     allowed, _, _ = check_rate_limit("auth.login_account", subject=subject)
     if not allowed:
         raise HTTPException(429, "Too many sign-in attempts. Please wait and try again.", headers={"Retry-After": "60"})
+
+
+def _seconds_until_next_utc_midnight() -> int:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(60, int((tomorrow - now).total_seconds()))
+
+
+def consume_daily_quota(scope: str, limit: int) -> tuple[bool, int, str | None]:
+    """Consume 1 unit from a UTC daily quota bucket.
+
+    Fail-closed in staging/production: if the shared Redis/limiter backend is
+    unavailable, never fall back to per-worker memory counters.
+    """
+    if limit <= 0:
+        return False, 0, "quota_disabled"
+
+    from datetime import datetime, timezone
+
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    key = f"quota:{scope}:{day}"
+    ttl_seconds = _seconds_until_next_utc_midnight()
+
+    try:
+        count = _redis_incr(key, ttl_seconds)
+    except Exception:
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
+            logger.warning("Shared quota backend unavailable for scope=%s; failing closed", scope)
+            return False, -1, "quota_service_unavailable"
+        logger.warning("Quota backend error for scope=%s; failing closed", scope)
+        return False, -1, "quota_service_unavailable"
+
+    if count < 0:
+        if is_secure_environment(settings.ENVIRONMENT) and not staging_cloud_run_admitted(settings):
+            logger.warning("Shared quota backend unconfigured for scope=%s; failing closed", scope)
+            return False, -1, "quota_service_unavailable"
+        count = _memory_incr(key, ttl_seconds)
+
+    if count > limit:
+        return False, count, "quota_exceeded"
+    return True, count, None
 
 
 def enforce_rate_limit(

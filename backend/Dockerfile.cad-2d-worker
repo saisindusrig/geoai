@@ -1,0 +1,43 @@
+# Opt-in isolated worker candidate for containerized 2D CAD CLI execution (Wave 3).
+# Deployment candidate only: no Linux/container acceptance claimed.
+FROM python:3.13.6-slim-bookworm AS runtime
+
+WORKDIR /worker
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fontconfig \
+    fonts-dejavu-core \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    libsm6 \
+    libxext6 \
+    libxrender1 \
+    xvfb \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir ezdxf reportlab shapely scipy numpy pydantic pydantic-settings packaging
+
+COPY backend/app ./app
+COPY backend/cad-notices ./cad-notices/
+
+ENV PYTHONPATH=/worker \
+    QT_QPA_PLATFORM=offscreen \
+    CAD_2D_ENABLE_XVFB_WRAP=true \
+    CAD_2D_SUBPROCESS_TIMEOUT_S=45 \
+    CAD_2D_MAX_OUTPUT_BYTES=52428800 \
+    QCAD_PRO_LICENSED=false
+
+RUN useradd --create-home cad2dworker \
+    && mkdir -p /tmp/cad2d-work \
+    && chown -R cad2dworker:cad2dworker /worker /tmp/cad2d-work
+
+USER cad2dworker
+
+# Qualification healthcheck (auto-skips absent optional BYO binaries cleanly).
+HEALTHCHECK --interval=60s --timeout=30s --start-period=10s --retries=2 \
+    CMD python -m app.services.cad_2d.qualify --json > /dev/null || exit 1
+
+CMD ["python", "-m", "app.services.cad_2d.qualify", "--json"]

@@ -7,7 +7,6 @@ import { requiresDesktopWorkspace } from "@/lib/workspace-device";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronRight,
-  Building2,
   Download,
   Plus,
   Search,
@@ -21,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import PageTransition from "@/components/motion/PageTransition";
 import { ProjectHeaderContent } from "@/components/layout/ProjectHeader";
-import { useDemoProjectId } from "@/lib/useDemoProjectId";
 import {
   ENGINEERING_TOOLS,
   MAIN_NAV,
@@ -31,8 +29,9 @@ import {
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { type MapTool, useProjectStore } from "@/stores/projectStore";
-import { getAuthToken } from "@/lib/api";
-import { loginPath, registrationPath } from "@/lib/auth-routes";
+
+const DESKTOP_ROOT_HREF =
+  process.env.NEXT_PUBLIC_STRUVOCIVIL_DESKTOP === "true" ? "/dashboard" : "/";
 
 function NavLink({
   href,
@@ -127,15 +126,14 @@ export function LegacySidebarContent({
   onNavigate?: () => void;
   isAdmin: boolean;
 }) {
-  const demoId = useDemoProjectId();
   const router = useRouter();
 
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-sidebar px-4">
         <div className="min-w-0 flex-1">
-          <Link href="/" className="block leading-tight" onClick={onNavigate}>
-            <BrandWordmark size="sm" />
+          <Link href={DESKTOP_ROOT_HREF} className="block leading-tight" onClick={onNavigate}>
+            <BrandWordmark variant="compact" size="sm" />
           </Link>
           <p className="truncate text-[10px] text-muted-foreground">
             Construction concept studio
@@ -210,13 +208,6 @@ export function LegacySidebarContent({
               onClick={onNavigate}
             />
           ))}
-          <NavLink
-            href={`/projects/${demoId}/workspace`}
-            label="Demo Project"
-            icon={Building2}
-            active={false}
-            onClick={onNavigate}
-          />
         </CollapsibleSection>
       </nav>
     </>
@@ -231,9 +222,14 @@ export default function DashboardShell({
   const pathname = usePathname();
   const device = useWorkspaceDevice();
   const isLanding = pathname === "/";
+  const isAbout = pathname === "/about" || pathname === "/about/";
+  const isHelpCenter = pathname === "/help-center" || pathname === "/help-center/";
   const isLogin = pathname === "/login";
   const isDirectWorkspace = pathname === "/projects/new";
   const isDashboard = pathname === "/dashboard";
+  const isSettings = pathname === "/settings" || pathname === "/settings/";
+  const isAdminRates = pathname === "/admin/rates" || pathname === "/admin/rates/";
+  const isHelp = pathname === "/help" || Boolean(pathname?.startsWith("/help/"));
   const clientReady = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -246,13 +242,12 @@ export default function DashboardShell({
   const projectMatch = pathname?.match(/\/projects\/(\d+)/);
   const projectId = projectMatch ? Number(projectMatch[1]) : null;
   const inProject = !!projectId;
-  const isDemoWorkspace =
-    !!pathname &&
-    /^\/projects\/\d+\/workspace$/.test(pathname) &&
-    clientReady &&
-    new URLSearchParams(window.location.search).get("demo") === "1";
-  const isGuestDemo = isDemoWorkspace && !getAuthToken();
-  const isWorkspaceRoute = Boolean(pathname && /^\/projects\/\d+\/workspace$/.test(pathname));
+  const isWorkspaceRoute = Boolean(
+    pathname &&
+      /^\/projects\/\d+\/(?:workspace|studios\/(?:architecture|structural|mepf|civil))\/?$/.test(
+        pathname,
+      ),
+  );
   const returnPath =
     clientReady && typeof window !== "undefined"
       ? `${pathname ?? "/"}${window.location.search}`
@@ -265,14 +260,14 @@ export default function DashboardShell({
   }, [inProject]);
 
   if (isDirectWorkspace) {
-    return <div className="flex h-dvh min-h-0 flex-1 flex-col overflow-hidden bg-background"><PageTransition>{children}</PageTransition></div>;
+    return <div className="app-canvas flex h-dvh min-h-0 flex-1 flex-col overflow-hidden bg-background"><PageTransition>{children}</PageTransition></div>;
   }
 
-  if (isLanding || isLogin) {
+  if (isLanding || isAbout || isHelpCenter || isLogin || pathname === "/download/windows") {
     return (
       <main
         id="main-content"
-        className={cn("flex min-h-screen flex-1 flex-col bg-background", !isLanding && "app-canvas")}
+        className={cn("flex min-h-screen flex-1 flex-col bg-background", !isLanding && !isAbout && !isHelpCenter && "app-canvas")}
       >
         <PageTransition>{children}</PageTransition>
       </main>
@@ -283,13 +278,13 @@ export default function DashboardShell({
     <DesktopWorkspaceGate key={pathname} required={requiresDesktopWorkspace(pathname)} projectId={projectId} projectName={project?.id === projectId ? project.name : undefined} returnPath={returnPath}>
     <div className={cn("app-canvas responsive-page flex h-screen min-w-0 overflow-hidden bg-background", requiresDesktopWorkspace(pathname) && !isWorkspaceRoute && "min-w-[1280px]")}>
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
-        {!isDashboard && (
+        {!isDashboard && !isSettings && !isAdminRates && !isHelp && !isWorkspaceRoute && (
           <header className={cn("app-header sticky top-0 z-[150] flex min-h-12 items-center gap-3 border-b border-border px-4 py-1.5", isWorkspaceRoute && "h-12 shrink-0 !py-0 px-3 gap-2", workspaceFullscreen && "hidden")}>
             {isWorkspaceRoute ? (
               <>
                 <div className="workspace-project-identity flex min-w-0 items-center gap-2">
-                  {inProject && <Link href="/" aria-label="StruvoCivil home" className="grid size-9 shrink-0 place-items-center rounded-lg">
-                    <BrandLogo variant="icon" className="w-8 rounded-full" decorative />
+                  {inProject && <Link href={DESKTOP_ROOT_HREF} aria-label="StruvoCivil home" className="grid size-9 shrink-0 place-items-center rounded-lg">
+                    <BrandLogo variant="icon" className="w-8" decorative />
                   </Link>}
                   {project && inProject ? (
                     <ProjectHeaderContent
@@ -305,9 +300,9 @@ export default function DashboardShell({
             ) : (
               <>
                 {inProject && (
-                  <Link href="/" aria-label="StruvoCivil home" className="mr-2 shrink-0 border-r border-border pr-3">
-                    <BrandLogo variant="icon" className="w-9 rounded-full sm:hidden" decorative />
-                    <BrandWordmark size="sm" className="hidden sm:block" decorative />
+                  <Link href={DESKTOP_ROOT_HREF} aria-label="StruvoCivil home" className="mr-2 shrink-0 border-r border-border pr-3">
+                    <BrandLogo variant="icon" className="w-8 sm:hidden" decorative />
+                    <BrandWordmark variant="compact" size="sm" className="hidden sm:block" decorative />
                   </Link>
                 )}
                 {project && inProject ? (
@@ -319,10 +314,7 @@ export default function DashboardShell({
                   />
                 ) : inProject ? <div className="min-w-0 flex-1" role="status">Loading project…</div> : (
                   <div className="min-w-0">
-                    <Link href="/" aria-label="StruvoCivil home"><BrandWordmark size="sm" decorative /></Link>
-                    <p className="hidden truncate text-[10px] text-muted-foreground sm:block">
-                      AI-powered, site-aware construction concept visualization
-                    </p>
+                    <Link href={DESKTOP_ROOT_HREF} aria-label="StruvoCivil home"><BrandWordmark variant="compact" size="sm" decorative /></Link>
                   </div>
                 )}
               </>
@@ -356,67 +348,48 @@ export default function DashboardShell({
                   ← Projects
                 </Link>
               )}
-              {isGuestDemo ? (
-                <>
-                  <Link href={loginPath(returnPath)}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                    >
-                      Sign in
-                    </Button>
-                  </Link>
-                  <Link href={registrationPath(returnPath)}>
-                    <Button size="sm" variant="default" className="h-8 text-xs">
-                      Sign up
-                    </Button>
-                  </Link>
-                </>
-              ) : (
-                <>
-                  {!isWorkspaceRoute && project && projectId && (
-                    <div className="flex items-center gap-1">
-                      <Link
-                        href={`/projects/${projectId}/report`}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Export
-                      </Link>
-                    </div>
-                  )}
-                  {isWorkspaceRoute ? (
-                    <div id="workspace-header-save-slot" className="flex items-center" />
-                  ) : (
-                    <Link href="/projects/new">
-                      <Button
-                        size="sm"
-                        variant="default"
-                        className="h-8 gap-1.5 text-xs"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        New project
-                      </Button>
-                    </Link>
-                  )}
-                  {!pathname?.startsWith("/settings") && (
+              <>
+                {!isWorkspaceRoute && project && projectId && (
+                  <div className="flex items-center gap-1">
                     <Link
-                      href="/settings"
-                      aria-label="Open settings"
-                      title="Settings"
-                      className={cn(
-                        "grid place-items-center text-muted-foreground transition hover:bg-surface-hover hover:text-foreground",
-                        isWorkspaceRoute
-                          ? "workspace-settings shrink-0"
-                          : "size-8 rounded-lg",
-                      )}
+                      href={`/projects/${projectId}/report`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                     >
-                      <Settings className="size-4" />
+                      <Download className="h-3.5 w-3.5" />
+                      Export
                     </Link>
-                  )}
-                </>
-              )}
+                  </div>
+                )}
+                {isWorkspaceRoute ? (
+                  <div id="workspace-header-save-slot" className="flex items-center" />
+                ) : (
+                  <Link href="/projects/new">
+                    <Button
+                      size="sm"
+                      variant="default"
+                      className="h-8 gap-1.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New project
+                    </Button>
+                  </Link>
+                )}
+                {!pathname?.startsWith("/settings") && (
+                  <Link
+                    href="/settings"
+                    aria-label="Open settings"
+                    title="Settings"
+                    className={cn(
+                      "grid place-items-center text-muted-foreground transition hover:bg-surface-hover hover:text-foreground",
+                      isWorkspaceRoute
+                        ? "workspace-settings shrink-0"
+                        : "size-8 rounded-lg",
+                    )}
+                  >
+                    <Settings className="size-4" />
+                  </Link>
+                )}
+              </>
             </div>
           </header>
         )}

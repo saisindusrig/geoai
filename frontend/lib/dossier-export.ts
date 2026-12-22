@@ -102,11 +102,11 @@ export function buildEngineeringDossierMarkdown({
   tasks: AssistantTask[];
 }): string {
   const lines: string[] = [
-    `# StruvoCivil Engineering Dossier${projectId ? ` — Project #${projectId}` : ""}`,
+    `# StruvoCivil Engineering Dossier${projectId ? ` (Project #${projectId})` : ""}`,
     threadTitle ? `**Thread:** ${threadTitle}` : "",
     `**Generated:** ${new Date().toISOString()}`,
     "",
-    "> **Notice:** Preliminary automated engineering calculation for concept coordination only — requires independent verification and sign-off by a licensed Structural Engineer.",
+    "> **Notice:** Preliminary automated engineering calculation for concept coordination only. Requires independent verification and sign-off by a licensed Structural Engineer.",
     "",
   ].filter((l) => l !== "");
 

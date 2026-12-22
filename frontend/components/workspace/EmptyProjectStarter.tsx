@@ -44,7 +44,7 @@ export default function EmptyProjectStarter({ projectId, active, hasSite, childr
       <p className="text-xs leading-relaxed text-muted-foreground">Describe what you want to build, select a site on the map, draw an area or route, or import site information.</p>
       <div className="flex flex-wrap justify-center gap-2">
         <button type="button" className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs font-medium text-primary transition hover:bg-primary/10" onClick={() => start("geoai:open-copilot")}>Ask StruvoCivil Assistant</button>
-        <button type="button" className="rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-medium text-foreground transition hover:bg-muted/60" onClick={() => start("geoai:open-drawing")}>Draw / select site</button>
+        <button type="button" className="rounded-xl border border-border bg-white px-3.5 py-2 text-xs font-medium text-foreground transition hover:bg-muted/60 dark:bg-[#25272B]" onClick={() => start("geoai:open-drawing")}>Draw / select site</button>
       </div>
       <div className="pointer-events-auto flex justify-center pt-1">{children}</div>
     </section>

@@ -72,8 +72,8 @@ export default function ProjectHeader({
 
 export function ProjectLoading({ message = "Loading project…" }: { message?: string }) {
   return (
-      <div role="status" aria-busy="true" className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-      <BrandLogo variant="icon" className="w-12 rounded-full" decorative />
+      <div role="status" aria-busy="true" className="flex-1 flex flex-col items-center justify-center gap-4 text-muted-foreground">
+      <BrandLogo variant="icon" animate="loading" className="w-28" decorative />
       <p className="text-sm">{message}</p>
     </div>
   );

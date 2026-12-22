@@ -9,12 +9,15 @@ import re
 import uuid
 import json
 from fastapi import HTTPException
+from app.core.project_access import require_project_access
 from app.db.models import GeneratedFile,ModelRevision
 from app.api.routes.projects import get_owned_project
 from app.services.private_local import PrivateFileError,MAX_BYTES
 
-def context(db,user,project,scenario,revision):
-    get_owned_project(project,db,user)
+SUPPORTED_GENERATED_KINDS=('glb','pdf','excavation_glb','ifc','nc1','landxml')
+
+def context(db,user,project,scenario,revision,*,min_role='viewer'):
+    require_project_access(db,project,user,min_role=min_role)
     r=db.query(ModelRevision).filter_by(id=revision,project_id=project,design_scenario_id=scenario).one_or_none()
     if not r:raise HTTPException(404,'Saved file context unavailable')
     return r
@@ -98,15 +101,20 @@ def generated_binding(db,user,project,scenario,revision,digest):
     return saved
 
 def receipt_row(db,user,project,key):
-    get_owned_project(project,db,user)
+    proj,_,_=require_project_access(db,project,user,min_role='viewer')
     row=db.query(GeneratedFile).filter_by(project_id=project,file_url='/files/'+key).populate_existing().one_or_none()
     if not row or not isinstance(row.metadata_json,dict) or row.metadata_json.get('private_file_version')!=1:
         raise HTTPException(404,'Private file unavailable')
-    context(db,user,project,row.design_scenario_id,row.model_revision_id)
+    context(db,user,project,row.design_scenario_id,row.model_revision_id,min_role='viewer')
     validate_receipt(row,project,key)
     if row.metadata_json.get('generated_kind'):
         m=row.metadata_json
-        if m.get('owner_user_id')!=user:raise HTTPException(404,'Private file unavailable')
+        if m.get('owner_user_id') not in (user,proj.user_id):
+            from app.db.models import ProjectMember,User
+            from app.core.project_access import SERVICE_ACTOR_ROLE
+            is_member=db.query(ProjectMember.id).filter_by(project_id=project,user_id=m.get('owner_user_id')).first() is not None
+            is_service=db.query(User.id).filter_by(id=m.get('owner_user_id'),role=SERVICE_ACTOR_ROLE).first() is not None
+            if not (is_member or is_service):raise HTTPException(404,'Private file unavailable')
         generated_binding(db,user,project,row.design_scenario_id,row.model_revision_id,m['document_sha256'])
     return row
 
@@ -115,21 +123,21 @@ def validate_receipt(row,project,key):
     valid=(isinstance(key,str) and re.fullmatch(r'projects/'+str(project)+r'/private/[a-f0-9]{32}/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}',key)
         and isinstance(m,dict) and m.get('private_file_version')==1
         and m.get('key')==key and row.file_url=='/files/'+key
-        and (row.file_type=='private' or row.file_type in ('glb','pdf','excavation_glb') and m.get('generated_kind')==row.file_type)
+        and (row.file_type=='private' or row.file_type in SUPPORTED_GENERATED_KINDS and m.get('generated_kind')==row.file_type)
         and isinstance(m.get('sha256'),str) and re.fullmatch(r'[a-f0-9]{64}',m['sha256'])
         and m.get('generation')=='local-sha256:'+m['sha256']
         and type(m.get('size_bytes')) is int and 0<m['size_bytes']<=MAX_BYTES
         and m.get('publication_state') in ('PENDING','PUBLISHED'))
     if not valid:raise HTTPException(503,'Private file receipt is invalid')
     if m.get('generated_kind'):
-        if (m['generated_kind'] not in ('glb','pdf','excavation_glb') or type(m.get('owner_user_id')) is not int
+        if (m['generated_kind'] not in SUPPORTED_GENERATED_KINDS or type(m.get('owner_user_id')) is not int
                 or not isinstance(m.get('document_sha256'),str) or not re.fullmatch('[a-f0-9]{64}',m['document_sha256'])
                 or m.get('project_id')!=row.project_id or m.get('scenario_id')!=row.design_scenario_id
                 or m.get('model_revision_id')!=row.model_revision_id
                 or m.get('digest_format')!='sorted-json-utf8-v1'):
             raise HTTPException(503,'Generated file binding is invalid')
 
-def reserve_generated(db,user,project,scenario,revision,kind,digest,data):
+def reserve_generated(db,user,project,scenario,revision,kind,digest,data,*,filename_override=None,media_type=None):
     """Flush into caller's SQL transaction, NEVER commit a model save here.
 
     Caller holds the existing project write lock. The revision and reservation
@@ -138,19 +146,26 @@ def reserve_generated(db,user,project,scenario,revision,kind,digest,data):
     saved=generated_binding(db,user,project,scenario,revision,digest)
     from app.services.assistant.storage import lock_project
     lock_project(db,project)
-    if kind not in ('glb','pdf','excavation_glb') or not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:
+    if kind not in SUPPORTED_GENERATED_KINDS or not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:
         raise HTTPException(413,'Generated file rejected')
     existing=find_generated(db,project,scenario,revision,kind)
     if existing:raise HTTPException(409,'Generated publication already reserved; reconcile existing receipt')
-    filename='model_excavation.glb' if kind=='excavation_glb' else f'model.{kind}'
+    default_filename={
+        'excavation_glb':'model_excavation.glb',
+        'landxml':'alignment_landxml.xml',
+    }.get(kind,f'model.{kind}')
+    filename=filename_override if (filename_override and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}',filename_override)) else default_filename
     key=f'projects/{project}/private/{uuid.uuid4().hex}/{filename}'
     sha=hashlib.sha256(data).hexdigest()
+    meta=dict(private_file_version=1,publication_state='PENDING',key=key,sha256=sha,
+        generation='local-sha256:'+sha,size_bytes=len(data),generated_kind=kind,owner_user_id=user,
+        project_id=project,scenario_id=scenario,model_revision_id=revision,revision_number=saved.revision_number,
+        document_sha256=digest,digest_format='sorted-json-utf8-v1')
+    if filename_override:meta['filename']=filename
+    if media_type:meta['media_type']=media_type
+    if kind in ('glb','excavation_glb'):meta['frame']='local_meters'
     row=GeneratedFile(project_id=project,design_scenario_id=scenario,model_revision_id=revision,file_type=kind,file_url='/files/'+key,
-        metadata_json=dict(private_file_version=1,publication_state='PENDING',key=key,sha256=sha,
-            generation='local-sha256:'+sha,size_bytes=len(data),generated_kind=kind,owner_user_id=user,
-            project_id=project,scenario_id=scenario,model_revision_id=revision,revision_number=saved.revision_number,
-            document_sha256=digest,digest_format='sorted-json-utf8-v1'))
-    if kind in ('glb','excavation_glb'):row.metadata_json={**row.metadata_json,'frame':'local_meters'}
+        metadata_json=meta)
     db.add(row);db.flush()
     return row
 
@@ -188,7 +203,7 @@ def finish_generated(db,user,project,key,data,store):
         db.rollback()
         raise HTTPException(503,detail={'message':'Generated file unconfirmed; saved reservation requires reconciliation','file_id':file_id,'model_revision_id':revision_id}) from None
 
-def generated_export(db,user,project,scenario,revision,kind,digest,build,store):
+def generated_export(db,user,project,scenario,revision,kind,digest,build,store,*,filename_override=None,media_type=None):
     from app.services.assistant.storage import lock_project
     lock_project(db,project)
     generated_binding(db,user,project,scenario,revision,digest)
@@ -199,12 +214,71 @@ def generated_export(db,user,project,scenario,revision,kind,digest,build,store):
         if row.metadata_json.get('publication_state')!='PUBLISHED':raise HTTPException(409,'Generated publication pending; reconcile existing receipt')
         return download(db,user,project,row.metadata_json['key'],store)
     data=build()
-    row=reserve_generated(db,user,project,scenario,revision,kind,digest,data)
+    row=reserve_generated(db,user,project,scenario,revision,kind,digest,data,filename_override=filename_override,media_type=media_type)
     key=row.metadata_json['key']
     try:db.commit()
     except Exception:
         db.rollback();raise HTTPException(503,'Generated reservation commit unconfirmed') from None
     return finish_generated(db,user,project,key,data,store)
+
+
+def record_local_export_receipt(
+    db,
+    *,
+    project_id: int,
+    scenario_id: int,
+    revision_id: int,
+    revision_number: int,
+    kind: str,
+    digest: str,
+    data: bytes,
+    media_type: str,
+    filename: str,
+) -> GeneratedFile:
+    """Persist verified export bytes and upsert a PUBLISHED GeneratedFile receipt when generated_enabled() is False."""
+    from app.services.storage import save_file
+    safe_name = filename if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,120}', filename) else f'model.{kind}'
+    storage_key = f'projects/{project_id}/scenario_{scenario_id}/revision_{revision_number}/{safe_name}'
+    file_url = save_file(storage_key, data, media_type)
+    sha = hashlib.sha256(data).hexdigest()
+    meta = {
+        'generated_kind': kind,
+        'publication_state': 'PUBLISHED',
+        'sha256': sha,
+        'document_sha256': digest,
+        'size_bytes': len(data),
+        'media_type': media_type,
+        'filename': safe_name,
+        'project_id': project_id,
+        'scenario_id': scenario_id,
+        'model_revision_id': revision_id,
+        'revision_number': revision_number,
+        'digest_format': 'sorted-json-utf8-v1',
+        'storage_key': storage_key,
+    }
+    if kind in ('glb', 'excavation_glb'):
+        meta['frame'] = 'local_meters'
+    existing = (
+        db.query(GeneratedFile)
+        .filter_by(project_id=project_id, design_scenario_id=scenario_id, model_revision_id=revision_id, file_type=kind)
+        .first()
+    )
+    if existing is None:
+        existing = GeneratedFile(
+            project_id=project_id,
+            design_scenario_id=scenario_id,
+            model_revision_id=revision_id,
+            file_type=kind,
+            file_url=file_url,
+            metadata_json=meta,
+        )
+        db.add(existing)
+    else:
+        existing.file_url = file_url
+        existing.metadata_json = meta
+    db.commit()
+    db.refresh(existing)
+    return existing
 
 def mark(db,row,state):
     row.metadata_json={**row.metadata_json,'publication_state':state}
@@ -225,7 +299,7 @@ def reconcile(db,user,project,key,store):
         raise HTTPException(503,'Private file publication/integrity is unavailable') from None
 
 def publish(db,user,project,scenario,revision,name,data,store):
-    context(db,user,project,scenario,revision)
+    context(db,user,project,scenario,revision,min_role='editor')
     if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}',name):raise HTTPException(400,'Invalid attachment name')
     if not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:raise HTTPException(413,'Attachment size rejected')
     key=f'projects/{project}/private/{uuid.uuid4().hex}/{name}'

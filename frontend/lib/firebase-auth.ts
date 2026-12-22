@@ -3,6 +3,7 @@ import type { Auth, User } from "firebase/auth";
 export type AuthConfiguration = {
   local_auth_emulator?: boolean;
   mode: "local_development" | "legacy_jwt" | "firebase" | "fresh_preview";
+  /** Legacy FastAPI password endpoint only; Firebase password uses its own SDK gate. */
   password_login_allowed: boolean;
   registration_allowed?: boolean;
   firebase_project_id: string | null;
@@ -38,12 +39,14 @@ export function signInPreparation(config: AuthConfiguration | null): string {
 
 export type BrowserFirebaseConfiguration = {
   emulator?: boolean;
+  persistence?: "memory" | "local";
   enabled: boolean; passwordProvider: boolean; googleProvider?: boolean; recovery: boolean;
   apiKey: string; projectId: string; authDomain: string; appId: string;
 };
 export function browserFirebaseConfiguration(): BrowserFirebaseConfiguration {
   return {
     emulator: process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR === "true",
+    persistence: process.env.NEXT_PUBLIC_FIREBASE_PERSISTENCE === "local" ? "local" : "memory",
     enabled: process.env.NEXT_PUBLIC_FIREBASE_AUTH_ENABLED === "true",
     passwordProvider: process.env.NEXT_PUBLIC_FIREBASE_PASSWORD_PROVIDER_ENABLED === "true",
     googleProvider: process.env.NEXT_PUBLIC_FIREBASE_GOOGLE_PROVIDER_ENABLED === "true",
@@ -78,6 +81,7 @@ export const firebaseGoogleSignInAllowed = (config: AuthConfiguration | null) =>
 
 let configuration: AuthConfiguration | null = null;
 let auth: Auth | null = null;
+let authAppName: string | null = null;
 let sdk: typeof import("firebase/auth") | null = null;
 let currentUser: User | null = null;
 let revision = 0;
@@ -94,6 +98,15 @@ export const subscribeSession = (listener: () => void) => { listeners.add(listen
 export const freshPreviewMode = () => configuration?.mode === "fresh_preview";
 export const firebaseMode = () => configuration?.mode === "firebase" || freshPreviewMode() || browserFirebaseConfiguration().enabled;
 export const firebaseSignedIn = () => !!currentUser;
+export function firebaseSessionInfo(): { providerId: string | null; emailVerified: boolean; email: string | null } {
+  if (!currentUser) return { providerId: null, emailVerified: false, email: null };
+  const primaryProvider = currentUser.providerData?.[0]?.providerId ?? null;
+  return {
+    providerId: primaryProvider,
+    emailVerified: currentUser.emailVerified === true,
+    email: currentUser.email ?? null,
+  };
+}
 export function assertSession(expected: number) {
   if (expected !== revision) throw new Error("Session changed. Discarded the previous account's response.");
 }
@@ -107,12 +120,32 @@ export function firebaseAuthError(): string {
   // Never expose SDK messages, addresses, tokens, provider details or account existence.
   return "Sign-in unavailable or session rejected. Check your details or try again later.";
 }
-function providerError(error: unknown): Error {
-  const code = error && typeof error === "object" && "code" in error ? error.code : "";
+function providerError(error: unknown, operation: "google" | "password" | "register" | "verify-email"): Error {
+  const rawCode = error && typeof error === "object" && "code" in error ? error.code : "";
+  // Preserve only the SDK's machine-readable code for operational diagnosis.
+  // Never forward the original message, customData, credentials or tokens.
+  const code = typeof rawCode === "string" && /^auth\/[a-z0-9-]{1,80}$/.test(rawCode) ? rawCode : "";
+  const diagnostic = (message: string) => new Error(`${message} (${code})`);
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return new Error("Google sign-in canceled. No workspace access was granted.");
   if (code === "auth/popup-blocked") return new Error("The Google popup was blocked. Allow popups for this site, then choose Continue with Google again.");
+  if (code === "auth/unauthorized-domain") return diagnostic("Firebase rejected this website's domain. Check authorized domains in the project associated with the browser configuration.");
+  if (code === "auth/invalid-api-key" || code === "auth/app-not-authorized" || code === "auth/configuration-not-found" || code === "auth/project-not-found") {
+    return diagnostic("Firebase rejected the browser app configuration. Check that the web app, API key, project ID, and authentication domain belong to the same Firebase project.");
+  }
+  if (code === "auth/email-already-in-use") return new Error("An account with this email already exists. Try signing in instead.");
+  if (code === "auth/weak-password") return new Error("Choose a stronger password with at least 8 characters.");
+  if (code === "auth/invalid-email") return new Error("Enter a valid email address.");
+  if (code === "auth/user-disabled") return new Error("This account has been disabled. Contact support.");
+  if (code === "auth/too-many-requests") return new Error("Too many attempts. Wait a minute before trying again.");
+  if (code === "auth/network-request-failed") return new Error("Network error. Check your connection and try again.");
   if (code === "auth/account-exists-with-different-credential" || code === "auth/credential-already-in-use") return new Error("Sign-in could not complete. Use your approved sign-in method or contact an administrator about account linking.");
-  if (code === "auth/admin-restricted-operation" || code === "auth/operation-not-allowed") return new Error("This sign-in method is unavailable for this account. Contact your StruvoCivil administrator; public registration is unavailable.");
+  if (code === "auth/admin-restricted-operation") {
+    return diagnostic("Firebase rejected this operation under its account-creation or administrator policy. Contact your administrator to check whether public registration is permitted in the configured project.");
+  }
+  if (code === "auth/operation-not-allowed") {
+    const method = operation === "google" ? "Google" : "Email/Password";
+    return diagnostic(`${method} authentication is unavailable in the Firebase project reached by this browser. Check the web app's project binding and that this specific provider is enabled.`);
+  }
   return new Error(firebaseAuthError());
 }
 export async function prepareFirebase(config: AuthConfiguration, client = browserFirebaseConfiguration()): Promise<void> {
@@ -133,9 +166,15 @@ export async function prepareFirebase(config: AuthConfiguration, client = browse
     throw new Error("Firebase browser configuration conflict. Reload after approved configuration changes.");
   }
   const app = existing || apps.initializeApp({ apiKey: client.apiKey, projectId: client.projectId, authDomain: client.authDomain, appId: client.appId }, name);
-  // initializeAuth deliberately avoids getAuth's default durable browser persistence.
-  auth = authSdk.initializeAuth(app, { persistence: authSdk.inMemoryPersistence });
-  if (client.emulator) authSdk.connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+  const useLocalPersistence = client.persistence === "local" && !client.emulator;
+  // initializeAuth deliberately defaults to in-memory persistence unless local persistence is explicitly opted into.
+  if (!(existing && auth && authAppName === name)) {
+    auth = authSdk.initializeAuth(app, {
+      persistence: useLocalPersistence ? authSdk.browserLocalPersistence : authSdk.inMemoryPersistence,
+    });
+    authAppName = name;
+    if (client.emulator) authSdk.connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+  }
   sdk = authSdk;
   acceptSessionEvents = true;
   unsubscribe = authSdk.onIdTokenChanged(auth, user => {
@@ -143,6 +182,9 @@ export async function prepareFirebase(config: AuthConfiguration, client = browse
     if (currentUser?.uid !== user?.uid) invalidateSession(user);
     else currentUser = user;
   }, () => { if (attempt === preparation) { acceptSessionEvents = false; invalidateSession(); } });
+  if (useLocalPersistence && typeof auth.authStateReady === "function") {
+    await auth.authStateReady();
+  }
 }
 async function providerSignIn(provider: "password" | "google", email = "", password = ""): Promise<void> {
   if (!auth || !sdk || !firebaseSignInAllowed(configuration)) throw new Error("Firebase sign-in unavailable.");
@@ -173,12 +215,66 @@ async function providerSignIn(provider: "password" | "google", email = "", passw
       invalidateSession();
       try { await authSdk.signOut(instance); } catch { /* Local authority remains cleared. */ }
     }
-    throw providerError(error);
+    throw providerError(error, provider);
   }
   finally { signingIn = false; }
 }
 export const firebaseSignIn = (email: string, password: string) => providerSignIn("password", email, password);
 export const firebaseGoogleSignIn = () => providerSignIn("google");
+export async function firebaseRegister(email: string, password: string, name = ""): Promise<{ verificationSent: boolean }> {
+  if (!auth || !sdk || !firebasePasswordSignInAllowed(configuration) || configuration?.registration_allowed !== true) {
+    throw new Error("Account registration is unavailable.");
+  }
+  if (signingIn) throw new Error("A sign-in attempt is already pending.");
+  signingIn = true;
+  const instance = auth; const authSdk = sdk;
+  acceptSessionEvents = false;
+  invalidateSession();
+  let verificationSent = false;
+  try {
+    const result = await authSdk.createUserWithEmailAndPassword(instance, email.trim(), password);
+    const trimmedName = name.trim();
+    if (trimmedName) {
+      await authSdk.updateProfile(result.user, { displayName: trimmedName }).catch(() => undefined);
+    }
+    try {
+      await authSdk.sendEmailVerification(result.user);
+      verificationSent = true;
+    } catch {
+      verificationSent = false;
+    }
+    await authSdk.signOut(instance).catch(() => undefined);
+    return { verificationSent };
+  } catch (error) {
+    await authSdk.signOut(instance).catch(() => undefined);
+    throw providerError(error, "register");
+  } finally {
+    signingIn = false;
+  }
+}
+export async function firebaseResendVerification(email: string, password: string): Promise<void> {
+  if (!auth || !sdk || !firebasePasswordSignInAllowed(configuration)) {
+    throw new Error("Email verification is unavailable.");
+  }
+  if (signingIn) throw new Error("A sign-in attempt is already pending.");
+  signingIn = true;
+  const instance = auth; const authSdk = sdk;
+  acceptSessionEvents = false;
+  invalidateSession();
+  try {
+    const result = await authSdk.signInWithEmailAndPassword(instance, email.trim(), password);
+    if (result.user.emailVerified) {
+      await authSdk.signOut(instance).catch(() => undefined);
+      return;
+    }
+    await authSdk.sendEmailVerification(result.user);
+  } catch (error) {
+    throw providerError(error, "verify-email");
+  } finally {
+    await authSdk.signOut(instance).catch(() => undefined);
+    signingIn = false;
+  }
+}
 export async function firebaseIdToken(forceRefresh = false): Promise<string | null> {
   if (!firebaseMode()) return null;
   const expected = revision;

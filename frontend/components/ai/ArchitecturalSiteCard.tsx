@@ -159,7 +159,7 @@ export default function ArchitecturalSiteCard({ result, busy, onSelectPrompt }: 
                 <span className="audit-badge">{item.status}</span>
                 <div className="min-w-0">
                   <strong>{item.title}</strong>
-                  <span>{item.finding} — {item.remediation}</span>
+                  <span>{item.finding}: {item.remediation}</span>
                 </div>
               </li>
             ))}
@@ -169,7 +169,7 @@ export default function ArchitecturalSiteCard({ result, busy, onSelectPrompt }: 
 
       {boundaries.length > 0 && (
         <details className="assistant-arch-unknown rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px]">
-          <summary className="cursor-pointer font-semibold text-amber-900">
+          <summary className="cursor-pointer font-semibold text-amber-900 dark:text-[#FDE68A]">
             Field Evidence Boundaries ({boundaries.filter((b) => String(b.status).toUpperCase().includes("UNKNOWN") || String(b.status).toUpperCase().includes("PREVIEW")).length || boundaries.length} unverified)
           </summary>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -187,7 +187,7 @@ export default function ArchitecturalSiteCard({ result, busy, onSelectPrompt }: 
                   className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-background/90 px-1.5 py-0.5 text-[10px] text-foreground"
                 >
                   <span className="font-medium">{readableField}</span>
-                  <span className="rounded bg-amber-500/15 px-1 py-0.2 font-mono text-[9px] text-amber-900">
+                  <span className="rounded bg-amber-500/15 px-1 py-0.2 font-mono text-[9px] text-amber-900 dark:text-[#FDE68A]">
                     {statusText}
                   </span>
                 </span>

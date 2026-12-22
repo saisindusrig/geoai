@@ -57,6 +57,7 @@ def apply_zone_patch(
     set_visibility: bool | None = None,
     delete_matched: bool = False,
     patch_summary: str = "",
+    actor_id: int | None = None,
 ) -> dict[str, Any]:
     if not rev or not isinstance(rev.document_json, dict):
         raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
@@ -133,14 +134,24 @@ def apply_zone_patch(
     })
     meta["surgical_patches"] = history[-20:]
 
-    new_rev = ModelRevision(
+    from app.services.pipeline.command_service import ProjectCommandService
+    doc.setdefault("units", getattr(project, "units", None) or "metric")
+    doc.setdefault("origin", {"lng": 0.0, "lat": 0.0, "elevation_m": 0.0, "heading_deg": 0.0})
+    new_rev = ProjectCommandService().commit_external_revision(
+        db,
         project_id=project.id,
-        design_scenario_id=rev.design_scenario_id,
-        revision_number=(rev.revision_number or 1) + 1,
-        document_json=doc,
-    )
-    db.add(new_rev)
-    db.commit()
+        scenario_id=rev.design_scenario_id,
+        actor_id=actor_id,
+        document=doc,
+        source="manual_edit",
+        action="apply_zone_patch",
+        prompt=patch_summary or None,
+        allow_in_collaborative_mode=True,
+        normalize_document=True,
+        validate_doc=False,
+        bim_qa_mode="warn",
+        commit=True,
+    ).revision
     db.refresh(new_rev)
     return {
         "kind": "model_updated",
@@ -202,6 +213,8 @@ def _cyl_component(
     material_name: str,
     feature_tag: str = "",
 ) -> dict[str, Any]:
+    r_val = round(float(radius), 3)
+    h_val = round(float(height), 3)
     return ensure_component_identity(
         {
             "id": comp_id,
@@ -210,7 +223,12 @@ def _cyl_component(
             "category": category,
             "visible": True,
             "locked": False,
-            "geometry": {"kind": "cylinder", "radius": round(float(radius), 3), "height": round(float(height), 3)},
+            "geometry": {
+                "kind": "cylinder",
+                "radius_m": r_val,
+                "start": [0.0, 0.0, round(-h_val / 2.0, 3)],
+                "end": [0.0, 0.0, round(h_val / 2.0, 3)],
+            },
             "transform": {
                 "position": [round(float(v), 3) for v in position],
                 "rotation_deg": [0.0, 0.0, 0.0],
@@ -242,6 +260,7 @@ def add_civil_feature(
     height_m: float = 4.5,
     yaw_deg: float = 0.0,
     label: str = "",
+    actor_id: int | None = None,
 ) -> dict[str, Any]:
     if not rev or not isinstance(rev.document_json, dict):
         raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
@@ -314,7 +333,7 @@ def add_civil_feature(
     )
     enforce_pre_save_bim_qa(
         doc,
-        strict_catalog_identity=False,
+        strict_catalog_identity=True,
         check_connectivity=False,
         check_clashes=True,
         check_rebar=True,
@@ -330,14 +349,25 @@ def add_civil_feature(
     })
     meta["surgical_patches"] = history[-20:]
 
-    new_rev = ModelRevision(
+    from app.services.pipeline.command_service import ProjectCommandService
+    doc.setdefault("units", getattr(project, "units", None) or "metric")
+    doc.setdefault("origin", {"lng": 0.0, "lat": 0.0, "elevation_m": 0.0, "heading_deg": 0.0})
+    new_rev = ProjectCommandService().commit_external_revision(
+        db,
         project_id=project.id,
-        design_scenario_id=rev.design_scenario_id,
-        revision_number=(rev.revision_number or 1) + 1,
-        document_json=doc,
-    )
-    db.add(new_rev)
-    db.commit()
+        scenario_id=rev.design_scenario_id,
+        actor_id=actor_id,
+        document=doc,
+        source="manual_edit",
+        action="add_civil_feature",
+        prompt=f"Add {title}",
+        allow_in_collaborative_mode=True,
+        normalize_document=True,
+        validate_doc=False,
+        bim_qa_mode="none",
+        qa_bypass_reason="pre_validated_in_add_civil_feature",
+        commit=True,
+    ).revision
     db.refresh(new_rev)
     return {
         "kind": "model_updated",

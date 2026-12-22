@@ -4,28 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
-  Building2,
   Calculator,
   Check,
-  Compass,
-  Construction,
-  Columns3,
-  Droplets,
   ExternalLink,
   FileDown,
   Folder,
-  GitBranch,
-  Landmark,
-  Layers,
   MoreHorizontal,
   Pencil,
-  Route,
   SearchX,
   Search,
   Plus,
   Trash2,
-  Waves,
   X,
 } from "lucide-react";
 import { ContentSkeleton, InlineSpinner } from "@/components/ui/loading-feedback";
@@ -33,6 +22,12 @@ import { toast } from "@/lib/toast";
 import ProjectReturnLink from "./ProjectReturnLink";
 import DashboardSidebar from "./DashboardSidebar";
 import NewProjectDialog from "./NewProjectDialog";
+import ProjectCardPreview, { type ProjectPreviewGeometry } from "./ProjectCardPreview";
+import {
+  DASHBOARD_ICON_LABELS,
+  DashboardProjectIcon,
+  inferDashboardIconKey,
+} from "./DashboardIconLibrary";
 import "./dashboard-hub.css";
 import { api } from "@/lib/api";
 import {
@@ -40,6 +35,8 @@ import {
   type ConstructionType,
 } from "@/lib/construction";
 import { assetDefinition } from "@/lib/asset-types";
+import type { StudioOverviewCard, StudioOverviewResponse } from "@/lib/studio-collab-api";
+import { STUDIO_LIST } from "@/lib/studio-registry";
 import type { Project, ProjectFolder } from "@/lib/types";
 
 type FolderFilter = "all" | "unfiled" | number;
@@ -60,37 +57,15 @@ function relativeUpdate(value: string) {
   );
 }
 
-function typeLabel(type: ConstructionType) {
+function typeLabel(type: ConstructionType, projectName?: string) {
+  const inferred = inferDashboardIconKey(type, projectName);
+  if (!type || type === ("unclassified" as ConstructionType)) {
+    return inferred !== "workspace" ? DASHBOARD_ICON_LABELS[inferred] : "Project";
+  }
+  if (type === "building" && inferred !== "building" && inferred !== "workspace") {
+    return DASHBOARD_ICON_LABELS[inferred];
+  }
   return assetDefinition(type)?.name ?? CONSTRUCTION_LABELS[type] ?? type;
-}
-
-function TypeIcon({ type }: { type: string }) {
-  const normalized = type.toLowerCase();
-  if (normalized.includes("bridge") || normalized.includes("flyover") || normalized.includes("viaduct")) {
-    return <Landmark size={17} />;
-  }
-  if (normalized.includes("road") || normalized.includes("highway")) return <Route size={17} />;
-  if (normalized.includes("pipeline") || normalized.includes("utility")) return <GitBranch size={17} />;
-  if (normalized.includes("dam") || normalized.includes("reservoir")) return <Droplets size={17} />;
-  if (normalized.includes("canal") || normalized.includes("culvert") || normalized.includes("drain")) {
-    return <Waves size={17} />;
-  }
-  if (normalized.includes("building") || normalized.includes("tower")) return <Building2 size={17} />;
-  if (normalized.includes("tunnel")) return <Columns3 size={17} />;
-  if (normalized.includes("foundation") || normalized.includes("pile")) return <Layers size={17} />;
-  if (normalized.includes("retaining") || normalized.includes("earth")) return <Construction size={17} />;
-  return <Compass size={17} />;
-}
-
-function projectCardImage(type: string): string {
-  const normalized = type.toLowerCase();
-  if (normalized.includes("building") || normalized.includes("foundation") || normalized.includes("retaining")) {
-    return "/media/cards/building-map-3d.jpg";
-  }
-  if (normalized.includes("road") || normalized.includes("highway") || normalized.includes("tunnel") || normalized.includes("culvert")) {
-    return "/media/cards/road-map-3d.jpg";
-  }
-  return "/media/cards/bridge-map-3d.jpg";
 }
 
 export default function CreativeDashboard() {
@@ -102,6 +77,7 @@ export default function CreativeDashboard() {
 
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [previewGeometries, setPreviewGeometries] = useState<Record<string, ProjectPreviewGeometry>>({});
   const [query, setQuery] = useState("");
   const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
   const [error, setError] = useState<string | null>(null);
@@ -110,10 +86,15 @@ export default function CreativeDashboard() {
   const mutations = useRef(new Set<number>());
   const [pendingProjects, setPendingProjects] = useState<Set<number>>(new Set());
   const [activeMenu, setActiveMenu] = useState<number | null>(null);
+  const [studioOverviews, setStudioOverviews] = useState<Record<number, StudioOverviewResponse>>({});
+  const fetchedOverviewsRef = useRef(new Set<number>());
   const [renameDialog, setRenameDialog] = useState<Project | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [savingRename, setSavingRename] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState<Project | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingProject, setDeletingProject] = useState(false);
 
   const [folderDialog, setFolderDialog] = useState<
     { kind: "create" } | { kind: "rename"; folder: ProjectFolder } | null
@@ -148,11 +129,16 @@ export default function CreativeDashboard() {
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); searchRef.current?.focus(); }
-      if (event.key === "Escape") { setActiveMenu(null); setFolderDialog(null); setRenameDialog(null); }
+      if (event.key === "Escape") {
+        setActiveMenu(null);
+        setFolderDialog(null);
+        setRenameDialog(null);
+        if (!deletingProject) setDeleteDialog(null);
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [savingRename]);
+  }, [savingRename, deletingProject]);
   useEffect(() => {
     if (!folderDialog) return;
     const previous = folderReturnFocus.current;
@@ -175,12 +161,14 @@ export default function CreativeDashboard() {
     loadingRef.current = true;
     setRefreshing(true);
     try {
-      const [savedProjects, savedFolders] = await Promise.all([
+      const [savedProjects, savedFolders, savedPreviews] = await Promise.all([
         api.get<Project[]>("/api/projects"),
         api.get<ProjectFolder[]>("/api/project-folders"),
+        api.get<Record<string, ProjectPreviewGeometry>>("/api/projects/preview-geometries").catch(() => ({})),
       ]);
       setProjects(savedProjects);
       setFolders(savedFolders);
+      setPreviewGeometries(savedPreviews ?? {});
       setError(null);
     } catch {
       // Preserve previously loaded data during a recoverable refresh failure.
@@ -258,24 +246,42 @@ export default function CreativeDashboard() {
       const updated = await api.put<Project>(`/api/projects/${project.id}`, { folder_id: folderId });
       setProjects(current => current?.map(item => item.id === project.id ? updated : item) ?? current);
       toast("Project folder updated", { variant: "success" });
-    } catch {
+    } catch (err) {
       setProjects(current => current?.map(item => item.id === project.id ? { ...item, folder_id: previousFolder } : item) ?? current);
-      setError("The project folder could not be updated. The previous folder was restored.");
+      const message = err instanceof Error && err.message ? err.message : "The project folder could not be updated.";
+      setError(message);
+      toast(message, { variant: "error" });
     } finally { pending(project.id, false); }
   };
 
-  const removeProject = async (project: Project) => {
-    if (loadingRef.current || mutations.current.has(project.id)) return;
-    if (!window.confirm(`Delete “${project.name}”? This cannot be undone.`)) return;
-    pending(project.id, true);
+  const openDeleteDialog = (project: Project) => {
     setActiveMenu(null);
+    setDeleteError(null);
+    setDeleteDialog(project);
+  };
+
+  const confirmDeleteProject = async () => {
+    if (!deleteDialog || deletingProject || mutations.current.has(deleteDialog.id)) return;
+    const project = deleteDialog;
+    setDeletingProject(true);
+    setDeleteError(null);
+    pending(project.id, true);
     try {
-      await api.delete(`/api/projects/${project.id}`);
+      await api.delete(`/api/projects/${project.id}?force=true`);
       setProjects(current => current?.filter(item => item.id !== project.id) ?? current);
-      toast("Project deleted", { variant: "success" });
-    } catch {
-      setError("The project could not be deleted. Please try again.");
-    } finally { pending(project.id, false); }
+      setDeleteDialog(null);
+      toast(`Deleted “${project.name}”`, { variant: "success" });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "The project could not be deleted. Please try again.";
+      setDeleteError(message);
+      toast(message, { variant: "error" });
+    } finally {
+      pending(project.id, false);
+      setDeletingProject(false);
+    }
   };
 
   const openRenameDialog = (project: Project) => {
@@ -375,12 +381,38 @@ export default function CreativeDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("newProject") && !params.has("template")) return;
-    if (params.get("newProject") === "1") setNewProjectOpen(true);
+    if (params.get("newProject") === "1") {
+      queueMicrotask(() => setNewProjectOpen(true));
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete("newProject");
     url.searchParams.delete("template");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
+
+  useEffect(() => {
+    if (!displayedProjects.length) return;
+    let active = true;
+    const missing = displayedProjects.filter((p) => !fetchedOverviewsRef.current.has(p.id));
+    if (!missing.length) return;
+    for (const p of missing) {
+      fetchedOverviewsRef.current.add(p.id);
+      void api
+        .get<StudioOverviewResponse>(`/api/v2/projects/${p.id}/studios/overview`)
+        .then((res) => {
+          if (!active || !res || typeof res !== "object" || !("studios" in res) || !res.studios) {
+            return;
+          }
+          setStudioOverviews((prev) => ({ ...prev, [p.id]: res }));
+        })
+        .catch(() => {
+          // Non-fatal when studio overview endpoint is unavailable
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [displayedProjects]);
   return (
     <div className="geo-dashboard-hub">
       <DashboardSidebar folders={folders} selected={folderFilter} onFolder={id=>{setFolderFilter(id);setRecentOnly(false);}} onManage={openFolderDialog}/>
@@ -448,45 +480,52 @@ export default function CreativeDashboard() {
                 const folder = folders.find(
                   (item) => item.id === project.folder_id,
                 );
-                const cardImage = projectCardImage(type);
+                const previewGeometry = previewGeometries[String(project.id)] ?? null;
+                const iconKey = inferDashboardIconKey(type, project.name);
                 return (
                   <article
                     key={project.id}
                     aria-busy={pendingProjects.has(project.id)}
-                    className={`hub-concept-card group ${activeMenu === project.id ? "is-menu-open" : ""}`}
+                    className={`hub-concept-card group cursor-pointer ${activeMenu === project.id ? "is-menu-open" : ""}`}
                   >
                     <div className="hub-card-bg" aria-hidden="true">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={cardImage} alt="" className="hub-card-bg-img" />
+                      <ProjectCardPreview
+                        geometry={previewGeometry}
+                        boundary={project.boundary_geojson}
+                        alignment={project.alignment_geojson}
+                      />
                       <div className="hub-card-bg-scrim" />
                     </div>
                     <div className="hub-card-top">
-                      <span className="hub-card-badge">
-                        <span className="hub-card-icon" aria-hidden="true">
-                          <TypeIcon type={type} />
-                        </span>
-                        {typeLabel(type)}
+                      <span
+                        className="hub-card-badge"
+                        title={typeLabel(type, project.name)}
+                        aria-label={typeLabel(type, project.name)}
+                      >
+                        <DashboardProjectIcon iconKey={iconKey} className="size-5 text-[#0F766E] dark:text-white" />
                       </span>
                       <button
                         type="button"
                         data-card-menu-btn
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setActiveMenu((current) =>
                             current === project.id ? null : project.id,
-                          )
-                        }
+                          );
+                        }}
                         disabled={refreshing || pendingProjects.has(project.id)}
                         aria-label={`Project options for ${project.name}`}
                         title={`Project options for ${project.name}`}
                         aria-expanded={activeMenu === project.id}
-                        className="hub-card-menu-btn"
+                        className="hub-card-menu-btn relative z-20"
                       >
                         {pendingProjects.has(project.id) ? <InlineSpinner /> : <MoreHorizontal className="size-4" />}
                       </button>
                     </div>
                     <Link
                       href={`/projects/${project.id}/workspace`}
-                      className="hub-concept-link"
+                      aria-label={`Open ${project.name} workspace`}
+                      className="hub-concept-link after:absolute after:inset-0 after:z-[1] after:content-[''] focus-visible:outline-none focus-visible:after:rounded-[16px] focus-visible:after:ring-1 focus-visible:after:ring-white/50"
                     >
                       <h3 className="line-clamp-2 font-semibold leading-snug text-foreground">
                         {project.name}
@@ -494,23 +533,66 @@ export default function CreativeDashboard() {
                       <div className="hub-card-foot">
                         <span className="hub-card-meta">
                           {project.status && (
-                            <span className="hub-card-status">
-                              <i aria-hidden="true" />
+                            <span
+                              data-status={project.status.toLowerCase()}
+                              className="hub-card-status"
+                            >
                               {project.status.replaceAll("_", " ")}
                             </span>
                           )}
+                          {project.status && <span aria-hidden="true">·</span>}
                           <span>{relativeUpdate(project.updated_at)}</span>
                           {folder?.name && <span>· {folder.name}</span>}
                         </span>
-                        <span className="hub-card-open">
-                          Open <ArrowUpRight className="size-3.5" />
-                        </span>
                       </div>
                     </Link>
+                    <div
+                      aria-label={`Studios for ${project.name}`}
+                      className="relative z-20 -mx-[20px] -mb-[18px] mt-4 grid grid-cols-4 divide-x divide-slate-200 overflow-hidden rounded-b-[15px] border-t border-slate-200 bg-slate-50/92 backdrop-blur-sm dark:divide-[#383C44] dark:border-[#383C44] dark:bg-[#1E2024]/92"
+                    >
+                      {STUDIO_LIST.map((studio) => {
+                        const card: StudioOverviewCard | undefined =
+                          studioOverviews[project.id]?.studios?.[studio.id];
+                        const clashes = card?.open_clashes_count ?? 0;
+                        const statusText = clashes > 0
+                          ? `${clashes} clash${clashes === 1 ? "" : "es"}`
+                          : card?.has_upstream_updates
+                            ? "Updates"
+                            : card?.status === "approved"
+                              ? "Approved"
+                              : card?.status === "published"
+                                ? "Synced"
+                                : "Draft";
+                        const dotColor = clashes > 0
+                          ? "bg-rose-500"
+                          : card?.has_upstream_updates
+                            ? "bg-sky-500"
+                            : card?.status === "approved"
+                              ? "bg-emerald-600"
+                              : card?.status === "published"
+                                ? "bg-teal-600 dark:bg-white"
+                                : "bg-slate-400";
+                        return (
+                          <Link
+                            key={studio.id}
+                            href={`/projects/${project.id}/studios/${studio.id}`}
+                            title={`Open ${studio.label} Studio (${statusText})`}
+                            className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 px-2 text-[11px] font-semibold tracking-wide text-[#334155] transition hover:bg-[#F0FDFA] hover:text-[#0F766E] focus-visible:z-10 focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0F766E]/55 dark:text-[#D1D5DB] dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-white/50"
+                          >
+                            <span className={`size-1.5 rounded-full ${dotColor}`} aria-hidden="true" />
+                            <span>{studio.shortLabel}</span>
+                            {clashes > 0 && (
+                              <span className="font-semibold text-rose-700 dark:text-[#FCA5A5]">{clashes}</span>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
                     {activeMenu === project.id && (
                       <div
                         data-card-menu
-                        className="hub-card-menu absolute top-12 right-3 z-40 w-52 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-lg)]"
+                        onClick={(e) => e.stopPropagation()}
+                        className="hub-card-menu absolute top-12 right-3 z-40 w-56 rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-lg)]"
                       >
                         <Link
                           href={`/projects/${project.id}/workspace`}
@@ -520,6 +602,18 @@ export default function CreativeDashboard() {
                           <ExternalLink className="size-3.5 text-muted-foreground" />
                           Open workspace
                         </Link>
+                        <div className="grid grid-cols-2 gap-1 px-1.5 pb-1">
+                          {STUDIO_LIST.map((st) => (
+                            <Link
+                              key={st.id}
+                              href={`/projects/${project.id}/studios/${st.id}`}
+                              onClick={() => setActiveMenu(null)}
+                              className="cursor-pointer rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-center text-[10.5px] font-medium text-[#0F172A] hover:border-[#0F766E] hover:text-[#0F766E] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:hover:border-white dark:hover:text-white"
+                            >
+                              {st.shortLabel}
+                            </Link>
+                          ))}
+                        </div>
                         <button
                           type="button"
                           onClick={() => openRenameDialog(project)}
@@ -548,14 +642,14 @@ export default function CreativeDashboard() {
                         <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Move to folder
                         </p>
-                        <div className="max-h-28 overflow-y-auto">
+                        <div className={folders.length > 5 ? "max-h-40 overflow-y-auto" : undefined}>
                         <button
                           type="button"
                           onClick={() => void moveProject(project, null)}
                           className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition hover:bg-surface-hover"
                         >
                           <span>Unfiled</span>
-                          {project.folder_id == null && <Check className="size-3.5 text-[#0f766e]" />}
+                          {project.folder_id == null && <Check className="size-3.5 text-[#0f766e] dark:text-white" />}
                         </button>
                         {folders.map((item) => (
                           <button
@@ -565,14 +659,14 @@ export default function CreativeDashboard() {
                             className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-foreground transition hover:bg-surface-hover"
                           >
                             <span className="truncate">{item.name}</span>
-                            {project.folder_id === item.id && <Check className="size-3.5 shrink-0 text-[#0f766e]" />}
+                            {project.folder_id === item.id && <Check className="size-3.5 shrink-0 text-[#0f766e] dark:text-white" />}
                           </button>
                         ))}
                         </div>
                         <div className="my-1 border-t border-border" />
                         <button
                           type="button"
-                          onClick={() => void removeProject(project)}
+                          onClick={() => openDeleteDialog(project)}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-destructive transition hover:bg-destructive/10"
                         >
                           <Trash2 className="size-3.5" />
@@ -594,7 +688,7 @@ export default function CreativeDashboard() {
                   setRecentOnly(false);
                   setFolderFilter("all");
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-[#0f766e] hover:underline"
+                className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-[#0f766e] hover:underline dark:text-white"
               >
                 View all {visibleProjects.length} projects <ArrowRight size={14} />
               </button>
@@ -667,6 +761,69 @@ export default function CreativeDashboard() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {deleteDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-project-title"
+          onClick={() => !deletingProject && setDeleteDialog(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-[440px] max-w-full rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-lg)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-destructive/15 text-destructive">
+                  <Trash2 className="size-4" />
+                </span>
+                <div>
+                  <h2 id="delete-project-title" className="text-base font-semibold text-foreground">
+                    Delete project?
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    This permanently deletes <strong className="text-foreground">“{deleteDialog.name}”</strong> and all of its saved scenarios, 3D models, analyses, and estimates. This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close delete dialog"
+                disabled={deletingProject}
+                onClick={() => setDeleteDialog(null)}
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            {deleteError && (
+              <p role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {deleteError}
+              </p>
+            )}
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={() => setDeleteDialog(null)}
+                className="rounded-xl border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={() => void confirmDeleteProject()}
+                className="inline-flex items-center gap-2 rounded-xl bg-destructive px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deletingProject && <InlineSpinner />}
+                {deletingProject ? "Deleting…" : "Delete project"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {folderDialog && (

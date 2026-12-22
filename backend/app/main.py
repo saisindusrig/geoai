@@ -80,6 +80,7 @@ app.add_middleware(
     expose_headers=[
         "Content-Disposition",
         "Content-Location",
+        "ETag",
         "X-Request-ID",
         "X-Struvo-Report-Mode",
         "X-Struvo-Project-Id",
@@ -88,6 +89,8 @@ app.add_middleware(
         "X-Struvo-Document-SHA256",
         "X-Struvo-File-SHA256",
         "X-Struvo-File-Id",
+        "X-Struvo-Cad2D-Engine",
+        "X-Struvo-Cad2D-License",
     ],
 )
 logger.info(
@@ -122,6 +125,7 @@ from app.api.routes import (  # noqa: E402
     geocode,
     jobs,
     model_revisions,
+    pipeline,
     project_folders,
     projects,
     rates,
@@ -239,3 +243,10 @@ from app.api.routes import bim_coordination
 app.include_router(bim_coordination.router)
 from app.api.routes import catalog
 app.include_router(catalog.router)
+from app.api.routes import studios
+app.include_router(studios.router)
+from app.api.routes import cad2d
+app.include_router(cad2d.router)
+from app.api.routes import studio_collaboration_routes
+app.include_router(studio_collaboration_routes.router)
+app.include_router(pipeline.router)

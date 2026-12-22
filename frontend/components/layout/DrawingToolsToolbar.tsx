@@ -55,7 +55,7 @@ function ToolbarButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "h-8 w-8 flex items-center justify-center rounded-lg border transition-all shrink-0 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        "h-8 w-8 flex items-center justify-center rounded-lg border transition-all shrink-0 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50",
         active
           ? "border-primary/50 bg-primary/20 text-foreground shadow-[var(--shadow-glow-primary)]"
           : "border-border bg-background-secondary/90 text-foreground-secondary hover:border-primary/35 hover:bg-primary/10 hover:text-foreground disabled:hover:border-border disabled:hover:bg-background-secondary/90",
@@ -131,7 +131,7 @@ function GenerateMenu({
         type="button"
         disabled={generating}
         onClick={openMenu}
-        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-primary btn-primary-gradient px-2.5 text-[11px] font-semibold text-primary-foreground shadow-[var(--shadow-glow-primary)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
+        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-primary btn-primary-gradient px-2.5 text-[11px] font-semibold text-primary-foreground shadow-[var(--shadow-glow-primary)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 disabled:opacity-60"
         aria-haspopup="menu"
         data-expanded={open ? "true" : "false"}
         title="Generate design"

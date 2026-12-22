@@ -159,7 +159,7 @@ def validate_document(document: dict[str, Any], *, project_id: int, scenario_id:
     def identity(value, expected):
         try:return int(value or 0)==expected
         except (TypeError,ValueError,OverflowError):return False
-    if document.get("schema_version") != 1:
+    if document.get("schema_version") not in (1, "1.0", "1"):
         errors.append("schema_version must be 1")
     if not identity(document.get("project_id"), project_id):
         errors.append("document project_id does not match the route")
@@ -168,7 +168,11 @@ def validate_document(document: dict[str, Any], *, project_id: int, scenario_id:
     if document.get("project_type") != project_type:
         errors.append("document project_type does not match the project")
     components = document.get("components")
-    if not isinstance(components, list) or not components:
+    meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    pipeline_meta = meta.get("pipeline") if isinstance(meta.get("pipeline"), dict) else {}
+    is_concept_stage = pipeline_meta.get("stage") == "concept"
+    has_cad_2d_draft = isinstance(meta.get("cad_2d_ref"), dict) and bool(meta["cad_2d_ref"].get("blob_sha256"))
+    if not isinstance(components, list) or (not components and not (is_concept_stage or has_cad_2d_draft)):
         errors.append("components must be a non-empty list")
         return errors
     ids: set[str] = set()

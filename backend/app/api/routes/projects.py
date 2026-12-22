@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import datetime
 from typing import Any
@@ -116,7 +117,12 @@ def create_project(
 
     enforce_usage_limit(db, user, "project.create", request=request)
 
-    project = Project(user_id=user.id, **payload.model_dump())
+    data = payload.model_dump()
+    if "units" not in payload.model_fields_set:
+        from app.domain.user_preferences import resolve_user_preferences
+
+        data["units"] = resolve_user_preferences(user.preferences_json).units
+    project = Project(user_id=user.id, **data)
     db.add(project)
     db.flush()
     _sync_postgis_geometry(db, project)
@@ -131,7 +137,7 @@ def workspace_state(project_id:int,db:Session=Depends(get_db),user_id:int=Depend
     """Read-only starter eligibility; no asset classification or setup is required."""
     from app.db.models import Base
     from sqlalchemy import inspect, select
-    project=get_owned_project(project_id,db,user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     populated = bool(project.boundary_geojson or project.alignment_geojson or project.location_name or
         project.center_lat is not None or project.center_lng is not None)
     inspector = inspect(db.get_bind())
@@ -147,9 +153,14 @@ def workspace_state(project_id:int,db:Session=Depends(get_db),user_id:int=Depend
 
 @router.get("", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    from sqlalchemy import or_
+    member_pids = [
+        r[0] for r in db.query(ProjectMember.project_id).filter(ProjectMember.user_id == user_id).all()
+    ]
+    cond = or_(Project.user_id == user_id, Project.id.in_(member_pids)) if member_pids else (Project.user_id == user_id)
     return (
         db.query(Project)
-        .filter(Project.user_id == user_id)
+        .filter(cond)
         .order_by(Project.updated_at.desc())
         .all()
     )
@@ -158,11 +169,16 @@ def list_projects(db: Session = Depends(get_db), user_id: int = Depends(get_curr
 @router.get("/summaries")
 def project_summaries(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     """Batch health flags for dashboard — avoids N+1 per-project fetches."""
+    from sqlalchemy import or_
     from app.db.models import DesignScenario, QuantityEstimate, SiteAnalysis
 
+    member_pids = [
+        r[0] for r in db.query(ProjectMember.project_id).filter(ProjectMember.user_id == user_id).all()
+    ]
+    cond = or_(Project.user_id == user_id, Project.id.in_(member_pids)) if member_pids else (Project.user_id == user_id)
     projects = (
         db.query(Project)
-        .filter(Project.user_id == user_id)
+        .filter(cond)
         .order_by(Project.updated_at.desc())
         .all()
     )
@@ -232,25 +248,200 @@ def project_summaries(db: Session = Depends(get_db), user_id: int = Depends(get_
     return out
 
 
+def _safe_vec3(raw: Any, default: list[float]) -> list[float]:
+    import math
+
+    if not isinstance(raw, (list, tuple)) or len(raw) < 3:
+        return list(default)
+    vals: list[float] = []
+    for i in range(3):
+        try:
+            v = float(raw[i])
+            vals.append(v if math.isfinite(v) else default[i])
+        except (TypeError, ValueError):
+            vals.append(default[i])
+    return vals
+
+
+def _compact_preview_component(comp: Any) -> dict[str, Any] | None:
+    import math
+
+    if not isinstance(comp, dict) or comp.get("visible") is False:
+        return None
+    geom = comp.get("geometry")
+    if not isinstance(geom, dict):
+        return None
+    kind = str(geom.get("kind") or "").lower()
+    transform = comp.get("transform") if isinstance(comp.get("transform"), dict) else {}
+    pos = _safe_vec3(transform.get("position"), [0.0, 0.0, 0.0])
+    rot = _safe_vec3(transform.get("rotation_deg"), [0.0, 0.0, 0.0])
+    scale = _safe_vec3(transform.get("scale"), [1.0, 1.0, 1.0])
+    mat = comp.get("material") if isinstance(comp.get("material"), dict) else {}
+    color = str(mat.get("color") or "#94a3b8")
+    category = str(comp.get("category") or "")
+
+    if kind in ("box", "extrusion"):
+        fp = geom.get("footprint_xy")
+        if kind == "extrusion" and isinstance(fp, list) and len(fp) >= 3:
+            pts: list[list[float]] = []
+            for p in fp[:24]:
+                if isinstance(p, (list, tuple)) and len(p) >= 2:
+                    try:
+                        px, py = float(p[0]), float(p[1])
+                        if math.isfinite(px) and math.isfinite(py):
+                            pts.append([round(px, 3), round(py, 3)])
+                    except (TypeError, ValueError):
+                        pass
+            if len(pts) >= 3:
+                size_raw = _safe_vec3(geom.get("size"), [1.0, 1.0, 1.0])
+                try:
+                    h = float(geom.get("height_m", size_raw[2]))
+                    if not math.isfinite(h):
+                        h = size_raw[2]
+                except (TypeError, ValueError):
+                    h = size_raw[2]
+                return {
+                    "kind": "extrusion",
+                    "footprint_xy": pts,
+                    "height_m": round(max(0.05, h), 3),
+                    "pos": [round(v, 3) for v in pos],
+                    "rot": [round(v, 2) for v in rot],
+                    "scale": [round(v, 3) for v in scale],
+                    "color": color,
+                    "category": category,
+                }
+        size = _safe_vec3(geom.get("size"), [1.0, 1.0, 1.0])
+        return {
+            "kind": "box",
+            "size": [round(max(0.02, abs(v)), 3) for v in size],
+            "pos": [round(v, 3) for v in pos],
+            "rot": [round(v, 2) for v in rot],
+            "scale": [round(v, 3) for v in scale],
+            "color": color,
+            "category": category,
+        }
+    if kind in ("cylinder", "sweep"):
+        start = _safe_vec3(geom.get("start"), [0.0, 0.0, 0.0])
+        end = _safe_vec3(geom.get("end"), [0.0, 0.0, 1.0])
+        try:
+            radius = float(geom.get("radius_m", 0.25))
+            if not math.isfinite(radius):
+                radius = 0.25
+        except (TypeError, ValueError):
+            radius = 0.25
+        return {
+            "kind": "cylinder",
+            "start": [round(v, 3) for v in start],
+            "end": [round(v, 3) for v in end],
+            "radius_m": round(max(0.02, abs(radius)), 3),
+            "pos": [round(v, 3) for v in pos],
+            "rot": [round(v, 2) for v in rot],
+            "scale": [round(v, 3) for v in scale],
+            "color": color,
+            "category": category,
+        }
+    if kind == "cad_mesh":
+        bounds = geom.get("bounds_m")
+        if isinstance(bounds, (list, tuple)) and len(bounds) >= 6:
+            try:
+                bx = [float(b) for b in bounds[:6]]
+                if all(math.isfinite(v) for v in bx):
+                    size = [max(0.05, abs(bx[3] - bx[0])), max(0.05, abs(bx[4] - bx[1])), max(0.05, abs(bx[5] - bx[2]))]
+                    center = [(bx[0] + bx[3]) * 0.5, (bx[1] + bx[4]) * 0.5, (bx[2] + bx[5]) * 0.5]
+                    return {
+                        "kind": "box",
+                        "size": [round(v, 3) for v in size],
+                        "pos": [round(pos[i] + center[i] * scale[i], 3) for i in range(3)],
+                        "rot": [round(v, 2) for v in rot],
+                        "scale": [round(v, 3) for v in scale],
+                        "color": color,
+                        "category": category,
+                    }
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def _component_visual_weight(c: dict[str, Any]) -> float:
+    kind = c.get("kind")
+    if kind == "box":
+        s = c["size"]
+        sc = c["scale"]
+        return abs(s[0] * sc[0] * s[1] * sc[1] * s[2] * sc[2])
+    if kind == "extrusion":
+        return float(abs(c.get("height_m", 1.0))) * 12.0
+    if kind == "cylinder":
+        st, en = c["start"], c["end"]
+        dx, dy, dz = en[0] - st[0], en[1] - st[1], en[2] - st[2]
+        return (dx * dx + dy * dy + dz * dz) ** 0.5 * max(0.1, c.get("radius_m", 0.25))
+    return 0.0
+
+
+@router.get("/preview-geometries")
+def project_preview_geometries(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Return compact real 3D model geometry for dashboard project card backgrounds (zero N+1)."""
+    from sqlalchemy import func, or_
+    from app.db.models import ModelRevision
+
+    member_pids = [
+        r[0] for r in db.query(ProjectMember.project_id).filter(ProjectMember.user_id == user_id).all()
+    ]
+    cond = or_(Project.user_id == user_id, Project.id.in_(member_pids)) if member_pids else (Project.user_id == user_id)
+    projects = db.query(Project.id).filter(cond).all()
+    ids = [row[0] for row in projects]
+    if not ids:
+        return {}
+
+    latest_sub = (
+        db.query(
+            ModelRevision.project_id.label("pid"),
+            func.max(ModelRevision.id).label("max_id"),
+        )
+        .filter(ModelRevision.project_id.in_(ids))
+        .group_by(ModelRevision.project_id)
+        .subquery()
+    )
+    revs = (
+        db.query(ModelRevision)
+        .join(latest_sub, ModelRevision.id == latest_sub.c.max_id)
+        .all()
+    )
+
+    result: dict[str, dict[str, Any]] = {}
+    for rev in revs:
+        doc = rev.document_json if isinstance(rev.document_json, dict) else {}
+        raw_comps = doc.get("components")
+        if not isinstance(raw_comps, list) or not raw_comps:
+            continue
+        compact: list[dict[str, Any]] = []
+        for comp in raw_comps:
+            c = _compact_preview_component(comp)
+            if c is not None:
+                compact.append(c)
+        if not compact:
+            continue
+        # Prioritize largest visible architectural/structural components up to 220 so cards stay fast and accurate.
+        if len(compact) > 220:
+            compact.sort(key=_component_visual_weight, reverse=True)
+            compact = compact[:220]
+        result[str(rev.project_id)] = {
+            "source": "model_revision",
+            "revision_id": rev.id,
+            "components": compact,
+        }
+    return result
+
+
 @router.get("/demo", response_model=ProjectOut)
 def get_demo_project(db: Session = Depends(get_db)):
-    """Return the read-only seeded demo without exposing any private project."""
-    from app.core.startup_security import is_secure_environment
-    if is_secure_environment(settings.ENVIRONMENT):
-        raise HTTPException(404, "Development demo is unavailable in production")
-    from app.db.demo_seed import ensure_demo_project_for_user
-
-    project = ensure_demo_project_for_user(db, DEV_USER_ID)
-    if project is None:
-        raise HTTPException(404, "Demo project not available")
-    db.commit()
-    db.refresh(project)
-    return project
+    """Demo project seeding has been removed."""
+    raise HTTPException(404, "Demo project is unavailable")
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    return get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
+    return project
 
 
 @router.get("/{project_id}/validation")
@@ -262,7 +453,7 @@ def get_project_validation(
     """Readiness checks before design generation, BOQ, and exports."""
     from app.services.project_validation import validate_project
 
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     return validate_project(db, project)
 
 
@@ -273,7 +464,7 @@ def update_project(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="owner")
     _validate_geojson(payload.boundary_geojson, {"Polygon"})
     _validate_geojson(payload.alignment_geojson, {"LineString"})
     data = payload.model_dump(exclude_unset=True)
@@ -302,17 +493,28 @@ def update_project(
 
 
 @router.delete("/{project_id}", status_code=204)
-def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    project = get_owned_project(project_id, db, user_id)
-    # New engineering foreign keys retain provenance. Fail explicitly rather
-    # than orphaning evidence on SQLite or surfacing a FK error on PostGIS.
+def delete_project(
+    project_id: int,
+    force: bool = False,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="owner")
+    # New engineering foreign keys retain provenance. Require explicit force=true
+    # before cascading removal of retained engineering evidence records.
     from app.db.models import AuditLog, Base, DesignScenario, GeneratedFile, QuantityEstimate, UsageEvent
     retained = ("building_plans", "terrain_datasets", "ground_samples", "model_placements", "survey_control_points", "survey_validation_runs",
                 "engineering_analyses", "constraint_datasets", "engineering_audit_events", "saved_camera_views", "project_map_preferences")
-    for name in retained:
-        table = Base.metadata.tables[name]
-        if db.execute(table.select().where(table.c.project_id == project_id).limit(1)).first():
-            raise HTTPException(409, "Project contains retained engineering records. Deletion requires an explicit evidence-retention policy; no records were removed.")
+    if not force:
+        for name in retained:
+            table = Base.metadata.tables[name]
+            if db.execute(table.select().where(table.c.project_id == project_id).limit(1)).first():
+                raise HTTPException(409, "Project contains retained engineering records. Confirm permanent deletion to remove the project and its saved records.")
+    else:
+        for name in reversed(retained):
+            table = Base.metadata.tables.get(name)
+            if table is not None and "project_id" in table.c:
+                db.execute(table.delete().where(table.c.project_id == project_id))
     # Nullify nullable project audit/usage links and clear dependent BOQ/file children in FK order before deleting the project.
     db.query(UsageEvent).filter(UsageEvent.project_id == project_id).update({UsageEvent.project_id: None}, synchronize_session=False)
     db.query(AuditLog).filter(AuditLog.project_id == project_id).update({AuditLog.project_id: None}, synchronize_session=False)
@@ -320,6 +522,14 @@ def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int 
     scenario_ids = [row[0] for row in db.query(DesignScenario.id).filter(DesignScenario.project_id == project_id).all()]
     if scenario_ids:
         db.query(QuantityEstimate).filter(QuantityEstimate.design_scenario_id.in_(scenario_ids)).delete(synchronize_session=False)
+    if force:
+        # Clean all child tables referencing project_id in reverse FK dependency order so
+        # strict foreign keys (SQLite/PostGIS) never block explicit confirmed deletion.
+        for tbl in reversed(Base.metadata.sorted_tables):
+            if tbl.name in ("projects", "users", "usage_events", "audit_logs", "project_folders"):
+                continue
+            if "project_id" in tbl.c:
+                db.execute(tbl.delete().where(tbl.c.project_id == project_id))
     db.flush()
     db.delete(project)
     db.commit()
@@ -334,10 +544,12 @@ def delete_project(project_id: int, db: Session = Depends(get_db), user_id: int 
 async def upload_project_survey_dem(
     project_id: int,
     file: UploadFile = File(...),
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     raw = await file.read()
     if not raw:
         raise HTTPException(400, "Empty survey DEM file")
@@ -346,6 +558,32 @@ async def upload_project_survey_dem(
 
     filename = file.filename or "survey"
     lower = filename.lower()
+    if lower.endswith((".tif", ".tiff")):
+        if len(raw) < 4 or raw[:4] not in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+            raise HTTPException(422, "Magic-byte firewall rejected '.tif' attachment: invalid GeoTIFF header")
+        source_sha256 = hashlib.sha256(raw).hexdigest()
+        attachment_id: str | None = None
+    elif lower.endswith((".csv", ".geojson", ".json")):
+        from app.services.ingestion.gateway import ingest_attachment
+        from app.services.ingestion.store import AttachmentRejectedError
+
+        try:
+            ingested = ingest_attachment(
+                raw,
+                filename=filename,
+                user_id=user_id,
+                project_id=project_id,
+            )
+        except AttachmentRejectedError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+        source_sha256 = ingested.sha256
+        attachment_id = ingested.attachment_id
+    else:
+        raise HTTPException(
+            400,
+            "Unsupported DEM format. Upload a GeoTIFF (.tif/.tiff), CSV (.csv), or GeoJSON (.geojson).",
+        )
+
     from app.services.geospatial.terrain import (
         parse_csv_dem,
         parse_geojson_dem,
@@ -355,11 +593,26 @@ async def upload_project_survey_dem(
 
     try:
         if lower.endswith((".tif", ".tiff")):
-            dem = parse_geotiff_dem(raw, filename=filename)
+            dem = parse_geotiff_dem(
+                raw,
+                filename=filename,
+                vertical_datum=vertical_datum,
+                elevation_unit=elevation_unit,
+            )
         elif lower.endswith(".csv"):
-            dem = parse_csv_dem(raw.decode("utf-8-sig"), filename=filename)
+            dem = parse_csv_dem(
+                raw.decode("utf-8-sig"),
+                filename=filename,
+                vertical_datum=vertical_datum,
+                elevation_unit=elevation_unit,
+            )
         elif lower.endswith((".geojson", ".json")):
-            dem = parse_geojson_dem(json.loads(raw.decode("utf-8-sig")), filename=filename)
+            dem = parse_geojson_dem(
+                json.loads(raw.decode("utf-8-sig")),
+                filename=filename,
+                vertical_datum=vertical_datum,
+                elevation_unit=elevation_unit,
+            )
         else:
             raise HTTPException(
                 400,
@@ -372,7 +625,14 @@ async def upload_project_survey_dem(
     except Exception as exc:
         raise HTTPException(400, f"Could not parse survey DEM: {exc}") from exc
 
-    save_project_dem(project_id, dem)
+    if isinstance(dem, dict):
+        dem["source_sha256"] = source_sha256
+        if attachment_id is not None:
+            dem["attachment_id"] = attachment_id
+    try:
+        save_project_dem(project_id, dem, db=db, user_id=user_id)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     return dem
 
 
@@ -382,10 +642,13 @@ def get_project_survey_dem(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     from app.services.geospatial.terrain import load_project_dem
 
-    dem = load_project_dem(project_id)
+    try:
+        dem = load_project_dem(project_id, db=db, user_id=user_id)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     if dem is None:
         return {"available": False, "dem": None}
     return {"available": True, "dem": dem}
@@ -397,10 +660,13 @@ def remove_project_survey_dem(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="owner")
     from app.services.geospatial.terrain import delete_project_dem
 
-    deleted = delete_project_dem(project_id)
+    try:
+        deleted = delete_project_dem(project_id, db=db, user_id=user_id)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     return {"deleted": deleted}
 
 
@@ -411,7 +677,7 @@ async def import_project_ifc(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     raw = await file.read()
     if not raw:
         raise HTTPException(400, "Empty IFC file")
@@ -420,13 +686,30 @@ async def import_project_ifc(
 
     filename = file.filename or "reference.ifc"
     from app.services.exports.ifc_import import parse_ifc_to_glb
+    from app.services.ingestion.gateway import ingest_attachment
+    from app.services.ingestion.store import AttachmentRejectedError
+
+    gw_name = filename if filename.lower().endswith(".ifc") else f"{filename}.ifc"
+    try:
+        ingested = ingest_attachment(
+            raw,
+            filename=gw_name,
+            user_id=user_id,
+            project_id=project_id,
+        )
+    except AttachmentRejectedError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
     try:
-        return parse_ifc_to_glb(raw, filename=filename)
+        result = parse_ifc_to_glb(raw, filename=filename)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(400, f"Could not parse IFC file: {exc}") from exc
+    if isinstance(result, dict):
+        result.setdefault("source_sha256", ingested.sha256)
+        result.setdefault("attachment_id", ingested.attachment_id)
+    return result
 
 
 @router.get("/{project_id}/spatial-hazards")
@@ -436,7 +719,7 @@ async def get_project_spatial_hazards(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     site_geojson = project.boundary_geojson or project.alignment_geojson
     if site_geojson is None and project.center_lat is not None and project.center_lng is not None:
         pad = 0.0012
@@ -460,7 +743,10 @@ async def get_project_spatial_hazards(
     except Exception:
         osm_features = []
 
-    dem = load_project_dem(project_id)
+    try:
+        dem = load_project_dem(project_id, db=db, user_id=user_id)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
     elev_grid = dem.get("grid") if dem else None
     grid_bounds = (
         (
@@ -482,3 +768,115 @@ async def get_project_spatial_hazards(
         db=db,
         use_postgis=IS_POSTGRES,
     )
+
+
+from pydantic import BaseModel, ConfigDict, Field as PydField  # noqa: E402
+from typing import Literal as _Literal  # noqa: E402
+from app.core.project_access import (  # noqa: E402
+    ALL_STUDIOS,
+    require_project_access,
+    upsert_project_member,
+)
+from app.db.models import ProjectMember  # noqa: E402
+
+
+class ProjectMemberUpsertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    user_id: int | None = PydField(default=None, gt=0)
+    email: str | None = PydField(default=None, min_length=3, max_length=255)
+    role: _Literal["owner", "editor", "reviewer", "viewer"] = "editor"
+    allowed_studios: list[_Literal["architecture", "structural", "mepf", "civil"]] = PydField(
+        default_factory=lambda: list(ALL_STUDIOS)
+    )
+
+
+class ProjectMemberOut(BaseModel):
+    user_id: int
+    name: str | None = None
+    email: str | None = None
+    role: str
+    allowed_studios: list[str]
+    is_owner: bool = False
+
+
+@router.get("/{project_id}/members", response_model=list[ProjectMemberOut])
+def list_project_members_route(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    project, _, _ = require_project_access(db, project_id, current_user_id, min_role="viewer")
+    rows = db.query(ProjectMember).filter(ProjectMember.project_id == project.id).all()
+    by_uid: dict[int, ProjectMemberOut] = {}
+    if project.user_id is not None:
+        owner = db.get(User, project.user_id)
+        by_uid[project.user_id] = ProjectMemberOut(
+            user_id=project.user_id,
+            name=owner.name if owner else None,
+            email=owner.email if owner else None,
+            role="owner",
+            allowed_studios=list(ALL_STUDIOS),
+            is_owner=True,
+        )
+    for m in rows:
+        u = db.get(User, m.user_id)
+        by_uid[m.user_id] = ProjectMemberOut(
+            user_id=m.user_id,
+            name=u.name if u else None,
+            email=u.email if u else None,
+            role="owner" if m.user_id == project.user_id else m.role,
+            allowed_studios=list(ALL_STUDIOS) if m.user_id == project.user_id else list(m.allowed_studios_json or []),
+            is_owner=m.user_id == project.user_id,
+        )
+    return sorted(by_uid.values(), key=lambda x: (not x.is_owner, x.user_id))
+
+
+@router.post("/{project_id}/members", response_model=ProjectMemberOut, status_code=201)
+def add_or_update_project_member_route(
+    project_id: int,
+    payload: ProjectMemberUpsertRequest,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    project, _, _ = require_project_access(db, project_id, current_user_id, min_role="owner")
+    target_uid = payload.user_id
+    if target_uid is None:
+        if not payload.email:
+            raise HTTPException(status_code=422, detail="Provide either user_id or email.")
+        target_user = db.query(User).filter(User.email.ilike(payload.email.strip())).first()
+        if target_user is None:
+            raise HTTPException(status_code=404, detail="Target user not found")
+        target_uid = target_user.id
+    member = upsert_project_member(db, project, target_uid, payload.role, list(payload.allowed_studios))
+    db.commit()
+    u = db.get(User, member.user_id)
+    return ProjectMemberOut(
+        user_id=member.user_id,
+        name=u.name if u else None,
+        email=u.email if u else None,
+        role=member.role,
+        allowed_studios=list(member.allowed_studios_json or []),
+        is_owner=member.user_id == project.user_id,
+    )
+
+
+@router.delete("/{project_id}/members/{member_user_id}", status_code=204)
+def remove_project_member_route(
+    project_id: int,
+    member_user_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    project, _, _ = require_project_access(db, project_id, current_user_id, min_role="owner")
+    if member_user_id == project.user_id:
+        raise HTTPException(status_code=400, detail="Cannot remove the primary project owner")
+    member = (
+        db.query(ProjectMember)
+        .filter(ProjectMember.project_id == project.id, ProjectMember.user_id == member_user_id)
+        .first()
+    )
+    if member is not None:
+        db.delete(member)
+        db.commit()
+

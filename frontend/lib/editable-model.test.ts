@@ -54,3 +54,35 @@ it('retains XYZ box rotations in a geometry spec instead of silently reducing ti
  const doc=documentFromGeometrySpec(project,12,{objects:[{kind:'box',name:'Tilted beam',layer:'beam',size:[5,.3,.45],center:[0,0,3],rotation_z_deg:30,rotation_deg:[10,20,30]}]});
  expect(doc.components[0].transform.rotation_deg).toEqual([10,20,30]);
 });
+
+it("handles missing universal.geometry and reports unknown_quantity_component_ids instead of summing to 0", () => {
+  const doc = documentFromGeometrySpec(project, 12, {
+    objects: [
+      { kind: "box", name: "Pavement", layer: "road", size: [14, 25, 0.62], center: [0, 0, 0.31] },
+      { kind: "box", name: "Unmeasured Beam", layer: "beams", size: [1, 1, 1], center: [0, 0, 3] },
+      { kind: "box", name: "No Qty", layer: "columns", size: [0.5, 0.5, 3], center: [2, 0, 1.5] },
+    ],
+  });
+  // Universal without geometry (previously crashed on component.universal.geometry.profile)
+  (doc.components[0] as unknown as Record<string, unknown>).universal = {
+    material: { family: "asphalt" },
+    quantities: { volume_m3: 217, included: true },
+  };
+  // Universal with missing mass_kg for steel
+  (doc.components[1] as unknown as Record<string, unknown>).universal = {
+    material: { family: "steel" },
+    quantities: { included: true },
+  };
+  // Universal with missing quantities block entirely
+  (doc.components[2] as unknown as Record<string, unknown>).universal = {
+    material: { family: "concrete" },
+  };
+
+  const impact = estimateDocument(doc);
+  expect(impact).not.toBeNull();
+  expect(impact?.quantities.asphalt_m3).toBe(217);
+  expect(impact?.unknown_quantity_component_ids).toEqual([
+    doc.components[1].id,
+    doc.components[2].id,
+  ]);
+});

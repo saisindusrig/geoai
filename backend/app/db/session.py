@@ -15,6 +15,26 @@ from app.core.startup_security import enforce_startup, is_secure_environment
 
 logger = logging.getLogger(__name__)
 
+def _attach_sqlite_pragmas(eng, url: str, *, enforce_foreign_keys: bool = False) -> None:
+    if not hasattr(eng, "dispatch"):
+        return
+    is_mem = url in ("sqlite://", "sqlite:///:memory:") or "mode=memory" in url
+
+    @event.listens_for(eng, "connect")
+    def _on_sqlite_connect(connection, record):
+        _ = record
+        cursor = connection.cursor()
+        try:
+            if enforce_foreign_keys:
+                cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            if not is_mem:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            cursor.close()
+
+
 def _resolve_engine():
     enforce_startup(settings)
     if settings.LOCAL_POSTGRES_MIGRATION:
@@ -24,10 +44,8 @@ def _resolve_engine():
     # the historical PostgreSQL-to-development-file fallback branch.
     if settings.LOCAL_SYNTHETIC_DATA_ROOT and url.startswith('sqlite:'):
         extra_kwargs = {"poolclass": StaticPool} if url in ("sqlite://", "sqlite:///:memory:") else {}
-        local_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10}, **extra_kwargs)
-        @event.listens_for(local_engine, 'connect')
-        def foreign_keys(connection, record):
-            connection.execute('PRAGMA foreign_keys=ON')
+        local_engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, **extra_kwargs)
+        _attach_sqlite_pragmas(local_engine, url, enforce_foreign_keys=True)
         return local_engine, False
     production = is_secure_environment(settings.ENVIRONMENT)
     if production and not url.startswith("postgresql"):
@@ -49,7 +67,8 @@ def _resolve_engine():
     if not url.startswith('sqlite:'):
         raise RuntimeError('Explicit supported database URL required; no fallback.')
     extra_kwargs = {"poolclass": StaticPool} if url in ("sqlite://", "sqlite:///:memory:") else {}
-    engine = create_engine(url, connect_args={"check_same_thread": False}, **extra_kwargs)
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, **extra_kwargs)
+    _attach_sqlite_pragmas(engine, url)
     return engine, False
 
 

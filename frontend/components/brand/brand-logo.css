@@ -1,0 +1,302 @@
+/* StruvoCivil Brand Logo — Theme CSS Tokens & GPU-Composited SVG Micro-Animations */
+
+.struvo-logo {
+  --logo-ink: #0F172A;
+  --logo-accent: #0F766E;
+  --logo-soft: #99C9C3;
+  --logo-ring: #0F766E;
+  --logo-dot: #0F766E;
+  --logo-stem: #0F172A;
+  --logo-tagline: #0F172A;
+  --logo-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .struvo-logo {
+  --logo-ink: #FFFFFF;
+  --logo-accent: #CBD5E1;
+  --logo-soft: #8B95A5;
+  --logo-ring: #9CA3AF;
+  --logo-dot: #FFFFFF;
+  --logo-stem: #F1F2F4;
+  --logo-tagline: #9CA3AF;
+}
+
+/* Smooth transforms anchored to the inner 200×200 emblem viewBox */
+.struvo-logo .struvo-emblem-orbit {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transition: transform 420ms var(--logo-ease);
+}
+
+.struvo-logo .struvo-petal-center,
+.struvo-logo .struvo-petal-inner-l,
+.struvo-logo .struvo-petal-inner-r,
+.struvo-logo .struvo-petal-outer-l,
+.struvo-logo .struvo-petal-outer-r {
+  transform-box: view-box;
+  transform-origin: 100px 134px;
+  transition: transform 360ms var(--logo-ease), opacity 280ms ease;
+}
+
+.struvo-logo .struvo-joint-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 280ms var(--logo-ease), opacity 260ms ease;
+}
+
+.struvo-logo .struvo-tagline {
+  transition: transform 320ms var(--logo-ease), opacity 260ms ease;
+}
+
+/* ── Hover Bloom & Compass Orbit (calm at rest) ───────────────────────────── */
+.struvo-logo[data-animate="hover"]:hover .struvo-emblem-orbit,
+.struvo-logo[data-animate="enter"]:hover .struvo-emblem-orbit,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-emblem-orbit,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-emblem-orbit {
+  transform: rotate(15deg);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-petal-center,
+.struvo-logo[data-animate="enter"]:hover .struvo-petal-center,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-petal-center,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-petal-center {
+  transform: translateY(-2.5px) scale(1.025);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-petal-inner-l,
+.struvo-logo[data-animate="enter"]:hover .struvo-petal-inner-l,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-petal-inner-l,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-petal-inner-l {
+  transform: rotate(-2.8deg);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-petal-inner-r,
+.struvo-logo[data-animate="enter"]:hover .struvo-petal-inner-r,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-petal-inner-r,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-petal-inner-r {
+  transform: rotate(2.8deg);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-petal-outer-l,
+.struvo-logo[data-animate="enter"]:hover .struvo-petal-outer-l,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-petal-outer-l,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-petal-outer-l {
+  transform: rotate(-4.5deg);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-petal-outer-r,
+.struvo-logo[data-animate="enter"]:hover .struvo-petal-outer-r,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-petal-outer-r,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-petal-outer-r {
+  transform: rotate(4.5deg);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-joint-dot,
+.struvo-logo[data-animate="enter"]:hover .struvo-joint-dot,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-joint-dot,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-joint-dot {
+  transform: scale(1.18);
+}
+
+.struvo-logo[data-animate="hover"]:hover .struvo-tagline,
+.struvo-logo[data-animate="enter"]:hover .struvo-tagline,
+:is(a, button):hover .struvo-logo[data-animate="hover"] .struvo-tagline,
+:is(a, button):hover .struvo-logo[data-animate="enter"] .struvo-tagline {
+  transform: translateY(-0.8px);
+}
+
+/* ── Entrance Architectural Draw-In (login, empty state, error/404, gate) ──── */
+@keyframes struvo-stroke-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes struvo-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes struvo-word-glide {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes struvo-tagline-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes struvo-dot-fade {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.struvo-logo[data-animate="enter"] .struvo-ring-circle {
+  stroke-dasharray: 100;
+  animation: struvo-stroke-draw 620ms var(--logo-ease) both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-orbit-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: struvo-dot-fade 320ms var(--logo-ease) 440ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-stem {
+  stroke-dasharray: 100;
+  animation: struvo-stroke-draw 380ms var(--logo-ease) 80ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-joint-dot {
+  animation: struvo-dot-fade 280ms var(--logo-ease) 300ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-petal-center {
+  animation: struvo-pop-in 440ms var(--logo-ease) 140ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-petal-inner-l,
+.struvo-logo[data-animate="enter"] .struvo-petal-inner-r {
+  animation: struvo-pop-in 460ms var(--logo-ease) 220ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-petal-outer-l,
+.struvo-logo[data-animate="enter"] .struvo-petal-outer-r {
+  animation: struvo-pop-in 460ms var(--logo-ease) 300ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-word-struvo {
+  animation: struvo-word-glide 420ms var(--logo-ease) 190ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-word-civil {
+  animation: struvo-word-glide 420ms var(--logo-ease) 290ms both;
+}
+
+.struvo-logo[data-animate="enter"] .struvo-tagline {
+  animation: struvo-tagline-rise 380ms var(--logo-ease) 360ms both;
+}
+
+/* ── Loading / Active Telemetry Orbit (loading screens & busy AI header) ─── */
+@keyframes struvo-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes struvo-petal-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes struvo-node-pulse {
+  0%, 100% {
+    opacity: 0.48;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.24);
+  }
+}
+
+.struvo-logo[data-animate="loading"] .struvo-emblem-orbit {
+  animation: struvo-orbit-spin 7s linear infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-petal-center {
+  animation: struvo-petal-breathe 2.2s ease-in-out 0ms infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-petal-inner-l,
+.struvo-logo[data-animate="loading"] .struvo-petal-inner-r {
+  animation: struvo-petal-breathe 2.2s ease-in-out 240ms infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-petal-outer-l,
+.struvo-logo[data-animate="loading"] .struvo-petal-outer-r {
+  animation: struvo-petal-breathe 2.2s ease-in-out 480ms infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-joint-dot-l {
+  animation: struvo-node-pulse 1.8s ease-in-out 0ms infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-joint-dot-c {
+  animation: struvo-node-pulse 1.8s ease-in-out 220ms infinite;
+}
+
+.struvo-logo[data-animate="loading"] .struvo-joint-dot-r {
+  animation: struvo-node-pulse 1.8s ease-in-out 440ms infinite;
+}
+
+/* ── Reduced Motion & Print Safety ────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .struvo-logo,
+  .struvo-logo * {
+    animation: none !important;
+    transition: none !important;
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+  /* Preserve the SVG transforms that position the letters and mirror the petals. */
+  .struvo-logo *:not([transform]) {
+    transform: none !important;
+  }
+}
+
+@media print {
+  .struvo-logo {
+    --logo-ink: #0F172A;
+    --logo-accent: #0F766E;
+    --logo-soft: #99C9C3;
+    --logo-ring: #0F766E;
+    --logo-dot: #0F766E;
+    --logo-stem: #0F172A;
+    --logo-tagline: #0F172A;
+  }
+  .struvo-logo-light {
+    display: block !important;
+  }
+  .struvo-logo-dark {
+    display: none !important;
+  }
+}

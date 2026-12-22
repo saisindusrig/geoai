@@ -8,7 +8,7 @@ from typing import Literal
 from app.db.models import EngineeringAnalysis
 from app.db.session import get_db
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes.physical_frames import context
 from app.api.routes.opensees import lock
 from app.services.design import slab_transfer as solver,opensees_benchmark as common,physical_frame
@@ -37,8 +37,8 @@ def output(row,db,user):
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=r)
 def record(pid,rid,kind,status,data,db,user):
  row=EngineeringAnalysis(project_id=pid,model_revision_id=rid,analysis_type=kind,algorithm_version='cad-slab-unequal/1' if data.get('cad_source_provenance') else 'slab-transfer/1',status=status,result_json=data,actor_user_id=user);db.add(row);db.commit();db.refresh(row);return row
-def owned(pid,id,kind,db,user):
- get_owned_project(pid,db,user);row=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
+def owned(pid,id,kind,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);row=db.query(EngineeringAnalysis).filter_by(project_id=pid,id=id,analysis_type=kind).first()
  if not row:raise HTTPException(404,'Slab transfer evidence not found')
  return row
 def provenance(rev,q,db,user):
@@ -69,7 +69,7 @@ def inspect(project_id:int,payload:Inspect,db:Session=Depends(get_db),user_id:in
  except (ValueError,KeyError,TypeError) as e:raise HTTPException(422,str(e))
 @router.post('/inputs')
 def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- rev,_=context(project_id,payload.model_revision_id,db,user_id);q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
+ rev,_=context(project_id,payload.model_revision_id,db,user_id,min_role="editor",studio_id="structural");q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
  try:t,gs=solver.graphs(rev.document_json,q)
  except (ValueError,KeyError,TypeError) as e:raise HTTPException(422,str(e))
  old=latest(project_id,rev.design_scenario_id,db)
@@ -80,7 +80,7 @@ def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depe
  return output(record(project_id,rev.id,INPUT,'AWAITING_AUTHORIZATION',data,db,user_id),db,user_id)
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- row=owned(project_id,payload.input_id,INPUT,db,user_id);data=row.result_json
+ row=owned(project_id,payload.input_id,INPUT,db,user_id,min_role="editor",studio_id="structural");data=row.result_json
  if payload.input_sha256!=data['input_sha256'] or output(row,db,user_id)['status']=='STALE':raise HTTPException(409,'Exact current saved slab proposal required')
  if data.get('analysis_id'):return output(owned(project_id,data['analysis_id'],RUN,db,user_id),db,user_id)
  if row.status!='AWAITING_AUTHORIZATION':raise HTTPException(409,'Prepare a new proposal after a failed execution')
@@ -104,7 +104,7 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=
  finally:lock.release()
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all();records=[]
+ require_project_access(db,project_id,user_id,min_role="viewer");rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all();records=[]
  for row in rows:
   o=output(row,db,user_id);r=o['result']
   if row.analysis_type==RUN:

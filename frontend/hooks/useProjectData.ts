@@ -53,7 +53,6 @@ export function useProjectData(
   projectId: number,
   options?: {
     activeJob?: JobStatus | null;
-    publicDemo?: boolean;
     localSandbox?: boolean;
   },
 ) {
@@ -73,7 +72,6 @@ export function useProjectData(
   const [error, setError] = useState("");
   const legacyScenariosRef = useRef<Map<number, DesignScenario>>(new Map());
   const activeJob = options?.activeJob ?? null;
-  const publicDemo = options?.publicDemo ?? false;
   const localSandbox = options?.localSandbox ?? false;
   const clearScenario = useCallback(() => {
     setScenario(null);
@@ -176,18 +174,6 @@ export function useProjectData(
         setAnalysis(null);
         return;
       }
-      if (publicDemo) {
-        const demoProject = await api.get<Project>("/api/projects/demo");
-        check();
-        setProject(demoProject);
-        useProjectStore.getState().setProject(demoProject);
-        setScenarioSummaries([]);
-        clearScenario();
-        setFiles([]);
-        setEstimate(null);
-        setAnalysis(null);
-        return;
-      }
       const storedId = preferredScenario(projectId);
 
       const [p, scenarioRes, fileList] = await Promise.all([
@@ -240,12 +226,12 @@ export function useProjectData(
         setLoading(false);
       }
     }
-  }, [projectId, pickSummary, loadScenarioDetail, publicDemo, localSandbox, clearScenario]);
+  }, [projectId, pickSummary, loadScenarioDetail, localSandbox, clearScenario]);
 
   useEffect(() => {
     const refreshConcept = (event: Event) => {
       const detail = (event as CustomEvent<{ projectId: number; scenarioId?: number }>).detail;
-      if (detail?.projectId !== projectId || publicDemo || localSandbox) return;
+      if (detail?.projectId !== projectId || localSandbox) return;
       if (detail.scenarioId) rememberScenario(projectId, detail.scenarioId);
       void load({ silent: true });
     };
@@ -255,7 +241,7 @@ export function useProjectData(
       window.removeEventListener("geoai:concept-built", refreshConcept);
       window.removeEventListener("geoai:model-updated", refreshConcept);
     };
-  }, [projectId, publicDemo, localSandbox, load]);
+  }, [projectId, localSandbox, load]);
 
   useEffect(() => {
     let cancelled = false;

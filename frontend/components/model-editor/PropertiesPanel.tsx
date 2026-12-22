@@ -404,7 +404,7 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
   const checking = !!checkKey && check?.key !== checkKey;
   const cadError = !checking && check?.error;
   const univ = evaluatedComponent(effectiveDraft, "detailed").universal;
-  const hwCatalogItem = univ ? getHardwareCatalogItem(univ.identity.catalog_id) : undefined;
+  const hwCatalogItem = univ?.identity?.catalog_id ? getHardwareCatalogItem(univ.identity.catalog_id) : undefined;
   const updateTransform = (key: "position" | "rotation_deg" | "scale", value: [number,number,number]) => update({transform:{...draft.transform,[key]:value}});
   const box = draft.geometry.kind === "box" || draft.geometry.kind === "extrusion" ? draft.geometry : null;
   const clearPreview = () => {assistantProposal.current=null;setPreviewing(false);window.dispatchEvent(new CustomEvent("geoai:component-preview", {detail:null}));};
@@ -414,7 +414,7 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
     {disabled && <p role="status" className="text-xs text-amber-200">Editing unavailable while locked or reviewing a preview.</p>}
     {cad && <p className="text-xs text-muted-foreground">CAD source geometry is read-only. Position and rotation retain the existing authorization gates.</p>}
     <label className="block text-xs">Component name<Input aria-label="Component name" value={draft.name} disabled={disabled} onChange={e=>update({name:e.target.value})} /></label>
-    {box && (!univ || univ.geometry.profile === "generic_box") && <VectorEditor disabled={disabled || cad} positive label="Dimensions · metres" values={box.size} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={size=>update({geometry:{...box,size}})} />}
+    {box && (!univ || univ.geometry?.profile === "generic_box") && <VectorEditor disabled={disabled || cad} positive label="Dimensions · metres" values={box.size} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={size=>update({geometry:{...box,size}})} />}
     <VectorEditor disabled={disabled} names={["East","North","Up"]} label="Position · metres" values={draft.transform.position} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={v=>updateTransform("position",v)} />
     <VectorEditor disabled={disabled} label="Rotation · degrees" values={draft.transform.rotation_deg} onPendingChange={numericPendingChanged} onLiveChange={liveValueChanged} onChange={v=>updateTransform("rotation_deg",v)} />
     <details><summary className="text-xs">Scale and appearance</summary><div className="mt-3 space-y-3">
@@ -428,21 +428,21 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold">Component geometry &amp; BIM</span>
           <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-            {univ.geometry.dimension_source === "custom" ? "Custom Modified" : "Standard Catalog"} · r{univ.identity.revision}
+            {univ.geometry?.dimension_source === "custom" ? "Custom Modified" : "Standard Catalog"} · r{univ.identity?.revision ?? 1}
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px]">
-          <div><dt className="text-[10px] text-muted-foreground">Catalog SKU</dt><dd className="font-mono text-[10px]">{univ.identity.catalog_id}</dd></div>
-          <div><dt className="text-[10px] text-muted-foreground">IFC / LOD</dt><dd>{univ.bim.ifc_entity} · LOD {univ.bim.requested_lod}</dd></div>
-          <div><dt className="text-[10px] text-muted-foreground">Mass (Count {univ.quantities.count})</dt><dd className="tabular-nums font-medium">{univ.quantities.mass_kg.toFixed(4)} kg</dd></div>
-          <div><dt className="text-[10px] text-muted-foreground">Volume</dt><dd className="tabular-nums">{(univ.quantities.volume_m3 * 1e6).toFixed(2)} cm³</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">Catalog SKU</dt><dd className="font-mono text-[10px]">{univ.identity?.catalog_id ?? (component.metadata?.catalog_id as string | undefined) ?? "—"}</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">IFC / LOD</dt><dd>{univ.bim?.ifc_entity ?? "—"} · LOD {univ.bim?.requested_lod ?? 350}</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">Mass (Count {univ.quantities?.count ?? 1})</dt><dd className="tabular-nums font-medium">{(univ.quantities?.mass_kg ?? 0).toFixed(4)} kg</dd></div>
+          <div><dt className="text-[10px] text-muted-foreground">Volume</dt><dd className="tabular-nums">{((univ.quantities?.volume_m3 ?? 0) * 1e6).toFixed(2)} cm³</dd></div>
         </dl>
         {checking ? <p role="status">Checking solid geometry. Quantities are estimates.</p>
           : cadError ? <p role="alert" className="text-destructive">{cadError}</p>
           : univ.cad && <div className="space-y-1 text-[11px] text-muted-foreground">
-            <p>Native CAD · {univ.cad.method} · {univ.cad.source.replaceAll("_", " ")}</p>
-            <p>Surface area {univ.quantities.surface_area_m2?.toPrecision(5)} m²</p>
-            {univ.cad.assumptions.map((note, i) => <p key={i}>{note}</p>)}
+            <p>Native CAD · {univ.cad.method ?? "—"} · {(univ.cad.source ?? "").replaceAll("_", " ")}</p>
+            <p>Surface area {univ.quantities?.surface_area_m2?.toPrecision(5) ?? "—"} m²</p>
+            {(univ.cad.assumptions ?? []).map((note, i) => <p key={i}>{note}</p>)}
           </div>}
         {hwCatalogItem && (
           <label className="block space-y-1 text-[11px]">

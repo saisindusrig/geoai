@@ -383,7 +383,7 @@ def test_assistant_tools_and_api_share_unified_persistence_pipeline(generation_s
             ],
         }
 
-    async def _fast_elev(points):
+    async def _fast_elev(points, project_id=None, pre_resolved=None):
         return {"elevations_m": [893.8 for _ in points], "assumed": False, "provider": "test-dem"}
 
     monkeypatch.setattr("app.services.geospatial.osm_overpass.fetch_osm_features", _fast_osm)

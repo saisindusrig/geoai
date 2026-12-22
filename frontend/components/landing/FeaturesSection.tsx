@@ -48,7 +48,7 @@ const FEATURES = [
 const HIGHLIGHTS = [
   "One workflow from map pin to quantities",
   "Built for consultants, authorities, and infra teams",
-  "Preliminary outputs — engineer review required",
+  "Preliminary outputs (engineer review required)",
 ];
 
 export default function FeaturesSection() {
@@ -71,7 +71,7 @@ export default function FeaturesSection() {
             </h2>
             <p className="mt-4 max-w-lg text-base leading-7 text-muted-foreground">
               Map the site, analyze terrain, generate 3D layouts, and estimate materials in one
-              dashboard — without switching tools.
+              dashboard without switching tools.
             </p>
             <ul className="mt-6 space-y-3">
               {HIGHLIGHTS.map((item) => (

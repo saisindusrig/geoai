@@ -9,7 +9,7 @@ from pydantic import Field
 from app.db.session import get_db
 from app.db.models import Project,DesignScenario,ModelRevision,EngineeringAnalysis
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.api.routes.physical_frames import context as model_context
 from app.api.routes import rc_flexure as reference
 from app.api.routes import engineering_study as drawings
@@ -52,7 +52,7 @@ class Copy(Strict):
  authorize_separate_study:Literal[True]
 @router.post('/copy')
 def copy_study(project_id:int,q:Copy,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id)
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural")
  if project_id!=804:raise HTTPException(422,'This reference workflow starts from project 804 only')
  rev,_=model_context(project_id,q.model_revision_id,db,user_id)
  binding,_,_=reference.context(project_id,rev.id,db,user_id)
@@ -66,20 +66,21 @@ def copy_study(project_id:int,q:Copy,db:Session=Depends(get_db),user_id:int=Depe
  doc['project_id']=p.id
  doc['scenario_id']=scenario.id
  doc['metadata'].pop('cad_geometry_authorization_id',None)
- new=ModelRevision(project_id=p.id,design_scenario_id=scenario.id,revision_number=1,document_json=doc,source='manual_edit',user_id=user_id,prompt='Authorized separate foundation study; original project unchanged')
- db.add(new);db.flush()
+ from app.services.pipeline.command_service import ProjectCommandService
  # Small owned drawing references are required by the existing supervised CAD
  # editing workflow. Preserve original bytes and link their exact provenance.
  src=drawings.latest(project_id,rev.design_scenario_id,drawings.SOURCE,db)
  review=drawings.latest(project_id,rev.design_scenario_id,drawings.REVIEW,db)
  source_data=deepcopy(src.result_json)
  source_data.update(scenario_id=scenario.id,model_document_sha256=cad.digest(doc),copied_from=dict(project_id=project_id,record_id=src.id,sha256=cad.digest(src.result_json)))
- new_src=EngineeringAnalysis(project_id=p.id,model_revision_id=new.id,analysis_type=drawings.SOURCE,algorithm_version=src.algorithm_version,status=src.status,result_json=source_data,actor_user_id=user_id)
- db.add(new_src);db.flush()
- review_data=deepcopy(review.result_json)
- review_data.update(scenario_id=scenario.id,model_document_sha256=cad.digest(doc),source_reference_id=new_src.id,copied_from=dict(project_id=project_id,record_id=review.id,sha256=cad.digest(review.result_json)))
- new_review=EngineeringAnalysis(project_id=p.id,model_revision_id=new.id,analysis_type=drawings.REVIEW,algorithm_version=review.algorithm_version,status=review.status,result_json=review_data,actor_user_id=user_id)
- db.add(new_review)
+ def _attach_drawings(new_rev, _doc):
+  new_src=EngineeringAnalysis(project_id=p.id,model_revision_id=new_rev.id,analysis_type=drawings.SOURCE,algorithm_version=src.algorithm_version,status=src.status,result_json=source_data,actor_user_id=user_id)
+  db.add(new_src);db.flush()
+  review_data=deepcopy(review.result_json)
+  review_data.update(scenario_id=scenario.id,model_document_sha256=cad.digest(doc),source_reference_id=new_src.id,copied_from=dict(project_id=project_id,record_id=review.id,sha256=cad.digest(review.result_json)))
+  new_review=EngineeringAnalysis(project_id=p.id,model_revision_id=new_rev.id,analysis_type=drawings.REVIEW,algorithm_version=review.algorithm_version,status=review.status,result_json=review_data,actor_user_id=user_id)
+  db.add(new_review)
+ new=ProjectCommandService().commit_external_revision(db,project_id=p.id,scenario_id=scenario.id,actor_id=user_id,document=doc,source='manual_edit',action='foundation_copy_study',prompt='Authorized separate foundation study; original project unchanged',normalize_document=False,validate_doc=False,bim_qa_mode='none',qa_bypass_reason='sha256_pinned_benchmark_fixture',after_flush_hook=_attach_drawings,commit=False).revision
  drawing_bytes=(drawings.ROOT/str(project_id)/(source_data['source_sha256']+'.dxf')).read_bytes()
  if hashlib.sha256(drawing_bytes).hexdigest()!=source_data['source_sha256']:raise HTTPException(409,'Original source bytes changed during copy')
  target=drawings.ROOT/str(p.id)/(source_data['source_sha256']+'.dxf')
@@ -153,13 +154,13 @@ def history(project_id:int,model_revision_id:int,db:Session=Depends(get_db),user
 
 @router.post('/preview')
 def preview(project_id:int,q:Preview,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);lock_project(db,project_id)
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural");lock_project(db,project_id)
  body=prepare(project_id,q,db,user_id);body['proposal_sha256']=cad.digest(body)
  return store(project_id,q.model_revision_id,PROPOSAL,'AWAITING_EXPLICIT_REVIEW',body,db,user_id)
 
 @router.post('/authorize')
 def authorize(project_id:int,q:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);lock_project(db,project_id)
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural");lock_project(db,project_id)
  records=rows(project_id,db);latest=next((r for r in records if r.analysis_type==PROPOSAL),None)
  if not latest or latest.id!=q.proposal_id:raise HTTPException(409,'Exact latest proposal required')
  fresh=prepare(project_id,Preview(**latest.result_json['inputs']),db,user_id)
@@ -177,7 +178,7 @@ def alternatives(project_id:int,q:Preview,db:Session=Depends(get_db),user_id:int
 
 @router.get('/report/{result_id}')
 def report(project_id:int,result_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id)
+ require_project_access(db,project_id,user_id,min_role="viewer")
  row=db.query(EngineeringAnalysis).filter_by(project_id=project_id,id=result_id,analysis_type=RESULT).first()
  if not row:raise HTTPException(404,'Owned reviewed result not found')
  state='STALE';reason=''

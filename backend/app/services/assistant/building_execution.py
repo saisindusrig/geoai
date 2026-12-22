@@ -106,29 +106,37 @@ def _build(db,project_id,version_id):
     errors=validate_document(existing,project_id=project_id,scenario_id=scenario.id,project_type=project.project_type)
     if errors:error(422,"MODEL_CONTRACT_INVALID",errors)
     svc.assert_build_current(db,project_id,version_id,source)
-    number=max([r.revision_number for r in db.query(ModelRevision).filter_by(project_id=project_id,design_scenario_id=scenario.id).all()] or [0])+1
-    revision=ModelRevision(project_id=project_id,design_scenario_id=scenario.id,revision_number=number,document_json=existing,source="building_specialist")
-    db.add(revision);db.flush()
-    fields={c.name:getattr(placement,c.name) for c in ModelPlacement.__table__.columns if c.name not in {"id","created_at","updated_at","model_revision_id"}}
-    fields["placement_state"]="REVIEW_REQUIRED";db.add(ModelPlacement(model_revision_id=revision.id,**fields))
+    approval=owned_row(db,'proposal_approvals',project_id,identity(version_id,'approval'))
+    from app.services.pipeline.command_service import ProjectCommandService
     from app.services.assistant.storage import rows
-    retained={c["id"] for c in existing["components"]}-{c["id"] for c in generated}
-    for lineage in rows(db,"model_object_lineage",project_id):
-        if base and lineage["model_revision_id"]==base.id and lineage["object_id"] in retained:
-            fields={key:lineage[key] for key in ("asset_id","proposal_version_id","specification_version_id","object_id","component_id","generator_id","generator_version","payload")}
-            insert(db,"model_object_lineage",id=identity(revision.id,lineage["object_id"]),project_id=project_id,model_revision_id=revision.id,**fields)
-    for component in generated:
-        meta=component["metadata"]
-        insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,asset_id=meta["assetId"],
-            proposal_version_id=version_id,specification_version_id=meta["specificationId"],model_revision_id=revision.id,object_id=component["id"],component_id=component["id"],generator_id="building-concept",generator_version="1",payload=meta)
-    scenario.status="completed"
-    scenario.design_output_json={**(scenario.design_output_json or {}),"editable_model_revision_id":revision.id,
-        "editable_model_revision_number":number,"building_proposal_version_id":version_id,"concept_only":True}
+    def _after_flush(revision, doc):
+        number=int(revision.revision_number)
+        fields={c.name:getattr(placement,c.name) for c in ModelPlacement.__table__.columns if c.name not in {"id","created_at","updated_at","model_revision_id"}}
+        fields["placement_state"]="REVIEW_REQUIRED";db.add(ModelPlacement(model_revision_id=revision.id,**fields))
+        retained={c["id"] for c in doc["components"]}-{c["id"] for c in generated}
+        for lineage in rows(db,"model_object_lineage",project_id):
+            if base and lineage["model_revision_id"]==base.id and lineage["object_id"] in retained:
+                lfields={key:lineage[key] for key in ("asset_id","proposal_version_id","specification_version_id","object_id","component_id","generator_id","generator_version","payload")}
+                insert(db,"model_object_lineage",id=identity(revision.id,lineage["object_id"]),project_id=project_id,model_revision_id=revision.id,**lfields)
+        for component in generated:
+            meta=component["metadata"]
+            insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,asset_id=meta["assetId"],
+                proposal_version_id=version_id,specification_version_id=meta["specificationId"],model_revision_id=revision.id,object_id=component["id"],component_id=component["id"],generator_id="building-concept",generator_version="1",payload=meta)
+        scenario.status="completed"
+        scenario.design_output_json={**(scenario.design_output_json or {}),"editable_model_revision_id":revision.id,
+            "editable_model_revision_number":number,"building_proposal_version_id":version_id,"concept_only":True}
+    commit_res=ProjectCommandService().commit_external_revision(
+        db,project_id=project_id,scenario_id=scenario.id,actor_id=approval['approved_by'],
+        document=existing,source="building_specialist",action="building_specialist_build",
+        allow_in_collaborative_mode=True,validate_doc=False,
+        bim_qa_mode="none",qa_bypass_reason="stage1_conceptual_building_proposal",
+        after_flush_hook=_after_flush,commit=False,
+    )
+    revision=commit_res.revision
     svc.transition(db,project_id,version_id,"BUILT")
     from app.services.private_publication import generated_enabled
     publication=None
     if generated_enabled():
-        approval=owned_row(db,'proposal_approvals',project_id,identity(version_id,'approval'))
         publication=post_commit_coordinator(db,approval['approved_by'],project_id)
         publication.stage(revision,{})
         publication.prepare()

@@ -443,18 +443,19 @@ export function replaceHardwareVariant(
     customDimensions: opts.customDimensions,
     customMaterial: opts.customMaterial,
     customNote: opts.customNote,
-    hostComponentId: component.universal?.connections.host_component_id,
-    assemblyId: component.universal?.construction.assembly_id,
-    assemblyRole: component.universal?.construction.assembly_role,
+    hostComponentId: component.universal?.connections?.host_component_id,
+    assemblyId: component.universal?.construction?.assembly_id,
+    assemblyRole: component.universal?.construction?.assembly_role,
     parentId: component.parent_id,
-    count: component.universal?.quantities.count ?? 1,
-    requestedLod: component.universal?.bim.requested_lod ?? 400,
+    count: component.universal?.quantities?.count ?? 1,
+    requestedLod: component.universal?.bim?.requested_lod ?? 400,
   });
 
   if (rebuilt.universal && component.universal) {
-    rebuilt.universal.identity.revision = component.universal.identity.revision + 1;
-    if (component.universal.connections.constraints.length > 0) {
-      rebuilt.universal.connections.constraints = structuredClone(component.universal.connections.constraints);
+    rebuilt.universal.identity.revision = (component.universal.identity?.revision ?? 1) + 1;
+    const constraints = component.universal.connections?.constraints;
+    if (Array.isArray(constraints) && constraints.length > 0 && rebuilt.universal.connections) {
+      rebuilt.universal.connections.constraints = structuredClone(constraints);
     }
   }
   if (component.metadata?.assembly_spec) {
@@ -469,8 +470,8 @@ export function regenerateBoltedPlateAssembliesInDoc(
 ): EditableModelDocument {
   const platesByAsm = new Map<string, EditableModelComponent>();
   for (const comp of doc.components) {
-    const asmId = comp.universal?.construction.assembly_id ?? (comp.metadata?.assembly_id as string | undefined);
-    const role = comp.universal?.construction.assembly_role ?? (comp.metadata?.assembly_role as string | undefined);
+    const asmId = comp.universal?.construction?.assembly_id ?? (comp.metadata?.assembly_id as string | undefined);
+    const role = comp.universal?.construction?.assembly_role ?? (comp.metadata?.assembly_role as string | undefined);
     if (asmId && role === "plate" && comp.metadata?.assembly_spec && (!targetAssemblyId || asmId === targetAssemblyId)) {
       platesByAsm.set(asmId, comp);
     }
@@ -485,8 +486,8 @@ export function regenerateBoltedPlateAssembliesInDoc(
 
     const u = plateComp.universal;
     if (u) {
-      spec.plateVariantId = u.identity.variant;
-      if (u.geometry.dimension_source === "custom") {
+      if (u.identity?.variant) spec.plateVariantId = u.identity.variant;
+      if (u.geometry?.dimension_source === "custom") {
         spec.customPlateDimensions = {
           width_mm: u.geometry.width_mm,
           height_mm: u.geometry.height_mm,
@@ -503,7 +504,7 @@ export function regenerateBoltedPlateAssembliesInDoc(
     }
 
     const gen = generateBoltedPlateAssembly(spec);
-    const prevRev = u?.identity.revision ?? 1;
+    const prevRev = u?.identity?.revision ?? 1;
     for (const item of gen.components) {
       if (item.universal) {
         item.universal.identity.revision = prevRev + 1;
@@ -515,7 +516,7 @@ export function regenerateBoltedPlateAssembliesInDoc(
   const nextComponents: EditableModelComponent[] = [];
   const emittedAsms = new Set<string>();
   for (const comp of doc.components) {
-    const asmId = comp.universal?.construction.assembly_id ?? (comp.metadata?.assembly_id as string | undefined);
+    const asmId = comp.universal?.construction?.assembly_id ?? (comp.metadata?.assembly_id as string | undefined);
     if (asmId && rebuiltMap.has(asmId)) {
       if (!emittedAsms.has(asmId)) {
         nextComponents.push(...rebuiltMap.get(asmId)!);

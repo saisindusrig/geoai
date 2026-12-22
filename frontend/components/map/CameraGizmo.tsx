@@ -111,7 +111,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
   };
 
   const cardinalBtn =
-    "absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[10px] font-semibold [text-shadow:0_1px_2px_#020617,0_0_3px_#020617] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white";
+    "absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md text-[10px] font-semibold [text-shadow:0_1px_2px_#020617,0_0_3px_#020617] transition-colors hover:underline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-white";
 
   return (
     <div
@@ -133,9 +133,9 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           <circle cx="42" cy="42" r="19" fill="none" stroke="#f8fafc" opacity="0.6" strokeDasharray="2 2.5" strokeWidth="1" />
           <g transform={`rotate(${-headingDeg} 42 42)`}>
             {/* Crisp North & South Compass Needle */}
-            <polygon points="42,21 45.5,42 38.5,42" fill="#5eead4" />
+            <polygon points="42,21 45.5,42 38.5,42" fill="#ffffff" />
             <polygon points="42,63 45.5,42 38.5,42" fill="#e2e8f0" />
-            <circle cx="42" cy="42" r="2.5" fill="#ffffff" stroke="#0f766e" strokeWidth="1.25" />
+            <circle cx="42" cy="42" r="2.5" fill="#ffffff" stroke="#18191c" strokeWidth="1.25" />
           </g>
         </svg>
 
@@ -144,7 +144,7 @@ export default function CameraGizmo({ viewer, Cesium, longitude, latitude }: {
           title="North (+Y) view"
           aria-label="Positive Y axis view"
           onClick={() => orient(1, true)}
-          className={cn(cardinalBtn, "text-teal-200")}
+          className={cn(cardinalBtn, "text-white")}
           style={cardinalPos(0)}
         >
           N

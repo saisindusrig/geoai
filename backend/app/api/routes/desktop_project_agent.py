@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.services.assistant.conversations import reject_secrets
@@ -92,7 +92,7 @@ def create_router(database: Path):
 
     @router.get("/{project_id}")
     def state(project_id: int, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             rows = connection.execute("""SELECT payload FROM desktop_agent_runs
                 WHERE project_id=? ORDER BY rowid DESC LIMIT 20""", (project_id,)).fetchall()
@@ -100,14 +100,14 @@ def create_router(database: Path):
 
     @router.put("/{project_id}/consent")
     def grant(project_id: int, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             connection.execute("INSERT OR IGNORE INTO desktop_agent_consent VALUES (?)", (project_id,))
         return {"consent": True}
 
     @router.delete("/{project_id}/consent")
     def revoke(project_id: int, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             connection.execute("DELETE FROM desktop_agent_consent WHERE project_id=?", (project_id,))
             row = connection.execute("""SELECT payload FROM desktop_agent_runs
@@ -120,7 +120,7 @@ def create_router(database: Path):
 
     @router.post("/{project_id}/runs", status_code=201)
     def start(project_id: int, payload: Start, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         reject_secrets(payload.prompt)
         if not payload.prompt.strip():
             raise HTTPException(422, "Enter a project task.")
@@ -160,7 +160,7 @@ def create_router(database: Path):
 
     @router.post("/{project_id}/runs/{run_id}/stop")
     def stop(project_id: int, run_id: str, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = load(connection, project_id, run_id)
             if task["status"] in ACTIVE:
@@ -170,7 +170,7 @@ def create_router(database: Path):
 
     @router.get("/{project_id}/runs/{run_id}/preview")
     def preview(project_id: int, run_id: str, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = load(connection, project_id, run_id)
         for index, result in enumerate(task["results"]):
@@ -189,7 +189,7 @@ def create_router(database: Path):
     # Electron's protocol handler blocks renderer access to these routes.
     @router.get("/internal/{project_id}/{run_id}/request")
     def cloud_request(project_id: int, run_id: str, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = require_active(connection, project_id, run_id, "planning")
             try:
@@ -200,7 +200,7 @@ def create_router(database: Path):
 
     @router.post("/internal/{project_id}/{run_id}/plan")
     def save_plan(project_id: int, run_id: str, plan: agent.Plan, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = require_active(connection, project_id, run_id, "planning")
             try:
@@ -221,7 +221,7 @@ def create_router(database: Path):
 
     @router.post("/internal/{project_id}/{run_id}/advance")
     def advance(project_id: int, run_id: str, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = require_active(connection, project_id, run_id, "running")
         index = len(task["results"])
@@ -253,7 +253,7 @@ def create_router(database: Path):
 
     @router.post("/internal/{project_id}/{run_id}/fail")
     def fail(project_id: int, run_id: str, failure: Failure, db: Session = Depends(get_db), owner: int = Depends(get_current_user_id)):
-        get_owned_project(project_id, db, owner)
+        require_project_access(db, project_id, owner, min_role="owner")
         with store() as connection:
             task = load(connection, project_id, run_id)
             if task["status"] in ACTIVE:

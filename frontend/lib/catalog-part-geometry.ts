@@ -5,7 +5,7 @@ import { resolveEffectiveProfile } from "./universal-math";
 
 export function catalogPartGeometry(component: EditableModelComponent): THREE.BufferGeometry | null {
   const universal = component.universal;
-  if (!universal) return null;
+  if (!universal?.geometry || !universal.identity) return null;
   const { geometry, identity } = universal;
   const profile = resolveEffectiveProfile(geometry.profile, identity.catalog_id, identity.variant);
   const [envelopeL, envelopeW, envelopeH] = component.geometry.kind === "box" ? component.geometry.size : [1, 1, 1];

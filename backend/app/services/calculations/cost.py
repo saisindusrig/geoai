@@ -1,5 +1,6 @@
 """Cost estimation from quantities x regional rates, with low/med/high range."""
 
+import math
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -193,9 +194,22 @@ def compute_components_boq_summary(
     }
 
 
-def get_rates(db: Session, region: str = "default") -> dict[str, RateItem]:
-    items = db.query(RateItem).filter(RateItem.region == region).all()
-    return {item.item_code: item for item in items}
+def get_rates(db: Session, region: str = "default", user_id: int | None = None) -> dict[str, RateItem]:
+    defaults = (
+        db.query(RateItem)
+        .filter(RateItem.region == region, RateItem.user_id.is_(None))
+        .all()
+    )
+    merged = {item.item_code: item for item in defaults}
+    if user_id is not None:
+        overrides = (
+            db.query(RateItem)
+            .filter(RateItem.region == region, RateItem.user_id == user_id)
+            .all()
+        )
+        for item in overrides:
+            merged[item.item_code] = item
+    return merged
 
 
 def decimal_value(value: int | float | Decimal) -> Decimal:
@@ -262,14 +276,25 @@ def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list
     return line_items
 
 
-def cost_summary(line_items: list[dict]) -> dict:
+def cost_summary(line_items: list[dict], *, contingency_percent: float | None = None) -> dict:
+    pct = CONTINGENCY_PERCENT
+    source = "DEFAULT"
+    if contingency_percent is not None:
+        try:
+            candidate = float(contingency_percent)
+            if math.isfinite(candidate):
+                pct = max(0.0, min(35.0, candidate))
+                source = "USER"
+        except (TypeError, ValueError):
+            pass
     direct = sum((money(decimal_value(li["amount"])) for li in line_items), Decimal(0))
-    contingency = money(direct * decimal_value(CONTINGENCY_PERCENT) / 100)
+    contingency = money(direct * decimal_value(pct) / 100)
     soft_costs = money(direct * decimal_value(DESIGN_SURVEY_APPROVAL_PERCENT) / 100)
     total = direct + contingency + soft_costs
     return {
         "direct_cost": float(direct),
-        "contingency_percent": CONTINGENCY_PERCENT,
+        "contingency_percent": pct,
+        "contingency_source": source,
         "contingency": float(contingency),
         "design_survey_approval_percent": DESIGN_SURVEY_APPROVAL_PERCENT,
         "design_survey_approval": float(soft_costs),

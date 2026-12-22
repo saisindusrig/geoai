@@ -75,14 +75,14 @@ def execute_approved(db,project_id,version_id,view,row):
     ProposalService().assert_build_current(db,project_id,version_id,source)
     from app.services.private_publication import post_commit_coordinator
     publication=post_commit_coordinator(db,approval['approved_by'],project_id)
-    result=persist_revision(project_id,scenario.id,RevisionCreate(base_revision_id=int(source) if source else None,document=document,source="ai_generate"),
-        db,db.get(User,approval["approved_by"]),commit=False,publication=publication)
-    revision=db.get(ModelRevision,result["id"])
-    updated=deepcopy(revision.document_json)
     generated_ids={component["id"] for component in generated}
-    for component in updated["components"]:
-        if component["id"] in generated_ids:component["metadata"]["generationModelRevisionId"]=revision.id
-    revision.document_json=updated
+    def _stamp_rev_id(rev, doc):
+        for component in doc["components"]:
+            if component["id"] in generated_ids:
+                component["metadata"]["generationModelRevisionId"]=rev.id
+    result=persist_revision(project_id,scenario.id,RevisionCreate(base_revision_id=int(source) if source else None,document=document,source="ai_generate"),
+        db,db.get(User,approval["approved_by"]),commit=False,publication=publication,after_flush_doc_updater=_stamp_rev_id)
+    revision=db.get(ModelRevision,result["id"])
     if not base:db.add(ModelPlacement(model_revision_id=revision.id,**placement_fields))
     else:
         new_placement=db.query(ModelPlacement).filter_by(model_revision_id=revision.id).one()

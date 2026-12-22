@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   CheckCircle2,
   Crosshair,
   Download,
@@ -71,6 +70,8 @@ interface CoordinationSummaryResponse {
   revisionNumber: number | null;
   readinessScore: number;
   activeClashCount: number;
+  connectivityIssueCount?: number;
+  floatingComponentIds?: string[];
   newClashCount?: number;
   autoResolvedCount?: number;
   disciplineCounts: Record<string, number>;
@@ -157,6 +158,8 @@ export default function BimCoordinationPanel({
   }, [projectId, syncFederatedScene]);
 
   useEffect(() => {
+    // Fetch coordination data on mount and whenever the saved revision changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadSummary();
   }, [loadSummary, editor?.baseRevision?.id]);
 
@@ -359,6 +362,22 @@ export default function BimCoordinationPanel({
       </div>
 
       {/* Active 3D Isolation Banner */}
+      {(data?.connectivityIssueCount ?? 0) > 0 && (
+        <div
+          role="alert"
+          data-testid="bim-connectivity-warning"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200"
+        >
+          <strong>
+            {data?.connectivityIssueCount} floating/disconnected member
+            {(data?.connectivityIssueCount ?? 0) === 1 ? "" : "s"} detected
+          </strong>
+          {data?.floatingComponentIds?.length
+            ? `: ${data.floatingComponentIds.slice(0, 4).join(", ")}${data.floatingComponentIds.length > 4 ? "…" : ""}`
+            : ""}
+          . Readiness score penalized until members connect to a grounded load path.
+        </div>
+      )}
       {activeClashFocus && (
         <div className="flex items-center justify-between gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px]">
           <div className="min-w-0">
@@ -435,7 +454,7 @@ export default function BimCoordinationPanel({
           <Button
             type="button"
             size="sm"
-            className="h-7 flex-1 text-xs"
+            className="min-h-7 h-auto min-w-[10.5rem] flex-1 whitespace-nowrap px-2.5 py-1 text-xs"
             disabled={running || loading}
             onClick={handleRunClashDetection}
           >

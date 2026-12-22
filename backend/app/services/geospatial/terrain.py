@@ -1,7 +1,10 @@
-"""Terrain / elevation adapter.
+"""Terrain / elevation adapter with project-scoped DEM access, datum checks, and safety gates.
 
-Supports per-project high-resolution Drone DEM / Survey elevation grids
-(bilinear interpolation) with automatic fallback to public elevation data.
+Priority order (never blend incompatible horizontal CRS, vertical datums, or units):
+1. Authoritative PostGIS active survey terrain (caller-thread ``resolve_authoritative_survey_points``)
+2. Uploaded project Drone DEM (bilinear interpolation, project-ID bound)
+3. External public elevation estimate (open-elevation.com; conceptual/preliminary only)
+4. Unknown (``None`` / ``ASSUMED`` / ``CONCEPTUAL`` — never ``0.0`` ground elevation)
 """
 
 from __future__ import annotations
@@ -26,6 +29,81 @@ logger = logging.getLogger(__name__)
 OPEN_ELEVATION_URL = "https://api.open-elevation.com/api/v1/lookup"
 MAX_DEM_DIM = 256
 
+UNIT_TO_METRES: dict[str, float] = {
+    "METRE": 1.0,
+    "METER": 1.0,
+    "M": 1.0,
+    "FOOT_INTL": 0.3048,
+    "FT": 0.3048,
+    "FOOT_US": 1200.0 / 3937.0,
+    "US_FT": 1200.0 / 3937.0,
+}
+
+
+class TerrainVerificationError(ValueError):
+    """Raised when missing, unverified, or datum-mismatched terrain enters engineering calcs."""
+
+
+def _validate_project_id(project_id: int) -> int:
+    if isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0:
+        raise ValueError("Invalid project_id for DEM access")
+    return project_id
+
+
+def authorize_project_dem_access(
+    db: Any,
+    project_id: int,
+    user_id: int,
+    *,
+    min_role: str = "viewer",
+) -> None:
+    """Verify project ownership / role membership before accessing Drone DEM data."""
+    _validate_project_id(project_id)
+    from app.core.project_access import require_project_access
+
+    require_project_access(db, project_id, user_id, min_role=min_role)
+
+
+def _normalize_elevation_unit(raw_unit: str | None) -> tuple[str, float | None]:
+    if not raw_unit:
+        return "UNKNOWN", None
+    cleaned = str(raw_unit).strip().upper().replace(" ", "_")
+    if cleaned in ("M", "METER", "METRE", "METERS", "METRES"):
+        return "METRE", 1.0
+    if cleaned in ("FOOT_INTL", "FT", "FEET", "FOOT"):
+        return "FOOT_INTL", 0.3048
+    if cleaned in ("FOOT_US", "US_FT", "US_SURVEY_FOOT", "FT_US"):
+        return "FOOT_US", 1200.0 / 3937.0
+    return "UNKNOWN", None
+
+
+def _normalize_vertical_datum(raw_datum: str | None) -> str:
+    if not raw_datum:
+        return "UNKNOWN"
+    cleaned = str(raw_datum).strip().upper()
+    return cleaned if cleaned else "UNKNOWN"
+
+
+def _normalize_crs(raw_crs: str | None) -> str:
+    if not raw_crs:
+        return "UNKNOWN"
+    cleaned = str(raw_crs).strip().upper()
+    return cleaned if cleaned else "UNKNOWN"
+
+
+def _reference_signature(horizontal_crs: str, vertical_datum: str, unit: str) -> tuple[str, str, str]:
+    return (
+        _normalize_crs(horizontal_crs),
+        _normalize_vertical_datum(vertical_datum),
+        _normalize_elevation_unit(unit)[0],
+    )
+
+
+def _signatures_compatible(a: tuple[str, str, str], b: tuple[str, str, str]) -> bool:
+    if any(part == "UNKNOWN" for part in a) or any(part == "UNKNOWN" for part in b):
+        return False
+    return a == b
+
 
 def _survey_dem_dir() -> Path:
     path = Path(settings.LOCAL_STORAGE_DIR) / "survey_dems"
@@ -34,56 +112,110 @@ def _survey_dem_dir() -> Path:
 
 
 def survey_dem_path(project_id: int) -> Path:
-    return _survey_dem_dir() / f"project_{project_id}.json"
+    pid = _validate_project_id(project_id)
+    return _survey_dem_dir() / f"project_{pid}.json"
 
 
-def save_project_dem(project_id: int, dem: dict[str, Any]) -> dict[str, Any]:
+def _assert_dem_project_binding(dem: dict[str, Any], project_id: int) -> None:
+    bound = dem.get("project_id")
+    if bound is not None and int(bound) != project_id:
+        raise PermissionError(f"Survey DEM project ownership mismatch for project {project_id}")
+
+
+def save_project_dem(
+    project_id: int,
+    dem: dict[str, Any],
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    pid = _validate_project_id(project_id)
+    if db is not None and user_id is not None:
+        authorize_project_dem_access(db, pid, user_id, min_role="editor")
+
+    dem["project_id"] = pid
+    dem.setdefault("crs_epsg", "UNKNOWN")
+    dem.setdefault("vertical_datum", "UNKNOWN")
+    dem.setdefault("elevation_unit", "UNKNOWN")
+    if dem["vertical_datum"] != "UNKNOWN" and "vertical_reference" not in dem:
+        dem["vertical_reference"] = {
+            "datum": dem["vertical_datum"],
+            "unit": dem["elevation_unit"],
+        }
+
     raw_text = json.dumps(dem)
-    path = survey_dem_path(project_id)
+    path = survey_dem_path(pid)
     path.write_text(raw_text, encoding="utf-8")
     try:
         from app.services.storage import save_file, storage_mode
 
         if storage_mode() in ("s3", "gcs"):
-            save_file(f"survey_dems/project_{project_id}.json", raw_text.encode("utf-8"), "application/json")
+            save_file(f"survey_dems/project_{pid}.json", raw_text.encode("utf-8"), "application/json")
     except Exception:
-        logger.warning("Durable storage mirror unavailable for survey DEM project %s", project_id)
+        logger.warning("Durable storage mirror unavailable for survey DEM project %s", pid)
     return dem
 
 
-def load_project_dem(project_id: int) -> dict[str, Any] | None:
-    path = survey_dem_path(project_id)
+def load_project_dem(
+    project_id: int,
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+) -> dict[str, Any] | None:
+    pid = _validate_project_id(project_id)
+    if db is not None and user_id is not None:
+        authorize_project_dem_access(db, pid, user_id, min_role="viewer")
+
+    path = survey_dem_path(pid)
     if path.exists():
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            dem_obj = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            logger.warning("Failed to read survey DEM for project %s", project_id)
+            logger.warning("Failed to read survey DEM for project %s", pid)
             return None
+        if isinstance(dem_obj, dict):
+            _assert_dem_project_binding(dem_obj, pid)
+        return dem_obj
     try:
         from app.services.storage import _get_s3, read_staging_gcs_file, storage_mode
 
         mode = storage_mode()
         if mode == "gcs":
-            res = read_staging_gcs_file(f"survey_dems/project_{project_id}.json")
+            res = read_staging_gcs_file(f"survey_dems/project_{pid}.json")
             if res is not None:
                 data_bytes, _ = res
                 dem_obj = json.loads(data_bytes.decode("utf-8"))
+                if isinstance(dem_obj, dict):
+                    _assert_dem_project_binding(dem_obj, pid)
                 path.write_text(json.dumps(dem_obj), encoding="utf-8")
                 return dem_obj
         elif mode == "s3":
             s3 = _get_s3()
             if s3 is not None:
-                obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=f"survey_dems/project_{project_id}.json")
+                obj = s3.get_object(Bucket=settings.S3_BUCKET, Key=f"survey_dems/project_{pid}.json")
                 dem_obj = json.loads(obj["Body"].read().decode("utf-8"))
+                if isinstance(dem_obj, dict):
+                    _assert_dem_project_binding(dem_obj, pid)
                 path.write_text(json.dumps(dem_obj), encoding="utf-8")
                 return dem_obj
+    except PermissionError:
+        raise
     except Exception:
-        logger.debug("No remote survey DEM fallback found for project %s", project_id)
+        logger.debug("No remote survey DEM fallback found for project %s", pid)
     return None
 
 
-def delete_project_dem(project_id: int) -> bool:
-    path = survey_dem_path(project_id)
+def delete_project_dem(
+    project_id: int,
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+) -> bool:
+    pid = _validate_project_id(project_id)
+    if db is not None and user_id is not None:
+        authorize_project_dem_access(db, pid, user_id, min_role="owner")
+
+    path = survey_dem_path(pid)
     if path.exists():
         path.unlink()
         return True
@@ -98,11 +230,23 @@ def _finalize_grid(
     east: float,
     filename: str,
     source_format: str,
+    *,
+    crs_epsg: str | None = None,
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
 ) -> dict[str, Any]:
     if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2:
         raise ValueError("DEM grid must be at least 2x2")
     if north <= south or east <= west:
         raise ValueError("DEM bounding box must have north > south and east > west")
+
+    norm_unit, scale_to_m = _normalize_elevation_unit(elevation_unit)
+    norm_datum = _normalize_vertical_datum(vertical_datum)
+    norm_crs = _normalize_crs(crs_epsg)
+    converted_unit = norm_unit
+    if scale_to_m is not None and scale_to_m != 1.0:
+        arr = arr * scale_to_m
+        converted_unit = "METRE"
 
     rows, cols = arr.shape
     if rows > MAX_DEM_DIM or cols > MAX_DEM_DIM:
@@ -122,10 +266,14 @@ def _finalize_grid(
         for row in arr
     ]
 
-    return {
+    result: dict[str, Any] = {
         "filename": filename,
         "source_format": source_format,
         "uploaded_at": datetime.now(timezone.utc).isoformat(),
+        "crs_epsg": norm_crs,
+        "vertical_datum": norm_datum,
+        "elevation_unit": converted_unit,
+        "original_elevation_unit": norm_unit,
         "bounds": {
             "south": float(south),
             "west": float(west),
@@ -138,6 +286,9 @@ def _finalize_grid(
         "max_elevation_m": round(max_elev, 4),
         "grid": grid,
     }
+    if norm_datum != "UNKNOWN":
+        result["vertical_reference"] = {"datum": norm_datum, "unit": converted_unit}
+    return result
 
 
 def _parse_geotiff_pure_python(raw_bytes: bytes) -> tuple[np.ndarray, float, float, float, float]:
@@ -221,7 +372,13 @@ def _parse_geotiff_pure_python(raw_bytes: bytes) -> tuple[np.ndarray, float, flo
     return arr, south, west, north, east
 
 
-def parse_geotiff_dem(raw_bytes: bytes, filename: str = "survey.tif") -> dict[str, Any]:
+def parse_geotiff_dem(
+    raw_bytes: bytes,
+    filename: str = "survey.tif",
+    *,
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
+) -> dict[str, Any]:
     """Parse a georeferenced GeoTIFF into a WGS84 bounding box + elevation grid."""
     try:
         import rasterio
@@ -233,25 +390,67 @@ def parse_geotiff_dem(raw_bytes: bytes, filename: str = "survey.tif") -> dict[st
                 if ds.nodata is not None:
                     band[band == ds.nodata] = np.nan
                 bounds = ds.bounds
-                if ds.crs and str(ds.crs).upper() != "EPSG:4326":
-                    west, south, east, north = transform_bounds(
-                        ds.crs, "EPSG:4326", bounds.left, bounds.bottom, bounds.right, bounds.top
-                    )
+                resolved_crs = "UNKNOWN"
+                if ds.crs:
+                    if str(ds.crs).upper() != "EPSG:4326":
+                        west, south, east, north = transform_bounds(
+                            ds.crs, "EPSG:4326", bounds.left, bounds.bottom, bounds.right, bounds.top
+                        )
+                    else:
+                        west, south, east, north = bounds.left, bounds.bottom, bounds.right, bounds.top
+                    resolved_crs = "EPSG:4326"
                 else:
                     west, south, east, north = bounds.left, bounds.bottom, bounds.right, bounds.top
-                return _finalize_grid(band, south, west, north, east, filename, "geotiff")
+                return _finalize_grid(
+                    band,
+                    south,
+                    west,
+                    north,
+                    east,
+                    filename,
+                    "geotiff",
+                    crs_epsg=resolved_crs,
+                    vertical_datum=vertical_datum,
+                    elevation_unit=elevation_unit,
+                )
     except ImportError:
         arr, south, west, north, east = _parse_geotiff_pure_python(raw_bytes)
-        return _finalize_grid(arr, south, west, north, east, filename, "geotiff")
+        return _finalize_grid(
+            arr,
+            south,
+            west,
+            north,
+            east,
+            filename,
+            "geotiff",
+            crs_epsg="UNKNOWN",
+            vertical_datum=vertical_datum,
+            elevation_unit=elevation_unit,
+        )
     except Exception:
         arr, south, west, north, east = _parse_geotiff_pure_python(raw_bytes)
-        return _finalize_grid(arr, south, west, north, east, filename, "geotiff")
+        return _finalize_grid(
+            arr,
+            south,
+            west,
+            north,
+            east,
+            filename,
+            "geotiff",
+            crs_epsg="UNKNOWN",
+            vertical_datum=vertical_datum,
+            elevation_unit=elevation_unit,
+        )
 
 
 def _rasterize_scattered_points(
     points: list[tuple[float, float, float]],
     filename: str,
     source_format: str,
+    *,
+    crs_epsg: str | None = None,
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
 ) -> dict[str, Any]:
     if len(points) < 4:
         raise ValueError("Survey grid requires at least 4 (lat, lng, elevation_m) points")
@@ -274,7 +473,6 @@ def _rasterize_scattered_points(
     grid_lngs = np.linspace(west, east, cols)
     mesh_lng, mesh_lat = np.meshgrid(grid_lngs, grid_lats)
 
-    # Inverse-distance weighted interpolation (power=2)
     d_lat = mesh_lat[..., None] - lats[None, None, :]
     d_lng = mesh_lng[..., None] - lngs[None, None, :]
     dist2 = d_lat * d_lat + d_lng * d_lng
@@ -286,10 +484,28 @@ def _rasterize_scattered_points(
         hit_r, hit_c, hit_p = np.where(zero_mask)
         idw[hit_r, hit_c] = elevs[hit_p]
 
-    return _finalize_grid(idw, south, west, north, east, filename, source_format)
+    return _finalize_grid(
+        idw,
+        south,
+        west,
+        north,
+        east,
+        filename,
+        source_format,
+        crs_epsg=crs_epsg or "EPSG:4326",
+        vertical_datum=vertical_datum,
+        elevation_unit=elevation_unit,
+    )
 
 
-def parse_csv_dem(text: str, filename: str = "survey.csv") -> dict[str, Any]:
+def parse_csv_dem(
+    text: str,
+    filename: str = "survey.csv",
+    *,
+    crs_epsg: str | None = "EPSG:4326",
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
+) -> dict[str, Any]:
     reader = csv.DictReader(io.StringIO(text.strip()))
     if not reader.fieldnames:
         raise ValueError("CSV file has no header row")
@@ -303,6 +519,10 @@ def parse_csv_dem(text: str, filename: str = "survey.csv") -> dict[str, Any]:
     if not lat_col or not lng_col or not elev_col:
         raise ValueError("CSV must contain lat, lng, and elevation_m columns")
 
+    inferred_unit = elevation_unit
+    if not inferred_unit and elev_col.strip().lower() in ("elevation_m", "elev_m"):
+        inferred_unit = "METRE"
+
     pts: list[tuple[float, float, float]] = []
     for row in reader:
         try:
@@ -313,14 +533,29 @@ def parse_csv_dem(text: str, filename: str = "survey.csv") -> dict[str, Any]:
                 pts.append((lat, lng, elev))
         except (TypeError, ValueError):
             continue
-    return _rasterize_scattered_points(pts, filename, "csv")
+    return _rasterize_scattered_points(
+        pts,
+        filename,
+        "csv",
+        crs_epsg=crs_epsg,
+        vertical_datum=vertical_datum,
+        elevation_unit=inferred_unit,
+    )
 
 
-def parse_geojson_dem(data: dict[str, Any], filename: str = "survey.geojson") -> dict[str, Any]:
+def parse_geojson_dem(
+    data: dict[str, Any],
+    filename: str = "survey.geojson",
+    *,
+    crs_epsg: str | None = "EPSG:4326",
+    vertical_datum: str | None = None,
+    elevation_unit: str | None = None,
+) -> dict[str, Any]:
     features = data.get("features") if isinstance(data, dict) else None
     if not isinstance(features, list):
         raise ValueError("GeoJSON must be a FeatureCollection")
     pts: list[tuple[float, float, float]] = []
+    inferred_unit = elevation_unit
     for feat in features:
         if not isinstance(feat, dict):
             continue
@@ -332,16 +567,26 @@ def parse_geojson_dem(data: dict[str, Any], filename: str = "survey.geojson") ->
             continue
         lng, lat = float(coords[0]), float(coords[1])
         props = feat.get("properties") or {}
-        raw_elev = next(
-            (props[k] for k in ("elevation_m", "elevation", "elev_m", "elev", "z") if k in props),
-            coords[2] if len(coords) >= 3 else None,
+        matched_key = next(
+            (k for k in ("elevation_m", "elevation", "elev_m", "elev", "z") if k in props),
+            None,
         )
+        raw_elev = props[matched_key] if matched_key is not None else (coords[2] if len(coords) >= 3 else None)
+        if not inferred_unit and matched_key in ("elevation_m", "elev_m"):
+            inferred_unit = "METRE"
         if raw_elev is None:
             continue
         elev = float(raw_elev)
         if math.isfinite(lat) and math.isfinite(lng) and math.isfinite(elev):
             pts.append((lat, lng, elev))
-    return _rasterize_scattered_points(pts, filename, "geojson")
+    return _rasterize_scattered_points(
+        pts,
+        filename,
+        "geojson",
+        crs_epsg=crs_epsg,
+        vertical_datum=vertical_datum,
+        elevation_unit=inferred_unit,
+    )
 
 
 def bilinear_sample_dem(dem: dict[str, Any], lat: float, lng: float) -> float | None:
@@ -387,42 +632,259 @@ def bilinear_sample_dem(dem: dict[str, Any], lat: float, lng: float) -> float | 
     return sum(w * v for w, v in valid) / weight_sum
 
 
+def resolve_authoritative_survey_points(
+    db: Any,
+    project_id: int | None,
+    points: list[tuple[float, float]],
+    *,
+    user_id: int | None = None,
+) -> dict[str, Any] | None:
+    """Synchronously sample Tier-1 active PostGIS survey terrain on the caller's thread.
+
+    Never pass a SQLAlchemy Session across threads into ``ThreadPoolExecutor``.
+    """
+    if db is None or project_id is None or not points:
+        return None
+    pid = _validate_project_id(int(project_id))
+    if user_id is not None:
+        authorize_project_dem_access(db, pid, user_id, min_role="viewer")
+    try:
+        from app.services.survey.ground_resolver import resolve_ground
+    except Exception:
+        return None
+
+    values: list[float | None] = [None] * len(points)
+    vref_datum = "UNKNOWN"
+    vref_crs = "EPSG:4326"
+    vref_unit = "METRE"
+    hits = 0
+
+    for idx, (lat, lng) in enumerate(points):
+        try:
+            sample = resolve_ground(db, pid, lng, lat)
+        except Exception:
+            continue
+        if sample.get("status") == "VALID" and sample.get("elevation") is not None:
+            elev_f = float(sample["elevation"])
+            if math.isfinite(elev_f):
+                values[idx] = round(elev_f, 3)
+                hits += 1
+                vref = sample.get("vertical_reference") or {}
+                if isinstance(vref, dict):
+                    datum = vref.get("datum") or vref.get("datum_id") or vref.get("vertical_datum")
+                    if datum:
+                        vref_datum = _normalize_vertical_datum(str(datum))
+                if sample.get("horizontal_crs"):
+                    vref_crs = _normalize_crs(str(sample["horizontal_crs"]))
+                if sample.get("unit"):
+                    vref_unit = _normalize_elevation_unit(str(sample["unit"]))[0]
+
+    if hits == 0:
+        return None
+    return {
+        "elevations_m": values,
+        "provider": "survey-postgis",
+        "reference_signature": _reference_signature(vref_crs, vref_datum, vref_unit),
+    }
+
+
+def require_engineering_terrain(elev_result: dict[str, Any], *, allow_partial: bool = False) -> None:
+    """Hard safety gate blocking unverified, missing, or datum-mismatched terrain."""
+    if not isinstance(elev_result, dict):
+        raise TerrainVerificationError("BLOCKED_UNVERIFIED_TERRAIN: Missing terrain result payload.")
+    if elev_result.get("assumed") or elev_result.get("accuracy_tier") in ("EXTERNAL_ESTIMATE", "UNKNOWN", None):
+        raise TerrainVerificationError(
+            "BLOCKED_UNVERIFIED_TERRAIN: External elevation estimates or unknown terrain cannot be used for final engineering calculations. "
+            "Upload a verified Drone DEM (with declared datum/units) or activate PostGIS survey terrain."
+        )
+    if elev_result.get("datum_mismatch"):
+        raise TerrainVerificationError(
+            f"BLOCKED_UNVERIFIED_TERRAIN: Terrain sources have mismatched or unknown CRS/vertical datum/units ({elev_result.get('combine_blocked_reason')})."
+        )
+    ref = elev_result.get("reference_signature") or ("UNKNOWN", "UNKNOWN", "UNKNOWN")
+    if any(part == "UNKNOWN" for part in ref):
+        raise TerrainVerificationError(
+            "BLOCKED_UNVERIFIED_TERRAIN: Terrain horizontal CRS, vertical datum, and elevation units must all be explicitly declared for engineering calculations."
+        )
+    point_sources = elev_result.get("point_sources") or []
+    if any(src in ("open-elevation", "NONE") for src in point_sources):
+        raise TerrainVerificationError(
+            "BLOCKED_UNVERIFIED_TERRAIN: Terrain contains external estimates or missing samples."
+        )
+    values = elev_result.get("elevations_m") or []
+    if not values or (not allow_partial and any(v is None for v in values)):
+        raise TerrainVerificationError(
+            "BLOCKED_UNVERIFIED_TERRAIN: Required ground elevation samples are missing."
+        )
+
+
 async def sample_elevations(
     points: list[tuple[float, float]],
     project_id: int | None = None,
-) -> dict:
-    """points: list of (lat, lng). Queries project Drone DEM first, then open-elevation."""
-    results: list[float | None] = [None] * len(points)
-    dem_hits = 0
+    *,
+    pre_resolved: dict[str, Any] | None = None,
+    db: Any = None,
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    """Sample elevations following strict 4-tier hierarchy and reference compatibility.
 
+    Points from lower tiers are ONLY stitched into ``elevations_m`` when both tiers
+    share an explicit, matching ``(horizontal_crs, vertical_datum, unit)`` signature.
+    Otherwise secondary estimates are isolated under ``contextual_estimates``.
+    """
+    n = len(points)
+    results: list[float | None] = [None] * n
+    point_sources: list[str] = ["NONE"] * n
+    active_sig: tuple[str, str, str] | None = None
+    active_providers: list[str] = []
+    datum_mismatch = False
+    combine_blocked_reason: str | None = None
+    contextual_estimates: dict[str, Any] | None = None
+
+    pid: int | None = None
     if project_id is not None:
-        dem = load_project_dem(project_id)
+        pid = _validate_project_id(int(project_id))
+        if db is not None and user_id is not None:
+            authorize_project_dem_access(db, pid, user_id, min_role="viewer")
+
+    # Tier 1: Authoritative PostGIS active survey terrain (pre-resolved on caller thread)
+    if pre_resolved and pre_resolved.get("elevations_m"):
+        pre_vals = list(pre_resolved["elevations_m"])
+        pre_sig = tuple(pre_resolved.get("reference_signature") or ("EPSG:4326", "UNKNOWN", "METRE"))
+        hits = 0
+        for idx in range(min(n, len(pre_vals))):
+            val = pre_vals[idx]
+            if val is not None and math.isfinite(float(val)):
+                results[idx] = round(float(val), 3)
+                point_sources[idx] = "survey-postgis"
+                hits += 1
+        if hits > 0:
+            active_sig = pre_sig
+            active_providers.append("survey-postgis")
+
+    # Tier 2: Uploaded project Drone DEM
+    if pid is not None and any(v is None for v in results):
+        dem = load_project_dem(pid, db=db, user_id=user_id)
         if dem is not None:
-            for idx, (lat, lng) in enumerate(points):
-                sampled = bilinear_sample_dem(dem, lat, lng)
-                if sampled is not None:
-                    results[idx] = round(sampled, 3)
-                    dem_hits += 1
+            dem_sig = _reference_signature(
+                str(dem.get("crs_epsg") or "UNKNOWN"),
+                str(dem.get("vertical_datum") or "UNKNOWN"),
+                str(dem.get("elevation_unit") or "UNKNOWN"),
+            )
+            dem_samples = [bilinear_sample_dem(dem, lat, lng) for lat, lng in points]
+            if active_sig is None:
+                hits = 0
+                for idx, val in enumerate(dem_samples):
+                    if val is not None and math.isfinite(float(val)):
+                        results[idx] = round(float(val), 3)
+                        point_sources[idx] = "drone-dem"
+                        hits += 1
+                if hits > 0:
+                    active_sig = dem_sig
+                    active_providers.append("drone-dem")
+            elif _signatures_compatible(active_sig, dem_sig):
+                hits = 0
+                for idx, val in enumerate(dem_samples):
+                    if results[idx] is None and val is not None and math.isfinite(float(val)):
+                        results[idx] = round(float(val), 3)
+                        point_sources[idx] = "drone-dem"
+                        hits += 1
+                if hits > 0:
+                    active_providers.append("drone-dem")
+            else:
+                datum_mismatch = True
+                combine_blocked_reason = (
+                    f"Cannot combine survey-postgis {active_sig} with drone-dem {dem_sig}."
+                )
+                contextual_estimates = {
+                    "provider": "drone-dem",
+                    "reference_signature": dem_sig,
+                    "elevations_m": [round(float(v), 3) if v is not None else None for v in dem_samples],
+                    "non_combinable": True,
+                }
 
-    if dem_hits == len(points) and len(points) > 0:
-        return {"elevations_m": results, "provider": "drone-dem", "assumed": False}
-
+    # Tier 3: External public elevation estimate (open-elevation.com; EGM96_APPROX / METRE / EPSG:4326)
+    ext_sig: tuple[str, str, str] = ("EPSG:4326", "EGM96_APPROX", "METRE")
     missing_indices = [i for i, val in enumerate(results) if val is None]
-    missing_points = [points[i] for i in missing_indices]
+    if missing_indices:
+        can_combine_ext = active_sig is None or _signatures_compatible(active_sig, ext_sig)
+        missing_points = [points[i] for i in missing_indices]
+        try:
+            locations = [{"latitude": lat, "longitude": lng} for lat, lng in missing_points]
+            async with httpx.AsyncClient(timeout=15) as client:
+                resp = await client.post(OPEN_ELEVATION_URL, json={"locations": locations})
+                resp.raise_for_status()
+                api_results = resp.json()["results"]
+            if can_combine_ext:
+                hits = 0
+                for idx, item in zip(missing_indices, api_results):
+                    raw_val = item.get("elevation") if isinstance(item, dict) else None
+                    if raw_val is not None and math.isfinite(float(raw_val)):
+                        results[idx] = round(float(raw_val), 3)
+                        point_sources[idx] = "open-elevation"
+                        hits += 1
+                if hits > 0:
+                    if active_sig is None:
+                        active_sig = ext_sig
+                    active_providers.append("open-elevation")
+            else:
+                datum_mismatch = True
+                if not combine_blocked_reason:
+                    combine_blocked_reason = (
+                        f"Cannot combine {active_providers[0]} {active_sig} with open-elevation {ext_sig}."
+                    )
+                ext_vals = [None] * n
+                for idx, item in zip(missing_indices, api_results):
+                    raw_val = item.get("elevation") if isinstance(item, dict) else None
+                    if raw_val is not None and math.isfinite(float(raw_val)):
+                        ext_vals[idx] = round(float(raw_val), 3)
+                contextual_estimates = {
+                    "provider": "open-elevation",
+                    "reference_signature": ext_sig,
+                    "elevations_m": ext_vals,
+                    "non_combinable": True,
+                }
+        except Exception:
+            if not active_providers:
+                logger.warning("Elevation API unavailable; elevations remain unknown (no zero substitution)")
+            else:
+                logger.warning("Elevation API unavailable for out-of-bounds points; keeping primary tier only")
 
-    try:
-        locations = [{"latitude": lat, "longitude": lng} for lat, lng in missing_points]
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.post(OPEN_ELEVATION_URL, json={"locations": locations})
-            resp.raise_for_status()
-            api_results = resp.json()["results"]
-        for idx, item in zip(missing_indices, api_results):
-            results[idx] = item["elevation"]
-        provider = "drone-dem+open-elevation" if dem_hits > 0 else "open-elevation"
-        return {"elevations_m": results, "provider": provider, "assumed": False}
-    except Exception:
-        if dem_hits > 0:
-            logger.warning("Elevation API unavailable for out-of-bounds points; returning partial Drone DEM")
-            return {"elevations_m": results, "provider": "drone-dem", "assumed": False}
-        logger.warning("Elevation API unavailable; elevations are unknown")
-        return {"elevations_m": [None] * len(points), "provider": "NONE", "assumed": True}
+    if not active_providers:
+        return {
+            "elevations_m": [None] * n,
+            "provider": "NONE",
+            "assumed": True,
+            "accuracy_tier": "UNKNOWN",
+            "source_type": "ASSUMED",
+            "readiness": "CONCEPTUAL",
+            "point_sources": point_sources,
+            "mixed_sources": False,
+            "reference_signature": ("UNKNOWN", "UNKNOWN", "UNKNOWN"),
+            "datum_mismatch": datum_mismatch,
+            "combine_blocked_reason": combine_blocked_reason,
+            "contextual_estimates": contextual_estimates,
+        }
+
+    unique_providers = list(dict.fromkeys(active_providers))
+    if "open-elevation" in unique_providers:
+        accuracy_tier = "EXTERNAL_ESTIMATE"
+    elif "drone-dem" in unique_providers and "survey-postgis" not in unique_providers:
+        accuracy_tier = "DRONE_DEM"
+    else:
+        accuracy_tier = "SURVEY_AUTHORITATIVE"
+
+    return {
+        "elevations_m": results,
+        "provider": "+".join(unique_providers),
+        "assumed": False,
+        "accuracy_tier": accuracy_tier,
+        "source_type": "SITE_DATA",
+        "readiness": "PRELIMINARY",
+        "point_sources": point_sources,
+        "mixed_sources": len(unique_providers) > 1 or (contextual_estimates is not None),
+        "reference_signature": active_sig or ("UNKNOWN", "UNKNOWN", "UNKNOWN"),
+        "datum_mismatch": datum_mismatch,
+        "combine_blocked_reason": combine_blocked_reason,
+        "contextual_estimates": contextual_estimates,
+    }

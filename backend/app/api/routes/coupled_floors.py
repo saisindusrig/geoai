@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.models import Project,DesignScenario,ModelRevision,EngineeringAnalysis
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.api.routes.physical_frames import context,Authorize
 from app.api.routes.opensees import lock
 from app.services.design import coupled_floor as solver,opensees_benchmark as common
@@ -43,16 +43,18 @@ def out(row,db,user):
 
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user)
+ require_project_access(db,project_id,user,min_role="viewer")
  rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([PROPOSAL,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
  return dict(records=[out(r,db,user) for r in rows],limitations=solver.LIMITATIONS)
 
 @router.post('/review-fixture')
 def fixture(project_id:int,payload:Fixture,db:Session=Depends(get_db),user:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user);doc=solver.fixture()
+ require_project_access(db,project_id,user,min_role="editor",studio_id="structural");doc=solver.fixture()
  p=Project(user_id=user,name='Coupled shell–frame · one-storey synthetic review',project_type='unclassified',units='metric',center_lat=12.9716,center_lng=77.5946,boundary_geojson={'type':'Polygon','coordinates':[[[77.5945,12.9715],[77.5948,12.9715],[77.5948,12.9718],[77.5945,12.9718],[77.5945,12.9715]]]})
  db.add(p);db.flush();s=DesignScenario(project_id=p.id,name='Reviewed coincident shell/beam midsurfaces · zero offset',status='completed');db.add(s);db.flush();doc.update(project_id=p.id,scenario_id=s.id)
- r=ModelRevision(project_id=p.id,design_scenario_id=s.id,revision_number=1,document_json=doc,source='manual_edit',prompt='Separate synthetic coupled-floor parametric review; original models unchanged.',user_id=user);db.add(r);db.commit();db.refresh(r)
+ from app.services.pipeline.command_service import ProjectCommandService
+ r=ProjectCommandService().commit_external_revision(db,project_id=p.id,scenario_id=s.id,actor_id=user,document=doc,source='manual_edit',action='coupled_floor_fixture',prompt='Separate synthetic coupled-floor parametric review; original models unchanged.',normalize_document=False,validate_doc=False,bim_qa_mode='none',qa_bypass_reason='sha256_pinned_benchmark_fixture').revision
+ db.refresh(r)
  return dict(project_id=p.id,scenario_id=s.id,model_revision_id=r.id)
 
 @router.post('/review')
@@ -66,7 +68,7 @@ def review(project_id:int,payload:Review,db:Session=Depends(get_db),user:int=Dep
 
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user);row=db.query(EngineeringAnalysis).filter_by(id=payload.proposal_id,project_id=project_id,analysis_type=PROPOSAL).first()
+ require_project_access(db,project_id,user,min_role="editor",studio_id="structural");row=db.query(EngineeringAnalysis).filter_by(id=payload.proposal_id,project_id=project_id,analysis_type=PROPOSAL).first()
  if not row:raise HTTPException(404,'Review not found')
  latest=db.query(EngineeringAnalysis).filter_by(project_id=project_id,model_revision_id=row.model_revision_id,analysis_type=PROPOSAL).order_by(EngineeringAnalysis.id.desc()).first();r=row.result_json
  if latest.id!=row.id or out(row,db,user)['status']=='STALE' or payload.proposal_sha256!=r['proposal_sha256']:raise HTTPException(409,'Exact current latest review required')
@@ -87,7 +89,7 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user:int=Dep
 
 @router.get('/{analysis_id}/evidence')
 def evidence(project_id:int,analysis_id:int,db:Session=Depends(get_db),user:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user);row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
+ require_project_access(db,project_id,user,min_role="viewer");row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
  if not row:raise HTTPException(404,'Evidence not found')
  from fastapi.responses import Response
  return Response(json.dumps(out(row,db,user),indent=2),media_type='application/json',headers={'Content-Disposition':f'attachment; filename="coupled-floor-{analysis_id}.json"'})

@@ -7,10 +7,17 @@ export function sectionGeometry(doc: EditableModelDocument, east: number, north:
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(-direction.y,direction.x,0),new THREE.Vector3(east,north,0));
   const segments: { id:string; name:string; points:[number,number][] }[] = [];
   for (const item of doc.components) {
-    if (!item.visible || item.geometry.kind === "asset_instance") continue;
-    const object = componentObject(item); object.updateMatrixWorld(true);
-    const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
-    const positions = mesh.geometry.getAttribute("position"), indices = mesh.geometry.index;
+    if (!item.visible || !item.geometry || item.geometry.kind === "asset_instance") continue;
+    let object: THREE.Group;
+    try {
+      object = componentObject(item);
+    } catch {
+      continue;
+    }
+    object.updateMatrixWorld(true);
+    const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry> | undefined;
+    const positions = mesh?.geometry?.getAttribute("position"), indices = mesh?.geometry?.index;
+    if (!mesh || !positions) { releaseComponentObject(object); continue; }
     for (let offset=0;offset<(indices?.count ?? positions.count);offset+=3) {
       const vertices = [0,1,2].map(index=>new THREE.Vector3().fromBufferAttribute(positions,indices ? indices.getX(offset+index) : offset+index).applyMatrix4(mesh.matrixWorld));
       const intersections: THREE.Vector3[]=[];
@@ -30,7 +37,7 @@ export function designElevationAt(doc: EditableModelDocument, east:number, north
   const ray = new THREE.Raycaster(new THREE.Vector3(east,north,1e6),new THREE.Vector3(0,0,-1));
   let top: number | null = null;
   for(const component of doc.components){
-    if (!component.visible || component.geometry.kind === "asset_instance") continue;
+    if (!component.visible || !component.geometry || component.geometry.kind === "asset_instance") continue;
     const object=componentObject(component);object.updateMatrixWorld(true);
     const hits=ray.intersectObject(object,true);
     if(hits.length && (top === null || hits[0].point.z>top)) top=hits[0].point.z;

@@ -8,7 +8,7 @@ from app.db.models import EngineeringAnalysis,ModelRevision
 from app.db.session import get_db
 from app.core.security import get_current_user_id
 from app.api.routes.physical_frames import context
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes import foundation_interfaces as interface
 from app.services.design import anchor_contact as calc,opensees_benchmark as common
 
@@ -24,7 +24,7 @@ class Authorize(calc.Strict):
 def audit(pid,rid,db,user):
  rev,_=context(pid,rid,db,user);origin=rev.document_json.get('metadata',{}).get('anchor_contact_review',{});sid=origin.get('source_interface_analysis_id');row=db.query(EngineeringAnalysis).filter_by(id=sid,project_id=origin.get('source_project_id'),analysis_type=interface.RUN).first()
  if not row:raise HTTPException(422,'Separate review copy of saved interface evidence required')
- get_owned_project(row.project_id,db,user)
+ require_project_access(db,row.project_id,user,min_role="viewer")
  if interface.output(row,db,user)['status']=='STALE':raise HTTPException(409,'Original interface/source solver inputs or geometry are stale')
  sr=db.get(ModelRevision,row.model_revision_id)
  if origin.get('source_revision_id')!=row.model_revision_id or rev.document_json['components']!=sr.document_json['components'] or rev.document_json['origin']!=sr.document_json['origin']:raise HTTPException(422,'Review geometry changed from source interface; rerun/review source demands')
@@ -43,8 +43,8 @@ def output(row,db,user):
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=r)
 def record(pid,rid,kind,status,r,db,user):
  row=EngineeringAnalysis(project_id=pid,model_revision_id=rid,analysis_type=kind,algorithm_version='anchor-contact/1-planar-synthetic',status=status,result_json=r,actor_user_id=user);db.add(row);db.commit();db.refresh(row);return row
-def owned(pid,id,kind,db,user):
- get_owned_project(pid,db,user);r=db.query(EngineeringAnalysis).filter_by(id=id,project_id=pid,analysis_type=kind).first()
+def owned(pid,id,kind,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);r=db.query(EngineeringAnalysis).filter_by(id=id,project_id=pid,analysis_type=kind).first()
  if not r:raise HTTPException(404,'Owned benchmark evidence required')
  return r
 @router.get('/audit')
@@ -56,6 +56,7 @@ def fixture(project_id:int,model_revision_id:int,db:Session=Depends(get_db),user
 @router.post('/inputs')
 def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  rev,src,a=audit(project_id,payload.model_revision_id,db,user_id);q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural")
  try:q=calc.validate(q)
  except (ValueError,TypeError) as e:raise HTTPException(422,str(e))
  old=latest(project_id,rev.design_scenario_id,db)
@@ -64,7 +65,7 @@ def save(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depe
  return output(record(project_id,rev.id,INPUT,'AWAITING_AUTHORIZATION',r,db,user_id),db,user_id)
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- row=owned(project_id,payload.input_id,INPUT,db,user_id);r=row.result_json
+ row=owned(project_id,payload.input_id,INPUT,db,user_id,min_role="editor",studio_id="structural");r=row.result_json
  if payload.input_sha256!=r['input_sha256'] or output(row,db,user_id)['status']=='STALE':raise HTTPException(409,'Exact current reviewed benchmark required')
  if r.get('analysis_id'):return output(owned(project_id,r['analysis_id'],RUN,db,user_id),db,user_id)
  if row.status!='AWAITING_AUTHORIZATION':raise HTTPException(409,'New benchmark proposal required')
@@ -74,7 +75,7 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=
  a=record(project_id,row.model_revision_id,RUN,result['status'],result,db,user_id);row.result_json={**r,'analysis_id':a.id};row.status='BENCHMARK_COMPLETED';db.commit();return output(a,db,user_id)
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all();return dict(records=[output(r,db,user_id) for r in rows])
+ require_project_access(db,project_id,user_id,min_role="viewer");rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(30).all();return dict(records=[output(r,db,user_id) for r in rows])
 @router.get('/{analysis_id}/evidence')
 def evidence(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  return output(owned(project_id,analysis_id,RUN,db,user_id),db,user_id)

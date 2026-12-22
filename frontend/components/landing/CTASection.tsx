@@ -46,7 +46,7 @@ export default function CTASection() {
                 planning insights.
               </p>
               <Link
-                href={appEntryPath("/projects/new")}
+                href={appEntryPath("/dashboard")}
                 className={cn(buttonVariants({ variant: "marketing", size: "lg" }), "mt-8 gap-2 font-semibold")}
               >
                 Launch StruvoCivil

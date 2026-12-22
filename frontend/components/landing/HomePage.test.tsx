@@ -1,4 +1,4 @@
-import { cleanup, render, screen, fireEvent, act } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, act, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage from "./HomePage";
 import type { TerrainState } from "./EngineeringTerrain";
@@ -40,6 +40,24 @@ afterEach(() => {
 });
 
 describe("white SaaS homepage", () => {
+  it("keeps the Windows download in navigation and prompts for login after clicking", () => {
+    const { container } = render(<HomePage />);
+    const header = within(container.querySelector("header.geo-nav")!);
+    const hero = within(container.querySelector("#top")!);
+    const downloadName = "Download for Windows";
+    const loginHref = "/login?next=%2Fdownload%2Fwindows";
+    expect(header.getByRole("link", { name: downloadName })).toHaveAttribute("href", loginHref);
+    expect(header.queryByRole("link", { name: "Launch StruvoCivil" })).toBeNull();
+    expect(hero.queryByRole("link", { name: "Start a project" })).toBeNull();
+    expect(hero.queryByRole("link", { name: downloadName })).toBeNull();
+    expect(hero.getByRole("button", { name: "Walkthrough" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    const mobileMenu = within(screen.getByRole("navigation", { name: "Mobile navigation" }));
+    expect(mobileMenu.getByRole("link", { name: downloadName })).toHaveAttribute("href", loginHref);
+    expect(mobileMenu.queryByRole("link", { name: "Launch StruvoCivil" })).toBeNull();
+    expect(screen.queryByText("Sign in required")).toBeNull();
+  });
+
   it("switches all 5 infrastructure systems in the hero 3D stage", () => {
     render(<HomePage />);
     expect(state().system).toBe(1);
@@ -86,7 +104,7 @@ describe("white SaaS homepage", () => {
   it("keeps project entry behind the login-routing boundary", () => {
     render(<HomePage />);
     for (const link of screen.getAllByRole("link", { name: /Launch StruvoCivil|Start a project|Open in StruvoCivil/ })) {
-      expect(link).toHaveAttribute("href", "/login?next=%2Fprojects%2Fnew");
+      expect(link).toHaveAttribute("href", "/login?next=%2Fdashboard");
     }
     for (const link of screen.getAllByRole("link", { name: "Sign in" })) {
       expect(link).toHaveAttribute("href", "/login?next=%2Fdashboard");
@@ -224,14 +242,17 @@ describe("white SaaS homepage", () => {
     expect(state().layerSpread).toBe(0);
     expect(state().paused).toBe(false);
 
-    expect(screen.getByText(/not certified engineering designs/i)).toBeInTheDocument();
+    expect(screen.getByText(/StruvoCivil/i, { selector: ".geo-footer-bottom-row span" })).toBeInTheDocument();
+    const companyNav = within(screen.getByRole("navigation", { name: "Company links" }));
+    expect(companyNav.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help-center");
+    expect(screen.getByRole("link", { name: "Help & guides" })).toHaveAttribute("href", "/help-center");
   });
 
   it("toggles FAQ items cleanly", () => {
     render(<HomePage />);
-    const q2 = screen.getByRole("button", { name: /Are StruvoCivil outputs engineering-grade/ });
+    const q2 = screen.getByRole("button", { name: /Can I edit generated alignments and parameters/ });
     fireEvent.click(q2);
     expect(q2).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/conceptual estimates for early-stage planning and BOQ budgeting/i)).toBeVisible();
+    expect(screen.getByText(/Every corridor, grade, span, and parameter can be adjusted directly/i)).toBeVisible();
   });
 });

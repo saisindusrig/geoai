@@ -51,6 +51,11 @@ _FORBIDDEN_JARGON_PATTERNS: Final[tuple[tuple[str, re.Pattern[str], str], ...]] 
     ("hsfg", re.compile(r"(?<![A-Za-z0-9])h\.?\s*s\.?\s*f\.?\s*g\.?(?![A-Za-z0-9])", re.IGNORECASE), "high-strength structural bolts"),
     ("slab base", re.compile(r"\bslab[_\-\s]+base\b", re.IGNORECASE), "steel column base plate"),
     ("duct friction rate", re.compile(r"\bduct[_\-\s]+friction[_\-\s]+rate\b", re.IGNORECASE), "airflow sizing"),
+    ("psychrometric enthalpy", re.compile(r"\bpsychrometric[_\-\s]+enthalpy\b", re.IGNORECASE), "air cooling energy"),
+    ("subgrade modulus", re.compile(r"\bsubgrade[_\-\s]+modulus\b", re.IGNORECASE), "soil stiffness"),
+    ("clothoid parameter", re.compile(r"\bclothoid[_\-\s]+parameter\b", re.IGNORECASE), "road curve transition"),
+    ("short-circuit mva", re.compile(r"\bshort[_\-\s]+circuit[_\-\s]+mva\b", re.IGNORECASE), "electrical fault level"),
+    ("incident energy", re.compile(r"\bincident[_\-\s]+energy\b", re.IGNORECASE), "arc flash heat level"),
 )
 
 

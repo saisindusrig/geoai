@@ -136,7 +136,7 @@ export default function SimulationDockPopover({
       aria-label="Engineering Simulators"
       data-workspace-popup="simulation"
       className={cn(
-        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95",
         !dockCardSlot && (placement === "top" ? "absolute bottom-10 left-0 z-50" : "absolute top-10 left-0 z-50"),
       )}
     >
@@ -295,13 +295,13 @@ export default function SimulationDockPopover({
                     className={cn(
                       "flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-semibold",
                       freeboardBadge.tone === "safe" &&
-                        "border-emerald-200 bg-emerald-50 text-emerald-700",
+                        "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#4ADE80]/40 dark:bg-[#182C21] dark:text-[#86EFAC]",
                       freeboardBadge.tone === "warning" &&
-                        "border-amber-200 bg-amber-50 text-amber-800",
+                        "border-amber-200 bg-amber-50 text-amber-800 dark:border-[#F5B94A]/40 dark:bg-[#332714] dark:text-[#FCD581]",
                       freeboardBadge.tone === "danger" &&
-                        "border-red-200 bg-red-50 text-red-700",
+                        "border-red-200 bg-red-50 text-red-700 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]",
                       freeboardBadge.tone === "neutral" &&
-                        "border-sky-200 bg-sky-50 text-sky-800"
+                        "border-sky-200 bg-sky-50 text-sky-800 dark:border-[#7DD3FC]/40 dark:bg-[#1A2F3D] dark:text-[#7DD3FC]"
                     )}
                   >
                     <Droplets className="size-3.5 shrink-0" />
@@ -368,7 +368,7 @@ export default function SimulationDockPopover({
                     className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-muted/30 p-2 text-center"
                   >
                     <div>
-                      <div className="text-[9px] font-semibold uppercase text-rose-600">Cut</div>
+                      <div className="text-[9px] font-semibold uppercase text-rose-600 dark:text-[#F87171]">Cut</div>
                       <div className="font-mono text-[11px] font-semibold text-foreground">
                         {Math.round(gradingMetrics.cutM3).toLocaleString()} m³
                       </div>
@@ -421,14 +421,14 @@ export default function SimulationDockPopover({
           className={cn(
             "workspace-dock-panel-trigger relative flex size-7 items-center justify-center rounded-lg border transition-colors",
             active || open
-              ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
-              : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]"
+              ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] dark:border-white/45 dark:bg-white/12 dark:text-white"
+              : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:border-white/60 dark:hover:bg-white/10 dark:hover:text-white"
           )}
         >
           <Clapperboard className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="workspace-dock-trigger-label hidden">Simulators</span>
           {active && (
-            <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#0f766e]" />
+            <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#0f766e] dark:bg-white" />
           )}
         </button>
 
@@ -445,11 +445,11 @@ export default function SimulationDockPopover({
             className={cn(
               "pointer-events-auto fixed bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-semibold shadow-xl backdrop-blur-md",
               freeboardBadge.tone === "safe" &&
-                "border-emerald-300 bg-emerald-950/90 text-emerald-200",
+                "border-emerald-300 bg-emerald-950/90 text-emerald-200 dark:border-[#4ADE80]/50",
               freeboardBadge.tone === "warning" &&
-                "border-amber-300 bg-amber-950/90 text-amber-200",
+                "border-amber-300 bg-amber-950/90 text-amber-200 dark:border-[#F5B94A]/50",
               freeboardBadge.tone === "danger" && "border-red-400 bg-red-950/90 text-red-200",
-              freeboardBadge.tone === "neutral" && "border-sky-300 bg-slate-900/90 text-sky-200"
+              freeboardBadge.tone === "neutral" && "border-sky-300 bg-slate-900/90 text-sky-200 dark:border-[#7DD3FC]/50"
             )}
           >
             <Waves className="size-3.5" />

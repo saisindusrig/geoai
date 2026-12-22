@@ -259,14 +259,49 @@ def _classify_features(geom: dict, features: list[dict]) -> dict[str, Any]:
     }
 
 
-def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
+def _terrain_summary(
+    project: Any,
+    geom: dict,
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+) -> dict[str, Any]:
     pts, span_m = _sample_points_for_project(project, geom)
     if not pts:
-        return {"available": False, "provider": "NONE", "reason": "No coordinates to sample"}
-    res = _run_async(terrain.sample_elevations(pts))
+        return {
+            "available": False,
+            "provider": "NONE",
+            "assumed": True,
+            "accuracyTier": "UNKNOWN",
+            "sourceType": "ASSUMED",
+            "readiness": "CONCEPTUAL",
+            "reason": "No coordinates to sample",
+        }
+    project_id = getattr(project, "id", None)
+    # Resolve Tier-1 PostGIS survey terrain synchronously on caller thread before _run_async.
+    pre_resolved = terrain.resolve_authoritative_survey_points(
+        db, project_id, pts, user_id=user_id
+    ) if db is not None and project_id is not None and hasattr(db, "get_bind") else None
+    res = _run_async(
+        terrain.sample_elevations(
+            pts,
+            project_id=project_id,
+            pre_resolved=pre_resolved,
+        )
+    )
     raw = [float(e) for e in (res.get("elevations_m") or []) if e is not None]
     if not raw:
-        return {"available": False, "provider": res.get("provider", "NONE"), "assumed": True}
+        return {
+            "available": False,
+            "provider": res.get("provider", "NONE"),
+            "assumed": True,
+            "accuracyTier": res.get("accuracy_tier", "UNKNOWN"),
+            "sourceType": "ASSUMED",
+            "readiness": "CONCEPTUAL",
+            "datumMismatch": bool(res.get("datum_mismatch", False)),
+            "combineBlockedReason": res.get("combine_blocked_reason"),
+            "referenceSignature": list(res.get("reference_signature") or ("UNKNOWN", "UNKNOWN", "UNKNOWN")),
+        }
     cent = shape(geom).centroid
     m_lat, m_lng = _meters_per_deg(cent.y)
     samples_xyz = [
@@ -289,10 +324,19 @@ def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
     else:
         grade_class = "steep"
         leveling = "Significant terrain relief/slope: plan earth surface grading (cut/fill terraces or retaining walls) before civil work, and adapt pier/foundation depths to slope."
+    assumed = bool(res.get("assumed", False))
     return {
         "available": True,
         "provider": res.get("provider", "open-elevation"),
-        "assumed": bool(res.get("assumed", False)),
+        "assumed": assumed,
+        "accuracyTier": res.get("accuracy_tier", "UNKNOWN" if assumed else "EXTERNAL_ESTIMATE"),
+        "sourceType": res.get("source_type", "ASSUMED" if assumed else "SITE_DATA"),
+        "readiness": res.get("readiness", "CONCEPTUAL" if assumed else "PRELIMINARY"),
+        "mixedSources": bool(res.get("mixed_sources", False)),
+        "datumMismatch": bool(res.get("datum_mismatch", False)),
+        "combineBlockedReason": res.get("combine_blocked_reason"),
+        "referenceSignature": list(res.get("reference_signature") or ("UNKNOWN", "UNKNOWN", "UNKNOWN")),
+        "pointSources": list(res.get("point_sources") or []),
         "sampleCount": len(raw),
         "minElevationM": min_e,
         "maxElevationM": max_e,
@@ -307,6 +351,7 @@ def _terrain_summary(project: Any, geom: dict) -> dict[str, Any]:
         "gradeClass": grade_class,
         "levelingAdvice": leveling,
         "elevationsM": [round(v, 2) for v in raw],
+        "_rawElevationsResult": res,
         "_samplesXyz": samples_xyz,
     }
 
@@ -318,6 +363,8 @@ def analyze_site(
     include_architectural: bool = True,
     include_live_climate: bool = False,
     requested_floors: int = 6,
+    db: Any = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     """Analyze OSM crossings/features, terrain slope aspect, and 8-element architectural site synthesis."""
     geom = _site_geometry(project)
@@ -341,15 +388,23 @@ def analyze_site(
     classified = _classify_features(geom, features)
 
     try:
-        terr = _terrain_summary(project, geom)
+        terr = _terrain_summary(project, geom, db=db, user_id=user_id)
     except Exception as exc:
         degraded_reasons.append(f"Elevation lookup unavailable ({str(exc)[:100]})")
-        terr = {"available": False, "provider": "NONE", "assumed": True}
+        terr = {
+            "available": False,
+            "provider": "NONE",
+            "assumed": True,
+            "accuracyTier": "UNKNOWN",
+            "sourceType": "ASSUMED",
+            "readiness": "CONCEPTUAL",
+        }
 
     crossings = classified["crossings"]
     surrounding = classified["surroundingContext"]
     parcel_geom = parcel_metrics_from_geojson(getattr(project, "boundary_geojson", None))
     samples_xyz = list(terr.pop("_samplesXyz", []))
+    terr.pop("_rawElevationsResult", None)
 
     recs: list[str] = []
     if crossings["waterways"]:
@@ -416,15 +471,35 @@ def plan_earthworks(
     project: Any,
     target_elevation_m: float | None = None,
     pad_width_m: float | None = None,
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+    purpose: str = "conceptual",
 ) -> dict[str, Any]:
     """Compute a conceptual cut/fill earth-surface leveling plan for the project site."""
     geom = _site_geometry(project)
     if not geom:
         return {"ok": False, "reason": "Project has no site geometry or coordinates."}
 
-    terr = _terrain_summary(project, geom)
+    terr = _terrain_summary(project, geom, db=db, user_id=user_id)
+    raw_elev_res = terr.pop("_rawElevationsResult", None)
     if not terr.get("available"):
-        return {"ok": False, "reason": "Terrain elevation samples unavailable for this site."}
+        return {
+            "ok": False,
+            "status": "BLOCKED_UNVERIFIED_TERRAIN" if purpose == "engineering" else "UNAVAILABLE",
+            "reason": "Terrain elevation samples unavailable for this site.",
+        }
+    if purpose == "engineering":
+        try:
+            terrain.require_engineering_terrain(raw_elev_res or {})
+        except terrain.TerrainVerificationError as exc:
+            return {
+                "ok": False,
+                "status": "BLOCKED_UNVERIFIED_TERRAIN",
+                "reason": str(exc),
+                "accuracyTier": terr.get("accuracyTier"),
+                "datumMismatch": bool(terr.get("datumMismatch", False)),
+            }
 
     elevs: list[float] = terr["elevationsM"]
     datum = round(target_elevation_m if target_elevation_m is not None else terr["avgElevationM"], 2)
@@ -451,9 +526,18 @@ def plan_earthworks(
     if max_cut_m > 2.5 or max_fill_m > 2.5:
         notes.append("Cut/fill depth exceeds 2.5 m in places — consider stepped retaining walls or variable-height piers instead of full-site flattening.")
 
+    if terr.get("accuracyTier") in ("EXTERNAL_ESTIMATE", "UNKNOWN") or terr.get("datumMismatch"):
+        notes.append(
+            "Warning: Terrain uses unverified external estimates or mismatched/unknown datum/units — conceptual only; upload a verified Drone DEM or activate PostGIS survey terrain before engineering cut/fill."
+        )
+
     return {
         "ok": True,
         "conceptualOnly": True,
+        "accuracyTier": terr.get("accuracyTier"),
+        "sourceType": terr.get("sourceType"),
+        "readiness": terr.get("readiness"),
+        "datumMismatch": bool(terr.get("datumMismatch", False)),
         "areaSqm": round(area_sqm, 1),
         "targetElevationM": datum,
         "minGroundM": terr["minElevationM"],
@@ -467,7 +551,13 @@ def plan_earthworks(
     }
 
 
-def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[str, Any]:
+def synthesize_site_constraints(
+    project: Any,
+    buffer_m: float = 250.0,
+    *,
+    db: Any = None,
+    user_id: int | None = None,
+) -> dict[str, Any]:
     """Synthesize actionable engineering constraints (clearances, avoid stations, earthworks, bias) with graceful fallback."""
     alignment = getattr(project, "alignment_geojson", None)
     boundary = getattr(project, "boundary_geojson", None)
@@ -475,7 +565,7 @@ def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[s
     boundary_area_sqm = round(spatial_analysis.polygon_metrics(boundary)["area_sqm"], 1) if isinstance(boundary, dict) and boundary.get("type") == "Polygon" else None
 
     try:
-        site_info = analyze_site(project, buffer_m=buffer_m)
+        site_info = analyze_site(project, buffer_m=buffer_m, db=db, user_id=user_id)
     except Exception as exc:
         site_info = {
             "ok": False,
@@ -537,9 +627,11 @@ def synthesize_site_constraints(project: Any, buffer_m: float = 250.0) -> dict[s
         "hasRailwayCrossing": bool(crossings.get("railways")),
         "hasBuildingConflict": bool(crossings.get("buildings")),
         "recommendedMinClearanceM": min_clearance,
-        "reliefM": float(terr.get("reliefM") or 0.0),
+        "reliefM": terr.get("reliefM"),
         "slopePct": terr.get("slopePct"),
-        "gradeClass": str(terr.get("gradeClass") or "flat"),
+        "gradeClass": str(terr.get("gradeClass") or "unknown"),
+        "groundElevationKnown": bool(terr.get("available", False)),
+        "terrainAccuracyTier": terr.get("accuracyTier", "UNKNOWN"),
         "maxFillHeightM": max_fill_m,
         "earthworkStrategy": earthwork_strategy,
         "recommendations": list(site_info.get("recommendations") or []),

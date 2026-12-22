@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.models import BuildingPlan, DesignScenario, ModelRevision, User, UsageEvent, AuditLog, utcnow
@@ -29,8 +29,8 @@ class BuildRequest(BaseModel):
     approve: bool = False
 
 
-def owned(project_id, db, user):
-    project = get_owned_project(project_id, db, user.id)
+def owned(project_id, db, user, *, min_role: ProjectRole = "viewer"):
+    project, _, _ = require_project_access(db, project_id, user.id, min_role=min_role)
     if project.project_type != "building":
         raise HTTPException(422, "The AI building assistant is available for building projects.")
     return project
@@ -76,7 +76,7 @@ def read_plan(project_id: int, plan_id: int, db: Session = Depends(get_db), user
 
 
 async def create(project_id, payload, request, db, user, parent_id=None):
-    project = owned(project_id, db, user)
+    project = owned(project_id, db, user, min_role="editor")
     parent = get_plan(db, project_id, parent_id) if parent_id else None
     ctx = snapshot(db, project)
     if payload.base_revision_id != ctx["base_revision_id"]:
@@ -126,7 +126,7 @@ async def revise_plan(project_id: int, plan_id: int, payload: PlanRequest, reque
 @router.post("/{plan_id}/build")
 async def build_plan(project_id: int, plan_id: int, payload: BuildRequest, request: Request,
                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = owned(project_id, db, user)
+    project = owned(project_id, db, user, min_role="editor")
     plan = get_plan(db, project_id, plan_id)
     if not payload.approve:
         raise HTTPException(422, "Review the plan and explicitly approve it before building.")

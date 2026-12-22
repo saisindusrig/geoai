@@ -53,6 +53,11 @@ def get_tile_providers() -> dict:
     return {
         "cesium_ion_available": bool(settings.CESIUM_ION_READ_TOKEN),
         "google_3d_tiles_available": bool(settings.GOOGLE_MAPS_API_KEY),
+        "google_geocoding_available": bool(
+            getattr(settings, "GOOGLE_MAPS_GEOCODE_ENABLED", False)
+            and settings.effective_google_maps_server_api_key
+        ),
+        "osm_provider_mode": getattr(settings, "GEOCODE_OSM_PROVIDER_MODE", "public_nominatim"),
         "mapbox_available": bool(settings.MAPBOX_TOKEN),
         "fallback_imagery": "osm-raster",
         "satellite_config": get_satellite_tile_config(),

@@ -64,7 +64,7 @@ export default function Navbar() {
           href="/"
           className="group min-w-0 shrink-0 rounded-lg py-1 transition-opacity hover:opacity-90"
         >
-          <BrandWordmark size="nav" />
+          <BrandWordmark variant="horizontal" size="nav" className="w-[172px] sm:w-[206px]" animate="enter" />
         </Link>
 
         <nav className="flex flex-1 items-center justify-center gap-0.5">

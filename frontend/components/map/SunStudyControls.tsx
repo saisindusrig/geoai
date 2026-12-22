@@ -2,7 +2,7 @@
 
 /* eslint-disable react-hooks/immutability -- Cesium Viewer is an external imperative engine; effects intentionally update its clock and renderer. */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import CameraGizmo from "./CameraGizmo";
 import { createPortal } from "react-dom";
 import { useWorkspaceMap } from "@/components/layout/WorkspaceMapContext";
@@ -34,6 +34,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
 }) {
 
   const { rightControlsContainer, dockCenterContainer } = useWorkspaceMap();
+  const baseId = useId();
   const panelContainer = rightControlsContainer?.closest(".workspace-map-viewport");
   const layers = useProjectStore((state) => state.layers);
   const underground = useProjectStore((state) => state.undergroundView);
@@ -270,7 +271,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
     {panelContainer && createPortal(<CameraGizmo viewer={viewer} Cesium={Cesium} longitude={longitude} latitude={latitude} />, panelContainer)}
     {dockTrigger ? createPortal(sceneTrigger, dockTrigger) : (!projectId || panelContainer) && sceneTrigger}
     {open && createPortal(<section {...panelProps} data-workspace-popup="scene" aria-label="Sun study" className={cn(
-      "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs text-foreground shadow-xl backdrop-blur-md",
+      "workspace-viewport-panel pointer-events-auto w-[316px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs text-foreground shadow-xl backdrop-blur-md dark:bg-[#25272B]/95",
       !dockCardSlot && "fixed bottom-3 left-3 z-50",
     )}>
       <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between border-b border-border pb-1.5">
@@ -328,12 +329,12 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 status: !hasBoundary ? "Draw a site boundary first" : excavateSiteBoundary ? "Active" : "Off",
                 toggle: toggleExcavateSiteBoundary,
               },
-            ].map(({ label, caption, icon: Icon, pressed, disabled, status, toggle }) => (
+            ].map(({ label, caption, icon: Icon, pressed, disabled, status, toggle }, idx) => (
               <button
                 key={label}
                 type="button"
                 aria-label={label}
-                aria-description={status}
+                aria-describedby={`${baseId}-layer-desc-${idx}`}
                 aria-pressed={pressed}
                 aria-disabled={disabled}
                 title={`${label} - ${status}`}
@@ -344,6 +345,23 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 {caption}
               </button>
             ))}
+          </div>
+          <div className="sr-only">
+            <span id={`${baseId}-layer-desc-0`}>{!layers.terrain ? "Off" : terrainAvailable ? "Loaded" : "Loading"}</span>
+            <span id={`${baseId}-layer-desc-1`}>
+              {!layers.tiles3d
+                ? "Off"
+                : terrainAvailable
+                  ? buildingsAvailable
+                    ? "Loaded"
+                    : "Loading"
+                  : buildingsAvailable
+                    ? "Site footprints"
+                    : "Terrain required for global buildings"}
+            </span>
+            <span id={`${baseId}-layer-desc-2`}>
+              {!hasBoundary ? "Draw a site boundary first" : excavateSiteBoundary ? "Active" : "Off"}
+            </span>
           </div>
           <div role="group" aria-label="Terrain overlay" className="space-y-1">
             <p className="text-[10px] font-medium text-muted-foreground">Terrain overlay</p>
@@ -358,7 +376,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                   key={mode}
                   type="button"
                   aria-pressed={terrainAnalysisMode === mode}
-                  aria-description={description}
+                  aria-describedby={`${baseId}-overlay-desc-${mode}`}
                   title={description}
                   onClick={() => {
                     if (mode !== "none" && !layers.terrain) useProjectStore.getState().setLayers({ terrain: true });
@@ -371,6 +389,12 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 </button>
               ))}
             </div>
+            <div className="sr-only">
+              <span id={`${baseId}-overlay-desc-none`}>Turn off terrain overlays</span>
+              <span id={`${baseId}-overlay-desc-contours`}>Show elevation contours</span>
+              <span id={`${baseId}-overlay-desc-slope`}>Show terrain steepness</span>
+              <span id={`${baseId}-overlay-desc-aspect`}>Show the direction each slope faces</span>
+            </div>
             {terrainAnalysisMode === "contours" && (
               <div className="flex items-center gap-1">
                 <span className="text-[10px] text-muted-foreground">Interval</span>
@@ -382,7 +406,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                     onClick={() => setContourSpacing(spacing)}
                     className={cn(
                       "flex-1 rounded-lg border px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      contourSpacingM === spacing ? "border-primary bg-primary/15 text-primary" : "border-border bg-white text-muted-foreground hover:text-foreground",
+                      contourSpacingM === spacing ? "border-primary bg-primary/15 text-primary" : "border-border bg-white text-muted-foreground hover:text-foreground dark:bg-[#25272B]",
                     )}
                   >
                     {spacing} m
@@ -455,7 +479,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
             <button
               type="button"
               aria-label="Alignment elevation profile"
-              aria-description={profileStatus}
+              aria-describedby={`${baseId}-profile-desc`}
               aria-pressed={hasAlignment && showElevationProfile}
               aria-disabled={!hasAlignment}
               title={`Elevation profile - ${profileStatus}`}
@@ -468,7 +492,7 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
             <button
               type="button"
               aria-label="Flood water level"
-              aria-description={floodStatus}
+              aria-describedby={`${baseId}-flood-desc`}
               aria-pressed={waterLevelEnabled}
               title={`Flood water level - ${floodStatus}`}
               onClick={toggleWaterLevel}
@@ -499,6 +523,10 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 event.target.value = "";
               }}
             />
+          </div>
+          <div className="sr-only">
+            <span id={`${baseId}-profile-desc`}>{profileStatus}</span>
+            <span id={`${baseId}-flood-desc`}>{floodStatus}</span>
           </div>
           {waterLevelEnabled && (
             <div className="flex items-center gap-2 pt-0.5">
@@ -536,9 +564,9 @@ export default function SunStudyControls({ viewer, Cesium, longitude, latitude, 
                 />
               </div>
               <div className="grid grid-cols-3 gap-1 text-[10px]">
-                <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Cut</span><strong className="block font-data">{Math.round(cutFill.cutM3).toLocaleString()} m³</strong></div>
-                <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Fill</span><strong className="block font-data">{Math.round(cutFill.fillM3).toLocaleString()} m³</strong></div>
-                <div className="rounded-lg bg-white px-1.5 py-1"><span className="text-muted-foreground">Net</span><strong className="block font-data">{Math.round(cutFill.netM3).toLocaleString()} m³</strong></div>
+                <div className="rounded-lg bg-white px-1.5 py-1 dark:bg-[#25272B]"><span className="text-muted-foreground">Cut</span><strong className="block font-data">{Math.round(cutFill.cutM3).toLocaleString()} m³</strong></div>
+                <div className="rounded-lg bg-white px-1.5 py-1 dark:bg-[#25272B]"><span className="text-muted-foreground">Fill</span><strong className="block font-data">{Math.round(cutFill.fillM3).toLocaleString()} m³</strong></div>
+                <div className="rounded-lg bg-white px-1.5 py-1 dark:bg-[#25272B]"><span className="text-muted-foreground">Net</span><strong className="block font-data">{Math.round(cutFill.netM3).toLocaleString()} m³</strong></div>
               </div>
             </div>
           )}

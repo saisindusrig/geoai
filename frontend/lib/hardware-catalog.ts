@@ -460,7 +460,9 @@ export function buildHardwareComponent(opts: BuildHardwareComponentOptions): Edi
 
 /** Recompute quantities, snap points, bounding box, and custom provenance on an edited hardware component. */
 export function syncUniversalComponentEdits(component: EditableModelComponent): EditableModelComponent {
-  if (!component.universal) return component;
+  if (!component.universal?.geometry || !component.universal?.identity || !component.universal?.quantities || !component.universal?.material) {
+    return component;
+  }
   const u = structuredClone(component.universal);
   const { length_m, area_m2, volume_m3, mass_kg } = computeHardwareVolumeAndMass(
     u.geometry,
@@ -485,27 +487,40 @@ export function syncUniversalComponentEdits(component: EditableModelComponent): 
   if (isCustom) {
     u.geometry.dimension_source = "custom";
     u.geometry.modified_from_variant = u.geometry.modified_from_variant ?? u.identity.variant;
-    u.engineering.source_type = "custom";
-    u.engineering.engineering_status = "custom_dimension_unverified";
-    u.engineering.evidence = `Custom override from ${u.geometry.modified_from_variant} (${u.geometry.custom_note ?? "user edited"})`;
+    if (u.engineering) {
+      u.engineering.source_type = "custom";
+      u.engineering.engineering_status = "custom_dimension_unverified";
+      u.engineering.evidence = `Custom override from ${u.geometry.modified_from_variant} (${u.geometry.custom_note ?? "user edited"})`;
+    }
   }
   delete u.cad;
   delete u.quantities.surface_area_m2;
-  u.placement.scale = [...component.transform.scale];
+  if (u.placement) {
+    u.placement.scale = [...component.transform.scale];
+  }
   if (!entry) {
     // Discipline-specific snap points and proxy dimensions belong to their builder.
-    u.placement.rotation_deg = [...component.transform.rotation_deg];
-    if (!u.geometry.centerline_m && !u.geometry.shell_grid && !u.geometry.elevation_grid) {
-      u.placement.position_m = [...component.transform.position];
+    if (u.placement) {
+      u.placement.rotation_deg = [...component.transform.rotation_deg];
+      if (!u.geometry?.centerline_m && !u.geometry?.shell_grid && !u.geometry?.elevation_grid) {
+        u.placement.position_m = [...component.transform.position];
+      }
     }
     return { ...component, universal: u };
   }
-  u.placement.snap_points = computeSnapPoints(u.geometry.profile, u.geometry);
-  u.connections.attachment_points = u.placement.snap_points.map(snap => snap.id);
-  u.placement.position_m = [...component.transform.position] as [number, number, number];
-  u.placement.rotation_deg = [...component.transform.rotation_deg] as [number, number, number];
+  const snapPoints = computeSnapPoints(u.geometry.profile, u.geometry);
+  if (u.placement) {
+    u.placement.snap_points = snapPoints;
+    u.placement.position_m = [...component.transform.position] as [number, number, number];
+    u.placement.rotation_deg = [...component.transform.rotation_deg] as [number, number, number];
+  }
+  if (u.connections) {
+    u.connections.attachment_points = snapPoints.map(snap => snap.id);
+  }
   const bbox = computeHardwareBoundingBoxM(u.geometry.profile, u.geometry);
-  u.visualization.simplified_proxy = { kind: "box", size_m: bbox };
+  if (u.visualization) {
+    u.visualization.simplified_proxy = { kind: "box", size_m: bbox };
+  }
 
   return {
     ...component,

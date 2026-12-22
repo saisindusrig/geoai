@@ -6,7 +6,7 @@ import WorkspaceSearch from "@/components/map/WorkspaceSearch";
 import { createPortal } from "react-dom";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Crosshair, Globe, LocateFixed, ScanEye, SlidersHorizontal } from "lucide-react";
 import SiteSuggestionsPanel from "@/components/map/SiteSuggestionsPanel";
 import MapToolbarExtended from "@/components/map/MapToolbarExtended";
@@ -19,7 +19,17 @@ import MapToolbarToggle from "@/components/ui/map-toolbar-toggle";
 import { Input } from "@/components/ui/input";
 import { api, formatApiErrorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
-import type { EditableModelDocument, GeoJSONFeature, GeoJSONGeometry, GeocodeResult, Project, SiteAnalysis } from "@/lib/types";
+import type {
+  EditableModelDocument,
+  GeoJSONFeature,
+  GeoJSONGeometry,
+  GeocodeMapContext,
+  GeocodeResponse,
+  GeocodeResult,
+  Project,
+  RenderedBasemapState,
+  SiteAnalysis,
+} from "@/lib/types";
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { generateSiteSuggestions } from "@/lib/site-suggestions";
 import { useProjectStore } from "@/stores/projectStore";
@@ -88,6 +98,50 @@ export default function MapViewerArea({
   const [searchDraft, setSearchDraft] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchFallbackNote, setSearchFallbackNote] = useState<string | null>(null);
+  const [renderedBasemap, setRenderedBasemap] = useState<RenderedBasemapState>({
+    provider: "osm",
+    verifiedGoogleBasemap: false,
+  });
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchSeqRef = useRef(0);
+  useEffect(() => {
+    const onBasemap = (event: Event) => {
+      const detail = (event as CustomEvent<RenderedBasemapState>).detail;
+      if (!detail) return;
+      setRenderedBasemap({
+        provider: detail.provider === "google" && detail.verifiedGoogleBasemap ? "google" : detail.provider === "mapbox" ? "mapbox" : "osm",
+        verifiedGoogleBasemap: Boolean(detail.verifiedGoogleBasemap),
+        reason: detail.reason,
+      });
+    };
+    window.addEventListener("geoai:rendered-basemap", onBasemap);
+    return () => window.removeEventListener("geoai:rendered-basemap", onBasemap);
+  }, []);
+  const activeMapContext: GeocodeMapContext =
+    renderedBasemap.verifiedGoogleBasemap && view === "3d" && presentationView === "site"
+      ? "google"
+      : renderedBasemap.provider === "mapbox"
+        ? "mapbox"
+        : "osm";
+  const [trackedMapContext, setTrackedMapContext] = useState<GeocodeMapContext>(activeMapContext);
+  if (activeMapContext !== trackedMapContext) {
+    setTrackedMapContext(activeMapContext);
+    setSearching(false);
+    setResults([]);
+    setSearchError(null);
+    setSearchFallbackNote(null);
+  }
+  useEffect(() => {
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    searchSeqRef.current++;
+  }, [activeMapContext]);
+  useEffect(() => () => {
+    searchAbortRef.current?.abort();
+    searchSeqRef.current++;
+  }, []);
   const [mapCenterOverride, setMapCenterOverride] = useState<[number, number] | null>(null);
   const [locationSyncKey, setLocationSyncKey] = useState(projectLocationKey);
   const [analysis, setAnalysis] = useState<SiteAnalysis | null>(null);
@@ -278,17 +332,46 @@ export default function MapViewerArea({
   ]);
 
   const doSearch = async () => {
-    if (search.length < 2) return;
+    const trimmed = search.trim();
+    if (trimmed.length < 2 || searching) return;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     setResults([]);
+    setSearchError(null);
+    setSearchFallbackNote(null);
     try {
-      const data = await api.get<{ results: GeocodeResult[] }>(
-        `/api/geocode?q=${encodeURIComponent(search)}`,
+      const data = await api.get<GeocodeResponse>(
+        `/api/geocode?q=${encodeURIComponent(trimmed)}&map_context=${encodeURIComponent(activeMapContext)}`,
+        controller.signal,
       );
+      if (seq !== searchSeqRef.current || controller.signal.aborted) return;
+      if (data.status === "UNAVAILABLE") {
+        setSearchError(data.message || "Location search is unavailable. Enter coordinates or use map center.");
+        return;
+      }
+      if (data.fallback_used && data.provider_used) {
+        const reason = data.fallback_reason ? ` (${data.fallback_reason.replace(/_/g, " ")})` : "";
+        setSearchFallbackNote(`Fallback active: ${data.provider_used}${reason}`);
+      }
       setResults(data.results);
-      if (data.results.length === 1) pickResult(data.results[0]);
+      if (!data.results.length) {
+        setSearchError("No places found. Try a city, address or coordinates.");
+      } else if (data.results.length === 1) {
+        void pickResult(data.results[0]);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError" || controller.signal.aborted) return;
+      if (seq === searchSeqRef.current) {
+        setSearchError("Location search is unavailable. Enter coordinates or use map center.");
+      }
     } finally {
-      setSearching(false);
+      if (seq === searchSeqRef.current) {
+        searchAbortRef.current = null;
+        setSearching(false);
+      }
     }
   };
 
@@ -377,8 +460,8 @@ export default function MapViewerArea({
               <Button size="sm" className="h-8 shrink-0 px-2" onClick={doSearch} disabled={searching} aria-label={searching ? "Searching locations" : "Search locations"} aria-busy={searching}>
                 <Globe className="h-3.5 w-3.5" />
               </Button>
-              {results.length > 0 && (
-                <ul className="absolute left-0 right-0 top-full z-30 mt-2 max-h-52 overflow-hidden overflow-y-auto rounded-xl border border-border bg-[rgba(11,17,28,0.98)] shadow-2xl backdrop-blur-xl">
+              {(results.length > 0 || searchError) && (
+                <ul className="absolute left-0 right-0 top-full z-30 mt-2 max-h-56 overflow-hidden overflow-y-auto rounded-xl border border-border bg-[rgba(11,17,28,0.98)] shadow-2xl backdrop-blur-xl">
                   <li>
                     <button
                       type="button"
@@ -389,6 +472,16 @@ export default function MapViewerArea({
                       Use map center
                     </button>
                   </li>
+                  {searchError && (
+                    <li role="alert" className="border-b border-border px-3 py-2 text-xs text-destructive">
+                      {searchError}
+                    </li>
+                  )}
+                  {searchFallbackNote && (
+                    <li className="border-b border-border bg-warning/10 px-3 py-1.5 text-[10px] text-warning-text">
+                      {searchFallbackNote}
+                    </li>
+                  )}
                   {results.map((r, i) => (
                     <li key={i}>
                       <button
@@ -397,7 +490,12 @@ export default function MapViewerArea({
                         className="w-full border-b border-border px-3 py-2 text-left text-xs text-foreground-secondary last:border-0 hover:bg-primary/10"
                       >
                         {r.name}
-                        <span className="ml-1 text-muted-foreground">({r.provider})</span>
+                        <span className="ml-1 text-muted-foreground">
+                          ({r.provider}
+                          {r.accuracy_label ? ` · ${r.accuracy_label.toLowerCase().replace(/_/g, " ")}` : ""}
+                          {r.readiness ? ` · ${r.readiness.toLowerCase()}` : ""}
+                          {r.provider === "nominatim" ? " · © OSM" : ""})
+                        </span>
                       </button>
                     </li>
                   ))}
@@ -485,7 +583,7 @@ export default function MapViewerArea({
       )}
 
       {!showToolbar && dockLeftContainer && createPortal(
-        <WorkspaceSearch variant="dock" onClose={() => {}} onNavigate={(lng, lat) => setMapCenterOverride([lng, lat])} />,
+        <WorkspaceSearch variant="dock" mapContext={activeMapContext} onClose={() => {}} onNavigate={(lng, lat) => setMapCenterOverride([lng, lat])} />,
         dockLeftContainer,
       )}
 
@@ -512,12 +610,12 @@ export default function MapViewerArea({
       <div className="workspace-coordinate-readout pointer-events-none absolute z-20 flex items-center gap-2 text-xs font-semibold text-white">
         {presentationView === "model" ? (
           <div className="workspace-coordinate-chip pointer-events-auto flex items-center gap-1.5 px-2">
-            <span className="workspace-coordinate-dot size-1.5 rounded-full bg-[#5eead4]" aria-hidden="true" />
+            <span className="workspace-coordinate-dot size-1.5 rounded-full bg-white" aria-hidden="true" />
             <span className="text-[11px] font-medium">3D Model View</span>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent("geoai:presentation", { detail: "site" }))}
-              className="workspace-coordinate-action ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#5eead4] transition-colors hover:bg-white/25"
+              className="workspace-coordinate-action ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white transition-colors hover:bg-white/25"
             >
               Site View
             </button>
@@ -529,7 +627,7 @@ export default function MapViewerArea({
             title="Click to switch between WGS84 (Lat/Lng) and UTM (meters)"
             className="workspace-coordinate-chip pointer-events-auto flex cursor-pointer items-center gap-1.5 px-2 transition-colors"
           >
-            <LocateFixed className="workspace-coordinate-icon size-3.5 text-[#5eead4]" aria-hidden="true" />
+            <LocateFixed className="workspace-coordinate-icon size-3.5 text-white" aria-hidden="true" />
             <span className="font-data tracking-tight">
               {(() => {
                 const lat = mapCursor?.lngLat?.[1] ?? mapCenter[1];

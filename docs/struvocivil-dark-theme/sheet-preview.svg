@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="564" viewBox="0 0 840 282" font-family="Segoe UI, Arial, sans-serif">
+<title>StruvoCivil drawing view and temporary white-sheet preview on the same dark device</title>
+<defs>
+<pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" stroke="#C3C7CD" stroke-opacity=".115" fill="none"/></pattern>
+<g id="plan" fill="none" stroke="currentColor">
+<path d="M0 0H284V98H208M180 98H0V0 M108 0V42M108 66V98M214 0V15M214 40V50H284" stroke-width="3.5"/>
+<path d="M214 15H239A25 25 0 0 1 214 40 M108 42H84A24 24 0 0 0 108 66 M180 98V70A28 28 0 0 1 208 98" stroke-width="1.25"/>
+<path d="M11 12H64V39H11Z M17 17V33H26V17Z M17 45H26V61H17Z M11 39V66H64V39 M32 13V65 M250 9H273V39H250Z M250 19H273" stroke-opacity=".55"/>
+<path d="M192 36h-54v28h54z M145 32v-6h13v6 M170 32v-6h13v6 M145 68v6h13v-6 M170 68v6h13v-6" stroke-opacity=".72"/>
+<path d="M0 -8V-28M284 -8V-28M-5 -20H111M173 -20H289 M-4 -16L4 -24M280 -16L288 -24" />
+</g>
+</defs>
+<g transform="translate(0,0)">
+<rect width="414" height="282" rx="10" fill="#25272B"/>
+<rect y="42" width="414" height="190" fill="#18191C"/>
+<text x="17" y="27" font-size="16" font-weight="600" fill="#F1F2F4">Ground floor</text>
+<text x="397" y="27" text-anchor="end" font-size="14" fill="#B8C0CC">Drawing view</text>
+<rect x="26" y="55" width="362" height="164" fill="#18191C" stroke="#60666E"/>
+<rect x="26" y="55" width="362" height="164" fill="url(#grid)"/>
+<g transform="translate(65,103)" color="#F1F2F4">
+<use href="#plan"/>
+<text x="142" y="-15" fill="#B8C0CC" text-anchor="middle" font-size="15">8.40 m</text>
+</g>
+<path d="M0 42H414M0 232H414" stroke="#484C54"/>
+<text x="16" y="262" font-size="13" font-weight="600" fill="#B8C0CC">SNAP</text>
+<text x="78" y="262" font-size="13" font-weight="600" fill="#75D4C5">GRID</text>
+<text x="183" y="262" font-size="14" fill="#F1F2F4">1:100</text>
+<rect x="238" y="241" width="161" height="32" rx="6" fill="#25272B" stroke="#818995"/>
+<text x="318.5" y="262" font-size="14" font-weight="600" fill="#F1F2F4" text-anchor="middle">Preview white sheet</text>
+</g>
+<g transform="translate(426,0)">
+<rect width="414" height="282" rx="10" fill="#25272B"/>
+<rect y="42" width="414" height="190" fill="#18191C"/>
+<text x="17" y="27" font-size="16" font-weight="600" fill="#F1F2F4">Ground floor</text>
+<text x="397" y="27" text-anchor="end" font-size="14" fill="#75D4C5">White-sheet preview</text>
+<rect x="26" y="55" width="362" height="164" fill="#FFFFFF" stroke="#FFFFFF"/>
+<rect x="32" y="61" width="350" height="152" fill="none" stroke="#879099" stroke-width=".8"/>
+<g transform="translate(65,103)" color="#171B1E">
+<use href="#plan"/>
+<text x="142" y="-15" fill="#25272B" text-anchor="middle" font-size="15">8.40 m</text>
+</g>
+<path d="M0 42H414M0 232H414" stroke="#484C54"/>
+<text x="16" y="262" font-size="13" font-weight="600" fill="#B8C0CC">SNAP</text>
+<text x="78" y="262" font-size="13" font-weight="600" fill="#75D4C5">GRID</text>
+<text x="183" y="262" font-size="14" fill="#F1F2F4">1:100</text>
+<rect x="238" y="241" width="161" height="32" rx="6" fill="#1D4140" stroke="#75D4C5"/>
+<text x="318.5" y="262" font-size="14" font-weight="600" fill="#75D4C5" text-anchor="middle">Close preview</text>
+</g>
+</svg>

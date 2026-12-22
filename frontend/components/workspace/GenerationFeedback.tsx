@@ -71,8 +71,8 @@ export function GenerationIssueCard({ issue, onSelect }: { issue: RoutingIssue; 
     {qaGroups.size > 0 && (
       <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1" aria-label="BIM QA Gate violations">
         {Array.from(qaGroups.entries()).map(([gate, items]) => (
-          <div key={gate} className="rounded border border-rose-200/80 bg-rose-50/70 px-2 py-1.5 text-[11px] text-rose-950">
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-rose-700">
+          <div key={gate} className="rounded border border-rose-200/80 bg-rose-50/70 px-2 py-1.5 text-[11px] text-rose-950 dark:bg-[#381F22]/80">
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:text-[#FCA5A5]">
               {gate.replaceAll("_", " ")} ({items.length})
             </div>
             <ul className="mt-1 space-y-1">
@@ -80,7 +80,7 @@ export function GenerationIssueCard({ issue, onSelect }: { issue: RoutingIssue; 
                 <li key={`${gate}-${item.code || "v"}-${idx}`} className="leading-snug">
                   <span className="font-mono font-semibold">{item.code || "QA_BLOCK"}</span>
                   {typeof item.penetration_mm === "number" && (
-                    <span className="ml-1 rounded bg-rose-100 px-1 font-mono text-[10px] tabular-nums text-rose-800">
+                    <span className="ml-1 rounded bg-rose-100 px-1 font-mono text-[10px] tabular-nums text-rose-800 dark:bg-[#462529] dark:text-[#FCA5A5]">
                       {item.penetration_mm.toFixed(1)} mm
                     </span>
                   )}

@@ -3,11 +3,11 @@ from decimal import InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user_id
-from app.db.models import DesignScenario, QuantityEstimate
+from app.db.models import DesignScenario, QuantityEstimate, User
 from app.db.session import get_db
+from app.domain.user_preferences import resolve_user_preferences
 from app.services.calculations.cost import cost_summary, line_amount
 
 router = APIRouter(prefix="/api/projects/{project_id}/estimates", tags=["estimates"])
@@ -24,11 +24,20 @@ def latest_estimate(db: Session, project_id: int, scenario_id: int | None = None
     return query.order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc()).first()
 
 
-def estimate_out(e: QuantityEstimate) -> dict:
+def _user_contingency_pct(db: Session | None, user_id: int | None) -> float | None:
+    if db is None or user_id is None:
+        return None
+    user = db.get(User, user_id)
+    if user is None or user.preferences_json is None:
+        return None
+    return float(resolve_user_preferences(user.preferences_json).contingencyPct)
+
+
+def estimate_out(e: QuantityEstimate, *, contingency_percent: float | None = None) -> dict:
     rows = e.line_items_json or []
     currencies = {(row.get("currency") or "INR").upper() for row in rows}
     try:
-        summary = cost_summary(rows) if rows and len(currencies) == 1 else None
+        summary = cost_summary(rows, contingency_percent=contingency_percent) if rows and len(currencies) == 1 else None
     except (KeyError, TypeError, ValueError, InvalidOperation):
         summary = None
     return {
@@ -59,7 +68,8 @@ def get_estimate(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="viewer")
     if scenario_id is not None:
         estimate = (
             db.query(QuantityEstimate)
@@ -72,7 +82,7 @@ def get_estimate(
         estimate = latest_estimate(db, project_id)
     if estimate is None:
         return None
-    return estimate_out(estimate)
+    return estimate_out(estimate, contingency_percent=_user_contingency_pct(db, user_id))
 
 
 @router.put("/{estimate_id}/line-items")
@@ -84,7 +94,8 @@ def update_line_items(
     user_id: int = Depends(get_current_user_id),
 ):
     """Inline BOQ editing: replace line items and recompute amounts/total."""
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="editor")
     estimate = (db.query(QuantityEstimate)
         .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
         .filter(QuantityEstimate.id == estimate_id, DesignScenario.project_id == project_id)
@@ -126,8 +137,9 @@ def update_line_items(
     currencies = {(row.get("currency") or "INR").upper() for row in validated}
     if len(currencies) > 1:
         raise HTTPException(422, "BOQ rows must use the same currency")
+    contingency_pct = _user_contingency_pct(db, user_id)
     try:
-        summary = cost_summary(validated)
+        summary = cost_summary(validated, contingency_percent=contingency_pct)
         if not math.isfinite(summary["total_medium"]):
             raise InvalidOperation
     except (InvalidOperation, OverflowError):
@@ -135,4 +147,4 @@ def update_line_items(
     estimate.line_items_json = validated
     estimate.total_cost_estimate = summary["total_medium"]
     db.commit()
-    return estimate_out(estimate)
+    return estimate_out(estimate, contingency_percent=contingency_pct)

@@ -19,7 +19,10 @@ def run(client,store,check,run_root):
         uid,pid,sid=u.id,project.id,scenario.id
         headers={'Authorization':'Bearer '+create_access_token(uid)}
     doc=dict(schema_version=1,project_id=pid,scenario_id=sid,project_type='unclassified',units='metric',components=[
-        dict(id='synthetic-postcommit',category='columns',geometry=dict(kind='box',size=[.4,.4,3]),
+        dict(id='synthetic-postcommit',category='columns',catalog_id='str_rcc_column',
+             identity=dict(component_id='synthetic-postcommit',catalog_id='str_rcc_column',family='rcc_structural',variant='RCC-COL-400X400',domain='structural'),
+             metadata=dict(catalog_id='str_rcc_column',variant_id='RCC-COL-400X400'),
+             geometry=dict(kind='box',size=[.4,.4,3]),
              transform=dict(position=[0,0,1.5],rotation_deg=[0,0,0],scale=[1,1,1]))])
     old=settings.PRIVATE_GENERATED_FILES_ENABLED;factory=files.private_store
     settings.PRIVATE_GENERATED_FILES_ENABLED=True;files.private_store=lambda:store

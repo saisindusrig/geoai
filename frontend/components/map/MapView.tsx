@@ -890,7 +890,7 @@ export default function MapView({
       )}
       {siteSuggestions.length > 0 && activeTool === "select" && (
         <div className="absolute bottom-14 left-2 z-10 panel-glass rounded-md px-3 py-1.5 text-[10px] text-muted-foreground max-w-[220px]">
-          {siteSuggestions.length} suggestions on map — click a shape to apply · click building for boundary
+          {siteSuggestions.length} suggestions on map. Click a shape to apply · click building for boundary
         </div>
       )}
     </div>

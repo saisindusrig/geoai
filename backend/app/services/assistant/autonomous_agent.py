@@ -35,6 +35,11 @@ _PLAN_TOOLS = frozenset({
     "search_universal_library",
     "record_drawing_brief",
     "simulate_universal_blueprint",
+    "switch_active_studio",
+    "generate_studio_2d_sheet",
+    "cad2d_inspect_document",
+    "cad2d_preview_bim_sync",
+    "cad2d_list_engines",
 })
 
 _SETUP_TOOLS = frozenset({"create_project"})
@@ -43,6 +48,11 @@ _EXECUTE_TOOLS = frozenset({
     "generate_3d_model",
     "build_master_structure",
     "design_steel_structure",
+    "design_architecture_studio",
+    "design_structural_studio",
+    "design_mepf_studio",
+    "design_civil_infra_studio",
+    "propagate_cross_discipline_changes",
     "compose_mega_project",
     "synthesize_universal_structure",
     "edit_3d_model",
@@ -50,6 +60,13 @@ _EXECUTE_TOOLS = frozenset({
     "add_local_civil_feature",
     "insert_universal_component",
     "explode_rebar_cage",
+    "cad2d_inspect_document",
+    "cad2d_apply_commands",
+    "cad2d_calibrate_and_trace_underlay",
+    "cad2d_manage_sheet_set",
+    "cad2d_preview_bim_sync",
+    "cad2d_export_and_publish",
+    "cad2d_list_engines",
 })
 
 _VALIDATE_TOOLS = frozenset({
@@ -61,9 +78,21 @@ _VALIDATE_TOOLS = frozenset({
     "run_structural_check",
     "audit_reinforcement",
     "verify_and_repair_3d_model",
+    "cad2d_inspect_document",
+    "cad2d_preview_bim_sync",
+    "cad2d_list_engines",
 })
 
-_SELF_FIX_TOOLS = frozenset({"apply_autonomous_self_fix"})
+_SELF_FIX_TOOLS = frozenset({
+    "apply_autonomous_self_fix",
+    "cad2d_inspect_document",
+    "cad2d_apply_commands",
+    "cad2d_calibrate_and_trace_underlay",
+    "cad2d_manage_sheet_set",
+    "cad2d_preview_bim_sync",
+    "cad2d_export_and_publish",
+    "cad2d_list_engines",
+})
 
 
 class TaskPlanStep(BaseModel):
@@ -272,13 +301,13 @@ class AutonomousAgentController:
     def record_tool_outcome(self, tool_name: str, ok: bool, *, error: str | None = None, args: dict[str, Any] | None = None) -> None:
         """Track real tool outcomes so phases are only marked done when a tool actually succeeded."""
         phase = self.classify_tool_phase(tool_name, args)
-        if phase == "execute":
+        if phase == "execute" and not tool_name.startswith("cad2d_"):
             self._attempted_execute = True
             if not ok:
                 self._last_execute_error = (error or f"{tool_name} failed")[:400]
         if ok:
-            if phase != "execute":
-                # Execute success is decided by record_execution (a persisted revision), not tool ok.
+            if phase != "execute" or tool_name.startswith("cad2d_"):
+                # Execute success for 3D builds is decided by record_execution (a persisted revision).
                 self._phase_ok.add(phase)
         else:
             self._phase_failed.add(phase)
@@ -356,6 +385,14 @@ class AutonomousAgentController:
     def classify_tool_phase(self, tool_name: str, args: dict[str, Any] | None = None) -> AgentPhaseLiteral:
         if tool_name in _SETUP_TOOLS:
             return "project_setup"
+        if tool_name.startswith("cad2d_"):
+            if tool_name in ("cad2d_inspect_document", "cad2d_preview_bim_sync", "cad2d_list_engines"):
+                if self.state.phase == "validate" or self.state.has_executed_mutation:
+                    return "validate"
+                return "plan"
+            if self.state.phase in ("validate", "self_fix") and self.state.has_executed_mutation:
+                return "self_fix"
+            return "execute"
         if tool_name in _SELF_FIX_TOOLS:
             return "self_fix"
         if tool_name == "verify_and_repair_3d_model" and bool((args or {}).get("auto_repair")):

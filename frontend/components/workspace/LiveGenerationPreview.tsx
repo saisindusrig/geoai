@@ -152,7 +152,7 @@ export default function LiveGenerationPreview({
   const chipLabel = activeJob.stage_label ?? stageLabel(stage);
   const mapStatus =
     activeJob.message ??
-    (activeJob.preview_ready ? "Preview ready — final model generating" : stageMapLabel(stage));
+    (activeJob.preview_ready ? "Preview ready, final model generating" : stageMapLabel(stage));
 
   return (
     <div className="pointer-events-none absolute left-1/2 top-20 z-[85] -translate-x-1/2">
@@ -162,7 +162,7 @@ export default function LiveGenerationPreview({
           <span className="text-muted-foreground">· {mapStatus}</span>
         )}
         <OperationProgress label={chipLabel} />
-        {activeJob.preview_ready && <span className="text-muted-foreground">Preview only — generation is still running.</span>}
+        {activeJob.preview_ready && <span className="text-muted-foreground">Preview only, generation is still running.</span>}
         <button
           type="button"
           onClick={toggleEnabled}

@@ -261,7 +261,7 @@ export default function DrawingTools({
               title={label}
               aria-label={label}
               className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-xl border text-foreground-secondary transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-40",
+                "flex h-9 w-9 items-center justify-center rounded-xl border text-foreground-secondary transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 disabled:opacity-40",
                 activeTool === id
                   ? "border-[rgba(34,211,238,0.5)] bg-[rgba(34,211,238,0.14)] text-[#A5F3FC] shadow-[0_0_18px_rgba(34,211,238,0.16)]"
                   : "border-transparent hover:border-border hover:bg-surface-hover hover:text-foreground",

@@ -75,6 +75,21 @@ class Settings(BaseSettings):
     PUBLIC_API_URL: str = ""
 
     GOOGLE_MAPS_API_KEY: str = ""
+    # Backend-only Geocoding API v4 key (IP + Geocoding API restricted; never exposed to browser).
+    GOOGLE_MAPS_SERVER_API_KEY: str = ""
+    GOOGLE_MAPS_GEOCODE_ENABLED: bool = False
+    GOOGLE_MAPS_GEOCODE_LANGUAGE: str = "en"
+    GOOGLE_MAPS_GEOCODE_DAILY_LIMIT: int = 500
+    # Hard-clamped to <= 2592000s (30 calendar days) in geocoding.py per Google terms.
+    GOOGLE_MAPS_CACHE_TTL_SECONDS: int = 86400
+
+    # OSM geocoder (public Nominatim for dev/low volume; self-hosted or commercial for prod scale).
+    GEOCODE_OSM_PROVIDER_MODE: str = "public_nominatim"
+    GEOCODE_OSM_BASE_URL: str = "https://nominatim.openstreetmap.org/search"
+    GEOCODE_OSM_API_KEY: str = ""
+    NOMINATIM_USER_AGENT: str = "StruvoCivil/1.0 (https://struvocivil.com)"
+    NOMINATIM_CACHE_TTL_SECONDS: int = 604800
+    NOMINATIM_MIN_INTERVAL_SECONDS: float = 1.05
     CESIUM_ION_TOKEN: str = ""
     # Browser runtime receives only this explicitly restricted read credential.
     CESIUM_ION_READ_TOKEN: str = ""
@@ -118,6 +133,10 @@ class Settings(BaseSettings):
         return (self.GEMINI_API_KEY or "").strip() or (self.GOOGLE_AI_STUDIO_API_KEY or "").strip()
 
     @property
+    def effective_google_maps_server_api_key(self) -> str:
+        return (self.GOOGLE_MAPS_SERVER_API_KEY or "").strip()
+
+    @property
     def is_gemini_local_unlimited(self) -> bool:
         return bool(self.GEMINI_LOCAL_UNLIMITED and str(self.ENVIRONMENT).lower() == "development")
     ASSISTANT_INFERENCE_APPROVED: bool = False
@@ -141,6 +160,8 @@ class Settings(BaseSettings):
     # until a separately reviewed workload identity source can be pinned.
     FIREBASE_AUTH_CREDENTIAL_MODE: str = "certificate"
     FIREBASE_AUTH_CREDENTIALS_FILE: str = ""
+    # Opt-in open sign-up for verified Firebase accounts (disabled by default).
+    FIREBASE_ALLOW_AUTO_PROVISION: bool = False
     # Gate 2Q: prepared, opt-in managed source; independent startup gates remain.
     FIREBASE_MANAGED_ENABLED: bool = False
     FIREBASE_MANAGED_SERVICE_ACCOUNT: str = ""
@@ -177,6 +198,19 @@ class Settings(BaseSettings):
     SECURE_STORAGE_BUCKET: str = ""
     # Explicit opt-in for Cloud Run staging with Cloud SQL + GCS (Memorystore skipped).
     STAGING_CLOUD_RUN_ADMISSION: bool = False
+
+    # Open-source 2D CAD process-isolated adapters (BYO optional; never auto-installed).
+    CADCRAFT_CLI_PATH: str = ""
+    CADCRAFT_PINNED_VERSION_SPEC: str = ">=0.18,<1.0"
+    FREECAD_CMD_PATH: str = ""
+    FREECAD_GUI_PATH: str = ""
+    LIBRECAD_PATH: str = ""
+    QCAD_CMD_PATH: str = ""
+    QCAD_PRO_LICENSED: bool = False
+    CAD_2D_SUBPROCESS_TIMEOUT_S: int = 45
+    CAD_2D_MAX_OUTPUT_BYTES: int = 52_428_800
+    CAD_2D_ENABLE_XVFB_WRAP: bool = True
+    CAD_2D_JOURNAL_SNAPSHOT_INTERVAL: int = 50
 
 
 try:

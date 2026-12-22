@@ -26,7 +26,7 @@ export default function MapToolbarExtended({ view, className }: MapToolbarExtend
       toast("Map exported", { description: "PNG saved to downloads", variant: "success" });
     } else {
       toast("Export failed", {
-        description: "Map tiles blocked export — try again after tiles finish loading",
+        description: "Map tiles blocked export. Try again after tiles finish loading",
         variant: "error",
       });
     }

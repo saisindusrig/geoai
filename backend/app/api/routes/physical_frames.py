@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.models import ModelRevision,EngineeringAnalysis
 from app.db.session import get_db
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import ProjectRole, require_project_access
 from app.api.routes.opensees import lock
 from app.services.design import physical_frame as solver,elastic_frame as elastic,eccentric_frame as eccentric,gravity_frame as gravity,opensees_benchmark as common
 from app.services.ai import column_agent as agent
@@ -40,8 +40,8 @@ class Authorize(BaseModel):
  proposal_sha256:str=Field(min_length=64,max_length=64)
  authorize_solver:Literal[True]
 
-def context(pid,rid,db,user,latest=True):
- get_owned_project(pid,db,user);r=db.query(ModelRevision).filter_by(project_id=pid,id=rid).first()
+def context(pid,rid,db,user,latest=True,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);r=db.query(ModelRevision).filter_by(project_id=pid,id=rid).first()
  if not r:raise HTTPException(404,'Revision not found')
  current=db.query(ModelRevision).filter_by(design_scenario_id=r.design_scenario_id).order_by(ModelRevision.revision_number.desc()).first()
  if latest and current.id!=rid:raise HTTPException(409,'Select latest saved physical model revision')
@@ -60,15 +60,15 @@ def out(row,db,user):
   if r.get('cad_source_provenance') and source_provenance(rev,r['physical_to_analytical_graph'],db,user)!=r['cad_source_provenance']:status='STALE'
  except HTTPException:status='STALE'
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=r)
-def owned(pid,rid,kind,db,user):
- get_owned_project(pid,db,user);query=db.query(EngineeringAnalysis).filter_by(id=rid,project_id=pid)
+def owned(pid,rid,kind,db,user,*,min_role:ProjectRole="viewer",studio_id:str|None=None):
+ require_project_access(db,pid,user,min_role=min_role,studio_id=studio_id);query=db.query(EngineeringAnalysis).filter_by(id=rid,project_id=pid)
  query=query.filter(EngineeringAnalysis.analysis_type.in_(kind)) if isinstance(kind,tuple) else query.filter_by(analysis_type=kind)
  row=query.first()
  if not row:raise HTTPException(404,'Evidence not found')
  return row
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id),compact:bool=False):
- get_owned_project(project_id,db,user_id)
+ require_project_access(db,project_id,user_id,min_role="viewer")
  rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([INPUT,PROPOSAL,RUN,EXPLANATION])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
  records=[out(row,db,user_id) for row in rows]
  # Reuse persisted elastic results in the existing viewer, never copy or solve.
@@ -83,7 +83,7 @@ def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_cu
  return {'records':records,'limitations':solver.LIMITS}
 @router.post('/inputs')
 def inputs(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- rev,geo=context(project_id,payload.model_revision_id,db,user_id);q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
+ rev,geo=context(project_id,payload.model_revision_id,db,user_id,min_role="editor",studio_id="structural");q=payload.model_dump(exclude={'model_revision_id','base_input_id'})
  try:graph=solver.graph(rev.document_json,q)
  except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error))
  latest=latest_input(project_id,rev.design_scenario_id,db)
@@ -92,7 +92,7 @@ def inputs(project_id:int,payload:Save,db:Session=Depends(get_db),user_id:int=De
  return out(record(project_id,rev.id,INPUT,'INPUT_READY',result,db,user_id),db,user_id)
 @router.post('/proposals')
 async def proposal(project_id:int,payload:Prepare,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- rev,_=context(project_id,payload.model_revision_id,db,user_id)
+ rev,_=context(project_id,payload.model_revision_id,db,user_id,min_role="editor",studio_id="structural")
  if payload.provider!='mock':raise HTTPException(403,'Cloud inference locked for physical assemblies; offline fixtures only')
  try:geo=solver.geometry(rev.document_json,payload.component_ids,allow_rigid_offsets=payload.allow_rigid_offsets)
  except (ValueError,KeyError,TypeError) as error:raise HTTPException(422,str(error))
@@ -111,7 +111,7 @@ async def proposal(project_id:int,payload:Prepare,db:Session=Depends(get_db),use
  return out(record(project_id,rev.id,PROPOSAL,'NEEDS_INPUT' if missing else 'AWAITING_AUTHORIZATION',result,db,user_id),db,user_id)
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- row=owned(project_id,payload.proposal_id,PROPOSAL,db,user_id);r=row.result_json
+ row=owned(project_id,payload.proposal_id,PROPOSAL,db,user_id,min_role="editor",studio_id="structural");r=row.result_json
  if r['proposal_sha256']!=payload.proposal_sha256 or out(row,db,user_id)['status']=='STALE' or r['missing']:raise HTTPException(409,'Exact current proposal and explicit inputs required')
  if r.get('analysis_id'):return out(owned(project_id,r['analysis_id'],RUN,db,user_id),db,user_id)
  if row.status!='AWAITING_AUTHORIZATION':raise HTTPException(409,'Previous execution attempted; prepare new proposal')
@@ -138,7 +138,7 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=
  finally:lock.release()
 @router.post('/proposals/{proposal_id}/explain')
 async def explain(project_id:int,proposal_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id),payload:dict|None=None):
- p=owned(project_id,proposal_id,PROPOSAL,db,user_id);r=p.result_json
+ p=owned(project_id,proposal_id,PROPOSAL,db,user_id,min_role="editor",studio_id="structural");r=p.result_json
  if not r.get('analysis_id') or out(p,db,user_id)['status']=='STALE':raise HTTPException(409,'Current authorized result required')
  a=owned(project_id,r['analysis_id'],RUN,db,user_id)
  if out(a,db,user_id)['status']!='VERIFIED':raise HTTPException(409,'Only verified numerical evidence may be explained')

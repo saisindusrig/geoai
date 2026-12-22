@@ -183,7 +183,8 @@ def test_link_requires_matching_audit_existing_user_and_active_state(firebase_cl
     assert client.get('/api/auth/me',headers=bearer('other')).status_code==403
 
 
-def test_no_link_schema_is_not_created_automatically(secured,sdk,db_session):
+def test_no_link_schema_is_not_created_automatically(secured,sdk,db_session,monkeypatch):
+    monkeypatch.setattr(settings,'FIREBASE_ALLOW_AUTO_PROVISION',False)
     client,_=secured
     assert client.get('/api/auth/me',headers=bearer()).status_code==503
     from sqlalchemy import inspect
@@ -247,3 +248,83 @@ def test_missing_target_and_unapproved_associations_rejected(firebase_client,fie
     client,_,db,_=firebase_client
     db.execute(identity_links.update().where(identity_links.c.subject=='one').values(**{field:value}));db.commit()
     assert client.get('/api/auth/me',headers=bearer()).status_code==403
+
+
+def test_auto_provision_creates_standard_user_for_verified_google_and_blocks_abuse(firebase_client,monkeypatch):
+    client,_,db,sdk=firebase_client
+    monkeypatch.setattr(settings,'FIREBASE_ALLOW_AUTO_PROVISION',True)
+    cfg=client.get('/api/auth/config').json()
+    assert cfg['mode']=='firebase' and cfg['registration_allowed'] is True
+
+    # First verified Google sign-in creates a free standard user and reuses it.
+    sdk.values['newgoogle']={**claims('google-uid-1'), 'email':'newuser@example.test', 'name':'New Engineer', 'email_verified':True}
+    r1=client.get('/api/auth/me',headers=bearer('newgoogle'))
+    assert r1.status_code==200
+    body=r1.json()
+    assert body['email']=='newuser@example.test' and body['role']=='user' and body['plan']=='free'
+    r2=client.get('/api/auth/me',headers=bearer('newgoogle'))
+    assert r2.status_code==200 and r2.json()['id']==body['id']
+    assert db.query(AuditLog).filter_by(action='auth.firebase.auto_provisioned').count()==1
+
+    # Unverified email cannot auto-provision.
+    sdk.values['unverified']={**claims('google-uid-2'), 'email':'spoof@example.test', 'email_verified':False}
+    assert client.get('/api/auth/me',headers=bearer('unverified')).status_code==403
+
+    # Existing admin email cannot be auto-claimed.
+    admin_email=db.get(User,1).email
+    sdk.values['adminclaim']={**claims('google-uid-3'), 'email':admin_email, 'email_verified':True}
+    assert client.get('/api/auth/me',headers=bearer('adminclaim')).status_code==403
+
+    # Revoked links are never bypassed by auto-provision.
+    db.execute(identity_links.update().where(identity_links.c.subject=='two').values(state='REVOKED'));db.commit()
+    sdk.values['revokedlink']={**claims('two'), 'email':'two@example.test', 'email_verified':True}
+    assert client.get('/api/auth/me',headers=bearer('revokedlink')).status_code==403
+
+
+def test_unverified_email_returns_clear_verify_prompt_without_creating_user(firebase_client,monkeypatch):
+    client,_,db,sdk=firebase_client
+    monkeypatch.setattr(settings,'FIREBASE_ALLOW_AUTO_PROVISION',True)
+    before=db.query(User).count()
+    sdk.values['unv']={**claims('google-uid-unv'), 'email':'pending@example.test', 'email_verified':False}
+    r=client.get('/api/auth/me',headers=bearer('unv'))
+    assert r.status_code==403
+    assert 'verify your email' in r.json()['detail'].lower()
+    assert db.query(User).count()==before
+
+
+def test_logout_all_revokes_firebase_sessions_and_logs_audit(firebase_client,monkeypatch):
+    from app.core import firebase_auth
+    client,_,db,_=firebase_client
+    revoked=[]
+    monkeypatch.setattr(firebase_auth,'revoke_user_sessions',lambda uid: revoked.append(uid))
+    r=client.post('/api/auth/logout-all',headers=bearer())
+    assert r.status_code==200
+    assert r.json()['revoked'] is True
+    assert revoked==['one']
+    assert db.query(AuditLog).filter_by(action='auth.logout_all').count()==1
+
+
+def test_password_hashing_uses_600k_iterations_and_verifies_legacy_120k():
+    import hashlib
+    from app.core.passwords import hash_password, verify_password
+    modern=hash_password('StrongPass1!')
+    assert modern.startswith('pbkdf2_sha256$600000$')
+    assert verify_password('StrongPass1!',modern) is True
+    assert verify_password('WrongPass1!',modern) is False
+    salt='0123456789abcdef0123456789abcdef'
+    legacy_hex=hashlib.pbkdf2_hmac('sha256',b'LegacyPass1!',salt.encode(),120_000).hex()
+    legacy=f'pbkdf2_sha256$120000${salt}${legacy_hex}'
+    assert verify_password('LegacyPass1!',legacy) is True
+
+
+def test_legacy_register_validates_name_and_email(monkeypatch):
+    from app.api.routes.auth import RegisterRequest
+    import pytest
+    with pytest.raises(Exception):
+        RegisterRequest(name='A',email='good@example.com',password='Password123')
+    with pytest.raises(Exception):
+        RegisterRequest(name='Valid Name',email='not-an-email',password='Password123')
+    valid=RegisterRequest(name='  Valid Name  ',email='  USER@Example.COM ',password='Password123')
+    assert valid.name=='Valid Name' and valid.email=='user@example.com'
+
+

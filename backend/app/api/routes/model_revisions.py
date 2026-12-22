@@ -11,7 +11,6 @@ from app.domain.specialist_preview import SpecialistSaveBinding
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
 from app.core.security import get_current_user, get_current_user_id
 from app.db.models import DesignScenario, GeneratedFile, ModelRevision, QuantityEstimate, User, ModelPlacement, EngineeringAnalysis, EngineeringAuditEvent
 from app.db.session import get_db
@@ -73,7 +72,16 @@ def revision_out(revision: ModelRevision, *, include_document: bool = True) -> d
         "created_at": revision.created_at,
     }
     if include_document:
-        result["document"] = revision.document_json
+        doc = revision.document_json
+        if isinstance(doc, dict) and (doc.get("project_id") is None or doc.get("scenario_id") is None or doc.get("schema_version") is None):
+            doc = dict(doc)
+            if doc.get("schema_version") is None:
+                doc["schema_version"] = 1
+            if doc.get("project_id") is None:
+                doc["project_id"] = revision.project_id
+            if doc.get("scenario_id") is None:
+                doc["scenario_id"] = revision.design_scenario_id
+        result["document"] = doc
     return result
 
 
@@ -84,7 +92,8 @@ def list_revisions(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="viewer")
     _scenario(db, project_id, scenario_id)
     revisions = (
         db.query(ModelRevision)
@@ -102,7 +111,8 @@ def latest_revision(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="viewer")
     _scenario(db, project_id, scenario_id)
     revision = _latest(db, scenario_id)
     if revision is None:
@@ -119,14 +129,30 @@ def save_revision(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    return persist_revision(project_id, scenario_id, payload, db, user)
+    if_match = request.headers.get("if-match") if (request is not None and "headers" in getattr(request, "scope", {})) else None
+    return persist_revision(project_id, scenario_id, payload, db, user, if_match=if_match)
 
 
-def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True, lineage_updates=None, cad_publication=False, publication=None):
+def persist_revision(
+    project_id,
+    scenario_id,
+    payload,
+    db,
+    user,
+    *,
+    commit=True,
+    lineage_updates=None,
+    cad_publication=False,
+    publication=None,
+    after_flush_doc_updater=None,
+    if_match=None,
+):
+    from app.core.project_access import require_project_access
+    from app.services.pipeline.command_service import ProjectCommandService
     from app.services.private_publication import generated_enabled, document_digest, reserve_generated, finish_generated
     from app.services.assistant.storage import lock_project
     lock_project(db, project_id)
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     scenario = _scenario(db, project_id, scenario_id)
     latest = _latest(db, scenario_id)
     latest_id = latest.id if latest else None
@@ -208,163 +234,175 @@ def persist_revision(project_id, scenario_id, payload, db, user, *, commit=True,
     if isinstance(payload.document.get("structural_layout"), dict):
         payload.document["structural_layout"].pop("approval", None)
 
-    revision_number = int(latest.revision_number + 1 if latest else 1)
-    revision = ModelRevision(
-        project_id=project_id,
-        design_scenario_id=scenario_id,
-        revision_number=revision_number,
-        document_json=payload.document,
-        source=payload.source,
-        prompt=payload.prompt,
-        user_id=user.id,
-    )
-    db.add(revision)
-    db.flush()
+    state_holder: dict = {"file_url": None, "private_key": None, "impact": None}
 
-    if verified_specialist is not None:
-        # Only the exact server-regenerated, approved candidate supplies lineage.
-        # Client metadata and ordinary manually introduced IDs remain untrusted.
-        from app.services.assistant.storage import insert, identity
-        for component in verified_specialist["candidate_document"]["components"]:
-            if component["id"] not in verified_specialist["added_component_ids"]:continue
-            meta=deepcopy(component["metadata"])
-            meta["generationModelRevisionId"]=revision.id
-            insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,
-                asset_id=meta["assetId"],proposal_version_id=verified_specialist["proposal_version_id"],
-                specification_version_id=meta["specificationId"],model_revision_id=revision.id,
-                object_id=component["id"],component_id=component["id"],generator_id="generic-3d",generator_version="1",payload=meta)
+    def _after_flush(revision, doc):
+        revision_number = int(revision.revision_number)
+        if verified_specialist is not None:
+            from app.services.assistant.storage import insert, identity
+            for component in verified_specialist["candidate_document"]["components"]:
+                if component["id"] not in verified_specialist["added_component_ids"]:continue
+                meta=deepcopy(component["metadata"])
+                meta["generationModelRevisionId"]=revision.id
+                insert(db,"model_object_lineage",id=identity(revision.id,component["id"]),project_id=project_id,
+                    asset_id=meta["assetId"],proposal_version_id=verified_specialist["proposal_version_id"],
+                    specification_version_id=meta["specificationId"],model_revision_id=revision.id,
+                    object_id=component["id"],component_id=component["id"],generator_id="generic-3d",generator_version="1",payload=meta)
 
-    if latest:
-        # Identity follows retained objects across snapshots. Trust persisted
-        # lineage, never client-submitted provenance or newly introduced IDs.
-        import sqlalchemy as sa
-        if sa.inspect(db.connection()).has_table("model_object_lineage"):
-            from app.services.assistant.storage import table, insert, identity
-            lineage_table = table("model_object_lineage")
-            retained = {component["id"] for component in payload.document["components"]}
-            previous = db.execute(sa.select(lineage_table).where(
-                lineage_table.c.project_id == project_id,
-                lineage_table.c.model_revision_id == latest.id,
-            )).mappings().all()
-            for lineage in previous:
-                if lineage["object_id"] not in retained:
-                    continue
-                fields = {key: deepcopy(lineage[key]) for key in (
-                    "asset_id", "proposal_version_id", "specification_version_id",
-                    "object_id", "component_id", "generator_id", "generator_version", "payload",
-                )}
-                fields["payload"].setdefault("generationModelRevisionId", latest.id)
-                fields["payload"]["previousModelRevisionId"] = latest.id
-                if lineage_updates and lineage["object_id"] in lineage_updates:
-                    fields["payload"]["patchProvenance"] = {**lineage_updates[lineage["object_id"]], "resultingModelRevisionId":revision.id}
-                insert(db, "model_object_lineage", id=identity(revision.id, lineage["object_id"]),
-                       project_id=project_id, model_revision_id=revision.id, **fields)
-        previous_placement = db.query(ModelPlacement).filter_by(project_id=project_id, model_revision_id=latest.id).one_or_none()
-        if previous_placement:
-            origin_changed = latest.document_json.get("origin") != payload.document.get("origin")
-            fields = {column.name: getattr(previous_placement, column.name) for column in ModelPlacement.__table__.columns
-                      if column.name not in {"id", "model_revision_id", "created_at", "updated_at"}}
-            fields["placement_state"] = "REVIEW_REQUIRED" if origin_changed else previous_placement.placement_state
-            db.add(ModelPlacement(model_revision_id=revision.id, **fields))
-        # Preserve immutable result payloads; only their current applicability
-        # changes when a new model revision supersedes the analysed geometry.
-        db.query(EngineeringAnalysis).filter_by(project_id=project_id, model_revision_id=latest.id).filter(~EngineeringAnalysis.analysis_type.in_(['DRAWING_REFERENCE','DRAWING_REVIEW','CAD_GEOMETRY_PROPOSAL','CAD_GEOMETRY_AUTHORIZATION'])).update({"status": "STALE"}, synchronize_session=False)
-    db.add(EngineeringAuditEvent(project_id=project_id, actor_user_id=user.id, action="model.revision.created",
-        before_json={"model_revision_id": latest_id}, after_json={"model_revision_id": revision.id, "source": payload.source}))
+        if latest:
+            import sqlalchemy as sa
+            if sa.inspect(db.connection()).has_table("model_object_lineage"):
+                from app.services.assistant.storage import table, insert, identity
+                lineage_table = table("model_object_lineage")
+                retained = {component["id"] for component in doc["components"]}
+                previous = db.execute(sa.select(lineage_table).where(
+                    lineage_table.c.project_id == project_id,
+                    lineage_table.c.model_revision_id == latest.id,
+                )).mappings().all()
+                for lineage in previous:
+                    if lineage["object_id"] not in retained:
+                        continue
+                    fields = {key: deepcopy(lineage[key]) for key in (
+                        "asset_id", "proposal_version_id", "specification_version_id",
+                        "object_id", "component_id", "generator_id", "generator_version", "payload",
+                    )}
+                    fields["payload"].setdefault("generationModelRevisionId", latest.id)
+                    fields["payload"]["previousModelRevisionId"] = latest.id
+                    if lineage_updates and lineage["object_id"] in lineage_updates:
+                        fields["payload"]["patchProvenance"] = {**lineage_updates[lineage["object_id"]], "resultingModelRevisionId":revision.id}
+                    insert(db, "model_object_lineage", id=identity(revision.id, lineage["object_id"]),
+                           project_id=project_id, model_revision_id=revision.id, **fields)
+            previous_placement = db.query(ModelPlacement).filter_by(project_id=project_id, model_revision_id=latest.id).one_or_none()
+            if previous_placement:
+                origin_changed = latest.document_json.get("origin") != doc.get("origin")
+                fields = {column.name: getattr(previous_placement, column.name) for column in ModelPlacement.__table__.columns
+                          if column.name not in {"id", "model_revision_id", "created_at", "updated_at"}}
+                fields["placement_state"] = "REVIEW_REQUIRED" if origin_changed else previous_placement.placement_state
+                db.add(ModelPlacement(model_revision_id=revision.id, **fields))
+            db.query(EngineeringAnalysis).filter_by(project_id=project_id, model_revision_id=latest.id).filter(~EngineeringAnalysis.analysis_type.in_(['DRAWING_REFERENCE','DRAWING_REVIEW','CAD_GEOMETRY_PROPOSAL','CAD_GEOMETRY_AUTHORIZATION'])).update({"status": "STALE"}, synchronize_session=False)
+        db.add(EngineeringAuditEvent(project_id=project_id, actor_user_id=user.id, action="model.revision.created",
+            before_json={"model_revision_id": latest_id}, after_json={"model_revision_id": revision.id, "source": payload.source}))
 
-    from app.services.design.catalog_cad import resolved_document, WorkerFailure
-    from app.services.design.editable_model import native_geometry_spec
-    try:
-        evaluated = resolved_document(payload.document)
-        render_spec = native_geometry_spec(evaluated)
-    except (WorkerFailure, ValueError) as exc:
-        raise HTTPException(503 if isinstance(exc,WorkerFailure) else 422,str(exc)) from exc
-    impact = calculate_revision_impact(evaluated)
-    quantities = impact["quantities"]
-    layer_q = impact.get("layer_quantities") or {}
-    from app.services.calculations import boq as _boq
-    boq_inputs = [
-        {"item_code": "EXC-SOIL", "item_name": "Foundation excavation", "category": "earthwork", "quantity": quantities.get("excavation_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "CONC-M10-PCC", "item_name": "PCC M10 blinding pad", "category": "earthwork", "quantity": layer_q.get("blinding_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "BACKFILL", "item_name": "Compacted earth backfill", "category": "earthwork", "quantity": quantities.get("backfill_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "CONC-M35" if project.project_type in ("flyover", "bridge") else "CONC-M25", "item_name": "Structural concrete", "category": "concrete", "quantity": quantities.get("concrete_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "STEEL-FE500", "item_name": "Reinforcement steel Fe500", "category": "steel", "quantity": quantities.get("rebar_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
-        {"item_code": "STEEL-STRUCT", "item_name": "Structural steel (girders/trusses/bracing)", "category": "steel", "quantity": quantities.get("steel_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
-        {"item_code": "FORMWORK", "item_name": "Formwork", "category": "concrete", "quantity": quantities.get("formwork_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
-        {"item_code": "ASPHALT", "item_name": "Wearing coat asphalt", "category": "road", "quantity": quantities.get("asphalt_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
-        {"item_code": "PIPE-RCC-600", "item_name": "Pipeline length", "category": "pipeline", "quantity": quantities.get("pipe_length_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
-        {"item_code": "DRAIN-PVC", "item_name": "Stormwater drainage conduits", "category": "pipeline", "quantity": layer_q.get("drainage_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
-        {"item_code": "BARRIER", "item_name": "Crash barriers", "category": "safety", "quantity": layer_q.get("barrier_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
-        {"item_code": "GLAZING-CW", "item_name": "Curtain wall architectural glazing", "category": "finishing", "quantity": layer_q.get("glazing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
-        {"item_code": "CLADDING-AL", "item_name": "Architectural facade cladding", "category": "finishing", "quantity": layer_q.get("cladding_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
-        {"item_code": "ROOF-SHEET", "item_name": "Roof deck / metal sheeting", "category": "finishing", "quantity": layer_q.get("roofing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
-        {"item_code": "LIGHT-POLE", "item_name": "Lighting poles & luminaires", "category": "finishing", "quantity": float(layer_q.get("lighting_count", 0)), "unit": "nos", "assumption": "Derived from model revision"},
-    ]
-    boq_inputs = [row for row in boq_inputs if row["quantity"] > 0]
-    boq_result = _boq.build_boq(db, boq_inputs)
-    total_est = boq_result["cost_summary"]["total_medium"] or impact["total_cost_estimate"]
-    estimate = QuantityEstimate(
-        design_scenario_id=scenario_id,
-        model_revision_id=revision.id,
-        **quantities,
-        total_cost_estimate=total_est,
-        line_items_json=boq_result["line_items"],
-    )
-    db.add(estimate)
-
-    spec = document_to_geometry_spec(evaluated)
-    # CAD meshes are fetched through authorized private references by the editor.
-    # The ordinary export contains only non-CAD objects; no private mesh bytes
-    # or B-reps enter its legacy file URL.
-    deferred=generated_enabled() and not commit
-    glb = None if deferred else generate_glb(render_spec, quality="final")
-    if deferred:
-        file_url=None  # No downloadable or successful publication before commit.
-    elif private_store is not None:
-        pending=reserve_generated(db,user.id,project_id,scenario_id,revision.id,'glb',document_digest(revision),glb)
-        private_key=pending.metadata_json['key']
-        file_url=pending.file_url
-    else:
-        file_url = save_file(
-            f"projects/{project_id}/scenario_{scenario_id}/revision_{revision_number}/model.glb",
-            glb,
-            "model/gltf-binary",
+        from app.services.design.catalog_cad import resolved_document, WorkerFailure
+        from app.services.design.editable_model import native_geometry_spec
+        try:
+            evaluated = resolved_document(doc)
+            render_spec = native_geometry_spec(evaluated)
+        except (WorkerFailure, ValueError) as exc:
+            raise HTTPException(503 if isinstance(exc,WorkerFailure) else 422,str(exc)) from exc
+        impact = calculate_revision_impact(evaluated)
+        state_holder["impact"] = impact
+        quantities = impact["quantities"]
+        layer_q = impact.get("layer_quantities") or {}
+        from app.services.calculations import boq as _boq
+        boq_inputs = [
+            {"item_code": "EXC-SOIL", "item_name": "Foundation excavation", "category": "earthwork", "quantity": quantities.get("excavation_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+            {"item_code": "CONC-M10-PCC", "item_name": "PCC M10 blinding pad", "category": "earthwork", "quantity": layer_q.get("blinding_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+            {"item_code": "BACKFILL", "item_name": "Compacted earth backfill", "category": "earthwork", "quantity": quantities.get("backfill_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+            {"item_code": "CONC-M35" if project.project_type in ("flyover", "bridge") else "CONC-M25", "item_name": "Structural concrete", "category": "concrete", "quantity": quantities.get("concrete_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+            {"item_code": "STEEL-FE500", "item_name": "Reinforcement steel Fe500", "category": "steel", "quantity": quantities.get("rebar_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
+            {"item_code": "STEEL-STRUCT", "item_name": "Structural steel (girders/trusses/bracing)", "category": "steel", "quantity": quantities.get("steel_kg", 0.0), "unit": "kg", "assumption": "Derived from model revision"},
+            {"item_code": "FORMWORK", "item_name": "Formwork", "category": "concrete", "quantity": quantities.get("formwork_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+            {"item_code": "ASPHALT", "item_name": "Wearing coat asphalt", "category": "road", "quantity": quantities.get("asphalt_m3", 0.0), "unit": "m3", "assumption": "Derived from model revision"},
+            {"item_code": "PIPE-RCC-600", "item_name": "Pipeline length", "category": "pipeline", "quantity": quantities.get("pipe_length_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+            {"item_code": "DRAIN-PVC", "item_name": "Stormwater drainage conduits", "category": "pipeline", "quantity": layer_q.get("drainage_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+            {"item_code": "BARRIER", "item_name": "Crash barriers", "category": "safety", "quantity": layer_q.get("barrier_m", 0.0), "unit": "m", "assumption": "Derived from model revision"},
+            {"item_code": "GLAZING-CW", "item_name": "Curtain wall architectural glazing", "category": "finishing", "quantity": layer_q.get("glazing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+            {"item_code": "CLADDING-AL", "item_name": "Architectural facade cladding", "category": "finishing", "quantity": layer_q.get("cladding_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+            {"item_code": "ROOF-SHEET", "item_name": "Roof deck / metal sheeting", "category": "finishing", "quantity": layer_q.get("roofing_sqm", 0.0), "unit": "sqm", "assumption": "Derived from model revision"},
+            {"item_code": "LIGHT-POLE", "item_name": "Lighting poles & luminaires", "category": "finishing", "quantity": float(layer_q.get("lighting_count", 0)), "unit": "nos", "assumption": "Derived from model revision"},
+        ]
+        boq_inputs = [row for row in boq_inputs if row["quantity"] > 0]
+        boq_result = _boq.build_boq(db, boq_inputs)
+        total_est = boq_result["cost_summary"]["total_medium"] or impact["total_cost_estimate"]
+        estimate = QuantityEstimate(
+            design_scenario_id=scenario_id,
+            model_revision_id=revision.id,
+            **quantities,
+            total_cost_estimate=total_est,
+            line_items_json=boq_result["line_items"],
         )
-        db.add(
-            GeneratedFile(
-                project_id=project_id,
-                design_scenario_id=scenario_id,
-                model_revision_id=revision.id,
-                file_type="glb",
-                file_url=file_url,
-                metadata_json={"frame": "local_meters", "revision_number": revision_number},
+        db.add(estimate)
+
+        spec = document_to_geometry_spec(evaluated)
+        deferred = generated_enabled() and not commit
+        glb = None if deferred else generate_glb(render_spec, quality="final")
+        state_holder["glb"] = glb
+        state_holder["deferred"] = deferred
+        if deferred:
+            file_url = None
+        elif private_store is not None:
+            pending = reserve_generated(db, user.id, project_id, scenario_id, revision.id, 'glb', document_digest(revision), glb)
+            state_holder["private_key"] = pending.metadata_json['key']
+            file_url = pending.file_url
+        else:
+            file_url = save_file(
+                f"projects/{project_id}/scenario_{scenario_id}/revision_{revision_number}/model.glb",
+                glb,
+                "model/gltf-binary",
             )
-        )
-    design = dict(scenario.design_output_json or {})
-    design["geometry_spec"] = spec
-    design["editable_model_revision_id"] = revision.id
-    design["editable_model_revision_number"] = revision_number
-    if isinstance(design.get("calculated"), dict):
-        design["calculated"] = {**design["calculated"], "quantities": quantities, "cost_summary": boq_result["cost_summary"]}
-    scenario.design_output_json = design
+            db.add(
+                GeneratedFile(
+                    project_id=project_id,
+                    design_scenario_id=scenario_id,
+                    model_revision_id=revision.id,
+                    file_type="glb",
+                    file_url=file_url,
+                    metadata_json={"frame": "local_meters", "revision_number": revision_number},
+                )
+            )
+        state_holder["file_url"] = file_url
+        design = dict(scenario.design_output_json or {})
+        design["geometry_spec"] = spec
+        design["editable_model_revision_id"] = revision.id
+        design["editable_model_revision_number"] = revision_number
+        if isinstance(design.get("calculated"), dict):
+            design["calculated"] = {**design["calculated"], "quantities": quantities, "cost_summary": boq_result["cost_summary"]}
+        scenario.design_output_json = design
+
+    commit_res = ProjectCommandService().commit_external_revision(
+        db,
+        project_id=project_id,
+        scenario_id=scenario_id,
+        actor_id=user.id,
+        document=payload.document,
+        source=payload.source,
+        action="persist_revision",
+        prompt=payload.prompt,
+        min_role="editor",
+        if_match=if_match,
+        expected_scenario_base_revision_id=payload.base_revision_id,
+        allow_in_collaborative_mode=True,
+        preserve_pipeline_metadata=True,
+        normalize_document=True,
+        validate_doc=False,
+        bim_qa_mode="none",
+        qa_bypass_reason="pre_validated_in_persist_revision",
+        compute_quantity_estimate=False,
+        after_flush_doc_updater=after_flush_doc_updater,
+        after_flush_hook=_after_flush,
+        commit=commit,
+    )
+    revision = commit_res.revision
     if commit:
-        db.commit()
         db.refresh(revision)
-        if private_store is not None:
-            finish_generated(db,user.id,project_id,private_key,glb,private_store)
-    else:
-        db.flush()
-    result={**revision_out(revision), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
+        if private_store is not None and state_holder["private_key"] is not None:
+            finish_generated(db, user.id, project_id, state_holder["private_key"], state_holder["glb"], private_store)
+    file_url = state_holder["file_url"]
+    impact = state_holder["impact"]
+    deferred = bool(state_holder.get("deferred"))
+    result = {**revision_out(revision), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
     if deferred:
-        result['publication_state']='UNCOMMITTED'
-        publication.stage(revision,result)
+        result['publication_state'] = 'UNCOMMITTED'
+        publication.stage(revision, result)
     return result
 
 
 @router.get("/{revision_id}")
 def get_revision(project_id: int, scenario_id: int, revision_id: int,
                  db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="viewer")
     _scenario(db, project_id, scenario_id)
     revision = db.query(ModelRevision).filter_by(id=revision_id, project_id=project_id, design_scenario_id=scenario_id).one_or_none()
     if revision is None:
@@ -381,7 +419,8 @@ def preview_ai_edit(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     _scenario(db, project_id, scenario_id)
     revision = db.get(ModelRevision, revision_id)
     if revision is None or revision.design_scenario_id != scenario_id:

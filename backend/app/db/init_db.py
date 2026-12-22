@@ -79,6 +79,17 @@ def _migrate_sqlite_schema() -> None:
             if "plan" not in user_cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN plan VARCHAR(20) DEFAULT 'free' NOT NULL"))
                 conn.execute(text("UPDATE users SET plan = 'admin' WHERE role = 'admin'"))
+            if "preferences_json" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN preferences_json JSON"))
+            if "billing_profile_json" not in user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN billing_profile_json JSON"))
+        has_rates = conn.execute(
+            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rate_items'")
+        ).fetchone()
+        if has_rates:
+            rate_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(rate_items)")).fetchall()}
+            if "user_id" not in rate_cols:
+                conn.execute(text("ALTER TABLE rate_items ADD COLUMN user_id INTEGER"))
         has_projects = conn.execute(
             text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'")
         ).fetchone()
@@ -111,6 +122,30 @@ def _migrate_sqlite_schema() -> None:
             table_cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()}
             if "model_revision_id" not in table_cols:
                 conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN model_revision_id INTEGER"))
+        for cad_table in (
+            "cad_document_blobs",
+            "cad_command_journal",
+            "cad_external_refs",
+            "cad_sheet_publications",
+        ):
+            exists = conn.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:name"),
+                {"name": cad_table},
+            ).fetchone()
+            if not exists:
+                continue
+            cad_cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({cad_table})")).fetchall()}
+            if "studio_id" not in cad_cols:
+                conn.execute(text(f"ALTER TABLE {cad_table} ADD COLUMN studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL"))
+        has_cad_locks = conn.execute(
+            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cad_entity_locks'")
+        ).fetchone()
+        if has_cad_locks:
+            lock_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(cad_entity_locks)")).fetchall()}
+            if "studio_id" not in lock_cols:
+                conn.execute(text("ALTER TABLE cad_entity_locks ADD COLUMN studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL"))
+            else:
+                conn.execute(text("UPDATE cad_entity_locks SET studio_id = 'architecture' WHERE studio_id IS NULL"))
         conn.commit()
 
 
@@ -171,6 +206,9 @@ def init_db() -> None:
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255)",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'user' NOT NULL",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS plan VARCHAR(20) DEFAULT 'free' NOT NULL",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences_json JSONB",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS billing_profile_json JSONB",
+                "ALTER TABLE rate_items ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)",
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS folder_id INTEGER REFERENCES project_folders(id) ON DELETE SET NULL",
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS engineering_crs_epsg INTEGER",
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS accuracy_tier VARCHAR(32) DEFAULT 'visual'",
@@ -182,6 +220,14 @@ def init_db() -> None:
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS survey_mode_enabled BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE quantity_estimates ADD COLUMN IF NOT EXISTS model_revision_id INTEGER REFERENCES model_revisions(id)",
                 "ALTER TABLE generated_files ADD COLUMN IF NOT EXISTS model_revision_id INTEGER REFERENCES model_revisions(id)",
+                "ALTER TABLE cad_document_blobs ADD COLUMN IF NOT EXISTS studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL",
+                "ALTER TABLE cad_command_journal ADD COLUMN IF NOT EXISTS studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL",
+                "ALTER TABLE cad_external_refs ADD COLUMN IF NOT EXISTS studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL",
+                "ALTER TABLE cad_sheet_publications ADD COLUMN IF NOT EXISTS studio_id VARCHAR(32) DEFAULT 'architecture' NOT NULL",
+                "ALTER TABLE cad_entity_locks ADD COLUMN IF NOT EXISTS studio_id VARCHAR(32) DEFAULT 'architecture'",
+                "UPDATE cad_entity_locks SET studio_id = 'architecture' WHERE studio_id IS NULL",
+                "ALTER TABLE cad_entity_locks ALTER COLUMN studio_id SET DEFAULT 'architecture'",
+                "ALTER TABLE cad_entity_locks ALTER COLUMN studio_id SET NOT NULL",
             ):
                 conn.execute(text(col_sql))
             conn.commit()
@@ -202,12 +248,8 @@ def init_db() -> None:
         if db.query(ProjectTemplate).count() == 0:
             for ptype, name, params in DEFAULT_TEMPLATES:
                 db.add(ProjectTemplate(project_type=ptype, name=name, default_parameters_json=params))
-        # Demo project references user_id=1; in production users register first and
-        # GET /api/projects/demo seeds per authenticated user on demand.
-        if not settings.AUTH_REQUIRE_JWT:
-            from app.db.demo_seed import ensure_demo_project
-
-            ensure_demo_project(db)
+        # Demo seeding is disabled so deleted projects or fresh workspaces never
+        # auto-populate synthetic demo projects.
         db.commit()
         logger.info("Database initialized (postgis=%s)", IS_POSTGRES)
     finally:

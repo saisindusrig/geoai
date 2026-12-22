@@ -23,7 +23,10 @@ def run(client,store,check):
         headers={'Authorization':'Bearer '+create_access_token(a.id)}
         foreign={'Authorization':'Bearer '+create_access_token(b.id)}
     doc=dict(schema_version=1,project_id=pid,scenario_id=sid,project_type='unclassified',units='metric',
-        components=[dict(id='synthetic-box',name='Synthetic conceptual box',category='columns',geometry=dict(kind='box',size=[.3,.3,3]),
+        components=[dict(id='synthetic-box',name='Synthetic conceptual box',category='columns',catalog_id='str_rcc_column',
+                        identity=dict(component_id='synthetic-box',catalog_id='str_rcc_column',family='rcc_structural',variant='RCC-COL-400X400',domain='structural'),
+                        metadata=dict(catalog_id='str_rcc_column',variant_id='RCC-COL-400X400'),
+                        geometry=dict(kind='box',size=[.4,.4,3]),
                         transform=dict(position=[0,0,1.5],rotation_deg=[0,0,0],scale=[1,1,1]),material=dict(color='#888888'))])
     revs=f'/api/projects/{pid}/scenarios/{sid}/model-revisions'
     export=f'/api/projects/{pid}/exports'
@@ -65,7 +68,7 @@ def run(client,store,check):
         check(client.get(export+'/pdf',params={**params,'scenario_id':sid+214748000},headers=headers).status_code==404,'Mismatched PDF scenario denied without latest substitution')
         check(client.get(export+'/pdf',params=params,headers=foreign).status_code==404,'Foreign exact PDF denied')
         # New revision failure: SQL save survives; incomplete file is not success.
-        changed=deepcopy(doc);changed['components'][0]['geometry']['size'][0]=.4
+        changed=deepcopy(doc);changed['components'][0]['geometry']['size'][0]=.45
         store.fault='after_write'
         failed=save(rid,changed)
         check(failed.status_code==503,'Interrupted generated GLB cannot acknowledge successful Save/publication')

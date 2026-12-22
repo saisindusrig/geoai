@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { api, clearAuthToken, getAuthToken } from "@/lib/api";
 import { PUBLIC_APP_PATHS, safeAuthReturnPath } from "@/lib/auth-routes";
 import { firebaseMode, firebaseSignedIn, freshPreviewMode, isAuthConfiguration, prepareFirebase, sessionRevision, subscribeSession } from "@/lib/firebase-auth";
@@ -12,6 +12,7 @@ import { useToastStore } from "@/lib/toast";
 /** Remount account-scoped views and reset the existing store on identity changes. */
 export default function SessionBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const isPublicRoute = pathname !== null && PUBLIC_APP_PATHS.has(pathname);
   const [epoch, setEpoch] = useState(sessionRevision);
   const [state, setState] = useState<"checking" | "ready" | "unavailable">("checking");
@@ -45,33 +46,33 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     return () => { mounted.current = false; stop(); };
   }, [loadConfig]);
 
-  const [redirectingAuthed, setRedirectingAuthed] = useState(false);
+  const [failedRedirectKey, setFailedRedirectKey] = useState<string | null>(null);
+  const onAuthLanding = pathname === "/" || pathname === "/login";
+  const hasLocalSession =
+    state === "ready" && onAuthLanding
+      ? (firebaseMode() ? firebaseSignedIn() : Boolean(getAuthToken()))
+      : false;
+  const redirectKey = hasLocalSession ? `${pathname}:${epoch}` : null;
+  const redirectingAuthed = Boolean(redirectKey && failedRedirectKey !== redirectKey);
 
   useEffect(() => {
-    if (state !== "ready" || (pathname !== "/" && pathname !== "/login")) {
-      setRedirectingAuthed(false);
-      return;
-    }
-    const hasSession = firebaseMode() ? firebaseSignedIn() : Boolean(getAuthToken());
-    if (!hasSession) {
-      setRedirectingAuthed(false);
-      return;
-    }
+    if (!redirectKey) return;
     let active = true;
-    setRedirectingAuthed(true);
     void api.get("/api/auth/me").then(() => {
       if (!active) return;
       const target = pathname === "/login"
         ? safeAuthReturnPath(new URLSearchParams(window.location.search).get("next"))
         : "/dashboard";
-      window.location.replace(target);
+      // A full document reload discards Firebase's default in-memory session.
+      if (firebaseMode() || target === "/download/windows") router.replace(target);
+      else window.location.replace(target);
     }).catch(() => {
       if (!active) return;
       if (!firebaseMode()) clearAuthToken();
-      setRedirectingAuthed(false);
+      setFailedRedirectKey(redirectKey);
     });
     return () => { active = false; };
-  }, [state, pathname, epoch]);
+  }, [redirectKey, pathname, router]);
 
   useEffect(() => {
     if (!isPublicRoute && state === "unavailable" && pathname && retriedPath.current !== pathname) {
@@ -112,7 +113,7 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
       </div>
     );
   }
-  if (firebaseMode() && typeof window !== "undefined" && /(?:[?&](?:local|demo)=1)|\/projects\/999999\/workspace/.test(window.location.pathname + window.location.search)) {
+  if (firebaseMode() && typeof window !== "undefined" && /(?:[?&]local=1)|\/projects\/999999\/workspace/.test(window.location.pathname + window.location.search)) {
     return <div className="p-6 text-sm text-muted-foreground" role="status">Local development workspaces are unavailable in Firebase mode. Open an authorized project from the dashboard.</div>;
   }
   // Preserve the login's pending/error state while the SDK changes identities.

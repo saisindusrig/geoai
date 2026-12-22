@@ -28,17 +28,21 @@ export function riskSeverity(item: unknown): RiskSeverity {
   return "review";
 }
 
+import { formatEngineeringQty, formatMoney } from "@/lib/engineering-format";
+import type { UnitSystem } from "@/lib/user-preferences";
+
 export function formatCrINR(n: number, currency = "INR"): string {
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)} Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)} L`;
-  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} ${currency === "INR" ? "" : currency}`.trim();
+  return formatMoney(n, currency, { compact: true });
 }
 
 export function formatNumber(n: number, decimals = 0): string {
   return n.toLocaleString("en-IN", { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
 }
 
-export function formatUnit(value: number, unit: string): string {
+export function formatUnit(value: number, unit: string, units: UnitSystem = "metric"): string {
+  if (units === "imperial") {
+    return formatEngineeringQty(value, unit, "imperial");
+  }
   return `${formatNumber(value, unit === "m³" || unit === "kg" ? 1 : 0)} ${unit}`;
 }
 

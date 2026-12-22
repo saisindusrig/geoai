@@ -136,7 +136,7 @@ export default function SurveyModePanel({ projectId, onStatusChange, onDataLoade
       }
       const geojson = analysis.raw_geojson ?? analysis.nearby_roads_json;
       if (!geojson) {
-        setError("No OSM features available — set a site location first.");
+        setError("No OSM features available. Set a site location first.");
         return;
       }
       await api.post(`/api/projects/${projectId}/survey/import/osm-context`, geojson);
@@ -226,7 +226,7 @@ export default function SurveyModePanel({ projectId, onStatusChange, onDataLoade
     >
       {!status?.postgis_available && (
         <p className="text-[10px] text-warning leading-snug rounded-md border border-warning/25 bg-warning/5 px-2 py-1">
-          PostGIS required — start Docker for full survey mode.
+          PostGIS required. Start Docker for full survey mode.
         </p>
       )}
 

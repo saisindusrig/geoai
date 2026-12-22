@@ -19,7 +19,7 @@ Push-Location $Source
 try {
   $Common = @($Toolchain, "--assume-yes-for-downloads", "--jobs=$Jobs", "--lto=no", "--output-dir=$Build")
   if ($Standalone) {
-    & $Python -I -m nuitka @Common @(
+    $NuitkaArgs = @(
       "--mode=standalone", "--python-flag=isolated", "--output-filename=struvocivil-backend.exe",
       "--nofollow-import-to=pytest,IPython,jupyter,matplotlib,pandas.tests,scipy.tests,numpy.tests,tkinter",
       "--include-module=sqlalchemy.dialects.sqlite.pysqlite",
@@ -29,8 +29,13 @@ try {
       "--include-module=app.services.design.catalog_worker",
       "--include-package-data=ifcopenshell",
       "--include-data-files=app/services/exports/assets/struvocivil-main-light.png=app/services/exports/assets/struvocivil-main-light.png",
-      "--include-data-files=app/experimental/cad_review.html=app/experimental/cad_review.html", "desktop_api.py"
+      "--include-data-files=app/experimental/cad_review.html=app/experimental/cad_review.html"
     )
+    if (Test-Path -LiteralPath (Join-Path $Source "app/services/exports/assets/fonts/Osifont.ttf")) {
+      $NuitkaArgs += "--include-data-files=app/services/exports/assets/fonts/Osifont.ttf=app/services/exports/assets/fonts/Osifont.ttf"
+    }
+    $NuitkaArgs += "desktop_api.py"
+    & $Python -I -m nuitka @Common @NuitkaArgs
   } else {
     if ($Compiler -eq "mingw64" -and -not $env:CFLAGS) { $env:CFLAGS = "-O0" }
     & $Python -I -m nuitka @Common "--mode=package" "--nofollow-imports" "--no-pyi-file" app

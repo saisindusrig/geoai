@@ -48,6 +48,10 @@ class FirebaseIdentity:
     project_id: str
     issuer: str
     uid: str
+    email: str | None = None
+    name: str | None = None
+    email_verified: bool = False
+    sign_in_provider: str | None = None
 
 
 def readiness() -> dict:
@@ -90,42 +94,33 @@ def readiness() -> dict:
     return dict(enabled=True, ready=True, code='PREREQUISITES_PRESENT', message='Local prerequisites present; live authentication is not qualified.')
 
 
-def _sdk_verify(token: str) -> dict:
-    if settings.FIREBASE_AUTH_CREDENTIAL_MODE=='emulator':
-        error=_credential_mode_error()
-        if error:raise HTTPException(503,error[1])
+def _sdk_app():
+    if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'emulator':
+        error = _credential_mode_error()
+        if error:
+            raise HTTPException(503, error[1])
         import firebase_admin
-        from firebase_admin import auth,initialize_app
+        from firebase_admin import initialize_app
         from google.auth.credentials import AnonymousCredentials
-        key=(firebase_admin,settings.FIREBASE_PROJECT_ID,settings.LOCAL_SYNTHETIC_DATA_ROOT,'127.0.0.1:9099')
+        key = (firebase_admin, settings.FIREBASE_PROJECT_ID, settings.LOCAL_SYNTHETIC_DATA_ROOT, '127.0.0.1:9099')
         with _lock:
-            app=_emulator_apps.get(key)
+            app = _emulator_apps.get(key)
             if app is None:
-                app=initialize_app(AnonymousCredentials(),{'projectId':settings.FIREBASE_PROJECT_ID,'httpTimeout':5},
-                    name='struvocivil-local-emulator-'+hashlib.sha256(repr(key[1:]).encode()).hexdigest())
-                _emulator_apps[key]=app
-        return auth.verify_id_token(token,app=app,check_revoked=True,clock_skew_seconds=0)
+                app = initialize_app(AnonymousCredentials(), {'projectId': settings.FIREBASE_PROJECT_ID, 'httpTimeout': 5},
+                    name='struvocivil-local-emulator-' + hashlib.sha256(repr(key[1:]).encode()).hexdigest())
+                _emulator_apps[key] = app
+        return app
     if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run':
-        from app.core.managed_firebase import verify_token, ManagedIdentityError
-        try:
-            return verify_token(token, settings)
-        except ManagedIdentityError:
-            raise HTTPException(503, 'Managed Firebase identity is unavailable or rejected; no fallback permitted') from None
+        return None
     if is_secure_environment(settings.ENVIRONMENT):
         raise HTTPException(503, 'Protected Firebase verifier is unqualified; no fallback permitted')
-    # This function is the sole trust boundary. Tests replace it, never the decoder.
-    # Check before SDK imports/app reuse: switching mode cannot reuse a certificate
-    # app or trigger SDK default-credential discovery. Generic ADC stays blocked.
     mode_error = _credential_mode_error()
     if mode_error:
         raise HTTPException(503, mode_error[1])
     import firebase_admin
-    from firebase_admin import auth, credentials, initialize_app
+    from firebase_admin import credentials, initialize_app
     project = settings.FIREBASE_PROJECT_ID
     with _lock:
-        # Official certificate parsing remains development-only. Resolve identity
-        # before cache use so switching same-project key files cannot adopt an
-        # app authenticated as another principal. Never trust global get_app().
         credential = credentials.Certificate(settings.FIREBASE_AUTH_CREDENTIALS_FILE)
         if credential.project_id != project or not credential.service_account_email:
             raise HTTPException(503, 'Firebase credentials do not match the configured project')
@@ -138,8 +133,39 @@ def _sdk_verify(token: str) -> dict:
             if app.project_id != project:
                 raise HTTPException(503, 'Firebase application project mismatch')
             _certificate_apps[key] = app
+    return app
+
+
+def _sdk_verify(token: str) -> dict:
+    if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run':
+        from app.core.managed_firebase import verify_token, ManagedIdentityError
+        try:
+            return verify_token(token, settings)
+        except ManagedIdentityError:
+            raise HTTPException(503, 'Managed Firebase identity is unavailable or rejected; no fallback permitted') from None
+    from firebase_admin import auth
+    app = _sdk_app()
     # Mandatory remote account/revocation check on every verification; no positive cache.
     return auth.verify_id_token(token, app=app, check_revoked=True, clock_skew_seconds=0)
+
+
+def revoke_user_sessions(uid: str) -> None:
+    """Revoke all refresh tokens for a verified Firebase UID using the pinned app."""
+    if not isinstance(uid, str) or not 0 < len(uid) <= 128:
+        raise HTTPException(400, 'Invalid Firebase user identifier')
+    state = readiness()
+    if not state['enabled'] or not state['ready']:
+        raise HTTPException(503, 'Firebase session revocation is unavailable.')
+    if settings.FIREBASE_AUTH_CREDENTIAL_MODE == 'managed_cloud_run':
+        raise HTTPException(503, 'Managed Firebase session revocation is unqualified.')
+    try:
+        from firebase_admin import auth
+        app = _sdk_app()
+        auth.revoke_refresh_tokens(uid, app=app)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, 'Could not revoke active sessions. Try again later.') from None
 
 
 def verify_identity(token: str) -> FirebaseIdentity:
@@ -180,4 +206,21 @@ def verify_identity(token: str) -> FirebaseIdentity:
         valid = False
     if not valid:
         raise HTTPException(401, 'Firebase identity does not match the configured project or token lifetime')
-    return FirebaseIdentity(project, issuer, uid)
+    raw_email = claims.get('email')
+    email = raw_email.strip().lower() if isinstance(raw_email, str) and 3 <= len(raw_email.strip()) <= 255 else None
+    raw_name = claims.get('name')
+    name = raw_name.strip()[:255] if isinstance(raw_name, str) and raw_name.strip() else None
+    email_verified = claims.get('email_verified') is True
+    raw_provider = (claims.get('firebase') or {}).get('sign_in_provider')
+    sign_in_provider = (
+        raw_provider if isinstance(raw_provider, str) and re.fullmatch(r'[a-z0-9.-]{1,40}', raw_provider) else None
+    )
+    return FirebaseIdentity(
+        project,
+        issuer,
+        uid,
+        email=email,
+        name=name,
+        email_verified=email_verified,
+        sign_in_provider=sign_in_provider,
+    )

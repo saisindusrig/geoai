@@ -2,6 +2,7 @@
 import {downloadFile} from "@/lib/download";
 
 import {useEffect,useState} from 'react';
+import {useRouter} from 'next/navigation';
 
 import {api,formatApiErrorMessage} from '@/lib/api';
 
@@ -29,6 +30,7 @@ const numeric=[['factored_column_kn','Independent factored column action kN'],['
 const clear=()=>window.dispatchEvent(new CustomEvent('geoai:elastic-results',{detail:{clearMode:'foundation-integrated'}}));
 
 function Content({editor,projectId}:{editor:EditableModelEditor;projectId:number}){
+ const router=useRouter();
 
  const rid=editor.baseRevision?.id,study=!!editor.document?.metadata?.foundation_system,base=`/api/projects/${projectId}/engineering/foundation-system`;
 
@@ -78,7 +80,7 @@ function Content({editor,projectId}:{editor:EditableModelEditor;projectId:number
  <h3 className="font-semibold">Foundation engineering</h3><p className="text-xs text-muted-foreground">Synthetic review · saved CAD identities · no engineering approval</p>
  {computed&&result?.result.inputs.inputs.profile==='IS456-2000-A1A2'&&<ISFlexureEvidence layers={computed.rc.layers} stale={stale}/>}
 
- {!study?<button disabled={busy||blocked||!rid||projectId!==804} onClick={()=>void task(async()=>{const v=await api.post<{project_id:number}>(`${base}/copy`,{model_revision_id:rid,authorize_separate_study:true});window.location.assign(`/projects/${v.project_id}/workspace`);})}>Create separate foundation study from 804</button>:<>
+ {!study?<button disabled={busy||blocked||!rid||projectId!==804} onClick={()=>void task(async()=>{const v=await api.post<{project_id:number}>(`${base}/copy`,{model_revision_id:rid,authorize_separate_study:true});router.push(`/projects/${v.project_id}/workspace`);})}>Create separate foundation study from 804</button>:<>
 
  {computed&&q&&<FoundationVisualExplorer key={result!.id} data={computed} cover={result!.result.inputs.inputs.cover_mm} stale={stale} alternatives={alts?.scenarios??EMPTY_ALTERNATIVES} onCompare={compare} onReviewAlternative={v=>{setCandidate(v);setGeometryProposal(null);setGeometryConsent(false);}} busy={busy}/>}
  {candidate&&<section aria-label="Review foundation alternative" className="space-y-2 rounded border border-amber-300/40 p-2"><b>Review unsaved alternative</b><p className="text-xs">{candidate.width_m.toFixed(3)} m square × {candidate.thickness_m.toFixed(3)} m. Geometry preview, exact authorization and Save model are separate steps. Bar-count comparisons never change saved reinforcement automatically.</p><button disabled={busy||blocked||stale} onClick={previewGeometry}>Preview CAD alternative</button>{geometryProposal&&<><p className="text-xs">{geometryProposal.status}</p>{geometryProposal.result.missing&&<pre className="max-h-32 overflow-auto text-xs">{JSON.stringify(geometryProposal.result.missing,null,2)}</pre>}<label className="block text-xs"><input type="checkbox" aria-label="Authorize exact alternative geometry" checked={geometryConsent} onChange={e=>setGeometryConsent(e.target.checked)}/>Authorize the exact CAD geometry preview only</label><button disabled={!geometryConsent||!editor.platformPreview||busy||editor.dirty} onClick={applyGeometry}>Apply authorized alternative draft</button></>}<button onClick={()=>{editor.setPlatformPreview(null);setGeometryProposal(null);setCandidate(null);setGeometryConsent(false);}}>Cancel alternative review</button>{q&&candidate.layers&&<button disabled={blocked||busy} onClick={()=>edit({...q,east_west:{count:candidate.layers![0].bar_count,diameter_mm:candidate.layers![0].bar_diameter_mm},north_south:{count:candidate.layers![1].bar_count,diameter_mm:candidate.layers![1].bar_diameter_mm}})}>Use compared reinforcement as input draft</button>}</section>}

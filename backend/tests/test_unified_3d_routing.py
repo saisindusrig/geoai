@@ -28,6 +28,23 @@ def test_low_confidence_or_multiple_families_do_not_generate():
     assert {item["registry_id"] for item in several.value.details["candidates"]} == {"STRUC-02-001", "ASSET-tunnel"}
 
 
+@pytest.mark.parametrize(
+    "brief",
+    [
+        "Pre-engineered steel warehouse (30.0 m clear span x 60.0 m length, 9.0 m eave height, 6.0 m bay spacing)",
+        "Pre-engineered building (PEB) steel warehouse for logistics and storage",
+        "Steel warehouse 24m x 48m",
+    ],
+)
+def test_steel_warehouse_briefs_resolve_to_steel_peb_shed_without_ambiguity(brief):
+    resolved, capability = UnifiedStructureRouter().resolve_intent(
+        StructureGenerationIntent(brief=brief),
+        "warehouse",
+    )
+    assert resolved.master_registry_id in {"STRUC-05-003", "STRUC-05-005"}
+    assert capability.capability_id == "steel_peb_shed"
+
+
 def test_reference_and_dimension_failures_are_explicit():
     with pytest.raises(UnsupportedStructureTypeError):
         UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(master_registry_id="STRUC-14-004"))

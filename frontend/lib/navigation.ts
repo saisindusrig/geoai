@@ -51,7 +51,6 @@ export const SETTINGS_NAV = [
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/settings/api-keys", label: "Providers", icon: Settings },
   { href: "/admin/rates", label: "Rates", icon: Wrench },
-  { href: "/admin/templates", label: "Templates", icon: Settings },
   { href: "/admin/audit", label: "Audit Log", icon: FileText },
   { href: "/admin/usage", label: "Usage Admin", icon: BarChart3 },
 ];

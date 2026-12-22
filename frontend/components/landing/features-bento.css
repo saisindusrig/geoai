@@ -1,0 +1,423 @@
+/* StruvoCivil — Open Architectural Spec Sheet (#features) */
+
+.geo-fb {
+  --fb-teal: var(--teal, #0f766e);
+  --fb-teal-soft: var(--teal-soft, #f0fdfa);
+  --fb-teal-border: var(--teal-border, #ccfbf1);
+  --fb-ink: var(--ink, #0f172a);
+  --fb-ink-2: var(--ink-secondary, #475569);
+  --fb-muted: var(--ink-muted, #64748b);
+  --fb-line: var(--line, #e2e8f0);
+  --fb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.geo-fb-header {
+  max-width: 680px;
+  margin-bottom: clamp(12px, 1.9vh, 20px);
+}
+
+.geo-fb-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fb-teal-border);
+  background: var(--fb-teal-soft);
+  color: var(--fb-teal);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.geo-fb-header h2 {
+  font-size: clamp(26px, 2.75vw, 38px);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.032em;
+  color: var(--fb-ink);
+}
+
+.geo-fb-header p {
+  margin-top: 6px !important;
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--fb-ink-2);
+}
+
+/* ── Open 12-Column Hairline Drafting Sheet (Zero Cards) ─────────────────── */
+.geo-fb-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--fb-line);
+  border-bottom: 1px solid var(--fb-line);
+}
+
+.geo-fb-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding: clamp(20px, 2.8vh, 34px) 28px;
+  background: transparent;
+}
+
+.geo-fb-span-7 { grid-column: span 7; }
+.geo-fb-span-5 { grid-column: span 5; }
+.geo-fb-span-6 { grid-column: span 6; }
+
+.geo-fb-cell:nth-child(odd) {
+  padding-left: 0;
+  border-right: 1px solid var(--fb-line);
+}
+
+.geo-fb-cell:nth-child(even) {
+  padding-right: 0;
+}
+
+.geo-fb-cell:nth-child(n + 3) {
+  border-top: 1px solid var(--fb-line);
+}
+
+.geo-fb-cell-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.geo-fb-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.geo-fb-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--fb-teal);
+}
+
+.geo-fb-cell h3 {
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--fb-ink);
+}
+
+.geo-fb-cell p {
+  margin-top: 3px !important;
+  max-width: 66ch;
+  font-size: 13px;
+  line-height: 1.44;
+  color: var(--fb-ink-2);
+}
+
+.geo-fb-badge {
+  flex-shrink: 0;
+  padding-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fb-muted);
+  white-space: nowrap;
+}
+
+.geo-fb-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* ── Row 1: Interactive X-Ray Slider & Live BOQ ──────────────────────────── */
+.geo-fb-xray-svg {
+  width: 100%;
+  height: clamp(140px, 21vh, 210px);
+  display: block;
+}
+
+.geo-fb-boq-body {
+  gap: 10px;
+}
+
+.geo-fb-boq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.geo-fb-boq-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+
+.geo-fb-boq-head span:first-child {
+  color: var(--fb-ink-2);
+  font-weight: 500;
+}
+
+.geo-fb-boq-qty {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 650;
+  color: var(--fb-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.geo-fb-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.geo-fb-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--fb-teal);
+  transition: width 320ms var(--fb-ease);
+}
+
+.geo-fb-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.geo-fb-boq-body .geo-fb-slider-row {
+  margin-top: 4px;
+}
+
+.geo-fb-slider-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--fb-muted);
+  white-space: nowrap;
+}
+
+.geo-fb-slider-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--fb-teal);
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+  text-align: right;
+}
+
+.geo-fb-range {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 3px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  outline: none;
+  cursor: pointer;
+}
+
+.geo-fb-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--fb-teal);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
+  transition: transform 160ms var(--fb-ease);
+}
+
+.geo-fb-range::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.geo-fb-range::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--fb-teal);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
+}
+
+.geo-fb-range:focus-visible {
+  outline: 1px solid var(--fb-teal);
+  outline-offset: 4px;
+}
+
+/* ── Row 2: Static Architectural Previews ────────────────────────────────── */
+.geo-fb-static-svg {
+  width: 100%;
+  height: clamp(90px, 13vh, 128px);
+  display: block;
+}
+
+.geo-fb-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: var(--fb-muted);
+}
+
+/* ── Row 3: Static 5-Layer List & Revision/Export Summary ────────────────── */
+.geo-fb-layer-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.geo-fb-layer-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 2px;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.9);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fb-ink);
+}
+
+.geo-fb-layer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.geo-fb-layer-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.geo-fb-layer-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--fb-muted);
+}
+
+.geo-fb-rev-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.geo-fb-rev-item {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.9);
+  font-size: 12.5px;
+  color: var(--fb-ink-2);
+}
+
+.geo-fb-rev-item[data-latest="true"] {
+  color: var(--fb-ink);
+  font-weight: 500;
+}
+
+.geo-fb-rev-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--fb-muted);
+}
+
+.geo-fb-rev-item[data-latest="true"] .geo-fb-rev-id {
+  color: var(--fb-teal);
+}
+
+.geo-fb-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.geo-fb-export-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fb-muted);
+}
+
+.geo-fb-format-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.geo-fb-format-tag {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--fb-ink);
+}
+
+/* ── Responsive Stacking ─────────────────────────────────────────────────── */
+@media (max-width: 960px) {
+  .geo-fb-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .geo-fb-span-7,
+  .geo-fb-span-5,
+  .geo-fb-span-6 {
+    grid-column: span 1;
+  }
+
+  .geo-fb-cell,
+  .geo-fb-cell:nth-child(odd),
+  .geo-fb-cell:nth-child(even) {
+    padding: 24px 0;
+    border-right: 0;
+  }
+
+  .geo-fb-cell:nth-child(n + 2) {
+    border-top: 1px solid var(--fb-line);
+  }
+
+  .geo-fb-layer-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geo-fb-bar-fill {
+    transition: none !important;
+  }
+}

@@ -68,7 +68,7 @@ export function offlinePlan(site: SiteContext, prompt: string): BridgePlan {
       "Map endpoints and span are visual context, not survey data.",
       "A qualified engineer must validate foundation, accessibility, hydraulic, and structural requirements.",
     ],
-    warnings: ["Local demo preview shown. Start the API with GEMINI_API_KEY to invoke Google AI Studio (Gemini)."],
+    warnings: ["Local offline preview shown. Start the API with GEMINI_API_KEY to invoke Google AI Studio (Gemini)."],
     explanation: "The local preview uses the same constrained BridgeSpec that the Gemini planner returns, so every geometry change remains editable and safe to render.",
   };
 }

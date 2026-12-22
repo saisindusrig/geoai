@@ -45,7 +45,7 @@ def test_synthesize_site_constraints_graceful_fallback_on_timeout(monkeypatch, s
     async def boom_osm(_bbox):
         raise TimeoutError("Overpass timed out")
 
-    async def boom_terrain(_pts):
+    async def boom_terrain(_pts, project_id=None, pre_resolved=None):
         raise RuntimeError("Elevation service rate limited")
 
     monkeypatch.setattr(site_intelligence.osm_overpass, "fetch_osm_features", boom_osm)
@@ -85,7 +85,7 @@ def test_synthesize_site_constraints_extracts_crossing_avoidance(monkeypatch, sa
             ],
         }
 
-    async def fake_terrain(pts):
+    async def fake_terrain(pts, project_id=None, pre_resolved=None):
         return {"provider": "test-dem", "assumed": False, "elevations_m": [900.0 + i * 0.4 for i in range(len(pts))]}
 
     monkeypatch.setattr(site_intelligence.osm_overpass, "fetch_osm_features", fake_osm)
@@ -161,7 +161,7 @@ def test_site_tools_prepare_brief_and_generate_persists_spec(db_session, monkeyp
     monkeypatch.setattr(
         site_intelligence,
         "synthesize_site_constraints",
-        lambda _p, buffer_m=250.0: {
+        lambda _p, buffer_m=250.0, **_kw: {
             "ok": True,
             "degraded": False,
             "alignmentLengthM": 520.0,

@@ -13,6 +13,8 @@ import { GenerationIssueCard, routingIssue, type DimensionBound, type RoutingIss
 import type { ProjectType, ProjectTemplate } from "@/lib/types";
 import { projectTypeFamily, type ProjectTypeFamily } from "@/lib/project-catalog";
 import { selectClassName } from "@/components/ui/select";
+import { CODE_STANDARD_META } from "@/lib/engineering-format";
+import { useUserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
 
 type GenerationCapability = {
@@ -28,8 +30,15 @@ export function StructureGenerationForm({ projectId, projectType, hasAlignment, 
   const [capabilities, setCapabilities] = useState<GenerationCapability[]>();
   const [selection, setSelection] = useState(`ASSET-${projectType}`);
   const [brief, setBrief] = useState("");
+  const { preferences } = useUserPreferences();
   const [dimensions, setDimensions] = useState<Record<string, string>>({});
-  const [jurisdiction, setJurisdiction] = useState("IN");
+  const [jurisdiction, setJurisdiction] = useState<string>(() => CODE_STANDARD_META[preferences.codeStandard].jurisdiction);
+  const jurisdictionTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!jurisdictionTouchedRef.current) {
+      setJurisdiction(CODE_STANDARD_META[preferences.codeStandard].jurisdiction);
+    }
+  }, [preferences.codeStandard]);
   const [error, setError] = useState<string>();
   const [issue, setIssue] = useState<RoutingIssue>();
   const [pending, setPending] = useState(false);
@@ -99,7 +108,7 @@ export function StructureGenerationForm({ projectId, projectType, hasAlignment, 
       <Input value={brief} onChange={event => setBrief(event.target.value)} disabled={pending} maxLength={2000} required />
     </label>}
     <label className="block space-y-1 text-xs font-medium">Jurisdiction
-      <select className={cn(selectClassName, "w-full")} value={jurisdiction} disabled={pending} onChange={event => setJurisdiction(event.target.value)}>
+      <select className={cn(selectClassName, "w-full")} value={jurisdiction} disabled={pending} onChange={event => { jurisdictionTouchedRef.current = true; setJurisdiction(event.target.value); }}>
         <option value="IN">India</option><option value="US">United States</option>
         <option value="EU">European Union</option><option value="UK">United Kingdom</option>
       </select>
@@ -268,7 +277,12 @@ function SupportedParameterForm({
   toolbar,
 }: ParameterFormProps) {
   const family = projectTypeFamily(projectType);
+  const { preferences } = useUserPreferences();
   const fields = FIELDS[family];
+  const baseDefaults = {
+    ...DEFAULTS[family],
+    ...("concrete_grade" in DEFAULTS[family] ? { concrete_grade: preferences.concreteGrade } : {}),
+  };
   const [paramsOpen, setParamsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [panelPos, setPanelPos] = useState<{ top: number; right: number } | null>(null);
@@ -276,8 +290,16 @@ function SupportedParameterForm({
   const [designInstructions, setDesignInstructions] = useState("");
   const form = useForm({
     resolver: zodResolver(SCHEMAS[family]),
-    defaultValues: { ...DEFAULTS[family], ...(initialValues ?? {}) },
+    defaultValues: { ...baseDefaults, ...(initialValues ?? {}) },
   });
+
+  useEffect(() => {
+    if (initialValues || !("concrete_grade" in DEFAULTS[family])) return;
+    if (!form.formState.dirtyFields.concrete_grade) {
+      form.setValue("concrete_grade", preferences.concreteGrade, { shouldDirty: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferences.concreteGrade, family]);
 
   useEffect(() => {
     if (initialValues) return;
@@ -290,7 +312,7 @@ function SupportedParameterForm({
           templates.find((t) => t.project_type === projectType) ??
           templates.find((t) => projectTypeFamily(t.project_type as ProjectType) === family);
         if (!match?.default_parameters_json) return;
-        const merged = { ...DEFAULTS[family], ...match.default_parameters_json, ...(initialValues ?? {}) };
+        const merged = { ...baseDefaults, ...match.default_parameters_json, ...(initialValues ?? {}) };
         form.reset(merged);
       })
       .catch(() => {
@@ -591,10 +613,6 @@ function SupportedParameterForm({
                       </div>
                     )}
 
-                    <p className="mt-3 rounded-lg border border-[rgba(245,158,11,0.22)] bg-[rgba(245,158,11,0.08)] px-3 py-2 text-[10px] leading-snug text-[#FCD34D]">
-                      Preliminary AI concept only. Verify with licensed engineers and survey data before construction.
-                    </p>
-
                     <label className="mt-3 block">
                       <span className="mb-1 block text-[10px] font-medium text-muted-foreground">
                         Design instructions
@@ -607,7 +625,7 @@ function SupportedParameterForm({
                         className="w-full resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-[11px] text-foreground placeholder:text-muted-foreground focus:border-[var(--primary)] focus:outline-none"
                       />
                       <span className="mt-1 block text-[9px] text-muted-foreground">
-                        Optional — sent to AI planner for parameter suggestions (not 3D mesh).
+                        Optional, sent to AI planner for parameter suggestions (not 3D mesh).
                       </span>
                     </label>
                   </div>
@@ -618,7 +636,7 @@ function SupportedParameterForm({
                       variant="secondary"
                       size="sm"
                       className="h-8 gap-1 text-[11px]"
-                      onClick={() => form.reset(DEFAULTS[family])}
+                      onClick={() => form.reset(baseDefaults)}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Reset

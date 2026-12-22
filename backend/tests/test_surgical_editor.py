@@ -3,6 +3,7 @@
 from app.api.routes.site_assistant import Context
 from app.db.models import DesignScenario, ModelRevision, Project, User
 from app.services.assistant import site_tools
+from app.services.design.catalog_identity import ensure_component_identity
 
 
 def _seed_model(db_session):
@@ -56,6 +57,8 @@ def _seed_model(db_session):
             },
         ],
     }
+    for comp in doc["components"]:
+        ensure_component_identity(comp, in_place=True)
     rev = ModelRevision(project_id=project.id, design_scenario_id=scen.id, revision_number=1, document_json=doc)
     db_session.add(rev)
     db_session.commit()

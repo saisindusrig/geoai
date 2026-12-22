@@ -103,7 +103,7 @@ export function generateSiteSuggestions(
         id: `corridor-${i}`,
         label: aligned ? "Road-aligned corridor" : `Corridor ${Math.round(bearing)}°`,
         reason: aligned
-          ? "Follows nearest mapped road — good for flyover / grade-separator study"
+          ? "Follows nearest mapped road. Good for flyover / grade-separator study"
           : "Alternative alignment axis for comparison",
         score: aligned ? 94 : 78 - i * 3,
         geometry: geom,
@@ -151,7 +151,7 @@ export function generateSiteSuggestions(
   suggestions.push({
     id: "pad-standard",
     label: "200 m site pad",
-    reason: "General study area around map center — works for any project type",
+    reason: "General study area around map center. Works for any project type",
     score: 70,
     geometry: rectanglePolygon(lng, lat, 200, 200),
     kind: "boundary",

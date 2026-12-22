@@ -19,10 +19,6 @@ vi.mock("@/components/auth/RequireAuth", () => ({
   useRequireAuth: () => undefined,
 }));
 
-vi.mock("@/lib/useDemoProjectId", () => ({
-  useDemoProjectId: () => null,
-}));
-
 vi.mock("@/components/layout/ProjectHeader", () => ({
   ProjectHeaderContent: () => <span>Project header</span>,
 }));

@@ -39,8 +39,19 @@ export function fromMinorUnits(value: bigint) {
   return Number(value) / Number(minorUnitsPerUnit);
 }
 
-const amountFormatter = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatters = new Map<string, Intl.NumberFormat>();
 
-export function formatBoqAmount(amount: number) {
-  return amountFormatter.format(amount);
+function getAmountFormatter(currency?: string) {
+  const code = String(currency || "INR").toUpperCase();
+  const locale = code === "INR" ? "en-IN" : code === "EUR" ? "en-IE" : code === "GBP" ? "en-GB" : "en-US";
+  let fmt = formatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    formatters.set(locale, fmt);
+  }
+  return fmt;
+}
+
+export function formatBoqAmount(amount: number, currency = "INR") {
+  return getAmountFormatter(currency).format(amount);
 }

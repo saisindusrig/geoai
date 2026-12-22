@@ -257,6 +257,14 @@ def register_discipline_adapter(
             _DISCIPLINE_ADAPTERS[anorm] = adapter
 
 
+_STUDIO_LAZY_ALIASES: Final[frozenset[str]] = frozenset({
+    "architecture", "arch", "architectural", "building",
+    "structural", "structure", "rcc", "shell", "concrete",
+    "mepf", "mep", "hvac", "electrical", "plumbing", "fire",
+    "civil", "infra", "infrastructure", "geotech", "geotechnical", "highway", "rail", "bridge",
+})
+
+
 def get_discipline_adapter(key: str) -> DisciplineIntelligenceAdapter:
     """Fetch a registered discipline intelligence adapter."""
     norm = str(key or "").strip().lower()
@@ -264,6 +272,8 @@ def get_discipline_adapter(key: str) -> DisciplineIntelligenceAdapter:
         # Lazy-import steel adapter so callers don't need explicit bootstrap imports
         if norm in ("steel", "structural_steel", "peb", "peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame"):
             from app.services.assistant import steel_intelligence  # noqa: F401
+        elif norm in _STUDIO_LAZY_ALIASES:
+            from app.services.assistant import studio_intelligence_adapters  # noqa: F401
     if norm not in _DISCIPLINE_ADAPTERS:
         raise KeyError(f"No DisciplineIntelligenceAdapter registered for '{key}'.")
     return _DISCIPLINE_ADAPTERS[norm]
@@ -273,10 +283,13 @@ def has_discipline_adapter(key: str) -> bool:
     norm = str(key or "").strip().lower()
     if norm in ("steel", "structural_steel", "peb", "peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame"):
         from app.services.assistant import steel_intelligence  # noqa: F401
+    elif norm in _STUDIO_LAZY_ALIASES:
+        from app.services.assistant import studio_intelligence_adapters  # noqa: F401
     return norm in _DISCIPLINE_ADAPTERS
 
 
 def list_discipline_adapters() -> list[str]:
     from app.services.assistant import steel_intelligence  # noqa: F401
+    from app.services.assistant import studio_intelligence_adapters  # noqa: F401
 
     return sorted(_DISCIPLINE_ADAPTERS.keys())

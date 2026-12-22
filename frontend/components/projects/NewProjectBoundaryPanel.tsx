@@ -116,7 +116,7 @@ export default function NewProjectBoundaryPanel({
       <div className="shrink-0 border-b border-border px-4 py-3 space-y-2">
         <h2 className="text-sm font-semibold text-foreground">Site geometry</h2>
         <p className="text-xs text-muted-foreground">
-          Draw or apply a suggestion. Optional — skip to continue without geometry.
+          Draw or apply a suggestion. Optional, skip to continue without geometry.
         </p>
         <div className="flex flex-wrap gap-2">
           <Badge variant={boundary ? "success" : "secondary"} className="text-[10px] font-normal">

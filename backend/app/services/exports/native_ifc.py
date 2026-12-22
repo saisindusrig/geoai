@@ -77,14 +77,52 @@ def write_ifc(data, path):
         )
 
     heading = math.radians(data["origin"].get("heading_deg", 0))
+    world_wcs = axis()
     context = new(
         "IfcGeometricRepresentationContext",
         None,
         "Model",
         3,
         1e-7,
-        axis(),
+        world_wcs,
         direction((-math.sin(heading), math.cos(heading))),
+    )
+    body_subcontext = new(
+        "IfcGeometricRepresentationSubContext",
+        ContextIdentifier="Body",
+        ContextType="Model",
+        ParentContext=context,
+        TargetView="MODEL_VIEW",
+    )
+    plan_context = new(
+        "IfcGeometricRepresentationContext",
+        None,
+        "Plan",
+        2,
+        1e-5,
+        world_wcs,
+        direction((-math.sin(heading), math.cos(heading))),
+    )
+    footprint_subcontext = new(
+        "IfcGeometricRepresentationSubContext",
+        ContextIdentifier="FootPrint",
+        ContextType="Plan",
+        ParentContext=plan_context,
+        TargetView="PLAN_VIEW",
+    )
+    axis_subcontext = new(
+        "IfcGeometricRepresentationSubContext",
+        ContextIdentifier="Axis",
+        ContextType="Plan",
+        ParentContext=plan_context,
+        TargetView="PLAN_VIEW",
+    )
+    annotation_subcontext = new(
+        "IfcGeometricRepresentationSubContext",
+        ContextIdentifier="Annotation",
+        ContextType="Plan",
+        ParentContext=plan_context,
+        TargetView="PLAN_VIEW",
     )
     units = new(
         "IfcUnitAssignment",
@@ -103,7 +141,7 @@ def write_ifc(data, path):
         GlobalId=guid("project"),
         Name=data["name"],
         UnitsInContext=units,
-        RepresentationContexts=[context],
+        RepresentationContexts=[context, plan_context],
         Phase="Preliminary",
         Description=f"Revision {data.get('revision') or 'latest'}",
     )
@@ -162,6 +200,23 @@ def write_ifc(data, path):
     assemblies, containment = defaultdict(list), defaultdict(list)
     links = []
 
+    def _footprint_rep(c):
+        bounds = (c.get("cad") or {}).get("bounds_m")
+        if not bounds or len(bounds) < 6:
+            return None
+        x0, y0, _, x1, y1, _ = [float(v) for v in bounds[:6]]
+        if abs(x1 - x0) < 1e-6 or abs(y1 - y0) < 1e-6:
+            return None
+        pts_2d = [
+            new("IfcCartesianPoint", [x0, y0]),
+            new("IfcCartesianPoint", [x1, y0]),
+            new("IfcCartesianPoint", [x1, y1]),
+            new("IfcCartesianPoint", [x0, y1]),
+            new("IfcCartesianPoint", [x0, y0]),
+        ]
+        poly = new("IfcPolyline", pts_2d)
+        return new("IfcShapeRepresentation", footprint_subcontext, "FootPrint", "Curve2D", [poly])
+
     def representation(c):
         cad = c["cad"]
         key = cad["hash"]
@@ -169,7 +224,7 @@ def write_ifc(data, path):
             # Each representation must belong to a single product definition (IFC4 WR11).
             # Its geometric items can be shared by identical placed instances.
             kind, body = shapes[key]
-            return new("IfcShapeRepresentation", context, "Body", kind, [body])
+            return new("IfcShapeRepresentation", body_subcontext, "Body", kind, [body])
         g = (c.get("universal") or {}).get("geometry", {})
         scale = c["transform"].get("scale", [1, 1, 1])
         profile = None
@@ -229,7 +284,7 @@ def write_ifc(data, path):
                 CoordIndex=faces,
             )
             kind = "Tessellation"
-        rep = new("IfcShapeRepresentation", context, "Body", kind, [body])
+        rep = new("IfcShapeRepresentation", body_subcontext, "Body", kind, [body])
         shapes[key] = (kind, body)
         return rep
 
@@ -254,7 +309,11 @@ def write_ifc(data, path):
         place = new("IfcLocalPlacement", None, axis(tf["position"], tf["rotation_deg"]))
         entity = resolve_entity(c, schema, classes)
         try:
-            shape = new("IfcProductDefinitionShape", Representations=[representation(c)])
+            reps = [representation(c)]
+            fp_rep = _footprint_rep(c)
+            if fp_rep is not None:
+                reps.append(fp_rep)
+            shape = new("IfcProductDefinitionShape", Representations=reps)
             obj = new(
                 entity,
                 GlobalId=guid("element", cid),

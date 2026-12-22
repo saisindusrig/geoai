@@ -72,7 +72,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
     <>
       {instruction && activeTool !== "select" && (
         <div className="workspace-viewport-readout workspace-drawing-instruction pointer-events-none absolute left-1/2 top-4 z-10 flex max-w-[min(70%,460px)] -translate-x-1/2 items-center gap-3 px-3 py-2 text-xs">
-          {sketching && <strong className="flex shrink-0 items-center gap-2 text-teal-200">
+          {sketching && <strong className="flex shrink-0 items-center gap-2 text-white">
             {activeTool === "draw-line" ? <PenTool size={15} aria-hidden="true" /> : isAlignment ? <Route size={15} aria-hidden="true" /> : <SquareDashed size={15} aria-hidden="true" />}
             {sketchTitle}
           </strong>}
@@ -87,7 +87,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
         <div className="workspace-viewport-readout workspace-drawing-metrics pointer-events-none absolute z-10 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs">
           {!ring && segmentLabel && <span>{segmentLabel}</span>}
           {!ring && totalLabel && vertices.length > 2 && <span>{totalLabel}</span>}
-          {areaLabel && <span className="font-semibold text-teal-200">{areaLabel}</span>}
+          {areaLabel && <span className="font-semibold text-white">{areaLabel}</span>}
           {perimeterLabel && <span>{perimeterLabel}</span>}
         </div>
       )}
@@ -100,7 +100,7 @@ export default function DrawHud({ onConfirmSave }: DrawHudProps) {
 
       {pendingSave && !sketching && (
         <div role="region" aria-label={pendingSave.kind === "boundary" ? "Boundary draft review" : "Alignment draft review"}
-          aria-disabled={saving}
+          aria-busy={saving}
           className={`workspace-draft-review absolute z-30 flex w-max flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card p-2 text-xs text-foreground shadow-lg transition-opacity ${saving ? "pointer-events-none opacity-70" : ""}`}
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><DraftIcon size={16} aria-hidden="true" /></span>

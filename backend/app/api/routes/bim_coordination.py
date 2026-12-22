@@ -9,19 +9,24 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user
-from app.db.models import BimCoordinationIssue, FederatedModel, ModelRevision, User
+from app.db.models import BimCoordinationIssue, FederatedModel, ModelRevision, ProjectEvent, ProjectHead, User
 from app.db.session import get_db
 from app.services.audit import log_audit_event
+from app.services.assistant.storage import lock_project
+from app.services.ingestion.gateway import ingest_attachment
+from app.services.ingestion.store import AttachmentRejectedError
 from app.services.design.bim_coordination import (
     DISCIPLINE_LABELS,
     DISCIPLINES,
     classify_bim_discipline,
     run_bim_clash_detection,
 )
+from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
 from app.services.design.iso19650_cde import evaluate_cde_transition
 from app.services.design.lod_sequencing_reality import set_viewport_resolution
 from app.services.exports.bcf_export import build_bcf21_zip, build_coordination_csv
@@ -82,6 +87,65 @@ def _ensure_bim_tables(db: Session) -> None:
     bind = db.get_bind()
     BimCoordinationIssue.__table__.create(bind=bind, checkfirst=True)
     FederatedModel.__table__.create(bind=bind, checkfirst=True)
+    ProjectHead.__table__.create(bind=bind, checkfirst=True)
+    ProjectEvent.__table__.create(bind=bind, checkfirst=True)
+
+
+def _collect_project_components(db: Session, project_id: int) -> list[dict[str, Any]]:
+    rev = _latest_revision(db, project_id)
+    native_comps = (
+        (rev.document_json.get("components") or rev.document_json.get("objects") or [])
+        if (rev and isinstance(rev.document_json, dict))
+        else []
+    )
+    fed_rows = (
+        db.query(FederatedModel)
+        .filter(FederatedModel.project_id == project_id)
+        .order_by(FederatedModel.id.asc())
+        .all()
+    )
+    all_comps: list[dict[str, Any]] = [c for c in native_comps if isinstance(c, dict)]
+    for fm in fed_rows:
+        if fm.visible and isinstance(fm.components_json, list):
+            all_comps.extend(c for c in fm.components_json if isinstance(c, dict))
+    return all_comps
+
+
+def _emit_clash_updated_event(
+    db: Session,
+    *,
+    project_id: int,
+    actor_id: int,
+    revision_id: int | None,
+    payload: dict[str, Any],
+) -> ProjectEvent:
+    lock_project(db, project_id)
+    head = db.get(ProjectHead, project_id, populate_existing=True)
+    if head is None:
+        head = ProjectHead(
+            project_id=project_id,
+            head_revision_id=revision_id,
+            head_etag="",
+            collaborative_mode=False,
+            event_sequence=0,
+        )
+        db.add(head)
+        db.flush()
+    max_seq = db.query(func.max(ProjectEvent.sequence)).filter(ProjectEvent.project_id == project_id).scalar() or 0
+    next_seq = max(int(head.event_sequence or 0), int(max_seq)) + 1
+    head.event_sequence = next_seq
+    ev = ProjectEvent(
+        project_id=project_id,
+        sequence=next_seq,
+        event_type="clash.updated",
+        revision_id=revision_id,
+        etag=head.head_etag or "",
+        actor_id=actor_id,
+        payload_json=payload,
+    )
+    db.add(ev)
+    db.commit()
+    return ev
 
 
 def _serialize_issue(issue: BimCoordinationIssue) -> dict[str, Any]:
@@ -143,7 +207,37 @@ def _serialize_federated_model(fm: FederatedModel, *, include_components: bool =
     return out
 
 
-def _compute_issue_summary(issues: list[BimCoordinationIssue]) -> dict[str, Any]:
+def _evaluate_connectivity_health(components: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run lightweight connectivity QA so floating/disconnected parts penalize readinessScore."""
+    if not components:
+        return {"connectivityIssueCount": 0, "floatingComponentIds": []}
+    try:
+        qa = evaluate_pre_save_bim_qa(
+            {"components": [c for c in components if isinstance(c, dict)]},
+            strict_catalog_identity=False,
+            check_clashes=False,
+            check_connectivity=True,
+            check_rebar=False,
+            check_4d=False,
+        )
+    except Exception:
+        return {"connectivityIssueCount": 0, "floatingComponentIds": []}
+    floating_ids = [
+        str(v.get("component_id"))
+        for v in (qa.get("violations") or [])
+        if isinstance(v, dict) and v.get("gate") == "structural_connectivity" and v.get("component_id")
+    ]
+    return {
+        "connectivityIssueCount": len(floating_ids),
+        "floatingComponentIds": floating_ids,
+    }
+
+
+def _compute_issue_summary(
+    issues: list[BimCoordinationIssue],
+    *,
+    connectivity_health: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     matrix: dict[str, dict[str, int]] = {d1: {d2: 0 for d2 in DISCIPLINES} for d1 in DISCIPLINES}
     severity_counts = {"critical": 0, "major": 0, "minor": 0}
     status_counts = {"open": 0, "in_review": 0, "resolved": 0, "approved_exception": 0}
@@ -162,10 +256,13 @@ def _compute_issue_summary(issues: list[BimCoordinationIssue]) -> dict[str, Any]
             sev = iss.severity if iss.severity in severity_counts else "major"
             severity_counts[sev] = severity_counts.get(sev, 0) + 1
 
+    conn = connectivity_health or {"connectivityIssueCount": 0, "floatingComponentIds": []}
+    conn_count = int(conn.get("connectivityIssueCount") or 0)
     penalty = (
         18 * severity_counts.get("critical", 0)
         + 7 * severity_counts.get("major", 0)
         + 2 * severity_counts.get("minor", 0)
+        + 15 * conn_count
     )
     readiness_score = max(0, min(100, 100 - penalty))
     return {
@@ -173,6 +270,8 @@ def _compute_issue_summary(issues: list[BimCoordinationIssue]) -> dict[str, Any]
         "severityCounts": severity_counts,
         "statusCounts": status_counts,
         "activeClashCount": active_count,
+        "connectivityIssueCount": conn_count,
+        "floatingComponentIds": list(conn.get("floatingComponentIds") or []),
         "readinessScore": readiness_score,
     }
 
@@ -193,7 +292,7 @@ def get_bim_coordination_summary(
     user: User = Depends(get_current_user),
 ):
     """Fetch current BIM coordination issues, federated discipline models, clash matrix, and readiness score."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     _ensure_bim_tables(db)
 
     rev = _latest_revision(db, project_id)
@@ -223,7 +322,11 @@ def get_bim_coordination_summary(
         .order_by(BimCoordinationIssue.id.asc())
         .all()
     )
-    summary = _compute_issue_summary(issues)
+    all_conn_comps: list[dict[str, Any]] = [c for c in native_comps if isinstance(c, dict)]
+    for fm in fed_rows:
+        if fm.visible and isinstance(fm.components_json, list):
+            all_conn_comps.extend(c for c in fm.components_json if isinstance(c, dict))
+    summary = _compute_issue_summary(issues, connectivity_health=_evaluate_connectivity_health(all_conn_comps))
 
     return {
         "projectId": project.id,
@@ -247,7 +350,7 @@ def run_project_bim_coordination(
     user: User = Depends(get_current_user),
 ):
     """Run 3D multi-discipline clash detection across the active model revision + visible federated IFC overlays."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
 
     rev = _latest_revision(db, project_id)
@@ -375,7 +478,23 @@ def run_project_bim_coordination(
         .order_by(BimCoordinationIssue.id.asc())
         .all()
     )
-    summary = _compute_issue_summary(all_issues)
+    summary = _compute_issue_summary(all_issues, connectivity_health=_evaluate_connectivity_health(all_comps))
+
+    _emit_clash_updated_event(
+        db,
+        project_id=project.id,
+        actor_id=user.id,
+        revision_id=rev.id,
+        payload={
+            "action": "run",
+            "revision_id": rev.id,
+            "active_clash_count": summary["activeClashCount"],
+            "new_clash_count": new_clash_count,
+            "reopened_count": reopened_count,
+            "auto_resolved_count": auto_resolved_count,
+            "readiness_score": summary["readinessScore"],
+        },
+    )
 
     log_audit_event(
         db,
@@ -424,7 +543,7 @@ def list_bim_coordination_issues(
     user: User = Depends(get_current_user),
 ):
     """List tracked BIM coordination issues with optional status, severity, or discipline filters."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="viewer")
     _ensure_bim_tables(db)
 
     q = db.query(BimCoordinationIssue).filter(BimCoordinationIssue.project_id == project_id)
@@ -452,7 +571,7 @@ def create_manual_coordination_issue(
     user: User = Depends(get_current_user),
 ):
     """Create a manual BCF-style coordination RFI / observation issue."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
 
     rev = _latest_revision(db, project_id)
@@ -510,7 +629,7 @@ def update_bim_coordination_issue(
     user: User = Depends(get_current_user),
 ):
     """Update issue status, assignee, severity, or append a coordination comment."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
 
     iss = (
@@ -521,6 +640,7 @@ def update_bim_coordination_issue(
     if iss is None:
         raise HTTPException(404, "BIM coordination issue not found.")
 
+    prev_status = iss.status
     if payload.status is not None:
         norm_st = payload.status.strip().lower()
         if norm_st not in VALID_STATUSES:
@@ -557,7 +677,26 @@ def update_bim_coordination_issue(
         .filter(BimCoordinationIssue.project_id == project_id)
         .all()
     )
-    summary = _compute_issue_summary(all_issues)
+    all_comps = _collect_project_components(db, project_id)
+    summary = _compute_issue_summary(all_issues, connectivity_health=_evaluate_connectivity_health(all_comps))
+
+    if payload.status is not None or iss.status != prev_status:
+        _emit_clash_updated_event(
+            db,
+            project_id=project_id,
+            actor_id=user.id,
+            revision_id=iss.revision_id,
+            payload={
+                "action": "issue_status_updated",
+                "issue_id": iss.id,
+                "clash_key": iss.clash_key,
+                "previous_status": prev_status,
+                "status": iss.status,
+                "active_clash_count": summary["activeClashCount"],
+                "readiness_score": summary["readinessScore"],
+            },
+        )
+
     return {
         "issue": _serialize_issue(iss),
         "readinessScore": summary["readinessScore"],
@@ -578,7 +717,7 @@ async def federate_external_ifc_model(
     Accepts either `application/json` (`{ filename, discipline, name, ifc_text, offset_xyz, rotation_z_deg }`)
     or `multipart/form-data` (`file`, `discipline`, `name`, `offset_x`, `offset_y`, `offset_z`, `rotation_z_deg`).
     """
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
 
     content_type = (request.headers.get("content-type") or "").lower()
@@ -622,6 +761,20 @@ async def federate_external_ifc_model(
     if not model_name:
         model_name = f"{discipline} Overlay ({filename})"
 
+    ifc_filename = filename if filename.lower().endswith(".ifc") else f"{filename}.ifc"
+    try:
+        ingested = ingest_attachment(
+            raw_bytes,
+            filename=ifc_filename,
+            user_id=user.id,
+            project_id=project.id,
+        )
+    except AttachmentRejectedError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
+
     prefix = f"fed-{discipline.lower()}-{uuid4().hex[:6]}"
     try:
         parsed_components = parse_ifc_to_components(
@@ -662,6 +815,8 @@ async def federate_external_ifc_model(
             "discipline": fm.discipline,
             "filename": filename,
             "componentCount": fm.component_count,
+            "source_sha256": ingested.sha256,
+            "attachment_id": ingested.attachment_id,
         },
     )
 
@@ -676,7 +831,7 @@ def list_federated_models(
     user: User = Depends(get_current_user),
 ):
     """List federated external IFC discipline models attached to this project."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="viewer")
     _ensure_bim_tables(db)
     rows = (
         db.query(FederatedModel)
@@ -699,7 +854,7 @@ def toggle_federated_model_visibility(
     user: User = Depends(get_current_user),
 ):
     """Toggle visibility/inclusion of a federated discipline model in clash checks."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
     fm = (
         db.query(FederatedModel)
@@ -722,7 +877,7 @@ def delete_federated_model(
     user: User = Depends(get_current_user),
 ):
     """Remove a federated external IFC model overlay."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor")
     _ensure_bim_tables(db)
     fm = (
         db.query(FederatedModel)
@@ -744,7 +899,7 @@ def export_project_bcf21(
     user: User = Depends(get_current_user),
 ):
     """Download a standards-compliant buildingSMART BCF 2.1 (.bcfzip) package for Revit / Navisworks / Tekla / BIMcollab."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     _ensure_bim_tables(db)
 
     q = db.query(BimCoordinationIssue).filter(BimCoordinationIssue.project_id == project_id)
@@ -769,7 +924,7 @@ def export_project_coordination_csv(
     user: User = Depends(get_current_user),
 ):
     """Download the BIM coordination clash & issue tracking schedule as a UTF-8 CSV."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     _ensure_bim_tables(db)
 
     q = db.query(BimCoordinationIssue).filter(BimCoordinationIssue.project_id == project_id)
@@ -794,7 +949,7 @@ async def validate_project_ifc_ids(
     user: User = Depends(get_current_user),
 ):
     """Validate an uploaded/inline IFC STEP file (or active project IFC export) against buildingSMART IDS 1.0."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="editor")
     content_type = (request.headers.get("content-type") or "").lower()
     ifc_input: str | bytes | None = None
     ids_path: str | None = None
@@ -852,7 +1007,7 @@ def update_project_viewport_resolution(
     user: User = Depends(get_current_user),
 ):
     """Switch viewport render resolution without mutating component LOD or engineering quantities."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor")
     rev = _latest_revision(db, project_id)
     if rev is None or not isinstance(rev.document_json, dict):
         raise HTTPException(404, "No model revision found for project.")
@@ -877,7 +1032,7 @@ def evaluate_project_cde_transition(
     user: User = Depends(get_current_user),
 ):
     """Evaluate ISO 19650 CDE transition eligibility for the active project revision."""
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor")
     rev = _latest_revision(db, project_id)
     doc = rev.document_json if (rev and isinstance(rev.document_json, dict)) else {"metadata": {}}
     try:

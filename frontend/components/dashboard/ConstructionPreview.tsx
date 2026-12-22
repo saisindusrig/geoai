@@ -45,7 +45,7 @@ export default function ConstructionPreview({
   return (
     <div
       ref={ref}
-      className={`relative overflow-hidden bg-[#f1f5f9] ${className}`}
+      className={`relative overflow-hidden bg-[#f1f5f9] dark:bg-[#1E2024] ${className}`}
       aria-label={`${type} procedural 3D preview`}
     >
       {visible && (

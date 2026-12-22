@@ -332,9 +332,9 @@ export function clientAuditBbsAndClearance(components: EditableModelComponent[])
     const meta = (c.metadata as Record<string, unknown> | undefined) ?? {};
     const rmodel = meta.reinforcement_model as Record<string, unknown> | undefined;
 
-    if (u) {
+    if (u?.geometry) {
       const prof = (u.geometry.profile || "").toLowerCase();
-      if (u.engineering.engineering_status === "host_edit_conflict" && u.engineering.conflict_reason) {
+      if (u.engineering?.engineering_status === "host_edit_conflict" && u.engineering.conflict_reason) {
         conflicts.push(u.engineering.conflict_reason);
       }
       if (prof === "pt_tendon") {

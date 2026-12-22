@@ -9,12 +9,25 @@ vi.mock("@/lib/firebase-auth", async original => ({
   ...await original<typeof import("@/lib/firebase-auth")>(),
   firebaseGoogleSignIn: provider.google, firebaseSignIn: provider.password, firebaseSignOut: provider.signOut,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }), useSearchParams: () => new URLSearchParams("next=/projects/1/workspace") }));
+const searchParams = new URLSearchParams("next=/projects/1/workspace");
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }), useSearchParams: () => searchParams }));
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn() }, authRequired: vi.fn(() => false), setAuthToken: vi.fn(), formatApiErrorMessage: () => "Sign-in failed" }));
 vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
 const local = { firebase_project_id: null, mode: "local_development", password_login_allowed: true, firebase: { enabled: false, ready: false, code: "DISABLED", message: "Disabled" } };
 beforeEach(() => { vi.mocked(api.get).mockResolvedValue(local); vi.mocked(authRequired).mockReturnValue(false); });
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); searchParams.set("next", "/projects/1/workspace"); });
+it("explains the Windows download and keeps the destination when switching sign-in tabs", async () => {
+  searchParams.set("next", "/download/windows");
+  render(<LoginPageInner />);
+  expect(await screen.findByRole("button", { name: "Sign in and download" })).toBeEnabled();
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "StruvoCivil for Windows" })).toBeVisible());
+  expect(screen.getByText(/download will start automatically/)).toBeVisible();
+  expect(screen.queryByText("Continue to dashboard")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+  expect(screen.getByText(/Create an account to download StruvoCivil for Windows/)).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Sign in" }));
+  expect(screen.getByRole("button", { name: "Sign in and download" })).toBeEnabled();
+});
 it("keeps existing local login and explicitly labels the development identity", async () => {
   render(<LoginPageInner />);
   await screen.findByRole("link", { name: "Continue to dashboard" });

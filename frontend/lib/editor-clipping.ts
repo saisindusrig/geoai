@@ -1,5 +1,26 @@
 import * as THREE from "three";
 export type AnalysisClip = { mode: "off" | "horizontal" | "vertical" | "box" | "terrain"; value:number; size:number };
+export type SectionClipLine = { pxEnu: number; pyEnu: number; nxEnu: number; nyEnu: number; active: boolean };
+
+/**
+ * Convert an ENU Z-up 2D plan section cut line (point + normal) into a Three.js
+ * world-space Plane accounting for the root `-Math.PI / 2` X-rotation
+ * (`ENU (x, y, z) -> Three.js (x, z, -y)`).
+ */
+export function sectionLineToThreePlane(
+  pxEnu: number,
+  pyEnu: number,
+  nxEnu: number,
+  nyEnu: number,
+): THREE.Plane {
+  const normal = new THREE.Vector3(nxEnu, 0, -nyEnu);
+  if (normal.lengthSq() > 0) {
+    normal.normalize();
+  }
+  const point = new THREE.Vector3(pxEnu, 0, -pyEnu);
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+}
+
 export function clipPlanes(clip: AnalysisClip) {
   if(clip.mode === "off" || clip.mode === "terrain") return [];
   if(clip.mode === "horizontal") return [new THREE.Plane(new THREE.Vector3(0,0,1),-clip.value)];

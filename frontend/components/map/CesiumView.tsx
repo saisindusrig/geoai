@@ -189,6 +189,9 @@ export default function CesiumView({
   }, []);
   const graphicsEditor = Boolean(editor);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => readUserPreferences().graphicsQuality);
+  const [showMapLabels, setShowMapLabels] = useState<boolean>(() => readUserPreferences().showMapLabels);
+  const [autoSnapTerrain, setAutoSnapTerrain] = useState<boolean>(() => readUserPreferences().autoSnapTerrain);
+  const [showGridHelper, setShowGridHelper] = useState<boolean>(() => readUserPreferences().showGridHelper);
   const [hardwareProfile, setHardwareProfile] = useState<LocalHardwareProfile | null>(null);
   const hardwareRef = useRef<LocalHardwareProfile | null>(null);
   hardwareRef.current = hardwareProfile;
@@ -197,14 +200,25 @@ export default function CesiumView({
     void detectLocalHardware().then((profile) => {
       if (active) setHardwareProfile(profile);
     });
+    const applyPrefs = (next: UserPreferences) => {
+      if (next.graphicsQuality) setGraphicsQuality(next.graphicsQuality);
+      setShowMapLabels(next.showMapLabels);
+      setAutoSnapTerrain(next.autoSnapTerrain);
+      setShowGridHelper(next.showGridHelper);
+    };
     const onPrefsUpdated = (event: Event) => {
       const next = (event as CustomEvent<UserPreferences>).detail;
-      if (next?.graphicsQuality) setGraphicsQuality(next.graphicsQuality);
+      if (next) applyPrefs(next);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "struvocivil:user-prefs:v1") applyPrefs(readUserPreferences());
     };
     window.addEventListener(USER_PREFS_UPDATED_EVENT, onPrefsUpdated);
+    window.addEventListener("storage", onStorage);
     return () => {
       active = false;
       window.removeEventListener(USER_PREFS_UPDATED_EVENT, onPrefsUpdated);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
   const {
@@ -821,7 +835,7 @@ export default function CesiumView({
     // Studio ground reference grid for Isolated 3D Model View
     const gridKey = "model-studio-grid";
     const existingGrid = dataSourcesRef.current.get(gridKey);
-    if (modelView) {
+    if (modelView && showGridHelper) {
       const ds = existingGrid ?? new C.CustomDataSource(gridKey);
       if (!existingGrid) {
         dataSourcesRef.current.set(gridKey, ds);
@@ -840,7 +854,7 @@ export default function CesiumView({
       const toFixed = (e: number, n: number) =>
         C.Matrix4.multiplyByPoint(enuToFixed, new C.Cartesian3(e, n, -0.04), new C.Cartesian3());
       const minorColor = C.Color.fromCssColorString("#334155").withAlpha(0.55);
-      const majorColor = C.Color.fromCssColorString("#14b8a6").withAlpha(0.42);
+      const majorColor = C.Color.fromCssColorString("#ffffff").withAlpha(0.45);
       for (let v = -halfSpanM; v <= halfSpanM; v += stepM) {
         const isAxis = v === 0;
         const mat = isAxis ? majorColor : minorColor;
@@ -854,7 +868,7 @@ export default function CesiumView({
     }
 
     viewer.scene.requestRender();
-  }, [loaded, modelView, undergroundView, previewLat, previewLng, contextGround]);
+  }, [loaded, modelView, showGridHelper, undergroundView, previewLat, previewLng, contextGround]);
 
   useEffect(() => {
     if (loaded && sandboxBounds.current) fitCurrentView();
@@ -1435,6 +1449,18 @@ export default function CesiumView({
       context3dTilesetRef.current = null;
     }
 
+    const emitRenderedBasemap = (
+      provider: "osm" | "mapbox" | "google",
+      verifiedGoogleBasemap: boolean,
+      reason?: string,
+    ) => {
+      window.dispatchEvent(
+        new CustomEvent("geoai:rendered-basemap", {
+          detail: { provider, verifiedGoogleBasemap, reason },
+        }),
+      );
+    };
+
     const emitStatus = (level: "info" | "warning" | "error", message: string) => {
       window.dispatchEvent(
         new CustomEvent("geoai:gis-layer-status", {
@@ -1444,6 +1470,10 @@ export default function CesiumView({
     };
 
     if (!context3dTilesOn) {
+      if (!viewer.isDestroyed?.() && viewer.scene?.globe) {
+        viewer.scene.globe.show = true;
+      }
+      emitRenderedBasemap("osm", false, "context3d_off");
       viewer.scene.requestRender();
       return;
     }
@@ -1451,6 +1481,10 @@ export default function CesiumView({
     void (async () => {
       try {
         if (context3dMode === "osm") {
+          if (!viewer.isDestroyed?.() && viewer.scene?.globe) {
+            viewer.scene.globe.show = true;
+          }
+          emitRenderedBasemap("osm", false, "osm_3d_buildings");
           const tileset = await Cesium.createOsmBuildingsAsync();
           if (cancelled || viewer.isDestroyed?.()) {
             tileset?.destroy?.();
@@ -1465,11 +1499,16 @@ export default function CesiumView({
         }
 
         if (context3dMode === "google") {
+          emitRenderedBasemap("osm", false, "google_tiles_loading");
           const key =
             process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ||
             mapRuntimeRef.current.google_maps_api_key?.trim() ||
             "";
           if (!key) {
+            if (!viewer.isDestroyed?.() && viewer.scene?.globe) {
+              viewer.scene.globe.show = true;
+            }
+            emitRenderedBasemap("osm", false, "google_tiles_key_missing");
             emitStatus(
               "warning",
               "Add Google Maps 3D Tiles API key in .env (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY).",
@@ -1484,14 +1523,31 @@ export default function CesiumView({
             tileset?.destroy?.();
             return;
           }
-          tileset.show = !modelViewRef.current && !viewer.scene.globe.translucency.enabled;
+          const canRenderSoleGoogleBasemap =
+            !modelViewRef.current &&
+            !viewer.scene.globe.translucency.enabled &&
+            !tileset.isDestroyed?.();
+          tileset.show = canRenderSoleGoogleBasemap;
           viewer.scene.primitives.add(tileset);
           context3dTilesetRef.current = tileset;
+          // Hide underlying non-Google globe only when Google Photorealistic 3D Tiles is actively rendered.
+          if (viewer.scene?.globe) {
+            viewer.scene.globe.show = !canRenderSoleGoogleBasemap;
+          }
+          emitRenderedBasemap(
+            canRenderSoleGoogleBasemap ? "google" : "osm",
+            canRenderSoleGoogleBasemap,
+            canRenderSoleGoogleBasemap ? "google_tiles_ready" : "google_tiles_obscured_or_model_view",
+          );
           window.dispatchEvent(new CustomEvent("geoai:gis-layer-status", { detail: null }));
           viewer.scene.requestRender();
         }
       } catch (err) {
         if (!cancelled) {
+          if (!viewer.isDestroyed?.() && viewer.scene?.globe) {
+            viewer.scene.globe.show = true;
+          }
+          emitRenderedBasemap("osm", false, "google_tiles_failed");
           emitStatus(
             "warning",
             err instanceof Error
@@ -1509,8 +1565,12 @@ export default function CesiumView({
         viewer.scene.primitives.remove(active);
         context3dTilesetRef.current = null;
       }
+      if (!viewer.isDestroyed?.() && viewer.scene?.globe) {
+        viewer.scene.globe.show = true;
+      }
+      emitRenderedBasemap("osm", false, "context3d_cleanup");
     };
-  }, [loaded, context3dMode, context3dTilesOn]);
+  }, [loaded, context3dMode, context3dTilesOn, modelView]);
 
   // Live Satellite & Earth Observation Imagery Feeds (overlay above base imagery).
   useEffect(() => {
@@ -2937,7 +2997,7 @@ export default function CesiumView({
       viewer.scene.globe.material = Cesium.Material.fromType("ElevationContour", {
         spacing: contourSpacingM,
         width: 2.0,
-        color: Cesium.Color.fromCssColorString("#2dd4bf").withAlpha(0.88),
+        color: Cesium.Color.fromCssColorString("#ffffff").withAlpha(0.85),
       });
     } else if (terrainAnalysisMode === "slope") {
       const mat = Cesium.Material.fromType("SlopeRamp");
@@ -3152,7 +3212,7 @@ export default function CesiumView({
           : Cesium.Cartesian3.fromDegrees(bm.lng, bm.lat),
         point: {
           pixelSize: 8,
-          color: Cesium.Color.fromCssColorString("#2dd4bf"),
+          color: Cesium.Color.fromCssColorString("#ffffff"),
           outlineColor: Cesium.Color.BLACK,
           outlineWidth: 1.5,
           heightReference: hasZ ? Cesium.HeightReference.NONE : Cesium.HeightReference.CLAMP_TO_GROUND,
@@ -3261,15 +3321,15 @@ export default function CesiumView({
           // The fill remains visible without producing a renderer warning.
           outline: false,
           height: 0,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          heightReference: autoSnapTerrain ? Cesium.HeightReference.CLAMP_TO_GROUND : Cesium.HeightReference.NONE,
         },
         properties: { layer: "construction", objectType: "Construction zone" },
         polyline: {
           positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
           width: boundaryDraft ? 4 : 2.5,
           material: boundaryDraft ? new Cesium.PolylineDashMaterialProperty({ color: stroke, gapColor: Cesium.Color.fromCssColorString("#302a1e").withAlpha(0.65), dashLength: 18 })
-            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#15342f"), outlineWidth: 1 }),
-          clampToGround: true,
+            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#18191c"), outlineWidth: 1 }),
+          clampToGround: autoSnapTerrain,
         },
       });
     }
@@ -3310,8 +3370,9 @@ export default function CesiumView({
       }
     });
 
-    if (surveyMode && surveyLayers.surveyGcp) {
+    if (surveyMode && surveyLayers.surveyGcp && showMapLabels) {
       const gcpDs = getDs(viewer, Cesium, "labels");
+      gcpDs.show = showMapLabels && !modelView;
       surveyGcpFeatures.forEach((f, i) => {
         if (f.geometry.type !== "Point") return;
         const [lng, lat] = f.geometry.coordinates as [number, number];
@@ -3393,7 +3454,7 @@ export default function CesiumView({
           clampToGround: true,
           width: alignmentDraft ? 4 : 3,
           material: alignmentDraft ? new Cesium.PolylineDashMaterialProperty({ color: stroke, gapColor: Cesium.Color.fromCssColorString("#302a1e").withAlpha(0.65), dashLength: 18 })
-            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#15342f"), outlineWidth: 1 }),
+            : new Cesium.PolylineOutlineMaterialProperty({ color: stroke, outlineColor: Cesium.Color.fromCssColorString("#18191c"), outlineWidth: 1 }),
         },
         properties: { layer: "flyover", objectType: "Alignment" },
       });
@@ -3416,6 +3477,7 @@ export default function CesiumView({
 
     projectDs.show =
       scene3dLayers.flyover || scene3dLayers.bridge || scene3dLayers.excavation;
+    viewer.scene.requestRender();
 
   }, [
     loaded,
@@ -3437,6 +3499,9 @@ export default function CesiumView({
     scene3dLayers,
     cesiumTool,
     terrainEpoch,
+    showMapLabels,
+    autoSnapTerrain,
+    modelView,
   ]);
 
   // AI design GLB models (per-mesh layer visibility via node names)
@@ -3727,8 +3792,8 @@ export default function CesiumView({
     let originalDragPoints: [number,number][] | null = null;
     let cursor: [number, number] | null = null;
     let closeReady = false;
-    const accent = C.Color.fromCssColorString("#5eead4");
-    const ink = C.Color.fromCssColorString("#102d2a");
+    const accent = C.Color.fromCssColorString("#ffffff");
+    const ink = C.Color.fromCssColorString("#18191c");
     const guide = new C.PolylineDashMaterialProperty({ color: accent, gapColor: ink.withAlpha(0.55), dashLength: 15 });
     const stroke = new C.PolylineOutlineMaterialProperty({ color: accent, outlineColor: ink, outlineWidth: 1 });
     const tangents = new Map<[number, number], [number, number]>();
@@ -4478,8 +4543,8 @@ export default function CesiumView({
           {...graphicsTriggerProps}
           onClick={toggleGraphics}
           className={dockRightContainer
-            ? "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-[#f8fafc] px-2.5 text-[11px] font-medium text-foreground-secondary transition-colors hover:bg-white hover:text-foreground"
-            : "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-white/95 px-2.5 text-[11px] font-medium text-foreground shadow-md backdrop-blur-md hover:bg-white"}
+            ? "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-[#f8fafc] px-2.5 text-[11px] font-medium text-foreground-secondary transition-colors hover:bg-white hover:text-foreground dark:hover:bg-[#2E3137] dark:bg-[#18191C]"
+            : "flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-white/95 px-2.5 text-[11px] font-medium text-foreground shadow-md backdrop-blur-md hover:bg-white dark:bg-[#25272B]/95 dark:hover:bg-[#2E3137]"}
         >
           <span className="font-normal text-muted-foreground">Graphics:</span>
           <span>{graphicsLabel[graphicsQuality]}</span>
@@ -4572,16 +4637,16 @@ export default function CesiumView({
           aria-pressed={isFullscreen}
           title={isFullscreen ? "Exit full screen" : "Full screen"}
           onClick={toggleFullscreen}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-[#f8fafc] text-[#475569] transition-colors hover:bg-white hover:text-[#0f766e]"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-[#f8fafc] text-[#475569] transition-colors hover:bg-white hover:text-[#0f766e] dark:hover:bg-[#2E3137] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:text-white"
         >
           {isFullscreen ? <Minimize2 className="size-3.5" aria-hidden="true" /> : <Maximize2 className="size-3.5" aria-hidden="true" />}
         </button>
       );
       return dockRightContainer ? createPortal(fsButton, dockRightContainer) : <div className="pointer-events-auto absolute bottom-2.5 right-2.5 z-30">{fsButton}</div>;
-    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={terrainReady} modelView={modelView} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}{simMode === "4d" && progressiveBuildStages && progressiveBuildStages.length > 0 && (() => {
+    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={terrainReady} modelView={modelView} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1 dark:bg-[#25272B]/95"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-[#FCA5A5]">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}{simMode === "4d" && progressiveBuildStages && progressiveBuildStages.length > 0 && (() => {
       const currentStage = progressiveBuildStages[constructionPhaseIndex] ?? progressiveBuildStages[progressiveBuildStages.length - 1];
       return (
-        <div role="status" aria-label="Layer of development progression" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-80 rounded-xl border border-primary/30 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md">
+        <div role="status" aria-label="Layer of development progression" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-80 rounded-xl border border-primary/30 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95">
           <div className="flex items-center justify-between gap-2">
             <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">{currentStage.progress_pct}% · {currentStage.lod_range}</span>
             <div className="flex items-center gap-1">

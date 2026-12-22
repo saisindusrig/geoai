@@ -11,8 +11,8 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeSolid,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeTorus
-from OCP.gp import gp_Pnt
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeTorus
+from OCP.gp import gp_Pnt, gp_Vec
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.TopAbs import TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
@@ -133,18 +133,34 @@ def _shell_grid_with_detail(grid, thickness_mm, profile: str, cid: str, variant:
         qb = pb + nb * offset_mm
         seg = qb - qa
         seg_len = float(np.linalg.norm(seg))
-        if seg_len < 35.0 or radius_mm <= 1.0:
+        # Trim 0.8 mm at each end so adjacent battens do not weld into degree-4 non-manifold rings in GLB.
+        eff_len = seg_len - 1.6
+        if eff_len < 32.0 or radius_mm <= 1.0:
             return
-        mid = 0.5 * (qa + qb)
         u_dir = seg / seg_len
-        bars.append(
-            cylinder(
-                radius_mm,
-                seg_len,
-                (float(mid[0]), float(mid[1]), float(mid[2])),
-                (float(u_dir[0]), float(u_dir[1]), float(u_dir[2])),
-            )
-        )
+        n_avg = na + nb
+        n_norm = float(np.linalg.norm(n_avg))
+        n_ref = (n_avg / n_norm) if n_norm > 1e-6 else np.array([0.0, 0.0, 1.0])
+        side = np.cross(u_dir, n_ref)
+        s_norm = float(np.linalg.norm(side))
+        if s_norm < 1e-6:
+            fallback = np.array([1.0, 0.0, 0.0]) if abs(u_dir[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+            side = np.cross(u_dir, fallback)
+            s_norm = float(np.linalg.norm(side))
+        side /= s_norm
+        up = np.cross(side, u_dir)
+        up /= float(np.linalg.norm(up))
+        hw = radius_mm
+        hh = radius_mm * 0.85
+        start = qa + u_dir * 0.8
+        poly = BRepBuilderAPI_MakePolygon()
+        for sx, sy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)):
+            pt = start + side * sx + up * sy
+            poly.Add(gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
+        poly.Close()
+        face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+        ext = u_dir * eff_len
+        bars.append(BRepPrimAPI_MakePrism(face, gp_Vec(float(ext[0]), float(ext[1]), float(ext[2]))).Shape())
 
     is_louver = profile == "louver_screen" or cid == "arch_cladding_louvers" or "LOUVER" in (variant or "").upper()
     is_seam_roof = (
@@ -377,6 +393,10 @@ class CatalogSolid:
                 points.append((5 * d, 0, length / 2 - bend))
             hook, extra = swept_run(points, bend, d / 2)
             self.length += extra
+            if length > thread:
+                # Fuse shank and hook so the coplanar cap ring at z = +length/2 does not create degree-4 GLB edges.
+                shank_hook = fuse(parts.pop(), hook)
+                return compound([*parts, shank_hook])
             return compound([*parts, hook])
         center = (0, 0, (length + hh) / 2)
         if p == "socket_screw":

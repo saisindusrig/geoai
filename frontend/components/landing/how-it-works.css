@@ -1,0 +1,733 @@
+/* StruvoCivil — Interactive Survey-to-Export Contour Path (#how-it-works) */
+
+.geo-hiw {
+  --hiw-teal: var(--teal, #0f766e);
+  --hiw-teal-soft: var(--teal-soft, #f0fdfa);
+  --hiw-teal-border: var(--teal-border, #ccfbf1);
+  --hiw-ink: var(--ink, #0f172a);
+  --hiw-ink-2: var(--ink-secondary, #475569);
+  --hiw-muted: var(--ink-muted, #64748b);
+  --hiw-line: var(--line, #e2e8f0);
+  --hiw-subtle: var(--bg-subtle, #f8fafc);
+  --hiw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+}
+
+.geo-hiw-header {
+  max-width: 680px;
+  margin: 0 auto clamp(12px, 1.9vh, 22px);
+  text-align: center;
+}
+
+.geo-hiw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hiw-teal-border);
+  background: var(--hiw-teal-soft);
+  color: var(--hiw-teal);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.geo-hiw-header h2 {
+  font-size: clamp(26px, 2.75vw, 38px);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.032em;
+  color: var(--hiw-ink);
+}
+
+.geo-hiw-header p {
+  margin-top: 6px !important;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--hiw-ink-2);
+}
+
+/* ── Desktop Interactive Survey Contour Map ──────────────────────────────── */
+.geo-hiw-map {
+  position: relative;
+  width: 100%;
+  height: clamp(256px, 36vh, 336px);
+  min-height: 256px;
+  margin-bottom: clamp(12px, 2vh, 22px);
+  background-image: radial-gradient(circle, rgba(148, 163, 184, 0.28) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+
+.geo-hiw-curve-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.geo-hiw-echo {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 1;
+  opacity: 0.42;
+}
+
+.geo-hiw-track {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 2;
+  stroke-dasharray: 5 7;
+  stroke-linecap: round;
+}
+
+.geo-hiw-progress {
+  fill: none;
+  stroke: var(--hiw-teal);
+  stroke-width: 2.75;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 680ms var(--hiw-ease);
+}
+
+.geo-hiw-end-dot {
+  fill: var(--hiw-teal);
+  transition: opacity 320ms ease, transform 320ms var(--hiw-ease);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Reset semantic list on desktop so positioned items sit cleanly on the curve */
+.geo-hiw-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: absolute;
+  inset: 0;
+}
+
+.geo-hiw-station {
+  position: static;
+}
+
+/* Interactive Node Tile directly centered on exact SVG anchor points */
+.geo-hiw-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--hiw-line);
+  background: #ffffff;
+  color: var(--hiw-ink-2);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.2), 0 2px 6px rgba(15, 23, 42, 0.05);
+  transition:
+    transform 260ms var(--hiw-ease),
+    border-color 240ms ease,
+    color 240ms ease,
+    background-color 240ms ease,
+    box-shadow 260ms var(--hiw-ease);
+  z-index: 3;
+}
+
+.geo-hiw-node:hover {
+  transform: translate(-50%, -54%);
+  border-color: var(--hiw-teal);
+  color: var(--hiw-teal);
+}
+
+.geo-hiw-station[data-passed="true"] .geo-hiw-node {
+  border-color: rgba(15, 118, 110, 0.35);
+  color: var(--hiw-teal);
+}
+
+.geo-hiw-station[data-active="true"] .geo-hiw-node {
+  background: var(--hiw-teal);
+  border-color: var(--hiw-teal);
+  color: #ffffff;
+  box-shadow:
+    0 14px 30px -10px rgba(15, 118, 110, 0.42),
+    0 0 0 6px rgba(15, 118, 110, 0.1);
+}
+
+.geo-hiw-node-pulse {
+  position: absolute;
+  inset: -6px;
+  border-radius: 21px;
+  border: 1.5px solid rgba(15, 118, 110, 0.42);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.geo-hiw-station[data-active="true"] .geo-hiw-node-pulse {
+  animation: geo-hiw-ping 2.6s var(--hiw-ease) infinite;
+}
+
+@keyframes geo-hiw-ping {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.96);
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+.geo-hiw-sta-tag {
+  position: absolute;
+  transform: translateX(-50%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--hiw-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.geo-hiw-station[data-active="true"] .geo-hiw-sta-tag {
+  color: var(--hiw-teal);
+}
+
+/* Copy Block positioned with generous clearance from the contour curve */
+.geo-hiw-copy {
+  position: absolute;
+  transform: translateX(-50%);
+  width: min(360px, 27%);
+  text-align: center;
+  z-index: 2;
+}
+
+.geo-hiw-copy-btn {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  position: relative;
+  cursor: pointer;
+  transition: opacity 220ms ease;
+}
+
+.geo-hiw-copy-num {
+  position: absolute;
+  top: -16px;
+  right: 10px;
+  font-family: var(--font-heading);
+  font-size: clamp(54px, 5vw, 72px);
+  font-weight: 700;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  color: rgba(15, 23, 42, 0.055);
+  pointer-events: none;
+  user-select: none;
+  transition: color 300ms ease, transform 300ms var(--hiw-ease);
+}
+
+.geo-hiw-station[data-active="true"] .geo-hiw-copy-num {
+  color: rgba(15, 118, 110, 0.11);
+  transform: translateY(-2px);
+}
+
+.geo-hiw-copy h3 {
+  position: relative;
+  font-size: 16.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--hiw-ink);
+  transition: color 200ms ease;
+}
+
+.geo-hiw-station[data-active="true"] .geo-hiw-copy h3 {
+  color: var(--hiw-teal);
+}
+
+.geo-hiw-copy p {
+  position: relative;
+  margin-top: 4px !important;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--hiw-ink-2);
+}
+
+.geo-hiw-copy-btn:hover h3 {
+  color: var(--hiw-teal);
+}
+
+/* Exact desktop coordinates paired with SVG viewBox 1200x348 */
+.geo-hiw-station[data-index="0"] .geo-hiw-node {
+  left: 16%;
+  top: 67.2%;
+}
+.geo-hiw-station[data-index="0"] .geo-hiw-sta-tag {
+  left: 16%;
+  top: calc(67.2% + 34px);
+}
+.geo-hiw-station[data-index="0"] .geo-hiw-copy {
+  left: 16%;
+  bottom: calc(100% - 67.2% + 36px);
+}
+
+.geo-hiw-station[data-index="1"] .geo-hiw-node {
+  left: 50%;
+  top: 29.3%;
+}
+.geo-hiw-station[data-index="1"] .geo-hiw-sta-tag {
+  left: 50%;
+  bottom: calc(100% - 29.3% + 34px);
+}
+.geo-hiw-station[data-index="1"] .geo-hiw-copy {
+  left: 50%;
+  top: calc(29.3% + 36px);
+}
+
+.geo-hiw-station[data-index="2"] .geo-hiw-node {
+  left: 84%;
+  top: 67.2%;
+}
+.geo-hiw-station[data-index="2"] .geo-hiw-sta-tag {
+  left: 84%;
+  top: calc(67.2% + 34px);
+}
+.geo-hiw-station[data-index="2"] .geo-hiw-copy {
+  left: 84%;
+  bottom: calc(100% - 67.2% + 36px);
+}
+
+/* ── Connected Micro-Preview Drafting Stage ──────────────────────────────── */
+.geo-hiw-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  border: 1px solid var(--hiw-line);
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 18px 44px -26px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.03);
+  overflow: hidden;
+}
+
+.geo-hiw-stage-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 24px 16px;
+  border-right: 1px solid var(--hiw-line);
+}
+
+.geo-hiw-stage-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hiw-teal);
+}
+
+.geo-hiw-stage-copy h3 {
+  margin-top: 6px !important;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--hiw-ink);
+}
+
+.geo-hiw-stage-copy p {
+  margin-top: 5px !important;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--hiw-ink-2);
+}
+
+.geo-hiw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.geo-hiw-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hiw-line);
+  background: var(--hiw-subtle);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--hiw-ink-2);
+}
+
+.geo-hiw-stage-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hiw-line);
+}
+
+.geo-hiw-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.geo-hiw-dot {
+  position: relative;
+  height: 6px;
+  width: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  transition: width 260ms var(--hiw-ease), background-color 200ms ease;
+}
+
+.geo-hiw-dot[aria-selected="true"] {
+  width: 44px;
+  background: rgba(15, 118, 110, 0.18);
+}
+
+.geo-hiw-dot-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--hiw-teal);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.geo-hiw-dot[aria-selected="true"] .geo-hiw-dot-fill {
+  transform: scaleX(1);
+}
+
+.geo-hiw-dot[aria-selected="true"][data-autoplay="true"] .geo-hiw-dot-fill {
+  animation: geo-hiw-fill 5.6s linear forwards;
+}
+
+@keyframes geo-hiw-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.geo-hiw-nav-arrows {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.geo-hiw-arrow {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--hiw-line);
+  background: #ffffff;
+  color: var(--hiw-ink-2);
+  display: grid;
+  place-items: center;
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+
+.geo-hiw-arrow:hover {
+  border-color: var(--hiw-teal);
+  color: var(--hiw-teal);
+  background: var(--hiw-teal-soft);
+}
+
+/* Right Blueprint Drafting Viewport */
+.geo-hiw-visual-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: #f8fafc;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.11) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.geo-hiw-visual-meta {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--hiw-line);
+  background: rgba(255, 255, 255, 0.88);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--hiw-muted);
+  z-index: 2;
+}
+
+.geo-hiw-visual {
+  flex: 1;
+  min-height: 164px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 20px 8px;
+}
+
+.geo-hiw-diagram {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  max-height: clamp(150px, 22vh, 214px);
+  overflow: visible;
+}
+
+.geo-hiw-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: geo-hiw-stroke-in 680ms var(--hiw-ease) both;
+}
+
+.geo-hiw-draw-delay {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: geo-hiw-stroke-in 680ms var(--hiw-ease) 160ms both;
+}
+
+.geo-hiw-fade-in {
+  animation: geo-hiw-fade 420ms var(--hiw-ease) 120ms both;
+}
+
+.geo-hiw-fade-in-2 {
+  animation: geo-hiw-fade 420ms var(--hiw-ease) 240ms both;
+}
+
+.geo-hiw-slide-layer {
+  animation: geo-hiw-layer-in 520ms var(--hiw-ease) both;
+}
+
+@keyframes geo-hiw-stroke-in {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes geo-hiw-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes geo-hiw-layer-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Subtle CAD Survey Ruler Strip (quiet nod to precision timeline) */
+.geo-hiw-ruler {
+  position: relative;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  border-top: 1px solid var(--hiw-line);
+  background: rgba(255, 255, 255, 0.9);
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(148, 163, 184, 0.38) 0,
+    rgba(148, 163, 184, 0.38) 1px,
+    transparent 1px,
+    transparent 16px
+  );
+  background-position: 0 bottom;
+  background-size: 100% 8px;
+  background-repeat: no-repeat;
+}
+
+.geo-hiw-ruler-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--hiw-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  transition: color 220ms ease;
+}
+
+.geo-hiw-ruler-label[data-active="true"] {
+  color: var(--hiw-teal);
+}
+
+.geo-hiw-ruler-cursor {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: var(--hiw-teal);
+  transition: left 520ms var(--hiw-ease);
+  pointer-events: none;
+}
+
+.geo-hiw-ruler-cursor::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -4px;
+  width: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hiw-teal);
+}
+
+/* ── Tablet & Mobile Vertical Contour Spine ──────────────────────────────── */
+@media (max-width: 960px) {
+  .geo-hiw-map {
+    height: auto;
+    aspect-ratio: auto;
+    min-height: 0;
+    mask-image: none;
+    -webkit-mask-image: none;
+    background-image: none;
+    margin-bottom: 18px;
+  }
+
+  .geo-hiw-curve-svg {
+    display: none;
+  }
+
+  .geo-hiw-list {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-left: 10px;
+  }
+
+  .geo-hiw-list::before {
+    content: "";
+    position: absolute;
+    left: 33px;
+    top: 24px;
+    bottom: 24px;
+    width: 2px;
+    background: linear-gradient(to bottom, var(--hiw-teal), #cbd5e1);
+    opacity: 0.45;
+  }
+
+  .geo-hiw-station {
+    position: relative;
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+  }
+
+  .geo-hiw-node {
+    position: relative;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .geo-hiw-node:hover {
+    transform: none !important;
+  }
+
+  .geo-hiw-sta-tag {
+    display: none;
+  }
+
+  .geo-hiw-copy {
+    position: relative;
+    left: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    transform: none;
+    width: auto;
+    text-align: left;
+  }
+
+  .geo-hiw-copy-btn {
+    text-align: left;
+    padding: 8px 12px 12px;
+    border: 1px solid var(--hiw-line);
+    background: #ffffff;
+  }
+
+  .geo-hiw-station[data-active="true"] .geo-hiw-copy-btn {
+    border-color: rgba(15, 118, 110, 0.4);
+    background: var(--hiw-teal-soft);
+  }
+
+  .geo-hiw-copy-num {
+    top: 4px;
+    right: 12px;
+    font-size: 46px;
+  }
+
+  .geo-hiw-stage {
+    grid-template-columns: 1fr;
+  }
+
+  .geo-hiw-stage-copy {
+    border-right: 0;
+    border-bottom: 1px solid var(--hiw-line);
+    padding: 20px;
+  }
+}
+
+/* ── Reduced Motion Safety ───────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .geo-hiw-progress,
+  .geo-hiw-ruler-cursor,
+  .geo-hiw-dot,
+  .geo-hiw-node {
+    transition: none !important;
+  }
+
+  .geo-hiw-node-pulse,
+  .geo-hiw-draw,
+  .geo-hiw-draw-delay,
+  .geo-hiw-fade-in,
+  .geo-hiw-fade-in-2,
+  .geo-hiw-slide-layer,
+  .geo-hiw-dot[aria-selected="true"][data-autoplay="true"] .geo-hiw-dot-fill {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

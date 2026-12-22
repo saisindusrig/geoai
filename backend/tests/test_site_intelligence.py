@@ -68,10 +68,11 @@ async def _mock_osm_payload(bbox):
     }
 
 
-async def _mock_undulating_elevations(points):
+async def _mock_undulating_elevations(points, project_id=None, pre_resolved=None):
+    assert project_id == 8
     n = len(points)
     elevs = [900.0 + 12.0 * (i / max(1, n - 1)) for i in range(n)]
-    return {"elevations_m": elevs, "assumed": False}
+    return {"elevations_m": elevs, "assumed": False, "provider": "test-dem", "accuracy_tier": "DRONE_DEM", "source_type": "SITE_DATA", "readiness": "PRELIMINARY"}
 
 
 def test_analyze_site_detects_crossings_and_terrain():
@@ -96,6 +97,9 @@ def test_analyze_site_detects_crossings_and_terrain():
     assert terrain["reliefM"] == 12.0
     assert terrain["slopePct"] > 0
     assert terrain["gradeClass"] == "steep"
+    assert terrain["sourceType"] == "SITE_DATA"
+    assert terrain["readiness"] == "PRELIMINARY"
+    assert terrain["accuracyTier"] == "DRONE_DEM"
     assert len(result["recommendations"]) >= 4
 
 
@@ -128,6 +132,7 @@ def test_site_tools_execute_analyze_and_earthworks():
     with (
         patch("app.services.geospatial.osm_overpass.fetch_osm_features", side_effect=_mock_osm_payload),
         patch("app.services.geospatial.terrain.sample_elevations", side_effect=_mock_undulating_elevations),
+        patch("app.services.geospatial.terrain.authorize_project_dem_access", return_value=None),
         patch("app.services.assistant.site_tools.get_owned_project", return_value=project),
         patch("app.services.assistant.site_tools.context", return_value={"project": {"id": 8}}),
     ):

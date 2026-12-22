@@ -450,6 +450,15 @@ class SteelIntelligenceAdapter:
                 "enclosed": enclosed,
                 "vb_m_s": vb,
                 "steel_grade": "E350BR",
+                "roof_system": (
+                    str(ctx.get("roof_system")).strip().lower()
+                    if str(ctx.get("roof_system") or "").strip().lower() in ("peb_portal", "pitched_truss")
+                    else (
+                        "pitched_truss"
+                        if any(tok in (prompt or "").lower() for tok in ("roof truss", "pitched truss", "pratt", "fink", "howe", "lattice truss"))
+                        else "peb_portal"
+                    )
+                ),
                 "primary_file_provenance": primary_file_provenance,
             },
         )
@@ -644,6 +653,7 @@ class SteelIntelligenceAdapter:
             "vb_m_s": float(sanitized_params.get("vb_m_s") or basis.wind_speed_ms or 44.0),
             "steel_grade": str(sanitized_params.get("steel_grade") or basis.steel_grade or "E350BR"),
             "catalog_edition": basis.catalog_edition or "SP6_1964",
+            "roof_system": str(sanitized_params.get("roof_system") or "peb_portal"),
         }
 
         artifacts_cache: dict[str, Any] = {}
@@ -668,6 +678,8 @@ class SteelIntelligenceAdapter:
                     vb_m_s=float(state["vb_m_s"]),
                     steel_grade=str(state["steel_grade"]),
                     catalog_edition=state["catalog_edition"],
+                    roof_system="pitched_truss" if state.get("roof_system") == "pitched_truss" else "peb_portal",
+                    run_ids_check=False,
                 )
             elif arch == "hybrid_steel_frame":
                 bay_x = max(4.0, round(float(state["width_m"]) / max(2, round(float(state["width_m"]) / 6.0)), 3))
@@ -684,6 +696,8 @@ class SteelIntelligenceAdapter:
                     vb_m_s=float(state["vb_m_s"]),
                     steel_grade=str(state["steel_grade"]),
                     catalog_edition=state["catalog_edition"],
+                    roof_system="pitched_truss" if state.get("roof_system") == "pitched_truss" else "peb_portal",
+                    run_ids_check=False,
                 )
             else:
                 doc = build_peb_warehouse(
@@ -698,6 +712,8 @@ class SteelIntelligenceAdapter:
                     vb_m_s=float(state["vb_m_s"]),
                     steel_grade=str(state["steel_grade"]),
                     catalog_edition=state["catalog_edition"],
+                    roof_system="pitched_truss" if state.get("roof_system") == "pitched_truss" else "peb_portal",
+                    run_ids_check=False,
                 )
 
             if project_id is not None:
@@ -847,31 +863,13 @@ class SteelIntelligenceAdapter:
                 "converged": bool(frame_res.get("converged", False)),
                 "max_lateral_disp_mm": frame_res.get("maxLateralDispMm", 0.0),
                 "equilibrium_verified": bool((frame_res.get("equilibriumProof") or {}).get("verified", False)),
+                "rafter_mu_knm": round(mu_check, 3),
+                "rafter_vu_kn": round(vu_check, 3),
+                "rafter_udl_kn_m": round(float(rafter_udl), 3),
+                "span_w_m": round(float(span_w), 3),
+                "gov_col_p_kn": round(float(gov_col_p_kn), 3),
             }
             doc["solved_physics"] = sp
-
-            # Real IFC 4x3 + buildingSMART IDS 1.0 verification
-            ifc_norm_doc = deepcopy(doc)
-            for c_idx, comp in enumerate(ifc_norm_doc.get("components") or []):
-                if not isinstance(comp, dict):
-                    continue
-                if not comp.get("id"):
-                    comp["id"] = comp.get("component_id") or f"steel-comp-{c_idx + 1}"
-                if "geometry" not in comp and isinstance(comp.get("size"), (list, tuple)):
-                    comp["geometry"] = {"kind": "box", "size": [float(v) for v in comp["size"]]}
-                if "transform" not in comp and isinstance(comp.get("center"), (list, tuple)):
-                    comp["transform"] = {
-                        "position": [float(v) for v in comp["center"]],
-                        "rotation_deg": [0.0, 0.0, float(comp.get("rotation_z_deg") or 0.0)],
-                        "scale": [1.0, 1.0, 1.0],
-                    }
-            ifc_bytes = generate_ifc(
-                ifc_norm_doc,
-                project_name=basis.title,
-                revision_id=1,
-                schema="IFC4X3",
-            )
-            ids_res = validate_ifc_against_ids(ifc_bytes, DEFAULT_IDS_PATH)
 
             gate_report = evaluate_math_to_bim_gates(doc, require_completeness=True)
             bim_qa = evaluate_pre_save_bim_qa(
@@ -893,7 +891,6 @@ class SteelIntelligenceAdapter:
                 "gate_report": gate_report,
                 "bim_qa": bim_qa,
                 "fab_sched": fab_sched,
-                "ids_res": ids_res,
                 "footing_eval": {
                     "service_col_p_kn": round(service_col_p_kn, 2),
                     "footing_side_m": round(ft_side_m, 2),
@@ -965,8 +962,31 @@ class SteelIntelligenceAdapter:
         gate_report: dict[str, Any] = latest["gate_report"]
         bim_qa: dict[str, Any] = latest["bim_qa"]
         fab_sched: dict[str, Any] = latest["fab_sched"]
-        ids_res: dict[str, Any] = latest.get("ids_res") or {}
         footing_eval: dict[str, Any] = latest.get("footing_eval") or {}
+
+        # Real IFC 4x3 + buildingSMART IDS 1.0 verification once on the converged design
+        ifc_norm_doc = deepcopy(doc)
+        for c_idx, comp in enumerate(ifc_norm_doc.get("components") or []):
+            if not isinstance(comp, dict):
+                continue
+            if not comp.get("id"):
+                comp["id"] = comp.get("component_id") or f"steel-comp-{c_idx + 1}"
+            if "geometry" not in comp and isinstance(comp.get("size"), (list, tuple)):
+                comp["geometry"] = {"kind": "box", "size": [float(v) for v in comp["size"]]}
+            if "transform" not in comp and isinstance(comp.get("center"), (list, tuple)):
+                comp["transform"] = {
+                    "position": [float(v) for v in comp["center"]],
+                    "rotation_deg": [0.0, 0.0, float(comp.get("rotation_z_deg") or 0.0)],
+                    "scale": [1.0, 1.0, 1.0],
+                }
+        ifc_bytes = generate_ifc(
+            ifc_norm_doc,
+            project_name=basis.title,
+            revision_id=1,
+            schema="IFC4X3",
+        )
+        ids_res: dict[str, Any] = validate_ifc_against_ids(ifc_bytes, DEFAULT_IDS_PATH)
+        doc.setdefault("metadata", {})["ids_validation"] = {"passed": bool(ids_res.get("passed"))}
 
         # 2. Build R6 AuditTrailBuilder entries with provenance & source_sha256
         audit_builder = AuditTrailBuilder(solver_version=STEEL_SOLVER_VERSION)
@@ -1107,10 +1127,12 @@ class SteelIntelligenceAdapter:
         ind_verif = IndependentVerificationResult.model_validate(ind_raw) if isinstance(ind_raw, dict) else None
         eq_verified = bool((doc.get("solved_physics") or {}).get("second_order_solver", {}).get("equilibrium_verified", True))
 
+        from app.services.governance.readiness import evaluate_lod_status
+        lod_info = evaluate_lod_status(doc.get("components") or [])
         readiness_state, readiness_blockers = DesignReadinessStateMachine.evaluate(
             has_geometry=bool(doc.get("components")),
             geometry_reference_only=(basis.readiness_cap in ("CONCEPTUAL", "PRELIMINARY")),
-            lod_detailed=True,
+            lod_detailed=bool(lod_info["lod_detailed"]),
             has_assumed_inputs=bool(basis.assumed_inputs),
             bim_qa_passed=bool(bim_qa.get("passed")),
             critical_clashes=int((bim_qa.get("counts") or {}).get("bim_clashes", 0)),
@@ -1150,6 +1172,12 @@ class SteelIntelligenceAdapter:
         doc.setdefault("metadata", {})["readiness_state"] = readiness_state
         doc["metadata"]["ifc_schema"] = "IFC4X3"
         doc["metadata"]["steel_governance"] = True
+        steel_studio = ((doc.get("metadata") or {}).get("studios") or {}).get("structural") or {}
+        if isinstance(gate_report, dict):
+            if steel_studio.get("views_2d"):
+                gate_report = {**gate_report, "views_2d": list(steel_studio["views_2d"])}
+            if steel_studio.get("schedules"):
+                gate_report = {**gate_report, "schedules": list(steel_studio["schedules"])}
         resolved_dims = {
             "width_m": float(repair_res.final_state.get("width_m") or basis.footprint_width_m),
             "depth_m": float(repair_res.final_state.get("depth_m") or basis.footprint_depth_m),

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+import json
 from typing import Any
+import zipfile
 
 from app.services.calculations.cost import compute_components_boq_summary
 from app.services.design.arch_parametric import generate_architectural_schedules
@@ -155,6 +158,94 @@ def build_synchronized_deliverables_package(
         )
     gov_dict = gov_report.model_dump(mode="json")
 
+    doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    studios_meta = doc_meta.get("studios") if isinstance(doc_meta.get("studios"), dict) else {}
+    arch_meta = studios_meta.get("architecture") if isinstance(studios_meta.get("architecture"), dict) else {}
+    struct_meta = studios_meta.get("structural") if isinstance(studios_meta.get("structural"), dict) else {}
+    mepf_meta = studios_meta.get("mepf") if isinstance(studios_meta.get("mepf"), dict) else {}
+    civil_meta = studios_meta.get("civil") if isinstance(studios_meta.get("civil"), dict) else {}
+
+    mepf_comps = [
+        c for c in comps
+        if isinstance(c, dict) and any(
+            k in str(c.get("catalog_id") or c.get("category") or c.get("layer") or "").lower()
+            for k in ("mep", "hvac", "duct", "pipe", "chiller", "ahu", "panel", "cable", "sprinkler")
+        )
+    ]
+    mepf_deliverable = {
+        "schedules": list(mepf_meta.get("schedules") or []),
+        "metrics": dict(mepf_meta.get("metrics") or {}),
+        "cooling_load_kw": (mepf_meta.get("metrics") or {}).get("cooling_load_kw") or mepf_meta.get("cooling_load_kw"),
+        "sld_summary": mepf_meta.get("sld_summary") or {
+            "system": "LV_415V_3PH",
+            "panel_count": sum(1 for c in mepf_comps if "panel" in str(c.get("category") or "").lower()),
+            "component_count": len(mepf_comps),
+        },
+        "cfd_thermal_summary": mepf_meta.get("cfd_thermal_summary") or {
+            "supply_air_c": 14.0,
+            "target_wwr": arch_meta.get("target_wwr"),
+            "u_value_w_m2k": arch_meta.get("u_value_w_m2k"),
+        },
+    }
+
+    alignment_spec = civil_meta.get("alignment_spec") or doc_meta.get("alignment_spec")
+    civil_landxml_xml: str | None = None
+    civil_alignment_ifc: str | None = None
+    if isinstance(alignment_spec, dict) and alignment_spec.get("pis_xy_m"):
+        try:
+            from app.services.design.civil_alignment_clothoid import (
+                CivilAlignmentRequest,
+                ClothoidAlignment,
+                export_ifc4x3_alignment,
+                export_landxml_12,
+            )
+
+            align_obj = ClothoidAlignment(CivilAlignmentRequest.model_validate(alignment_spec))
+            civil_landxml_xml = export_landxml_12(align_obj)
+            civil_alignment_ifc = export_ifc4x3_alignment(align_obj)
+        except Exception:
+            civil_landxml_xml = None
+            civil_alignment_ifc = None
+
+    civil_deliverable = {
+        "schedules": list(civil_meta.get("schedules") or []),
+        "metrics": dict(civil_meta.get("metrics") or {}),
+        "geotech": {
+            "soil_sbc_kpa": civil_meta.get("soil_sbc_kpa") or (civil_meta.get("metrics") or {}).get("soil_sbc_kpa"),
+            "water_table_m": civil_meta.get("water_table_m") or (civil_meta.get("metrics") or {}).get("water_table_m"),
+            "strata_profile": civil_meta.get("strata_profile"),
+            "foundation_recommendation": civil_meta.get("foundation_recommendation"),
+        },
+        "earthworks_summary": civil_meta.get("earthworks_summary") or {
+            "cut_m3": (civil_meta.get("metrics") or {}).get("cut_volume_m3", 0.0),
+            "fill_m3": (civil_meta.get("metrics") or {}).get("fill_volume_m3", 0.0),
+        },
+        "landxml_ready": civil_landxml_xml is not None,
+        "alignment_ifc4x3_ready": civil_alignment_ifc is not None,
+    }
+
+    arch_iso_sheets = list(arch_meta.get("views_2d") or []) or ["ISO5457_A1_GA_PLAN", "ISO5457_A1_ELEVATION"]
+    studio_deliverables = {
+        "architecture": {
+            "iso5457_sheets": arch_iso_sheets,
+            "architectural_schedule": arch_sched,
+            "schedules": list(arch_meta.get("schedules") or []),
+            "metrics": dict(arch_meta.get("metrics") or {}),
+        },
+        "structural": {
+            "rebar_bbs": rebar_bbs,
+            "steel_bom": steel_fab,
+            "dstv_nc1_ready": dstv_ready,
+            "gate1_locked": gate1_locked,
+            "engineering_dossier_ready": True,
+            "math_to_bim_gates": mtb_gates,
+            "metrics": dict(struct_meta.get("metrics") or {}),
+        },
+        "mepf": mepf_deliverable,
+        "civil": civil_deliverable,
+        "shared_boq_cost": boq,
+    }
+
     exports_summary: dict[str, Any] = {}
     if include_binary_exports:
         ifc_bytes = generate_ifc(document, project_name=eff_brief.project_name)
@@ -254,6 +345,90 @@ def build_synchronized_deliverables_package(
         "boq_and_cost": boq,
         "rebar_schedule": rebar_bbs,
         "architectural_schedule": arch_sched,
+        "studio_deliverables": studio_deliverables,
         "exports_summary": exports_summary,
         "model": document,
     }
+
+
+def build_multi_studio_deliverables_zip_bytes(
+    document: dict[str, Any],
+    brief: ProjectEngineeringBrief | None = None,
+    *,
+    project_name: str | None = None,
+    preliminary_stamp: bool = False,
+) -> bytes:
+    """Build a multi-studio ZIP bundle covering Arch, Structural, MEPF, Civil, and Shared BOQ."""
+    eff_brief = brief or ProjectEngineeringBrief(
+        project_name=project_name or str(document.get("structure_label") or "StruvoCivil Project")
+    )
+    pkg = build_synchronized_deliverables_package(document, eff_brief, include_binary_exports=True)
+    studio_deliv = pkg["studio_deliverables"]
+    doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    studios_meta = doc_meta.get("studios") if isinstance(doc_meta.get("studios"), dict) else {}
+    civil_meta = studios_meta.get("civil") if isinstance(studios_meta.get("civil"), dict) else {}
+
+    from app.services.design.editable_model import native_geometry_spec
+
+    geom_spec = native_geometry_spec(document)
+    ifc_bytes = generate_ifc(document, project_name=eff_brief.project_name)
+    dxf_bytes = generate_dxf(geom_spec, project_name=eff_brief.project_name, include_ga_sheet=True)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        manifest = {
+            "project_name": eff_brief.project_name,
+            "revision_digest": pkg["revision_digest"],
+            "mode": "preliminary_preview" if preliminary_stamp else "verified_release",
+            "studios": ["architecture", "structural", "mepf", "civil"],
+            "exports_summary": pkg["exports_summary"],
+        }
+        if preliminary_stamp:
+            manifest["notice"] = "PRELIMINARY - NOT FOR CONSTRUCTION"
+            zf.writestr(
+                "PRELIMINARY_NOTICE.txt",
+                "PRELIMINARY - NOT FOR CONSTRUCTION\nGenerated as a draft preview while quality or coordination gates have open items.\n",
+            )
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2, default=str))
+        zf.writestr("shared/boq_cost_summary.json", json.dumps(pkg["boq_and_cost"], indent=2, default=str))
+        zf.writestr("shared/engineering_dossier.json", json.dumps(pkg["engineering_review"], indent=2, default=str))
+        zf.writestr("shared/model.ifc", ifc_bytes)
+
+        # 1. Architecture (ISO 5457 sheets + schedules)
+        zf.writestr("architecture/deliverables.json", json.dumps(studio_deliv["architecture"], indent=2, default=str))
+        zf.writestr("architecture/iso5457_sheets.dxf", dxf_bytes)
+
+        # 2. Structural (BBS / BOM / DSTV NC1 / dossier)
+        zf.writestr("structural/deliverables.json", json.dumps(studio_deliv["structural"], indent=2, default=str))
+        if pkg["dstv_nc1_status"]["ready"]:
+            try:
+                from app.services.exports.dstv_export import generate_dstv_bundle
+
+                bundle = generate_dstv_bundle(document)
+                for pm, nc1_text in (bundle.get("files") or {}).items():
+                    zf.writestr(f"structural/dstv/{pm}.nc1", nc1_text)
+            except Exception:
+                pass
+
+        # 3. MEPF (schedules / SLD / CFD thermal summary)
+        zf.writestr("mepf/deliverables.json", json.dumps(studio_deliv["mepf"], indent=2, default=str))
+
+        # 4. Civil (geotech / earthworks / LandXML / IFC4x3)
+        zf.writestr("civil/deliverables.json", json.dumps(studio_deliv["civil"], indent=2, default=str))
+        alignment_spec = civil_meta.get("alignment_spec") or doc_meta.get("alignment_spec")
+        if isinstance(alignment_spec, dict) and alignment_spec.get("pis_xy_m"):
+            try:
+                from app.services.design.civil_alignment_clothoid import (
+                    CivilAlignmentRequest,
+                    ClothoidAlignment,
+                    export_ifc4x3_alignment,
+                    export_landxml_12,
+                )
+
+                align_obj = ClothoidAlignment(CivilAlignmentRequest.model_validate(alignment_spec))
+                zf.writestr("civil/alignment.xml", export_landxml_12(align_obj))
+                zf.writestr("civil/alignment_ifc4x3.ifc", export_ifc4x3_alignment(align_obj))
+            except Exception:
+                pass
+
+    return buf.getvalue()

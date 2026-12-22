@@ -17,7 +17,7 @@ export function NumberField({ label, caption = label, value, onChange, onPending
     if (next !== value) onChange(next);
     onPendingChange?.(false);
   };
-  return <label className="space-y-1 text-[10px] text-muted-foreground"><span className={hideLabel ? "sr-only" : undefined}>{caption}</span><Input aria-label={label} aria-invalid={!!error} disabled={disabled} className={cn("h-8 px-2 font-data text-xs focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25", inputClassName)} type="text" inputMode="decimal" data-step={step} value={touched ? draft : displayValue(value)} onChange={event => {
+  return <label className="space-y-1 text-[10px] text-muted-foreground"><span className={hideLabel ? "sr-only" : undefined}>{caption}</span><Input aria-label={label} aria-invalid={!!error} disabled={disabled} className={cn("h-8 px-2 font-data text-xs focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/25", inputClassName)} type="text" inputMode="decimal" data-step={step} value={touched ? draft : displayValue(value)} onChange={event => {
     const raw = event.target.value;
     setTouched(true);
     setDraft(raw);

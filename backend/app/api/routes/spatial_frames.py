@@ -9,7 +9,7 @@ from typing import Literal
 from app.db.session import get_db
 from app.db.models import Project,DesignScenario,ModelRevision,EngineeringAnalysis
 from app.core.security import get_current_user_id
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.api.routes.physical_frames import context,Authorize
 from app.api.routes.opensees import lock
 from app.services.design import spatial_frame as solver, spatial_review,opensees_benchmark as common
@@ -36,12 +36,12 @@ def out(row,db,user):
  return dict(id=row.id,model_revision_id=row.model_revision_id,status=status,result=row.result_json)
 @router.get('')
 def history(project_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id)
+ require_project_access(db,project_id,user_id,min_role="viewer")
  rows=db.query(EngineeringAnalysis).filter_by(project_id=project_id).filter(EngineeringAnalysis.analysis_type.in_([PROPOSAL,RUN])).order_by(EngineeringAnalysis.id.desc()).limit(40).all()
  return dict(records=[out(r,db,user_id) for r in rows],limitations=solver.LIMITS)
 @router.post('/review-fixture')
 def fixture(project_id:int,payload:Fixture,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id)
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural")
  # Two storeys require native 3D mechanics verification BEFORE a project is created.
  if not lock.acquire(blocking=False):raise HTTPException(409,'Solver busy')
  try:benchmarks=spatial_review.benchmarks()
@@ -52,7 +52,9 @@ def fixture(project_id:int,payload:Fixture,db:Session=Depends(get_db),user_id:in
   boundary_geojson={'type':'Polygon','coordinates':[[[77.5945,12.9715],[77.5948,12.9715],[77.5948,12.9718],[77.5945,12.9718],[77.5945,12.9715]]]})
  db.add(p);db.flush();s=DesignScenario(project_id=p.id,name='Reviewed parametric rigid-joint space frame',status='completed');db.add(s);db.flush()
  doc.update(project_id=p.id,scenario_id=s.id);doc['metadata']['spatial_frame_review']['benchmark_gate']=benchmarks
- r=ModelRevision(project_id=p.id,design_scenario_id=s.id,revision_number=1,document_json=doc,source='manual_edit',prompt='Explicit synthetic parametric geometry review; no original geometry modified.',user_id=user_id);db.add(r);db.commit();db.refresh(r)
+ from app.services.pipeline.command_service import ProjectCommandService
+ r=ProjectCommandService().commit_external_revision(db,project_id=p.id,scenario_id=s.id,actor_id=user_id,document=doc,source='manual_edit',action='spatial_frame_fixture',prompt='Explicit synthetic parametric geometry review; no original geometry modified.',normalize_document=False,validate_doc=False,bim_qa_mode='none',qa_bypass_reason='sha256_pinned_benchmark_fixture').revision
+ db.refresh(r)
  return dict(project_id=p.id,scenario_id=s.id,model_revision_id=r.id,inputs=q,benchmark_gate=benchmarks)
 @router.post('/review')
 def review(project_id:int,payload:Review,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
@@ -64,7 +66,7 @@ def review(project_id:int,payload:Review,db:Session=Depends(get_db),user_id:int=
  return out(record(project_id,rev.id,PROPOSAL,'AWAITING_AUTHORIZATION',result,db,user_id),db,user_id)
 @router.post('/authorize-run')
 def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);row=db.query(EngineeringAnalysis).filter_by(id=payload.proposal_id,project_id=project_id,analysis_type=PROPOSAL).first()
+ require_project_access(db,project_id,user_id,min_role="editor",studio_id="structural");row=db.query(EngineeringAnalysis).filter_by(id=payload.proposal_id,project_id=project_id,analysis_type=PROPOSAL).first()
  if not row:raise HTTPException(404,'Review not found')
  r=row.result_json
  latest=db.query(EngineeringAnalysis).filter_by(project_id=project_id,model_revision_id=row.model_revision_id,analysis_type=PROPOSAL).order_by(EngineeringAnalysis.id.desc()).first()
@@ -87,7 +89,7 @@ def run(project_id:int,payload:Authorize,db:Session=Depends(get_db),user_id:int=
  finally:lock.release()
 @router.get('/{analysis_id}/evidence')
 def evidence(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
- get_owned_project(project_id,db,user_id);row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
+ require_project_access(db,project_id,user_id,min_role="viewer");row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
  if not row:raise HTTPException(404,'Evidence not found')
  from fastapi.responses import Response
  return Response(json.dumps(out(row,db,user_id),indent=2),media_type='application/json',headers={'Content-Disposition':f'attachment; filename="spatial-evidence-{analysis_id}.json"'})
@@ -95,7 +97,7 @@ def evidence(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:i
 @router.get('/{analysis_id}/floor-evidence')
 def floor_evidence(project_id:int,analysis_id:int,db:Session=Depends(get_db),user_id:int=Depends(get_current_user_id)):
  from app.services.design.floor_transfer import evidence as derive
- get_owned_project(project_id,db,user_id);row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
+ require_project_access(db,project_id,user_id,min_role="viewer");row=db.query(EngineeringAnalysis).filter_by(id=analysis_id,project_id=project_id,analysis_type=RUN).first()
  if not row:raise HTTPException(404,'Evidence not found')
  if out(row,db,user_id)['status']!='VERIFIED':raise HTTPException(409,'Current verified spatial result required')
  try:cases=[derive(c) for c in row.result_json['cases']]

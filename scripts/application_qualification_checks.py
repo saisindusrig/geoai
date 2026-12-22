@@ -207,7 +207,10 @@ def test_direct_revision_save_source_ownership_and_stale_binding(publication_con
     from app.db.models import User,ModelRevision
     db,_=publication_context
     doc=dict(schema_version=1,project_id=901,scenario_id=901,project_type='unclassified',units='metric',components=[
-        dict(id='synthetic-box',name='Synthetic box',category='columns',geometry=dict(kind='box',size=[.3,.3,3]),
+        dict(id='synthetic-box',name='Synthetic box',category='columns',catalog_id='str_rcc_column',
+            identity=dict(component_id='synthetic-box',catalog_id='str_rcc_column',family='rcc_structural',variant='RCC-COL-400X400',domain='structural'),
+            metadata=dict(catalog_id='str_rcc_column',variant_id='RCC-COL-400X400'),
+            geometry=dict(kind='box',size=[.4,.4,3]),
             transform=dict(position=[0,0,1.5],rotation_deg=[0,0,0],scale=[1,1,1]),material=dict(color='#888888'))])
     payload=RevisionCreate(base_revision_id=901,document=doc,source='manual_edit')
     denied(lambda:persist_revision(901,901,payload,db,db.get(User,902)),404)

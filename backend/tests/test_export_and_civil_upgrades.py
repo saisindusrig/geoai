@@ -93,11 +93,12 @@ def test_glb_export_true_earclipped_extrusions_pbr_and_nested_bim_hierarchy():
     # 3. True 12-point I-girder & hammerhead cap polygon extrusions (72 verts for 12-pt prism, NOT 8-vert box!)
     scene = trimesh.load(io.BytesIO(glb_bytes), file_type="glb")
     girder_geoms = [
-        m for name, m in scene.geometry.items()
-        if "girders-girder-1-1" in name.lower()
+        scene.geometry[scene.graph.get(node_name)[1]]
+        for node_name in scene.graph.nodes_geometry
+        if node_name.lower().endswith("/girders-girder-1-1")
     ]
     assert girder_geoms, "Expected girders-girder-1-1 mesh in GLB"
-    assert len(girder_geoms[0].vertices) >= 48  # 72 unmerged flat-shaded vertices (vs 8 or 24 for a box)
+    assert len(girder_geoms[0].vertices) >= 48  # 72+ unmerged flat-shaded vertices (vs 8 or 24 for a box)
 
 
 def test_ifc4_export_3d_rotations_batched_solids_ishape_qto_and_roundtrip():

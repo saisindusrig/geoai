@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.routes.estimates import latest_estimate
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user, get_current_user_id
 from app.db.models import DesignScenario, GeneratedFile, ModelRevision, SiteAnalysis, User
@@ -74,11 +74,13 @@ def _cad_export(fn, *args, **kwargs):
 @router.get("/model.step")
 def export_model_step(
     project_id: int, request: Request, revision_id: int | None = None,
+    draft_preview: bool = Query(default=False),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
     from app.services.private_publication import document_digest, generated_enabled
 
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     if revision_id is not None:
         query = query.filter(ModelRevision.id == revision_id)
@@ -88,15 +90,26 @@ def export_model_step(
     if generated_enabled() and revision.document_json.get("structural_layout"):
         from app.api.routes.structural_layout import require_layout_approval
         require_layout_approval(db,revision)
+    _, gate_mode = ExportReadinessGate.enforce_export_gate(
+        db,
+        project_id,
+        revision_id=revision.id,
+        draft_preview=draft_preview,
+        preview_allowed=True,
+    )
     _enforce_export(db,user,project_id,"export.glb",request=request)
     data = _cad_export(export_step,revision.document_json)
-    return Response(data,media_type="application/step",headers={
+    headers = {
         "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
         "X-Struvo-Document-SHA256":document_digest(revision),"X-Struvo-Revision-Id":str(revision.id),
         "X-Struvo-File-SHA256":hashlib.sha256(data).hexdigest(),
         "X-Struvo-Project-Id":str(project_id),"X-Struvo-Scenario-Id":str(revision.design_scenario_id),
+        "X-Struvo-Report-Mode": gate_mode,
         "Content-Disposition":f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.step",
-    })
+    }
+    if gate_mode == "preliminary_preview":
+        headers["X-Struvo-Preliminary-Stamp"] = "PRELIMINARY - NOT FOR CONSTRUCTION"
+    return Response(data,media_type="application/step",headers=headers)
 
 
 @router.get("/model.glb")
@@ -108,7 +121,8 @@ def export_model_glb(
     user: User = Depends(get_current_user),
 ):
     """Export an immutable editable-model revision as a semantic GLB."""
-    get_owned_project(project_id, db, user.id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     if revision_id is not None:
         revision = query.filter(ModelRevision.id == revision_id).first()
@@ -116,7 +130,7 @@ def export_model_glb(
         revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
         raise HTTPException(404, "No editable model revision is available")
-    from app.services.private_publication import generated_enabled, generated_export, document_digest
+    from app.services.private_publication import generated_enabled, generated_export, document_digest, record_local_export_receipt
     layout_cfg = revision.document_json.get("structural_layout")
     if generated_enabled() and isinstance(layout_cfg, dict) and layout_cfg:
         from app.api.routes.structural_layout import require_layout_approval
@@ -134,6 +148,18 @@ def export_model_glb(
             lambda:generate_glb(_cad_export(native_geometry_spec,captured),quality='final'),store)
     else:
         data = generate_glb(_cad_export(native_geometry_spec,captured), quality="final")
+        receipt = record_local_export_receipt(
+            db,
+            project_id=project_id,
+            scenario_id=revision.design_scenario_id,
+            revision_id=revision.id,
+            revision_number=int(revision.revision_number),
+            kind="glb",
+            digest=digest,
+            data=data,
+            media_type="model/gltf-binary",
+            filename="model.glb",
+        )
     return Response(
         data,
         media_type="model/gltf-binary",
@@ -155,11 +181,15 @@ def export_model_ifc(
     project_id: int,
     request: Request,
     revision_id: int | None = None,
+    draft_preview: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Export an immutable editable-model revision as a 5-tier georeferenced IFC4 STEP file."""
-    project = get_owned_project(project_id, db, user.id)
+    from app.core.project_access import require_project_access
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
+
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     if revision_id is not None:
         revision = query.filter(ModelRevision.id == revision_id).first()
@@ -167,34 +197,69 @@ def export_model_ifc(
         revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
         raise HTTPException(404, "No editable model revision is available")
-    from app.services.private_publication import document_digest
+    _, gate_mode = ExportReadinessGate.enforce_export_gate(
+        db,
+        project_id,
+        revision_id=revision.id,
+        draft_preview=draft_preview,
+        preview_allowed=True,
+    )
+    from app.services.private_publication import document_digest, generated_enabled, generated_export, record_local_export_receipt
 
     digest = document_digest(revision)
     captured = deepcopy(revision.document_json)
     _enforce_export(db, user, project_id, "export.glb", request=request)
-    data = _cad_export(generate_ifc,
-        captured,
-        project_name=project.name or f"Project {project_id}",
-        revision_id=revision.id,
-        fallback_lat=project.origin_lat if project.origin_lat is not None else project.center_lat,
-        fallback_lng=project.origin_lng if project.origin_lng is not None else project.center_lng,
-        fallback_elev_m=project.offset_h_m,
-    )
+    def _build_ifc() -> bytes:
+        return _cad_export(
+            generate_ifc,
+            captured,
+            project_name=project.name or f"Project {project_id}",
+            revision_id=revision.id,
+            fallback_lat=project.origin_lat if project.origin_lat is not None else project.center_lat,
+            fallback_lng=project.origin_lng if project.origin_lng is not None else project.center_lng,
+            fallback_elev_m=project.offset_h_m,
+        )
+    receipt = None
+    if generated_enabled():
+        from app.api.routes.files import private_store
+        receipt, data = generated_export(
+            db, user.id, project_id, revision.design_scenario_id, revision.id, "ifc", digest,
+            _build_ifc, private_store(), filename_override="model.ifc", media_type="application/x-step",
+        )
+    else:
+        data = _build_ifc()
+        receipt = record_local_export_receipt(
+            db,
+            project_id=project_id,
+            scenario_id=revision.design_scenario_id,
+            revision_id=revision.id,
+            revision_number=int(revision.revision_number),
+            kind="ifc",
+            digest=digest,
+            data=data,
+            media_type="application/x-step",
+            filename="model.ifc",
+        )
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Struvo-Document-SHA256": digest,
+        "X-Struvo-Revision-Id": str(revision.id),
+        "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
+        "X-Struvo-Project-Id": str(project_id),
+        "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
+        "X-Struvo-Report-Mode": gate_mode,
+        **({"X-Struvo-File-Id": str(receipt.id), "Content-Location": receipt.file_url} if receipt else {}),
+        "Content-Disposition": (
+            f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.ifc"
+        ),
+    }
+    if gate_mode == "preliminary_preview":
+        headers["X-Struvo-Preliminary-Stamp"] = "PRELIMINARY - NOT FOR CONSTRUCTION"
     return Response(
         data,
         media_type="application/x-step",
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-Struvo-Document-SHA256": digest,
-            "X-Struvo-Revision-Id": str(revision.id),
-            "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
-            "X-Struvo-Project-Id": str(project_id),
-            "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
-            "Content-Disposition": (
-                f"attachment; filename=project_{project_id}_revision_{revision.revision_number}.ifc"
-            ),
-        },
+        headers=headers,
     )
 
 
@@ -204,11 +269,15 @@ def export_model_nc1(
     request: Request,
     piece_mark: str | None = None,
     revision_id: int | None = None,
+    draft_preview: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Export deterministic ASCII CNC DSTV (.nc1) single part or .zip bundle gated by Gate 1."""
-    project = get_owned_project(project_id, db, user.id)
+    from app.core.project_access import require_project_access
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
+
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     if revision_id is not None:
         revision = query.filter(ModelRevision.id == revision_id).first()
@@ -216,12 +285,12 @@ def export_model_nc1(
         revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
         raise HTTPException(404, "No editable model revision is available")
-    from app.services.private_publication import document_digest
+    from app.services.private_publication import document_digest, generated_enabled, generated_export, record_local_export_receipt
 
     digest = document_digest(revision)
     captured = deepcopy(revision.document_json)
     try:
-        data, media_type, filename = generate_dstv_bundle(
+        built_data, media_type, filename = generate_dstv_bundle(
             captured,
             piece_mark=piece_mark,
             project_name=project.name or f"Project {project_id}",
@@ -234,21 +303,109 @@ def export_model_nc1(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
+    _, gate_mode = ExportReadinessGate.enforce_export_gate(
+        db,
+        project_id,
+        revision_id=revision.id,
+        draft_preview=draft_preview,
+        preview_allowed=True,
+    )
     _enforce_export(db, user, project_id, "export.glb", request=request)
+    receipt = None
+    data = built_data
+    if piece_mark is None:
+        store_fname = "model_nc1.zip" if filename.lower().endswith(".zip") else "model.nc1"
+        if generated_enabled():
+            from app.api.routes.files import private_store
+            receipt, data = generated_export(
+                db, user.id, project_id, revision.design_scenario_id, revision.id, "nc1", digest,
+                lambda: built_data, private_store(), filename_override=store_fname, media_type=media_type,
+            )
+            media_type = (receipt.metadata_json or {}).get("media_type") or media_type
+        else:
+            receipt = record_local_export_receipt(
+                db,
+                project_id=project_id,
+                scenario_id=revision.design_scenario_id,
+                revision_id=revision.id,
+                revision_number=int(revision.revision_number),
+                kind="nc1",
+                digest=digest,
+                data=data,
+                media_type=media_type,
+                filename=store_fname,
+            )
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Struvo-Document-SHA256": digest,
+        "X-Struvo-Revision-Id": str(revision.id),
+        "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
+        "X-Struvo-Project-Id": str(project_id),
+        "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
+        "X-Struvo-Report-Mode": gate_mode,
+        **({"X-Struvo-File-Id": str(receipt.id), "Content-Location": receipt.file_url} if receipt else {}),
+        "Content-Disposition": f"attachment; filename={filename}",
+    }
+    if gate_mode == "preliminary_preview":
+        headers["X-Struvo-Preliminary-Stamp"] = "PRELIMINARY - NOT FOR CONSTRUCTION"
     return Response(
         data,
         media_type=media_type,
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-Struvo-Document-SHA256": digest,
-            "X-Struvo-Revision-Id": str(revision.id),
-            "X-Struvo-File-SHA256": hashlib.sha256(data).hexdigest(),
-            "X-Struvo-Project-Id": str(project_id),
-            "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
-            "Content-Disposition": f"attachment; filename={filename}",
-        },
+        headers=headers,
     )
+
+
+@router.get("/deliverables.zip")
+def export_deliverables_zip(
+    project_id: int,
+    request: Request,
+    revision_id: int | None = None,
+    draft_preview: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Export full 4-studio deliverables ZIP package gated by ExportReadinessGate."""
+    from app.services.design.deliverables_package import build_multi_studio_deliverables_zip_bytes
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
+    from app.services.private_publication import document_digest
+
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
+    query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
+    if revision_id is not None:
+        revision = query.filter(ModelRevision.id == revision_id).first()
+    else:
+        revision = query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
+    if revision is None:
+        raise HTTPException(404, "No editable model revision is available")
+
+    _, gate_mode = ExportReadinessGate.enforce_export_gate(
+        db,
+        project_id,
+        revision_id=revision.id,
+        draft_preview=draft_preview,
+        preview_allowed=True,
+    )
+    _enforce_export(db, user, project_id, "export.glb", request=request)
+    zip_bytes = build_multi_studio_deliverables_zip_bytes(
+        deepcopy(revision.document_json),
+        project_name=project.name or f"Project {project_id}",
+        preliminary_stamp=(gate_mode == "preliminary_preview"),
+    )
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Struvo-Document-SHA256": document_digest(revision),
+        "X-Struvo-Revision-Id": str(revision.id),
+        "X-Struvo-File-SHA256": hashlib.sha256(zip_bytes).hexdigest(),
+        "X-Struvo-Project-Id": str(project_id),
+        "X-Struvo-Scenario-Id": str(revision.design_scenario_id),
+        "X-Struvo-Report-Mode": gate_mode,
+        "Content-Disposition": f"attachment; filename=project_{project_id}_revision_{revision.revision_number}_deliverables.zip",
+    }
+    if gate_mode == "preliminary_preview":
+        headers["X-Struvo-Preliminary-Stamp"] = "PRELIMINARY - NOT FOR CONSTRUCTION"
+    return Response(zip_bytes, media_type="application/zip", headers=headers)
 
 
 @router.get("/model.dxf")
@@ -260,7 +417,7 @@ def export_model_dxf(
     user: User = Depends(get_current_user),
 ):
     """Export an immutable editable-model revision as an AutoCAD-compatible 3D DXF."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     revision = query.filter(ModelRevision.id == revision_id).first() if revision_id is not None else query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
@@ -289,7 +446,7 @@ def export_profile_svg(
     user: User = Depends(get_current_user),
 ):
     """Export a 2D longitudinal elevation profile SVG drawing for the active revision."""
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     query = db.query(ModelRevision).filter(ModelRevision.project_id == project_id)
     revision = query.filter(ModelRevision.id == revision_id).first() if revision_id is not None else query.order_by(ModelRevision.created_at.desc(), ModelRevision.id.desc()).first()
     if revision is None:
@@ -314,7 +471,7 @@ def export_csv(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="viewer")
     if scenario_id is not None:
         scenario = db.query(DesignScenario).filter(DesignScenario.id == scenario_id, DesignScenario.project_id == project_id).first()
         if scenario is None:
@@ -342,7 +499,7 @@ def export_json(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     _enforce_export(db, user, project_id, "export.json", request=request)
     scenario = _latest_scenario(db, project_id)
     analysis = _latest_analysis(db, project_id)
@@ -400,7 +557,7 @@ def export_geojson(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     _enforce_export(db, user, project_id, "export.json", request=request)
     data = build_geojson(project, _latest_analysis(db, project_id))
     return Response(data, media_type="application/geo+json",
@@ -417,7 +574,7 @@ def export_pdf(
     scenario_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
     revision_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
 ):
-    project = get_owned_project(project_id, db, user.id)
+    project, _, _ = require_project_access(db, project_id, user.id, min_role="viewer")
     if mode == "exact_revision":
         if scenario_id is None or revision_id is None:
             raise HTTPException(422, "Exact export requires scenario_id and revision_id.")
@@ -489,8 +646,20 @@ def export_pdf(
 
 
 @router.get("/dxf")
-def export_dxf(project_id: int):
-    raise HTTPException(501, "DXF export is a planned feature; use GLB/GeoJSON for now")
+def export_dxf(
+    project_id: int,
+    request: Request,
+    revision_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return export_model_dxf(
+        project_id=project_id,
+        request=request,
+        revision_id=revision_id,
+        db=db,
+        user=user,
+    )
 
 
 @router.get("/alpha-map.png")
@@ -499,7 +668,7 @@ def export_alpha_map(project_id: int, db: Session = Depends(get_db), user_id: in
     from app.services.survey.project_helpers import require_postgis, require_survey_tier
 
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     require_survey_tier(project, "gis_grade")
     result = generate_alpha_raster(db, project)
     if not result.get("alpha_png_url"):
@@ -517,7 +686,7 @@ def export_terrain_glb(project_id: int, db: Session = Depends(get_db), user_id: 
     from app.services.survey.project_helpers import require_postgis, require_survey_tier
 
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     require_survey_tier(project, "survey_grade")
     try:
         url = _export(db, project)
@@ -536,7 +705,7 @@ def export_roads_glb(project_id: int, db: Session = Depends(get_db), user_id: in
     from app.services.survey.project_helpers import require_postgis, require_survey_tier
 
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     require_survey_tier(project, "gis_grade")
     try:
         url = _export(db, project)
@@ -553,7 +722,7 @@ def export_roads_glb(project_id: int, db: Session = Depends(get_db), user_id: in
 def export_accuracy_report(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     from app.db.models import AccuracyReport
 
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     report = (
         db.query(AccuracyReport)
         .filter(AccuracyReport.project_id == project_id)
@@ -568,7 +737,7 @@ def export_accuracy_report(project_id: int, db: Session = Depends(get_db), user_
 
 @router.get("/files")
 def list_files(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     files = (
         db.query(GeneratedFile)
         .filter(GeneratedFile.project_id == project_id)

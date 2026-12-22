@@ -26,6 +26,8 @@ from app.services.design.bim_coordination import (
     run_bim_clash_detection,
 )
 from app.services.design.catalog_identity import (
+    get_catalog_entry_summary,
+    get_supported_ocp_profiles,
     is_placeholder_catalog_id,
     is_registered_catalog_id,
 )
@@ -94,7 +96,7 @@ def _check_component_identity(
                     "code": "PLACEHOLDER_CATALOG_ID",
                     "message": f"{cid_str}: placeholder {label_src} '{cand}' is forbidden.",
                 })
-            elif label_src != "metadata.catalog_id" and not is_registered_catalog_id(cand):
+            elif not is_registered_catalog_id(cand):
                 violations.append({
                     "gate": "identity_and_catalog",
                     "component_id": cid_str,
@@ -140,6 +142,44 @@ def _check_component_identity(
             "code": "MISSING_IDENTITY_CATALOG_ID",
             "message": f"{cid_str}: missing registered `identity.catalog_id` (got {ident_cat!r}).",
         })
+
+    if isinstance(top_cat, str) and is_registered_catalog_id(top_cat):
+        entry = get_catalog_entry_summary(top_cat) or {}
+        registered_variants = entry.get("variants") or ()
+        if registered_variants:
+            for v_src, v_val in (
+                ("identity.variant", ident.get("variant")),
+                ("universal.identity.variant", u_ident.get("variant")),
+                ("metadata.variant_id", meta.get("variant_id")),
+            ):
+                if isinstance(v_val, str) and v_val.strip() and v_val.strip() not in registered_variants:
+                    violations.append({
+                        "gate": "identity_and_catalog",
+                        "component_id": cid_str,
+                        "code": "UNREGISTERED_VARIANT_ID",
+                        "message": f"{cid_str}: unregistered {v_src} '{v_val}' for catalog '{top_cat}'.",
+                    })
+                    break
+
+    u_geom = univ.get("geometry") if isinstance(univ.get("geometry"), dict) else None
+    if u_geom and isinstance(u_geom.get("profile"), str) and u_geom["profile"].strip():
+        raw_profile = u_geom["profile"].strip()
+        try:
+            from app.domain.universal_component import resolve_effective_profile
+            eff_profile = resolve_effective_profile(
+                raw_profile,
+                str(top_cat or ident_cat or ""),
+                str(ident.get("variant") or u_ident.get("variant") or ""),
+            )
+        except Exception:
+            eff_profile = raw_profile
+        if eff_profile not in get_supported_ocp_profiles():
+            violations.append({
+                "gate": "identity_and_catalog",
+                "component_id": cid_str,
+                "code": "UNSUPPORTED_OCP_PROFILE",
+                "message": f"{cid_str}: universal.geometry.profile '{raw_profile}' (resolved '{eff_profile}') is not supported by OCP native catalog.",
+            })
 
     return violations
 

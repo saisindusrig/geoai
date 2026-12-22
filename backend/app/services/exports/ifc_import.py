@@ -82,7 +82,115 @@ SKIP_IFC_TYPES = {
     "IFCSURFACESTYLERENDERING",
     "IFCPRESENTATIONSTYLEASSIGNMENT",
     "IFCCOLOURRGB",
+    "IFCANNOTATION",
+    "IFCGRID",
+    "IFCSPACE",
 }
+
+_TWO_D_REP_IDENTIFIERS = {"FootPrint", "Axis", "Annotation"}
+_THREE_D_REP_IDENTIFIERS = {"Body", "Facetation", "MappedRepresentation"}
+
+
+def _is_3d_shape_representation(s_args: list[str]) -> bool:
+    rep_ident = _unquote(s_args[1]) if len(s_args) > 1 else ""
+    rep_type = _unquote(s_args[2]) if len(s_args) > 2 else ""
+    if rep_ident in _TWO_D_REP_IDENTIFIERS:
+        return False
+    return rep_ident in _THREE_D_REP_IDENTIFIERS or rep_type == "MappedRepresentation"
+
+
+def _extract_2d_points_from_rep(
+    entities: dict[int, tuple[str, list[str]]],
+    item_id: int,
+    placement_mat: np.ndarray,
+) -> list[tuple[float, float]]:
+    """Extract 2D XY polyline vertices from 2D IFC curve entities."""
+    if item_id not in entities:
+        return []
+    itype, iargs = entities[item_id]
+    pts: list[tuple[float, float]] = []
+    if itype == "IFCPOLYLINE" and iargs:
+        for pid in _ref_list(iargs[0]):
+            if pid in entities and entities[pid][0] == "IFCCARTESIANPOINT":
+                coords = _float_tuple(entities[pid][1][0])
+                if len(coords) >= 2:
+                    v = placement_mat @ np.array([coords[0], coords[1], 0.0, 1.0], dtype=np.float64)
+                    pts.append((round(float(v[0]), 5), round(float(v[1]), 5)))
+    elif itype == "IFCINDEXEDPOLYCURVE" and iargs:
+        pt_list_id = _ref_id(iargs[0])
+        if pt_list_id and pt_list_id in entities and entities[pt_list_id][0] in {"IFCCARTESIANPOINTLIST2D", "IFCCARTESIANPOINTLIST3D"}:
+            raw = entities[pt_list_id][1][0] if entities[pt_list_id][1] else ""
+            for m in re.finditer(r"\(([^()]+)\)", raw):
+                coords = _float_tuple(f"({m.group(1)})")
+                if len(coords) >= 2:
+                    v = placement_mat @ np.array([coords[0], coords[1], 0.0, 1.0], dtype=np.float64)
+                    pts.append((round(float(v[0]), 5), round(float(v[1]), 5)))
+    elif itype == "IFCGEOMETRICCURVESET" and iargs:
+        for sub_id in _ref_list(iargs[0]):
+            pts.extend(_extract_2d_points_from_rep(entities, sub_id, placement_mat))
+    return pts
+
+
+def parse_ifc_plan_to_cad2d(raw_bytes: bytes) -> dict[str, Any]:
+    """Extract 2D Plan/Annotation/Grid/Space/FootPrint entities into a ``CadDocumentV1`` payload."""
+    from app.services.cad_kernel.models import CadDocumentV1, Line2D, PolyVertex2D, Polyline2D
+
+    text = raw_bytes.decode("utf-8", errors="replace")
+    entities = _parse_step_entities(text)
+    plan_records: list[dict[str, Any]] = []
+    cad_entities: list[Any] = []
+    layer_for_type = {
+        "IFCANNOTATION": "A-ANNO-TEXT",
+        "IFCGRID": "A-GRID",
+        "IFCSPACE": "A-AREA-ROOM",
+    }
+
+    for eid, (etype, args) in entities.items():
+        if not etype.startswith("IFC") or len(args) < 7:
+            continue
+        pl_id = _ref_id(args[5])
+        rep_id = _ref_id(args[6])
+        if rep_id is None or rep_id not in entities or entities[rep_id][0] != "IFCPRODUCTDEFINITIONSHAPE":
+            continue
+        placement_mat = _local_placement_matrix(entities, pl_id) if pl_id else np.eye(4, dtype=np.float64)
+        shape_reps = _ref_list(entities[rep_id][1][2]) if len(entities[rep_id][1]) > 2 else []
+        for srid in shape_reps:
+            if srid not in entities or entities[srid][0] != "IFCSHAPEREPRESENTATION":
+                continue
+            s_args = entities[srid][1]
+            rep_ident = _unquote(s_args[1]) if len(s_args) > 1 else ""
+            if rep_ident not in _TWO_D_REP_IDENTIFIERS and etype not in layer_for_type:
+                continue
+            items = _ref_list(s_args[3]) if len(s_args) > 3 else []
+            for item_id in items:
+                pts = _extract_2d_points_from_rep(entities, item_id, placement_mat)
+                if len(pts) < 2:
+                    continue
+                layer = layer_for_type.get(etype, "A-WALL-FULL" if rep_ident == "FootPrint" else "A-ANNO-TEXT")
+                ent_id = f"ifc2d-{eid}-{srid}-{item_id}"
+                plan_records.append(
+                    {
+                        "ifc_id": eid,
+                        "ifc_type": etype,
+                        "representation_identifier": rep_ident or "Plan",
+                        "layer": layer,
+                        "points": [list(p) for p in pts],
+                    }
+                )
+                if len(pts) == 2:
+                    cad_entities.append(Line2D(entity_id=ent_id, layer=layer, start=pts[0], end=pts[1]))
+                else:
+                    closed = pts[0] == pts[-1] and len(pts) >= 4
+                    verts = [PolyVertex2D(x=p[0], y=p[1]) for p in (pts[:-1] if closed else pts)]
+                    if len(verts) >= 2:
+                        cad_entities.append(Polyline2D(entity_id=ent_id, layer=layer, vertices=verts, closed=closed))
+
+    cad_doc = CadDocumentV1(entities=cad_entities)
+    return {
+        "plan_entity_count": len(plan_records),
+        "plan_entities": plan_records,
+        "cad_document_v1": cad_doc.model_dump(),
+    }
 
 ENTITY_RE = re.compile(r"#(\d+)\s*=\s*([A-Z0-9_]+)\s*\((.*)\)\s*;", re.DOTALL)
 
@@ -391,15 +499,25 @@ def parse_ifc_to_glb(raw_bytes: bytes, filename: str = "reference.ifc") -> dict[
 
         shape_reps = _ref_list(entities[rep_id][1][2]) if len(entities[rep_id][1]) > 2 else []
         element_meshes: list[trimesh.Trimesh] = []
+        had_3d_rep = False
+        had_2d_rep = False
         for srid in shape_reps:
             if srid in entities and entities[srid][0] == "IFCSHAPEREPRESENTATION":
-                items = _ref_list(entities[srid][1][3]) if len(entities[srid][1]) > 3 else []
+                s_args = entities[srid][1]
+                if not _is_3d_shape_representation(s_args):
+                    had_2d_rep = True
+                    continue
+                had_3d_rep = True
+                items = _ref_list(s_args[3]) if len(s_args) > 3 else []
                 for item_id in items:
                     m = _build_solid_mesh(entities, item_id)
                     if m is not None:
                         element_meshes.append(m)
 
         if not element_meshes:
+            # Never synthesize a 1m x 1m x 1m fallback box for 2D/skipped representations
+            if had_2d_rep or not had_3d_rep:
+                continue
             fallback = trimesh.creation.box(extents=[1.0, 1.0, 1.0])
             element_meshes.append(fallback)
 
@@ -434,12 +552,17 @@ def parse_ifc_to_glb(raw_bytes: bytes, filename: str = "reference.ifc") -> dict[
 
     glb_bytes = scene.export(file_type="glb")
     glb_b64 = base64.b64encode(glb_bytes).decode("ascii")
+    plan_2d = parse_ifc_plan_to_cad2d(raw_bytes)
 
     return {
         "filename": filename,
         "element_count": len(elements_meta),
         "elements": elements_meta,
         "glb_data_url": f"data:model/gltf-binary;base64,{glb_b64}",
+        "plan_2d": {
+            "entity_count": plan_2d["plan_entity_count"],
+            "entities": plan_2d["plan_entities"],
+        },
     }
 
 
@@ -628,7 +751,10 @@ def parse_ifc_to_components(
         element_meshes: list[trimesh.Trimesh] = []
         for srid in shape_reps:
             if srid in entities and entities[srid][0] == "IFCSHAPEREPRESENTATION":
-                items = _ref_list(entities[srid][1][3]) if len(entities[srid][1]) > 3 else []
+                s_args = entities[srid][1]
+                if not _is_3d_shape_representation(s_args):
+                    continue
+                items = _ref_list(s_args[3]) if len(s_args) > 3 else []
                 for item_id in items:
                     m = _build_solid_mesh(entities, item_id)
                     if m is not None:

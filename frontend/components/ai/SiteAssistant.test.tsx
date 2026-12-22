@@ -968,3 +968,56 @@ it("renders M5 dual-audience steel Owner Summary and Licensed Engineer Deliverab
   expect(screen.getByText("8110.0")).toBeVisible();
   expect(screen.getByTestId("dstv-nc1-download-link")).toBeEnabled();
 });
+
+it("prefills prompt on geoai:open-site-assistant and dispatches struvo:cad2d-ghost-proposal", async () => {
+  render(<SiteAssistant />);
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent("geoai:open-site-assistant", {
+        detail: { prompt: "Add aligned _ARCHTICK dimensions along exterior walls." },
+      }),
+    );
+  });
+  const textbox = await screen.findByRole("textbox");
+  expect(textbox).toHaveValue("Add aligned _ARCHTICK dimensions along exterior walls.");
+
+  const ghostEvents: Array<Record<string, unknown>> = [];
+  const onGhost = (e: Event) => {
+    ghostEvents.push((e as CustomEvent<Record<string, unknown>>).detail);
+  };
+  window.addEventListener("struvo:cad2d-ghost-proposal", onGhost);
+  try {
+    vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+      const ghostResult = {
+        kind: "cad2d_ghost_proposal",
+        proposalId: "cad2d-ghost-7",
+        label: "Exterior Dimensions",
+        requiresApproval: true,
+        saved: false,
+        dirtyWorkspaceDetected: true,
+        proposedOps: [{ op: "add_dimension", dim_kind: "aligned", p1: [0, 0], p2: [6, 0], offset_m: 0.6 }],
+      };
+      emit({
+        type: "task",
+        task: {
+          ...task,
+          id: "t-cad2d-ghost",
+          reply: "Prepared 2D ghost proposal without overwriting your unsaved canvas.",
+          events: [{ type: "tool_result", name: "cad2d_apply_commands", ok: true, result: ghostResult }],
+        },
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText(/2D CAD ghost proposal ready/);
+    expect(screen.getByText("2D Ghost Overlay")).toBeVisible();
+    expect(screen.getByText("Unsaved 2D preserved")).toBeVisible();
+    expect(ghostEvents.length).toBeGreaterThanOrEqual(1);
+    expect(ghostEvents[0]).toMatchObject({ proposalId: "cad2d-ghost-7" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview on 2D Canvas" }));
+    expect(ghostEvents.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    window.removeEventListener("struvo:cad2d-ghost-proposal", onGhost);
+  }
+});

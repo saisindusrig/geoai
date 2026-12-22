@@ -6,10 +6,8 @@ import { motion } from "framer-motion";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import HeroEarthAnimation from "./HeroEarthAnimation";
-import { useDemoProjectId } from "@/lib/useDemoProjectId";
 
 export default function Hero() {
-  const demoId = useDemoProjectId();
 
   return (
     <section
@@ -63,14 +61,14 @@ export default function Hero() {
           className="mt-10 flex items-center justify-center"
         >
           <Link
-            href={`/projects/${demoId}/workspace?demo=1`}
+            href="/projects/new"
             className={cn(
               buttonVariants({ variant: "marketing", size: "lg" }),
               "min-w-60 justify-center gap-2 px-8 font-semibold",
             )}
           >
             <Play className="h-4 w-4" />
-            View demo project
+            Start a project
           </Link>
         </motion.div>
       </div>

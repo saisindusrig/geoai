@@ -41,13 +41,19 @@ function handleUnauthorized() {
   }
 }
 
+// Only this exact, same-origin preview route may use the session outside the API.
+function isLocalInstaller(url: string) {
+  return process.env.NODE_ENV !== "production" && typeof window !== "undefined" &&
+    url === window.location.origin + "/download/windows/file";
+}
+
 /** One bearer boundary for JSON, protected files, uploads and assistant streams. */
 export async function authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
   const base = new URL(API_URL, origin);
   const target = new URL(url, origin);
   const prefix = base.pathname.replace(/\/$/, "");
-  if (target.origin !== base.origin || !["/api/", "/files/"].some(path => target.pathname.startsWith(prefix + path))) {
+  if (!isLocalInstaller(url) && (target.origin !== base.origin || !["/api/", "/files/"].some(path => target.pathname.startsWith(prefix + path)))) {
     throw new Error("Request destination is outside the configured API.");
   }
   const publicConfiguration = url.endsWith("/api/auth/config");
@@ -245,8 +251,8 @@ async function getOptional<T>(path: string): Promise<T | null> {
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>(path, {signal}),
   getOptional: <T>(path: string) => getOptional<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined }),
+  post: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined, ...(headers ? { headers } : {}) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) =>
@@ -288,7 +294,7 @@ export async function postBinary(path: string, body: unknown): Promise<Blob> {
 
 export async function fetchBinary(path: string, signal?: AbortSignal): Promise<Response> {
   const target = new URL(path.startsWith("/api/") || path.startsWith("/files/") ? apiUrl(path) : path, window.location.origin);
-  if (!isApiFileUrl(path)) {
+  if (!isApiFileUrl(path) && !isLocalInstaller(target.href)) {
     throw new Error("Download destination is outside the configured API.");
   }
   const token = getAuthToken();

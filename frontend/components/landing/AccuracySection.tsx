@@ -6,7 +6,7 @@ import { CheckCircle2 } from "lucide-react";
 const POINTS = [
   "Uses high-resolution satellite and terrain context for site selection",
   "Supports precise road, corridor, and structure overlays on mapped coordinates",
-  "Designed for civil engineering pre-planning — not final construction approval",
+  "Designed for civil engineering pre-planning, not final construction approval",
   "Calculates elevation, slope, area, distance, and preliminary material quantities",
 ];
 
@@ -26,7 +26,7 @@ export default function AccuracySection() {
             </h2>
             <p className="mt-4 text-muted-foreground leading-relaxed">
               StruvoCivil is built for teams who need trustworthy spatial context before detailed
-              design — combining GIS precision with AI-assisted layout generation and deterministic
+              design, combining GIS precision with AI-assisted layout generation and deterministic
               quantity engines.
             </p>
 

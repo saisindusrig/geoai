@@ -122,8 +122,8 @@ def fixture_review(project_id: int, body: FixtureInput, db=Depends(get_db), user
 @router.get("/capability")
 def capability(project_id: int, db=Depends(get_db), user_id=Depends(get_current_user_id)):
     from fastapi import HTTPException
-    from app.api.routes.projects import get_owned_project
-    get_owned_project(project_id, db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, user_id, min_role="viewer")
     try:
         require_cad(db, project_id, user_id)
         return {"enabled": True, "experimentalCad": True, "productionCadBuild": False}

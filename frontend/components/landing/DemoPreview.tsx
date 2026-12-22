@@ -332,7 +332,7 @@ export default function DemoPreview() {
                     className="text-[11px] text-muted-foreground"
                   >
                     Analyzing <span className="text-foreground font-medium">{LAYERS[activeLayer].name}</span> layer
-                    — generate road layout and estimate materials
+                    to generate road layout and estimate materials
                   </motion.span>
                 </AnimatePresence>
                 <motion.span

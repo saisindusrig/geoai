@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.api.routes.projects import get_owned_project  # noqa: F401 - re-exported for qualification scripts
 from app.core.config import settings
 from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.core.security import get_current_user, get_current_user_id
@@ -40,7 +40,7 @@ async def upload_private(project_id:int,scenario_id:int,revision_id:int,name:str
     from app.services.private_publication import context,publish
     from app.services.private_local import MAX_BYTES
     if not settings.AUTH_REQUIRE_JWT:raise HTTPException(503,'Enforced identity required')
-    context(db,user.id,project_id,scenario_id,revision_id)
+    context(db,user.id,project_id,scenario_id,revision_id,min_role='editor')
     store=private_store()
     enforce_rate_limit('file.download',user_id=user.id,request=request)
     if request.headers.get('content-type','').split(';')[0]!='application/octet-stream':raise HTTPException(415,'Opaque attachments only')
@@ -56,8 +56,9 @@ async def upload_private(project_id:int,scenario_id:int,revision_id:int,name:str
 def reconcile_private(project_id:int,file_id:int,request:Request,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     from app.db.models import GeneratedFile
     from app.services.private_publication import reconcile
+    from app.core.project_access import require_project_access
     if not settings.AUTH_REQUIRE_JWT:raise HTTPException(503,'Enforced identity required')
-    get_owned_project(project_id,db,user.id)
+    require_project_access(db,project_id,user.id,min_role='viewer')
     enforce_rate_limit('file.download',user_id=user.id,request=request)
     row=db.query(GeneratedFile).filter_by(id=file_id,project_id=project_id).one_or_none()
     if not row or not isinstance(row.metadata_json,dict) or row.metadata_json.get('private_file_version')!=1:raise HTTPException(404,'Private file unavailable')
@@ -87,7 +88,8 @@ def _enforce_file_access(file_path: str, user_id: int, db: Session) -> None:
     match = _PROJECT_PREFIX.match(file_path.replace("\\", "/"))
     if not match:
         raise HTTPException(403, "File access denied")
-    get_owned_project(int(match.group(1)), db, user_id)
+    from app.core.project_access import require_project_access
+    require_project_access(db, int(match.group(1)), user_id, min_role="viewer")
 
 
 @router.get("/files/{file_path:path}")

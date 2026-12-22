@@ -15,17 +15,17 @@ function UsageTile({ label, metric }: { label: string; metric: UsageMetric }) {
   const max = metric.max ?? 0;
   const ratio = unlimited ? 0 : max === 0 ? 1 : current / max;
   const pct = unlimited ? 100 : Math.min(100, Math.round(ratio * 100));
-  const tone = unlimited ? "bg-primary/40" : ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-amber-500" : "bg-primary";
+  const tone = unlimited ? "bg-primary/40 dark:bg-white/75" : ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-amber-500" : "bg-primary dark:bg-white";
   const value = unlimited ? "Unlimited" : `${current.toLocaleString()} / ${max.toLocaleString()}`;
   const over = !unlimited && current > max;
 
   return (
-    <div className="rounded-xl border border-border bg-[#f8fafc] p-4">
+    <div className="rounded-xl border border-border bg-[#f8fafc] p-4 dark:bg-[#18191C]">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-foreground-secondary">{label}</span>
         <span className={`font-mono text-xs font-semibold ${over ? "text-destructive" : "text-foreground"}`}>{value}</span>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted dark:bg-[#2E3137]">
         <div className={`h-full rounded-full transition-all ${tone}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -89,7 +89,7 @@ export default function BillingPlanCard() {
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-2xl border-border bg-white shadow-xs">
+      <Card className="rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-4 space-y-0 border-b border-border pb-5">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -153,7 +153,7 @@ export default function BillingPlanCard() {
           return (
             <Card
               key={tier.id}
-              className={`flex flex-col justify-between rounded-2xl bg-white shadow-xs ${
+              className={`flex flex-col justify-between rounded-2xl bg-card shadow-xs ${
                 tier.highlighted ? "border-primary/40 ring-1 ring-primary/15" : "border-border"
               }`}
             >
@@ -199,7 +199,7 @@ export default function BillingPlanCard() {
         })}
       </div>
 
-      <Card className="rounded-2xl border-border bg-white shadow-xs">
+      <Card className="rounded-2xl border-border bg-white shadow-xs dark:bg-[#25272B]">
         <CardHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b border-border pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-muted text-foreground-secondary">
@@ -228,10 +228,10 @@ export default function BillingPlanCard() {
           aria-modal="true"
           aria-labelledby="plan-upgrade-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-border bg-white p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-white p-6 shadow-xl dark:bg-[#25272B]">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
                   <Sparkles className="size-3" />
                   StruvoCivil Pro
                 </span>
@@ -252,7 +252,7 @@ export default function BillingPlanCard() {
               </button>
             </div>
 
-            <div className="mt-5 rounded-xl border border-primary/25 bg-[#f0fdfa]/60 p-4">
+            <div className="mt-5 rounded-xl border border-primary/25 bg-[#f0fdfa]/60 p-4 dark:border-white/40 dark:bg-white/12">
               <div className="flex items-baseline justify-between">
                 <div>
                   <p className="text-sm font-semibold text-foreground">Pro Plan</p>

@@ -302,3 +302,36 @@ it("renders grouped 422 BIM_QA_GATE_BLOCKED violations with Retry Save + Ask Ass
   expect(screen.queryByRole("button", { name: /Approve & Save 3D Model/i })).toBeNull();
   expect(screen.getByText(/This turn did not finish/i)).toBeInTheDocument();
 });
+
+it("keeps Ask Assistant to Fix on the matching master/steel tool rather than forcing simulate_universal_blueprint", async () => {
+  const onRequestFix = vi.fn();
+  const result = {
+    name: "build_master_structure",
+    title: "Review 3D model proposal",
+    projectId: 3,
+    requestRevisionId: null,
+    taskId: "t-3",
+    proposalId: "p-3",
+    selectedIds: [],
+  };
+
+  vi.mocked(api.post).mockRejectedValueOnce(new Error("Select the intended structure before generating."));
+
+  render(
+    <ProposalReview
+      result={result}
+      context={{ project_id: 3, revision_id: null, selected_ids: [], dirty: false }}
+      busy={false}
+      onRequestFix={onRequestFix}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Approve and apply change/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Select the intended structure before generating/);
+
+  fireEvent.click(screen.getByRole("button", { name: /Ask Assistant to Fix/i }));
+  expect(onRequestFix).toHaveBeenCalledTimes(1);
+  const prompt = onRequestFix.mock.calls[0][0] as string;
+  expect(prompt).toContain("build_master_structure");
+  expect(prompt).not.toContain("simulate_universal_blueprint");
+});

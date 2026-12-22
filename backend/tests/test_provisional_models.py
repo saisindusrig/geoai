@@ -41,7 +41,7 @@ def test_unset_fast_uses_primary_not_legacy_chat(aliases,monkeypatch):
 def test_provisional_primary_config_and_configurable_alias(tmp_path):
     from dotenv import dotenv_values
     repo=Path(__file__).parents[2]
-    assert dotenv_values(repo/'.env.example')['GEMINI_PRIMARY_MODEL']=='gemini-2.5-pro'
+    assert dotenv_values(repo/'.env.example')['GEMINI_PRIMARY_MODEL']=='gemini-3-flash-preview'
     path=tmp_path/'env';path.write_text('GEMINI_PRIMARY_MODEL=other-provider-model\nGEMINI_FAST_MODEL=other-fast-model\n')
     config=Settings(_env_file=path)
     assert config.GEMINI_PRIMARY_MODEL=='other-provider-model' and config.GEMINI_FAST_MODEL=='other-fast-model'

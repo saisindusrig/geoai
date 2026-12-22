@@ -245,7 +245,7 @@ def _lock_generation(db, project_id, scenario_id):
     return row
 
 
-def finalize_generated_structure(db, project, generation: StructureGeneration, *, job_id=None) -> dict:
+def finalize_generated_structure(db, project, generation: StructureGeneration, *, job_id=None, pre_persist_doc_transform=None) -> dict:
     from app.services.design.unified_router import UnifiedStructureRouter, restore_prepared
 
     project_id, scenario_id = project.id, generation.scenario_id
@@ -268,6 +268,12 @@ def finalize_generated_structure(db, project, generation: StructureGeneration, *
         if job_id:
             jobs.update_job(job_id, stage="generating_layout", message="Generating validated structure geometry")
         document, output = UnifiedStructureRouter.build_model(project, scenario, prepared)
+        document.setdefault("metadata", {}).setdefault("cde_state", "WIP")
+        document["metadata"].setdefault("cde_suitability", "S0")
+        if pre_persist_doc_transform is not None:
+            transformed = pre_persist_doc_transform(document)
+            if transformed is not None:
+                document = transformed
         enforce_pre_save_bim_qa(
             document,
             strict_catalog_identity=True,
@@ -395,13 +401,23 @@ def _persist_result(
     if existing_rev is not None:
         revision = existing_rev
     else:
-        revision = ModelRevision(
-            project_id=row.project_id, design_scenario_id=scenario.id, revision_number=1,
-            document_json=document, source="ai_generate", user_id=row.owner_id,
+        from app.services.pipeline.command_service import ProjectCommandService
+        revision = ProjectCommandService().commit_external_revision(
+            db,
+            project_id=row.project_id,
+            scenario_id=scenario.id,
+            actor_id=row.owner_id,
+            service_identity="system_worker" if row.owner_id is None else None,
+            document=document,
+            source="ai_generate",
+            action="finalization_pipeline",
             prompt=prepared.intent.brief or None,
-        )
-        db.add(revision)
-        db.flush()
+            allow_in_collaborative_mode=False,
+            validate_doc=False,
+            bim_qa_mode="none",
+            qa_bypass_reason="pre_validated_in_finalization_pipeline",
+            commit=False,
+        ).revision
     frame = prepared.site.coordinate_frame
     has_anchor = frame.origin_longitude is not None and frame.origin_latitude is not None
     placement_state = "REVIEW_REQUIRED" if has_anchor else "UNPLACED"

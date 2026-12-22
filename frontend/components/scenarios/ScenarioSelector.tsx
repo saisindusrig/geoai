@@ -26,7 +26,7 @@ export default function ScenarioSelector({
 }: Props) {
   if (!scenarios.length) {
     return (
-      <p className="text-xs text-muted-foreground px-1">No design scenarios yet — create a scenario in the workspace. Manual editing does not require AI.</p>
+      <p className="text-xs text-muted-foreground px-1">No design scenarios yet. Create a scenario in the workspace. Manual editing does not require AI.</p>
     );
   }
 
@@ -57,7 +57,7 @@ export default function ScenarioSelector({
       >
         {scenarios.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.name} — {s.status}
+            {s.name}: {s.status}
           </option>
         ))}
       </select>

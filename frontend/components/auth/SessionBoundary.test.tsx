@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 import { invalidateSession } from "@/lib/firebase-auth";
 import { useProjectStore } from "@/stores/projectStore";
 import { useToastStore } from "@/lib/toast";
-vi.mock('next/navigation',()=>({usePathname:()=>window.location.pathname}));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock('next/navigation',()=>({usePathname:()=>window.location.pathname, useRouter:()=>router}));
 
 vi.mock("@/lib/api", () => ({
   getAuthToken: vi.fn(() => null),

@@ -215,7 +215,7 @@ export default function GisLayersPopover({
       aria-label="Reality Capture & DEM"
       data-workspace-popup="gis"
       className={cn(
-        "workspace-viewport-panel pointer-events-auto w-[296px] max-h-[460px] overflow-y-auto rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md",
+        "workspace-viewport-panel pointer-events-auto w-[296px] max-h-[460px] overflow-y-auto rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95",
         !dockCardSlot && (placement === "top" ? "absolute bottom-10 left-0 z-50" : "absolute top-10 left-0 z-50"),
       )}
     >
@@ -397,7 +397,7 @@ export default function GisLayersPopover({
                         onChange={(e) =>
                           setRealityCapture({ anchorLat: Number(e.target.value) })
                         }
-                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px]"
+                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px] dark:bg-[#25272B]"
                       />
                     </label>
                     <label className="space-y-0.5">
@@ -410,7 +410,7 @@ export default function GisLayersPopover({
                         onChange={(e) =>
                           setRealityCapture({ anchorLng: Number(e.target.value) })
                         }
-                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px]"
+                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px] dark:bg-[#25272B]"
                       />
                     </label>
                   </div>
@@ -425,7 +425,7 @@ export default function GisLayersPopover({
                         onChange={(e) =>
                           setRealityCapture({ anchorAltM: Number(e.target.value) || 0 })
                         }
-                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px]"
+                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px] dark:bg-[#25272B]"
                       />
                     </label>
                     <label className="space-y-0.5">
@@ -438,7 +438,7 @@ export default function GisLayersPopover({
                         onChange={(e) =>
                           setRealityCapture({ headingDeg: Number(e.target.value) || 0 })
                         }
-                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px]"
+                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px] dark:bg-[#25272B]"
                       />
                     </label>
                     <label className="space-y-0.5">
@@ -452,7 +452,7 @@ export default function GisLayersPopover({
                         onChange={(e) =>
                           setRealityCapture({ scale: Number(e.target.value) || 1 })
                         }
-                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px]"
+                        className="h-6 w-full rounded-lg border border-border bg-white px-1.5 font-mono text-[10px] dark:bg-[#25272B]"
                       />
                     </label>
                   </div>
@@ -519,7 +519,7 @@ export default function GisLayersPopover({
                             "rounded px-1.5 py-1 text-[10px] font-medium transition-colors",
                             realityCapture.colorMode === mode.id
                               ? "bg-primary/15 text-primary ring-1 ring-primary/40"
-                              : "bg-white text-muted-foreground hover:text-foreground"
+                              : "bg-white text-muted-foreground hover:text-foreground dark:bg-[#25272B]"
                           )}
                         >
                           {mode.label}
@@ -562,7 +562,7 @@ export default function GisLayersPopover({
               </button>
 
               {demError && (
-                <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[10px] text-red-700">
+                <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[10px] text-red-700 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]">
                   {demError}
                 </div>
               )}
@@ -584,7 +584,7 @@ export default function GisLayersPopover({
                       disabled={demBusy}
                       onClick={() => void handleRemoveDem()}
                       aria-label="Remove Survey DEM"
-                      className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                      className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-[#381F22]"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -621,7 +621,7 @@ export default function GisLayersPopover({
               className={cn(
                 "mt-2.5 flex items-start gap-1.5 rounded-md border px-2 py-1.5 text-[10px]",
                 visibleStatusNotice.level === "error" || visibleStatusNotice.level === "warning"
-                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-[#F5B94A]/40 dark:bg-[#332714] dark:text-[#FCD581]"
                   : "border-border bg-muted/60 text-muted-foreground"
               )}
             >
@@ -645,8 +645,8 @@ export default function GisLayersPopover({
         className={cn(
           "workspace-dock-panel-trigger relative flex size-7 items-center justify-center rounded-lg border transition-colors",
           activeCount > 0 || open
-            ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e]"
-            : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e]"
+            ? "border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] dark:border-white/45 dark:bg-white/12 dark:text-white"
+            : "border-border bg-[#f8fafc] text-[#475569] hover:border-[#ccfbf1] hover:bg-[#f0fdfa] hover:text-[#0f766e] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:border-white/60 dark:hover:bg-white/10 dark:hover:text-white"
         )}
       >
         <Layers className="size-3.5 shrink-0" aria-hidden="true" />
@@ -657,7 +657,7 @@ export default function GisLayersPopover({
               "absolute top-1.5 right-1.5 size-1.5 rounded-full",
               visibleStatusNotice?.level === "warning" || visibleStatusNotice?.level === "error"
                 ? "bg-amber-500"
-                : "bg-[#0f766e]"
+                : "bg-[#0f766e] dark:bg-white"
             )}
           />
         )}

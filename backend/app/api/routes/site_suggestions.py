@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.project_catalog import project_type_family
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user_id
@@ -98,7 +98,7 @@ def suggest_sites(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     payload = payload or SiteSuggestionRequest()
     lng = payload.lng if payload.lng is not None else (project.center_lng or 77.5946)
     lat = payload.lat if payload.lat is not None else (project.center_lat or 12.9716)

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.security import get_current_user, get_current_user_id
 from app.db.models import AuditLog, DesignScenario, ModelRevision, User
 from app.db.session import get_db
@@ -44,7 +44,7 @@ def document_hash(document: dict[str, Any]) -> str:
 
 @router.post("/validate")
 def validate_draft(project_id: int, scenario_id: int, payload: DraftValidation, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     scenario = db.get(DesignScenario, scenario_id)
     if scenario is None or scenario.project_id != project_id:
         raise HTTPException(404, "Scenario not found")
@@ -78,17 +78,17 @@ def _revision(db: Session, project_id: int, scenario_id: int, revision_id: int) 
 
 @router.get("/{revision_id}/validation")
 def validation(project_id: int, scenario_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     return validate_layout(_revision(db, project_id, scenario_id, revision_id).document_json)
 
 @router.get("/{revision_id}/alternatives")
 def alternatives(project_id: int, scenario_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     return {"alternatives": alternative_summaries(_revision(db, project_id, scenario_id, revision_id).document_json)}
 
 @router.get("/{revision_id}/analysis-package")
 def package(project_id: int, scenario_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     revision = _revision(db, project_id, scenario_id, revision_id)
     approval = require_layout_approval(db, revision)
     result = analysis_package(revision.document_json, revision, validate_layout(revision.document_json))
@@ -102,7 +102,7 @@ def package(project_id: int, scenario_id: int, revision_id: int, db: Session = D
 
 @router.get("/{revision_id}/analysis-results")
 def analysis_results(project_id: int, scenario_id: int, revision_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     _revision(db, project_id, scenario_id, revision_id)
     rows = db.query(AuditLog).filter(AuditLog.project_id == project_id, AuditLog.entity_id == str(revision_id), AuditLog.entity_type == "model_revision", AuditLog.action == "layout.analysis_imported").order_by(AuditLog.id.desc()).all()
     return {"results": [{"id": row.id, "imported_at": row.created_at, **row.metadata_json} for row in rows]}
@@ -110,7 +110,7 @@ def analysis_results(project_id: int, scenario_id: int, revision_id: int, db: Se
 
 @router.post("/{revision_id}/analysis-results")
 def import_analysis_results(project_id: int, scenario_id: int, revision_id: int, payload: AnalysisResultImport, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="editor", studio_id="structural")
     revision = _revision(db, project_id, scenario_id, revision_id)
     if payload.revision_id != revision.id or payload.document_sha256 != document_hash(revision.document_json):
         raise HTTPException(409, "Analysis results belong to a different layout revision")
@@ -125,7 +125,7 @@ def import_analysis_results(project_id: int, scenario_id: int, revision_id: int,
 
 @router.post("/{revision_id}/approve")
 def approve(project_id: int, scenario_id: int, revision_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    get_owned_project(project_id, db, user.id)
+    require_project_access(db, project_id, user.id, min_role="reviewer", studio_id="structural")
     if user.role not in {"admin", "engineer"}:
         raise HTTPException(403, "An authorized engineer must approve this layout")
     revision = _revision(db, project_id, scenario_id, revision_id)

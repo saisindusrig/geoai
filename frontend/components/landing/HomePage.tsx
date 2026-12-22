@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { Menu, Play, Plus, X } from "lucide-react";
+import { Download, Menu, Play, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import BrandLogo from "@/components/brand/BrandLogo";
 import { appEntryPath, loginPath } from "@/lib/auth-routes";
 import BrandWordmark from "./BrandWordmark";
+import FeaturesBento from "./FeaturesBento";
+import HowItWorksFlow from "./HowItWorksFlow";
 import type { TerrainState } from "./EngineeringTerrain";
 import "./engineering-home.css";
 
@@ -82,10 +84,6 @@ const FAQS = [
     "Start with configured elevation sources or import your own survey data with its coordinate reference system and vertical datum.",
   ],
   [
-    "Are StruvoCivil outputs engineering-grade?",
-    "No. Outputs are conceptual estimates for early-stage planning and BOQ budgeting. Licensed engineer verification is required before construction.",
-  ],
-  [
     "Can I edit generated alignments and parameters?",
     "Yes. Every corridor, grade, span, and parameter can be adjusted directly in the workspace with live 3D and quantity updates.",
   ],
@@ -103,18 +101,29 @@ const FAQS = [
   ],
   [
     "Which export formats are supported for downstream CAD and reporting?",
-    "Export 3D models as GLB, engineering summaries as PDF reports, quantity schedules as CSV BOQ files, and site alignments as GeoJSON.",
+    "Export 3D models as GLB, engineering summaries as PDF reports, quantity schedules as CSV BOQ files, site alignments as GeoJSON, plus STEP and IFC4 coordination models.",
   ],
   [
     "Who is StruvoCivil built for?",
-    "EPC bid and tender teams, civil and structural consultants, and quantity surveyors evaluating early-stage feasibility before detailed FEA and drafting.",
+    "Project owners, EPC bid and tender teams, civil and structural consultants, and quantity surveyors evaluating early-stage feasibility before detailed FEA and drafting.",
   ],
 ];
 
 function Launch({ small = false, label = "Launch StruvoCivil" }: { small?: boolean; label?: string }) {
   return (
-    <Link href={appEntryPath("/projects/new")} className={`geo-launch ${small ? "geo-launch-small" : ""}`}>
+    <Link href={appEntryPath("/dashboard")} className={`geo-launch ${small ? "geo-launch-small" : ""}`}>
       {label}
+    </Link>
+  );
+}
+
+function WindowsDownload({ onClick }: { onClick?: () => void }) {
+  // Only local previews have an installer until public hosting is configured.
+  if (process.env.NODE_ENV === "production") return null;
+  return (
+    <Link className="geo-windows-download" href={loginPath("/download/windows")} onClick={onClick}>
+      <Download size={17} aria-hidden="true" />
+      Download for Windows
     </Link>
   );
 }
@@ -124,6 +133,7 @@ export default function HomePage() {
   const intelligenceRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
   const faqRef = useRef<HTMLElement>(null);
+  const stageEndRef = useRef<HTMLElement>(null);
   const lastScrollTierRef = useRef<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const modalRef = useRef<HTMLDivElement>(null);
@@ -210,7 +220,7 @@ export default function HomePage() {
       const hasIntelLayout = intelRect && intelRect.height > 0;
       const intelTop = hasIntelLayout ? intelRect.top - containerRectTop + scrollTop : vh * 0.92;
       const intelBottom = intelTop + (hasIntelLayout ? intelRect.height : vh * 3.15);
-      const faqRect = faqRef.current?.getBoundingClientRect();
+      const faqRect = stageEndRef.current?.getBoundingClientRect();
       const faqTop = faqRect && faqRect.height > 0 ? faqRect.top - containerRectTop + scrollTop : intelBottom;
       const stickyHeight = stickyRef.current?.offsetHeight || vh - 64;
       return { vh, intelTop, intelBottom, faqTop, stickyHeight };
@@ -264,7 +274,7 @@ export default function HomePage() {
       onLayoutChange();
     };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onLayoutChange);
-    for (const element of [container, intelligenceRef.current, stickyRef.current, faqRef.current, container?.querySelector("#top")]) {
+    for (const element of [container, intelligenceRef.current, stickyRef.current, stageEndRef.current, container?.querySelector("#top")]) {
       if (element) observer?.observe(element);
     }
     updateScroll();
@@ -343,11 +353,13 @@ export default function HomePage() {
               setActiveTier(null);
             }}
           >
-            <BrandWordmark size="nav" decorative />
+            <BrandWordmark variant="horizontal" size="nav" className="w-[172px] sm:w-[206px]" animate="enter" decorative />
           </Link>
 
           <nav className="geo-nav-links" aria-label="Homepage">
-            <Link href="#intelligence">Intelligence</Link>
+            <Link href="#intelligence">Layers</Link>
+            <Link href="#how-it-works">How it works</Link>
+            <Link href="#features">Features</Link>
             <Link href="#faq">FAQ</Link>
             <Link href="/about">About</Link>
           </nav>
@@ -356,7 +368,7 @@ export default function HomePage() {
             <Link href={loginPath("/dashboard")} className="geo-nav-signin">
               Sign in
             </Link>
-            <Launch small />
+            <WindowsDownload />
             <button
               type="button"
               className="geo-mobile-menu-btn"
@@ -371,11 +383,13 @@ export default function HomePage() {
 
         {mobileMenuOpen && (
           <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
-            <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Intelligence</Link>
+            <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Layers</Link>
+            <Link href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</Link>
+            <Link href="#features" onClick={() => setMobileMenuOpen(false)}>Features</Link>
             <Link href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</Link>
             <Link href="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
-            <Link className="geo-drawer-launch" href={appEntryPath("/projects/new")}>Launch StruvoCivil</Link>
+            <WindowsDownload onClick={() => setMobileMenuOpen(false)} />
           </nav>
         )}
       </header>
@@ -388,6 +402,10 @@ export default function HomePage() {
               <h1>
                 Design civil infrastructure on <em>real terrain.</em>
               </h1>
+              <p className="geo-hero-sub">
+                Every structure begins with the ground beneath it. Design on real terrain, inspect every layer, and
+                estimate with confidence.
+              </p>
               <div className="geo-hero-actions">
                 <button
                   type="button"
@@ -481,33 +499,44 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section id="faq" ref={faqRef} className="geo-faq-section">
+          <section id="how-it-works" ref={stageEndRef} className="geo-lp-section geo-lp-first" aria-labelledby="how-heading">
+            <div className="geo-lp-inner">
+              <HowItWorksFlow reduced={reduced} />
+            </div>
+          </section>
+
+          <section id="features" className="geo-lp-section geo-lp-alt" aria-labelledby="features-heading">
+            <div className="geo-lp-inner">
+              <FeaturesBento />
+            </div>
+          </section>
+
+          <section id="faq" ref={faqRef} className="geo-faq-section" aria-labelledby="faq-heading">
             <div className="geo-faq-layout">
               <div className="geo-faq-intro">
-                <h2>Frequently Asked Questions</h2>
-                <p>Clear answers on terrain sources, engineering limits, and revision tracking.</p>
+                <h2 id="faq-heading">Frequently Asked Questions</h2>
+                <p>Clear answers on terrain sources, non-destructive inspection, exports, and revisions.</p>
 
                 <div className="geo-faq-meta">
                   <div>
-                    <span>Standard exports</span>
-                    <strong>3D GLB · PDF Report · CSV BOQ · GeoJSON</strong>
+                    <span>Export formats</span>
+                    <strong>GLB · PDF · CSV · GeoJSON · STEP · IFC4</strong>
                   </div>
                   <div>
                     <span>Survey &amp; datum</span>
-                    <strong>Configured elevation · Custom CRS import</strong>
+                    <strong>Configured elevation · Custom CRS &amp; datum import</strong>
                   </div>
                   <div>
-                    <span>Engineering scope</span>
-                    <strong>Conceptual planning &amp; preliminary BOQ</strong>
+                    <span>3D workspace</span>
+                    <strong>5-layer modeling · Section &amp; X-Ray · Live BOQ</strong>
                   </div>
                 </div>
 
                 <div className="geo-faq-actions">
                   <Launch small label="Launch StruvoCivil" />
-                  <button type="button" className="geo-walkthrough-trigger" onClick={() => setVideoOpen(true)}>
-                    <Play size={14} aria-hidden="true" />
-                    <span>Walkthrough</span>
-                  </button>
+                  <Link href="/help-center" className="geo-walkthrough-trigger">
+                    <span>Help &amp; guides</span>
+                  </Link>
                 </div>
               </div>
 
@@ -540,7 +569,7 @@ export default function HomePage() {
         </div>
       </main>
 
-      <div className="geo-model-dock" hidden={videoOpen || faqReached}>
+        <div className="geo-model-dock" hidden={videoOpen || faqReached}>
         <div
           className="geo-system-pills"
           role="tablist"
@@ -582,11 +611,12 @@ export default function HomePage() {
           </div>
 
           <div className="geo-footer-col">
-            <h3>Navigation</h3>
+            <h3>Product</h3>
             <nav aria-label="Footer navigation">
-              <Link href="#intelligence">Intelligence</Link>
+              <Link href="#features">Features</Link>
+              <Link href="#how-it-works">How it works</Link>
+              <Link href="#intelligence">Layer walkthrough</Link>
               <Link href="#faq">FAQ</Link>
-              <Link href="/about">About</Link>
             </nav>
           </div>
 
@@ -604,11 +634,19 @@ export default function HomePage() {
           <div className="geo-footer-col">
             <h3>Workspace</h3>
             <nav aria-label="Workspace links">
-              <Link href={appEntryPath("/projects/new")}>Launch StruvoCivil</Link>
+              <Link href={appEntryPath("/dashboard")}>Launch StruvoCivil</Link>
               <Link href={loginPath("/dashboard")}>Sign in</Link>
               <button type="button" className="geo-footer-link-btn" onClick={() => setVideoOpen(true)}>
                 Walkthrough
               </button>
+            </nav>
+          </div>
+
+          <div className="geo-footer-col">
+            <h3>Company</h3>
+            <nav aria-label="Company links">
+              <Link href="/about">About</Link>
+              <Link href="/help-center">Help</Link>
               <Link href="/privacy">Privacy</Link>
             </nav>
           </div>
@@ -616,10 +654,6 @@ export default function HomePage() {
 
         <div className="geo-footer-bottom-row">
           <span>© {new Date().getFullYear()} StruvoCivil</span>
-          <span className="geo-footer-disclaimer">
-            Preliminary planning &amp; BOQ estimation only. Not certified engineering designs. Requires licensed engineer
-            sign-off before construction.
-          </span>
         </div>
       </footer>
 

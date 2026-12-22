@@ -7,9 +7,9 @@ export const CHART = {
     color: "var(--foreground)",
     fontSize: 12,
   },
-  primary: "var(--primary)",
+  primary: "var(--chart-primary, var(--primary))",
   accent: "var(--foreground-secondary)",
   success: "var(--success)",
-  colors: ["var(--primary)", "var(--success)", "var(--foreground)", "var(--warning)", "var(--muted-foreground)", "var(--destructive)"],
+  colors: ["var(--chart-primary, var(--primary))", "var(--success)", "var(--foreground)", "var(--warning)", "var(--muted-foreground)", "var(--destructive)"],
   tick: "var(--muted-foreground)",
 };

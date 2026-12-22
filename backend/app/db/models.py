@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -39,6 +40,8 @@ class User(Base):
     password_hash = Column(String(255), nullable=True)
     role = Column(String(20), default="user", nullable=False, index=True)
     plan = Column(String(20), default="free", nullable=False, index=True)
+    preferences_json = Column(JSON, nullable=True)
+    billing_profile_json = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
@@ -242,6 +245,7 @@ class RateItem(Base):
     __tablename__ = "rate_items"
 
     id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     region = Column(String(100), default="default", nullable=False)
     item_code = Column(String(50), nullable=False, index=True)
     item_name = Column(String(255), nullable=False)
@@ -615,6 +619,285 @@ class FederatedModel(Base):
     components_json = Column(JSON, nullable=False)
     visible = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ProjectMember(Base):
+    """Per-project collaborator membership and studio-scoped edit permissions."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id", name="uq_project_member_user"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False, default="viewer")  # owner | editor | reviewer | viewer
+    allowed_studios_json = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ProjectHead(Base):
+    """Single authoritative head pointer and monotonic event sequence per project."""
+
+    __tablename__ = "project_heads"
+
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    canonical_scenario_id = Column(Integer, ForeignKey("design_scenarios.id"), nullable=True)
+    head_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    head_etag = Column(String(128), nullable=False, default="")
+    collaborative_mode = Column(Boolean, nullable=False, default=True)
+    event_sequence = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PipelineCommand(Base):
+    """Scoped idempotency, execution audit, and inverse-patch log for collaborative pipeline commands."""
+
+    __tablename__ = "pipeline_commands"
+    __table_args__ = (
+        UniqueConstraint("project_id", "actor_id", "command_id", name="uq_pipeline_command_idempotency"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    command_id = Column(String(160), nullable=False)
+    action = Column(String(64), nullable=False, index=True)
+    payload_hash = Column(String(64), nullable=False)
+    base_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    result_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True, index=True)
+    status = Column(String(20), nullable=False, default="running", index=True)  # running | succeeded | failed
+    operation_patch_json = Column(JSON, nullable=True)
+    response_json = Column(JSON, nullable=True)
+    error_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class ProjectEvent(Base):
+    """Ordered project-level event stream for SSE synchronization and gap replay."""
+
+    __tablename__ = "project_events"
+    __table_args__ = (
+        UniqueConstraint("project_id", "sequence", name="uq_project_event_sequence"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False)
+    event_type = Column(String(64), nullable=False, index=True)
+    revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    etag = Column(String(128), nullable=False, default="")
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    zone_id = Column(String(64), nullable=True)
+    studio_id = Column(String(32), nullable=True)
+    part_id = Column(String(64), nullable=True)
+    payload_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class CadDocumentBlob(Base):
+    """Content-addressed, tenant-scoped compressed CadDocumentV1 snapshot blobs."""
+
+    __tablename__ = "cad_document_blobs"
+
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True, nullable=False)
+    blob_sha256 = Column(String(64), primary_key=True, nullable=False)
+    studio_id = Column(String(32), nullable=False, default="architecture", server_default="architecture", index=True)
+    schema_version = Column(String(24), nullable=False, default="cad2d/1")
+    compression = Column(String(16), nullable=False, default="zlib")
+    byte_size = Column(Integer, nullable=False)
+    entity_count = Column(Integer, nullable=False, default=0)
+    sheet_count = Column(Integer, nullable=False, default=1)
+    payload_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CadCommandJournal(Base):
+    """Idempotent CAS command journal for 2D CAD operations with inverse undo patches."""
+
+    __tablename__ = "cad_command_journal"
+    __table_args__ = (
+        UniqueConstraint("project_id", "studio_id", "journal_seq", name="uq_cad_journal_studio_seq"),
+        UniqueConstraint("project_id", "studio_id", "actor_id", "command_id", name="uq_cad_journal_studio_idempotency"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, default="architecture", server_default="architecture", index=True)
+    journal_seq = Column(Integer, nullable=False)
+    command_id = Column(String(160), nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    base_blob_sha256 = Column(String(64), nullable=False)
+    result_blob_sha256 = Column(String(64), nullable=False)
+    cad_etag = Column(String(128), nullable=False)
+    ops_json = Column(JSON, nullable=False)
+    inverse_patch_json = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CadEntityLock(Base):
+    """Advisory entity/layer/sheet lease locks for multi-user 2D CAD collaboration."""
+
+    __tablename__ = "cad_entity_locks"
+    __table_args__ = (
+        UniqueConstraint("project_id", "studio_id", "target_kind", "target_id", name="uq_cad_entity_lock_studio_target"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_kind = Column(String(16), nullable=False)  # entity | layer | sheet
+    target_id = Column(String(128), nullable=False)
+    holder_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, default="architecture", server_default="architecture")
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CadExternalRef(Base):
+    """Pinned external drawing/underlay references (XREFs) with layer overrides."""
+
+    __tablename__ = "cad_external_refs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "studio_id", "xref_id", name="uq_cad_xref_studio_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, default="architecture", server_default="architecture")
+    xref_id = Column(String(128), nullable=False)
+    mode = Column(String(16), nullable=False, default="overlay")  # overlay | attach | bind
+    source_kind = Column(String(32), nullable=False)
+    source_ref_id = Column(String(128), nullable=False)
+    pinned_sha256 = Column(String(64), nullable=False)
+    transform_json = Column(JSON, nullable=False)
+    layer_overrides_json = Column(JSON, nullable=False)
+    status = Column(String(24), nullable=False, default="active")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CadSheetPublication(Base):
+    """ISO 19650 CDE-tracked sheet publication manifest and SHA-256 provenance."""
+
+    __tablename__ = "cad_sheet_publications"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, default="architecture", server_default="architecture", index=True)
+    revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True, index=True)
+    sheet_id = Column(String(128), nullable=False)
+    container_id = Column(String(160), nullable=False)
+    cde_state = Column(String(24), nullable=False, default="WIP")
+    suitability_code = Column(String(8), nullable=False, default="S0")
+    readiness_state = Column(String(32), nullable=False, default="PRELIMINARY")
+    engine_id = Column(String(32), nullable=False)
+    format = Column(String(16), nullable=False)
+    file_sha256 = Column(String(64), nullable=False)
+    manifest_json = Column(JSON, nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class StudioWorkingModel(Base):
+    """Per-studio isolated authoritative working model (drafts, AI proposals, review status)."""
+
+    __tablename__ = "studio_working_models"
+    __table_args__ = (
+        UniqueConstraint("project_id", "studio_id", name="uq_studio_working_model"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="draft")  # draft | published | approved | rejected | stale | needs_pull
+    working_revision_number = Column(Integer, nullable=False, default=1)
+    working_etag = Column(String(64), nullable=False, default="")
+    working_doc_sha256 = Column(String(64), nullable=False, default="")
+    base_federated_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    published_federated_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    authoritative_doc_json = Column(JSON, nullable=False, default=dict)
+    cad2d_blob_sha256 = Column(String(64), nullable=True)
+    analysis_snapshot_json = Column(JSON, nullable=True)
+    pending_ai_proposals_json = Column(JSON, nullable=False, default=list)
+    rejection_reason = Column(Text, nullable=True)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class StudioPublishHistory(Base):
+    """Audit trail of per-studio checkpoints, publishes, pulls, approvals, rejections, and rollbacks."""
+
+    __tablename__ = "studio_publish_history"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, index=True)
+    action = Column(String(32), nullable=False)  # checkpoint | publish | pull | approve | reject | rollback
+    working_revision_number = Column(Integer, nullable=False)
+    federated_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    diff_summary_json = Column(JSON, nullable=False, default=dict)
+    qa_passed = Column(Boolean, nullable=False, default=True)
+    blocking_clash_count = Column(Integer, nullable=False, default=0)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    comment = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class StudioRevalidationRun(Base):
+    """Publish-triggered downstream studio revalidation DAG runs with supersession & fencing."""
+
+    __tablename__ = "studio_revalidation_runs"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    trigger_publish_id = Column(Integer, ForeignKey("studio_publish_history.id"), nullable=True)
+    trigger_studio = Column(String(32), nullable=False)
+    target_studio = Column(String(32), nullable=False, index=True)
+    source_federated_revision_id = Column(Integer, ForeignKey("model_revisions.id"), nullable=True)
+    affected_dag_nodes_json = Column(JSON, nullable=False, default=list)
+    status = Column(String(32), nullable=False, default="queued", index=True)  # queued | running | passed | attention_required | failed | superseded
+    summary_json = Column(JSON, nullable=False, default=dict)
+    ai_proposal_json = Column(JSON, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ModelElementLease(Base):
+    """Cross-modal advisory leases for 3D components/zones and 2D entities/layers/sheets."""
+
+    __tablename__ = "model_element_leases"
+    __table_args__ = (
+        UniqueConstraint("project_id", "studio_id", "scope", "target_id", name="uq_model_element_lease"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, index=True)
+    scope = Column(String(24), nullable=False)  # entity | layer | sheet | component | zone
+    target_id = Column(String(128), nullable=False)
+    holder_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class StudioPresence(Base):
+    """Live per-studio user presence and active workflow stage / element selection."""
+
+    __tablename__ = "studio_presence"
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id", "studio_id", name="uq_studio_presence"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    studio_id = Column(String(32), nullable=False, index=True)
+    workflow_stage = Column(String(24), nullable=False, default="plan")
+    selected_element_uid = Column(String(128), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
 # Core tables are deliberate: foundation persistence has no behavioral ORM

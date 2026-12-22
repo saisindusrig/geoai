@@ -381,23 +381,23 @@ export function StructureAppliedCard({
     <div
       role="status"
       aria-label={`Structure Applied & Saved: ${resolvedTitle}`}
-      className="my-2 overflow-hidden rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-white shadow-xs"
+      className="my-2 overflow-hidden rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-white shadow-xs dark:border-[#4ADE80]/40 dark:bg-[#25272B]"
     >
       <div className="bg-emerald-50/60 px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-2">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-[#4ADE80]" />
             <div className="min-w-0">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-[#86EFAC]">
                 Structure Applied &amp; Saved
               </div>
-              <div className="truncate text-[13px] font-semibold text-[#0F172A]">
+              <div className="truncate text-[13px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                 {resolvedTitle}
               </div>
             </div>
           </div>
           {revLabel && (
-            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-emerald-800">
+            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-emerald-800 dark:bg-[#1E3829] dark:text-[#86EFAC]">
               {revLabel}
             </span>
           )}
@@ -406,16 +406,16 @@ export function StructureAppliedCard({
         {/* Metadata pills */}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
           {compCount !== null && (
-            <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-[#334155] ring-1 ring-[#E2E8F0]">
-              <Box className="h-3 w-3 text-[#0F766E]" />
+            <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-medium text-[#334155] ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-[#D1D5DB] dark:ring-[#383C44]">
+              <Box className="h-3 w-3 text-[#0F766E] dark:text-white" />
               <span>{compCount} Universal Components</span>
             </span>
           )}
           <span
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ring-1 ${
               hasGlb
-                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
-                : "bg-white text-[#475569] ring-[#E2E8F0]"
+                ? "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-[#182C21] dark:text-[#86EFAC] dark:ring-[#4ADE80]/35"
+                : "bg-white text-[#475569] ring-[#E2E8F0] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44]"
             }`}
           >
             <Layers className="h-3 w-3" />
@@ -425,11 +425,11 @@ export function StructureAppliedCard({
       </div>
 
       {/* 1-click non-dirty viewport actions */}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E2E8F0] bg-white px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E2E8F0] bg-white px-3 py-2 dark:bg-[#25272B] dark:border-[#383C44]">
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event("geoai:fit-project"))}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E]"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:hover:border-white dark:hover:bg-white/10 dark:hover:text-white"
         >
           <Crosshair className="h-3 w-3" />
           <span>Focus 3D Model</span>
@@ -441,8 +441,8 @@ export function StructureAppliedCard({
           aria-pressed={heatmapEnabled}
           className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
             heatmapEnabled
-              ? "bg-[#0F766E] text-white"
-              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E]"
+              ? "bg-[#0F766E] text-white dark:bg-white dark:text-[#18191C]"
+              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:hover:border-white dark:hover:text-white"
           }`}
         >
           <Flame className="h-3 w-3" />
@@ -455,8 +455,8 @@ export function StructureAppliedCard({
           aria-pressed={xrayMode === "concrete"}
           className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
             xrayMode === "concrete"
-              ? "bg-[#0F766E] text-white"
-              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E]"
+              ? "bg-[#0F766E] text-white dark:bg-white dark:text-[#18191C]"
+              : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E] hover:text-[#0F766E] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:hover:border-white dark:hover:text-white"
           }`}
         >
           <ScanEye className="h-3 w-3" />
@@ -466,15 +466,15 @@ export function StructureAppliedCard({
 
       {/* Collapsed technical metadata disclosure */}
       {techMeta.length > 0 && (
-        <details className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B]">
-          <summary className="cursor-pointer font-medium text-[#475569] hover:text-[#0F172A]">
+        <details className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
+          <summary className="cursor-pointer font-medium text-[#475569] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]">
             Technical metadata
           </summary>
           <dl className="mt-1.5 space-y-1 font-mono text-[10px]">
             {techMeta.map((row) => (
               <div key={row.k} className="flex items-start justify-between gap-2">
-                <dt className="shrink-0 text-[#64748B]">{row.k}</dt>
-                <dd className="min-w-0 break-all text-right text-[#0F172A]">{row.v}</dd>
+                <dt className="shrink-0 text-[#64748B] dark:text-[#B8C0CC]">{row.k}</dt>
+                <dd className="min-w-0 break-all text-right text-[#0F172A] dark:text-[#F1F2F4]">{row.v}</dd>
               </div>
             ))}
           </dl>
@@ -581,12 +581,18 @@ export function ProposalReview({
       .filter(Boolean)
       .join("; ");
     const suffix = details ? ` Blockers: ${details}.` : "";
+    if (result.name === "design_steel_structure") {
+      return `Resolve the blocker ("${summary}") on the "${proposalTitle}" steel design.${suffix} Fix the inputs or section sizing and re-run design_steel_structure so all checks and Pre-Save BIM QA gates pass.`;
+    }
+    if (!isUniversalSynthesis) {
+      return `Resolve the blocker ("${summary}") on the "${proposalTitle}" proposal (${result.name || "structure"}).${suffix} Provide the exact structure registry ID or validated parameters and re-run ${result.name || "build_master_structure"} (or design_steel_structure for steel warehouses/buildings) so it can be approved cleanly.`;
+    }
     return `Fix the Pre-Save BIM QA Gate / save blocker ("${summary}") on the "${proposalTitle}" blueprint.${suffix} Repair any structural singularity, pad clashes, or acute tie-beams, verify with simulate_universal_blueprint until equilibrium is verified and qaGate.passed is true, and prepare an updated Save proposal.`;
   };
 
   if (superseded && !outcome && !expandedSuperseded) {
     return (
-      <div className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#64748B]">
+      <div className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#64748B] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
         <button
           type="button"
           onClick={() => setExpandedSuperseded(true)}
@@ -594,12 +600,12 @@ export function ProposalReview({
           className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <Archive className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
-            <span className="truncate font-medium text-[#475569]">
+            <Archive className="h-3.5 w-3.5 shrink-0 text-[#94A3B8] dark:text-[#94A3B8]" />
+            <span className="truncate font-medium text-[#475569] dark:text-[#B8C0CC]">
               Superseded proposal · {revBadge}
             </span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[#0F766E]">
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[#0F766E] dark:text-white">
             <span>View details</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </span>
@@ -697,15 +703,15 @@ export function ProposalReview({
         />
       )}
 
-      <div className="assistant-proposal-review overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs text-xs">
-        <div className="flex items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+      <div className="assistant-proposal-review overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs text-xs dark:bg-[#25272B] dark:border-[#383C44]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
           <div className="flex min-w-0 items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-[#0F766E]" />
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#0F766E] dark:text-white" />
             <div className="min-w-0">
-              <div className="truncate text-[12.5px] font-semibold text-[#0F172A]">
+              <div className="truncate text-[12.5px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                 {proposalTitle}
               </div>
-              <div className="font-mono text-[10px] text-[#64748B]">
+              <div className="font-mono text-[10px] text-[#64748B] dark:text-[#B8C0CC]">
                 Project {result.projectId} ·{" "}
                 {result.revisionId ? `Revision ${result.revisionId}` : "New model"}
                 {result.verificationDigest ? ` · #${result.verificationDigest.slice(0, 8)}` : ""}
@@ -716,7 +722,7 @@ export function ProposalReview({
             <button
               type="button"
               onClick={() => setExpandedSuperseded(false)}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[10.5px] font-medium text-[#64748B] hover:text-[#0F172A]"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[10.5px] font-medium text-[#64748B] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
             >
               <ChevronDown className="h-3 w-3" />
               <span>Collapse</span>
@@ -726,10 +732,10 @@ export function ProposalReview({
 
         <div className="space-y-2.5 px-3 py-2.5">
           {result.megaProjectPreview && (
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] text-[#334155]">
-              <div className="flex items-center justify-between font-semibold text-[#0F172A]">
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] text-[#334155] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#D1D5DB]">
+              <div className="flex items-center justify-between font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                 <span>{result.megaProjectPreview.zoneCount ?? 0} Federated Zones</span>
-                <span className="font-mono text-[#0F766E]">
+                <span className="font-mono text-[#0F766E] dark:text-white">
                   {result.megaProjectPreview.componentCount ?? 0} UCL parts
                 </span>
               </div>
@@ -739,7 +745,7 @@ export function ProposalReview({
                     {result.megaProjectPreview.zoneSummaries.map((zs) => (
                       <span
                         key={zs.zoneId}
-                        className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#475569] ring-1 ring-[#E2E8F0]"
+                        className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#475569] ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44]"
                       >
                         {zs.title} ({zs.componentCount ?? 0})
                       </span>
@@ -750,15 +756,15 @@ export function ProposalReview({
           )}
           {tiers.total > 0 && (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] text-[#64748B]">
-                <span className="font-medium text-[#334155]">Component Tier Breakdown</span>
+              <div className="flex items-center justify-between text-[10.5px] text-[#64748B] dark:text-[#B8C0CC]">
+                <span className="font-medium text-[#334155] dark:text-[#D1D5DB]">Component Tier Breakdown</span>
                 <span className="font-mono tabular-nums">{tiers.total} total</span>
               </div>
-              <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#1E2024]">
                 {tiers.structure > 0 && (
                   <div
                     style={{ width: `${(tiers.structure / tiers.total) * 100}%` }}
-                    className="bg-[#0F766E]"
+                    className="bg-[#0F766E] dark:bg-white"
                     title={`Structure: ${tiers.structure}`}
                   />
                 )}
@@ -784,9 +790,9 @@ export function ProposalReview({
                   />
                 )}
               </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] tabular-nums text-[#475569]">
+              <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] tabular-nums text-[#475569] dark:text-[#B8C0CC]">
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-full bg-[#0F766E]" />
+                  <span className="h-2 w-2 rounded-full bg-[#0F766E] dark:bg-white" />
                   Structure {tiers.structure}
                 </span>
                 <span className="inline-flex items-center gap-1">
@@ -806,11 +812,11 @@ export function ProposalReview({
           )}
 
           {/* Collapsed technical payload accordion (closed by default) */}
-          <details className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#475569]">
-            <summary className="cursor-pointer font-medium text-[#334155]">
+          <details className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#475569] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
+            <summary className="cursor-pointer font-medium text-[#334155] dark:text-[#D1D5DB]">
               Technical payload
             </summary>
-            <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-[#475569]">
+            <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-[#475569] dark:text-[#B8C0CC]">
               {JSON.stringify(
                 {
                   proposalId: result.proposalId,
@@ -825,8 +831,8 @@ export function ProposalReview({
           </details>
 
           {taskFailed ? (
-            <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-900">
-              <p>This turn did not finish — use <strong>Retry turn</strong> below to generate a fresh proposal.</p>
+            <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-900 dark:border-[#F5B94A]/40 dark:bg-[#332714]/80 dark:text-[#FDE68A]">
+              <p>This turn did not finish. Use <strong>Retry turn</strong> below to generate a fresh proposal.</p>
               {onRequestFix && (
                 <button
                   type="button"
@@ -839,7 +845,7 @@ export function ProposalReview({
                       ),
                     )
                   }
-                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 dark:bg-[#25272B] dark:border-white/40 dark:text-white dark:hover:bg-white/10"
                 >
                   <Wrench className="h-3 w-3" />
                   <span>Ask Assistant to Fix</span>
@@ -847,12 +853,12 @@ export function ProposalReview({
               )}
             </div>
           ) : changed ? (
-            <p className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#64748B]">
+            <p className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-[#64748B] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
               The saved context changed. Request a new proposal.
             </p>
           ) : saveBlocked ? (
-            <div className="space-y-2 rounded-md border border-rose-300 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900">
-              <div className="font-semibold text-rose-800">
+            <div className="space-y-2 rounded-md border border-rose-300 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900 dark:border-[#F87171]/50 dark:bg-[#381F22] dark:text-[#FECACA]">
+              <div className="font-semibold text-rose-800 dark:text-[#FCA5A5]">
                 Save blocked until structural / BIM QA issues are repaired
               </div>
               {blockedIssue && <GenerationIssueCard issue={blockedIssue} />}
@@ -880,7 +886,7 @@ export function ProposalReview({
               type="button"
               disabled={pending || busy}
               onClick={() => void approve()}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
             >
               {pending ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -904,7 +910,7 @@ export function ProposalReview({
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800"
+              className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]"
             >
               <p>{error}</p>
             </div>
@@ -917,7 +923,7 @@ export function ProposalReview({
                   type="button"
                   disabled={pending || busy}
                   onClick={() => void approve()}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 disabled:opacity-50 dark:border-[#F87171]/50 dark:bg-[#25272B] dark:text-[#FECACA] dark:hover:bg-[#522B30]"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Retry Save</span>
@@ -932,7 +938,7 @@ export function ProposalReview({
                     const list = issue?.violations ?? issue?.details?.violations;
                     onRequestFix(buildFixPrompt(summary, list));
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#0F766E]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 dark:bg-[#25272B] dark:border-white/40 dark:text-white dark:hover:bg-white/10"
                 >
                   <Wrench className="h-3 w-3" />
                   <span>Ask Assistant to Fix</span>

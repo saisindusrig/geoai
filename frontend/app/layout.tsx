@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { BRAND_NAME, SITE_TITLE, SITE_DESCRIPTION, publicSiteUrl } from "@/lib/brand";
 import "./globals.css";
 import ThemeProvider from "@/components/ThemeProvider";
@@ -8,6 +8,13 @@ import SiteUtilities from "@/components/layout/SiteUtilities";
 import { dmSans, geistMono, ibmPlexSans } from "@/lib/fonts";
 import SessionBoundary from "@/components/auth/SessionBoundary";
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#18191C" },
+  ],
+};
+
 export const metadata: Metadata = {
   metadataBase: publicSiteUrl(),
   title: { default: SITE_TITLE, template: `%s | ${BRAND_NAME}` },
@@ -15,8 +22,8 @@ export const metadata: Metadata = {
   applicationName: BRAND_NAME,
   icons: {
     icon: [
-      { url: "/brand/favicon.svg", type: "image/svg+xml", sizes: "any" },
-      { url: "/brand/favicon-dark.svg", type: "image/svg+xml", sizes: "any", media: "(prefers-color-scheme: dark)" },
+      { url: "/brand/favicon.svg", type: "image/svg+xml", sizes: "any", media: "(prefers-color-scheme: light)" },
+      { url: "/brand/favicon-dark.svg?v=2", type: "image/svg+xml", sizes: "any", media: "(prefers-color-scheme: dark)" },
     ],
     apple: [{ url: "/brand/app-icon-180.png", type: "image/png", sizes: "180x180" }],
   },

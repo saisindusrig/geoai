@@ -27,6 +27,9 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   --hub-line: #e2e8f0;
   --hub-teal: #0f766e;
   --hub-teal-hover: #115e59;
+  --hub-action: #0f766e;
+  --hub-action-hover: #115e59;
+  --hub-action-border: #0f766e;
   --hub-teal-soft: #f0fdfa;
   --hub-teal-border: #ccfbf1;
   --hub-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -57,9 +60,15 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   opacity: 0.55;
 }
 
-.geo-dashboard-hub :is(button, a, input, select):focus-visible {
-  outline: 2px solid var(--hub-teal);
-  outline-offset: 2px;
+.geo-dashboard-hub :is(button, a):focus-visible {
+  outline: 1px solid var(--focus-outline);
+  outline-offset: 1px;
+}
+
+.geo-dashboard-hub :is(input, select):focus-visible {
+  outline: none;
+  border-color: var(--focus-outline);
+  box-shadow: none;
 }
 
 .geo-dashboard-hub [role="dialog"] input:focus {
@@ -83,12 +92,26 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-brand {
+  box-sizing: border-box;
   height: 64px;
+  min-height: 64px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px;
+  margin: 0 -14px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--hub-line);
+}
+
+.hub-brand a {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.hub-wordmark {
+  width: 192px;
 }
 
 .hub-brand-icon,
@@ -161,9 +184,8 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 .hub-folders {
   flex: 1;
   min-height: 0;
-  margin-top: 8px;
+  margin-top: 0;
   padding-top: 12px;
-  border-top: 1px solid var(--hub-line);
   overflow-y: auto;
 }
 
@@ -249,7 +271,10 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-collapsed .hub-brand {
-  height: 84px;
+  height: 64px;
+  min-height: 64px;
+  margin: 0 -10px;
+  padding: 0;
   flex-direction: column;
   justify-content: center;
   gap: 8px;
@@ -275,6 +300,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-toolbar {
+  box-sizing: border-box;
   height: 64px;
   min-height: 64px;
   display: flex;
@@ -282,7 +308,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   justify-content: space-between;
   gap: 20px;
   padding: 0 32px;
-  background: rgba(255, 255, 255, 0.92);
+  background: color-mix(in srgb, var(--hub-bg) 92%, transparent);
   border-bottom: 1px solid var(--hub-line);
   backdrop-filter: blur(12px);
 }
@@ -295,7 +321,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   height: 40px;
   padding: 0 14px;
   background: var(--hub-stage);
-  border: 1px solid rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--hub-line);
   border-radius: 12px;
   color: var(--hub-muted);
   transition: border-color 0.18s ease, background 0.18s ease;
@@ -361,8 +387,9 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   gap: 7px;
   min-height: 38px;
   padding: 8px 16px;
+  border: 1px solid var(--hub-action-border);
   border-radius: var(--radius-button, 8px);
-  background: var(--hub-teal);
+  background: var(--hub-action);
   color: #ffffff;
   font-size: 13.5px;
   font-weight: 600;
@@ -371,7 +398,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-primary:hover {
-  background: var(--hub-teal-hover);
+  background: var(--hub-action-hover);
   transform: translateY(-1px);
 }
 
@@ -482,7 +509,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   position: relative;
   height: 100%;
   width: 100%;
-  background: #fafafa;
+  background: var(--hub-subtle);
 }
 
 .hub-coord-tag {
@@ -592,24 +619,32 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 .hub-card-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--hub-subtle);
-  border: 1px solid var(--hub-line);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: capitalize;
   color: var(--hub-ink-2);
   white-space: nowrap;
 }
 
-.hub-card-status i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #10b981;
-}
+.hub-card-status[data-status="draft"] { color: #b45309; }
+.hub-card-status[data-status="designed"] { color: #0f766e; }
+.hub-card-status[data-status="approved"],
+.hub-card-status[data-status="completed"] { color: #15803d; }
+.hub-card-status[data-status="in_progress"],
+.hub-card-status[data-status="generating"] { color: #0369a1; }
+.hub-card-status[data-status="failed"],
+.hub-card-status[data-status="error"],
+.hub-card-status[data-status="rejected"] { color: #be123c; }
+
+.dark .hub-card-status[data-status="draft"] { color: #fcd581; }
+.dark .hub-card-status[data-status="designed"] { color: #ffffff; }
+.dark .hub-card-status[data-status="approved"],
+.dark .hub-card-status[data-status="completed"] { color: #86efac; }
+.dark .hub-card-status[data-status="in_progress"],
+.dark .hub-card-status[data-status="generating"] { color: #7dd3fc; }
+.dark .hub-card-status[data-status="failed"],
+.dark .hub-card-status[data-status="error"],
+.dark .hub-card-status[data-status="rejected"] { color: #fca5a5; }
 
 .hub-boq-pill {
   display: inline-flex;
@@ -826,36 +861,43 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.42;
-  transform: scale(1.02);
+  opacity: 0.84;
+  transform: scale(1);
   transition: opacity 0.2s ease, transform 0.25s ease;
 }
 
 .hub-concept-card:hover .hub-card-bg-img {
-  opacity: 0.56;
-  transform: scale(1.06);
+  opacity: 0.98;
+  transform: scale(1.02);
 }
 
 .hub-card-bg-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(255, 255, 255, 0.58) 52%,
-    rgba(255, 255, 255, 0.88) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--hub-bg) 92%, transparent) 0%,
+      color-mix(in srgb, var(--hub-bg) 68%, transparent) 38%,
+      color-mix(in srgb, var(--hub-bg) 18%, transparent) 72%,
+      color-mix(in srgb, var(--hub-bg) 8%, transparent) 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--hub-bg) 18%, transparent) 0%,
+      transparent 35%,
+      color-mix(in srgb, var(--hub-bg) 72%, transparent) 100%
+    );
 }
 
 .hub-concept-card:hover {
-  border-color: #99f6e4;
-  box-shadow: 0 10px 28px -10px rgba(15, 118, 110, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04);
+  border-color: var(--hub-teal-border);
+  box-shadow: var(--hub-shadow-md);
   transform: translateY(-2px);
 }
 
 .hub-card-top {
   position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -864,12 +906,13 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-card-badge {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--hub-ink-2);
+  justify-content: center;
+  color: var(--hub-teal);
 }
 
 .hub-card-icon {
@@ -878,7 +921,7 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: rgba(240, 253, 250, 0.92);
+  background: color-mix(in srgb, var(--hub-teal-soft) 92%, transparent);
   border: 1px solid var(--hub-teal-border);
   color: var(--hub-teal);
 }
@@ -889,25 +932,29 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid color-mix(in srgb, var(--hub-line) 90%, transparent);
+  background: color-mix(in srgb, var(--hub-bg) 80%, transparent);
+  backdrop-filter: blur(6px);
   color: var(--hub-muted);
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .hub-card-menu-btn:hover {
   background: var(--hub-stage);
+  border-color: var(--hub-teal-border);
   color: var(--hub-ink);
 }
 
 .hub-concept-link {
-  position: relative;
-  z-index: 1;
   flex: 1;
   display: flex;
   flex-direction: column;
 }
 
 .hub-concept-link h3 {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
   font-size: 16px;
   color: var(--hub-ink);
 }
@@ -925,6 +972,9 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 }
 
 .hub-card-foot {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
   margin-top: auto;
   padding-top: 16px;
   display: flex;
@@ -946,10 +996,16 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hub-teal-border);
+  background: color-mix(in srgb, var(--hub-teal-soft) 88%, transparent);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--hub-teal);
-  transition: transform 0.14s ease;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.14s ease;
 }
 
 .hub-concept-card:hover .hub-card-open {
@@ -999,7 +1055,14 @@ body.bg-ambient:has(.geo-dashboard-hub) {
 
   .hub-brand {
     height: 52px;
+    min-height: 52px;
+    margin: 0;
     padding: 0;
+    border-bottom: 0;
+  }
+
+  .hub-wordmark {
+    width: 156px;
   }
 
   .hub-brand button,
@@ -1095,4 +1158,57 @@ body.bg-ambient:has(.geo-dashboard-hub) {
   .hub-starter-tile:nth-child(-n+2) {
     border-bottom: 1px solid var(--hub-line);
   }
+}
+
+/* Dark graphite & white appearance for dashboard hub. */
+html.dark:has(.geo-dashboard-hub),
+.dark body:has(.geo-dashboard-hub),
+.dark body.bg-ambient:has(.geo-dashboard-hub) {
+  background: #18191C !important;
+  background-image: none !important;
+}
+
+.dark .geo-dashboard-hub {
+  --background: #18191C;
+  --card: #25272B;
+  --foreground: #F1F2F4;
+  --foreground-secondary: #B8C0CC;
+  --muted-foreground: #B8C0CC;
+  --border: #383C44;
+  --primary: #FFFFFF;
+  --primary-hover: #E5E7EB;
+  --primary-foreground: #18191C;
+  --surface-hover: #2E3137;
+  --surface-active: #32363E;
+  --hub-bg: #18191C;
+  --hub-subtle: #25272B;
+  --hub-stage: #1E2024;
+  --hub-ink: #F1F2F4;
+  --hub-ink-2: #B8C0CC;
+  --hub-muted: #B8C0CC;
+  --hub-line: #383C44;
+  --hub-teal: #FFFFFF;
+  --hub-teal-hover: #E5E7EB;
+  --hub-action: #FFFFFF;
+  --hub-action-hover: #E5E7EB;
+  --hub-action-border: #FFFFFF;
+  --hub-teal-soft: #32363E;
+  --hub-teal-border: rgba(255, 255, 255, 0.45);
+  --hub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --hub-shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.dark .geo-dashboard-hub .hub-primary {
+  color: #18191C;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.dark .geo-dashboard-hub :is(button, a):focus-visible {
+  outline-color: var(--focus-outline);
+}
+
+.dark .geo-dashboard-hub :is(input, select):focus-visible {
+  outline: none;
+  border-color: var(--focus-outline);
+  box-shadow: none;
 }

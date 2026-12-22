@@ -412,8 +412,53 @@ def ingest_dwg(
     filename: str,
     sha256: str,
 ) -> IngestedAttachmentSummary:
-    """Convert binary DWG via configured local converter if available, else quarantine cleanly."""
+    """Convert binary DWG via qualified cadcraft-cli, DWGSUPPORT-probed LibreCAD, or ODA/LibreDWG, else quarantine."""
     header_version = raw_bytes[:6].decode("ascii", errors="replace")
+
+    # 1. Qualified CADCraft CLI (version-pinned & sandboxed)
+    try:
+        from app.services.cad_2d.cadcraft_adapter import convert_with_cadcraft, probe_cadcraft
+
+        cc_probe = probe_cadcraft()
+        if cc_probe.available and "dwg" in cc_probe.supported_formats:
+            cc_res = convert_with_cadcraft(raw_bytes, input_filename="drawing.dwg", target_ext="dxf")
+            dxf_bytes = cc_res["content"]
+            if dxf_bytes:
+                summary = ingest_dxf(
+                    dxf_bytes,
+                    attachment_id=attachment_id,
+                    filename=filename,
+                    sha256=sha256,
+                    source_format="dwg",
+                )
+                summary.extracted_facts["dwg_version"] = header_version
+                summary.extracted_facts["dwg_converter"] = "cadcraft"
+                return summary
+    except Exception:
+        pass
+
+    # 2. Qualified LibreCAD (strictly gated on individual DWGSUPPORT probe)
+    try:
+        from app.services.cad_2d.librecad_adapter import convert_dwg_to_dxf_with_librecad, probe_librecad
+
+        lc_probe = probe_librecad()
+        if lc_probe.available and lc_probe.dwg_support:
+            dxf_bytes = convert_dwg_to_dxf_with_librecad(raw_bytes, input_filename="drawing.dwg")
+            if dxf_bytes:
+                summary = ingest_dxf(
+                    dxf_bytes,
+                    attachment_id=attachment_id,
+                    filename=filename,
+                    sha256=sha256,
+                    source_format="dwg",
+                )
+                summary.extracted_facts["dwg_version"] = header_version
+                summary.extracted_facts["dwg_converter"] = "librecad"
+                return summary
+    except Exception:
+        pass
+
+    # 3. Configured ODAFileConverter or LibreDWG dwg2dxf
     converter = _find_dwg_converter()
     if converter is not None:
         kind, exe_path = converter
@@ -452,7 +497,7 @@ def ingest_dwg(
             pass
 
     reason = (
-        f"Binary .dwg ({header_version}) cannot be parsed directly because no local ODA/LibreDWG converter is available. "
+        f"Binary .dwg ({header_version}) cannot be parsed directly because no qualified DWG converter (CADCraft, DWGSUPPORT LibreCAD, ODA, or LibreDWG) is available. "
         "Please export the drawing from AutoCAD, BricsCAD, or DraftSight as DXF (R2010 or newer), IFC, or vector PDF and re-upload."
     )
     return IngestedAttachmentSummary(

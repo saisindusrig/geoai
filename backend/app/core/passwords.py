@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 
-_ITERATIONS = 120_000
+_ITERATIONS = 600_000
 
 
 def hash_password(password: str) -> str:

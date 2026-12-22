@@ -85,7 +85,7 @@ def test_site_analysis_route_caches_degraded_60s_and_live_86400s(generation_stor
 
     fake_redis = FakeRedis()
     monkeypatch.setattr(sa_route, "_get_redis", lambda: fake_redis)
-    monkeypatch.setattr(sa_route.terrain, "sample_elevations", lambda pts, project_id=None: _async_val({"elevations_m": [10.0] * len(pts), "assumed": False}))
+    monkeypatch.setattr(sa_route.terrain, "sample_elevations", lambda pts, project_id=None, **_kw: _async_val({"elevations_m": [10.0] * len(pts), "assumed": False}))
     monkeypatch.setitem(app.dependency_overrides, session.get_db, get_test_db)
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: owner)
     client = TestClient(app)

@@ -578,3 +578,173 @@ def test_design_steel_structure_proposal_returns_engineering_clarification_when_
         context_summary=res.get("contextSummary"),
         detected_ambiguities=res.get("detectedAmbiguities"),
     ) == []
+
+
+def test_design_steel_structure_persists_matching_document_identity_for_workspace(steel_assistant_client):
+    from types import SimpleNamespace
+    from app.api.routes.model_revisions import revision_out
+    from app.db.models import ModelRevision, Project
+
+    _client, db, _monkeypatch = steel_assistant_client
+    project = db.get(Project, 1)
+    assert project is not None
+
+    turn_req = route.Turn(
+        request_id=str(uuid4()),
+        message="Design a 24m x 48m enclosed steel PEB warehouse with 8m eave height and no crane",
+        page="/projects/1/workspace",
+        project_id=1,
+        revision_id=1,
+    )
+    res = site_tools.execute(
+        "design_steel_structure",
+        {
+            "project_id": 1,
+            "prompt": turn_req.message,
+            "width_m": 24.0,
+            "depth_m": 48.0,
+            "eave_height_m": 8.0,
+            "enclosed": True,
+            "ask_clarification_if_needed": False,
+        },
+        db,
+        1,
+        turn_req,
+    )
+    assert res["saved"] is True
+    rev = db.get(ModelRevision, res["revisionId"])
+    assert rev is not None
+    assert rev.document_json["schema_version"] == 1
+    assert rev.document_json["project_id"] == project.id
+    assert rev.document_json["scenario_id"] == res["scenarioId"]
+    assert rev.document_json["project_type"] == project.project_type
+    assert isinstance(rev.document_json.get("origin"), dict)
+
+    # Backfill missing scenario_id on older revisions without masking explicit mismatches
+    missing_scen = SimpleNamespace(
+        id=99,
+        project_id=3,
+        design_scenario_id=14,
+        revision_number=1,
+        source="design_steel_structure",
+        prompt=None,
+        user_id=1,
+        created_at=None,
+        document_json={"project_id": 3, "components": []},
+    )
+    out = revision_out(missing_scen)
+    assert out["document"]["project_id"] == 3
+    assert out["document"]["scenario_id"] == 14
+    assert out["document"]["schema_version"] == 1
+
+    mismatch = SimpleNamespace(
+        id=100,
+        project_id=3,
+        design_scenario_id=14,
+        revision_number=1,
+        source="manual_edit",
+        prompt=None,
+        user_id=1,
+        created_at=None,
+        document_json={"project_id": 999, "scenario_id": 888, "components": []},
+    )
+    out_mismatch = revision_out(mismatch)
+    assert out_mismatch["document"]["project_id"] == 999
+    assert out_mismatch["document"]["scenario_id"] == 888
+
+
+def test_peb_warehouse_connections_truss_option_and_2d_detail_sheets():
+    from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+    from app.services.design.steel_archetypes import build_peb_warehouse
+    from app.services.assistant.studio_intelligence_adapters import StructuralIntelligenceAdapter
+
+    expected_view_ids = {
+        "steel-framing-plan",
+        "steel-portal-truss-elevation",
+        "steel-roof-eave-section",
+        "steel-moment-eave-detail",
+        "steel-ridge-splice-detail",
+        "steel-baseplate-anchor-detail",
+    }
+
+    peb_doc = build_peb_warehouse(width_m=25.0, depth_m=40.0, eave_height_m=9.0, roof_system="peb_portal")
+    peb_comps = {c["id"]: c for c in peb_doc["components"]}
+
+    # Strong-axis column alignment (+/-90 deg Z) + rotated connections + HSFG bolts + leveling anchor nuts
+    assert any("-colL-" in cid and abs(c["transform"]["rotation_deg"][2]) == 90.0 for cid, c in peb_comps.items())
+    assert any("eave-bolts" in cid and len((c.get("metadata") or {}).get("batched_segments") or []) >= 16 for cid, c in peb_comps.items())
+    assert any("ridge-bolts" in cid and len((c.get("metadata") or {}).get("batched_segments") or []) >= 16 for cid, c in peb_comps.items())
+    assert any("xbr-bolts" in cid and len((c.get("metadata") or {}).get("batched_segments") or []) >= 8 for cid, c in peb_comps.items())
+    assert any("-bp-stiff-" in cid for cid in peb_comps)
+    assert any("-col-stiff-" in cid for cid in peb_comps)
+    assert any(
+        "anchor_bolts" in cid
+        and any(seg.get("kind") == "hex_nut" for seg in ((c.get("metadata") or {}).get("batched_segments") or []))
+        and any(seg.get("kind") == "washer" for seg in ((c.get("metadata") or {}).get("batched_segments") or []))
+        for cid, c in peb_comps.items()
+    )
+
+    qa_peb = evaluate_pre_save_bim_qa(peb_doc, strict_catalog_identity=True)
+    assert qa_peb["passed"] is True, qa_peb["violations"]
+
+    views_peb = peb_doc["metadata"]["studios"]["structural"]["views_2d"]
+    assert {v["view_id"] for v in views_peb} == expected_view_ids
+
+    # Pitched Pratt truss option
+    truss_doc = build_peb_warehouse(width_m=25.0, depth_m=40.0, eave_height_m=9.0, roof_system="pitched_truss")
+    assert any("-truss-tie-" in c["id"] for c in truss_doc["components"])
+    assert any("-truss-diag-" in c["id"] for c in truss_doc["components"])
+    qa_truss = evaluate_pre_save_bim_qa(truss_doc, strict_catalog_identity=True)
+    assert qa_truss["passed"] is True, qa_truss["violations"]
+
+    # StructuralIntelligenceAdapter delegation returns all 6 sheets
+    struct_adapter = StructuralIntelligenceAdapter()
+    basis = struct_adapter.infer_design_basis(
+        prompt="Design a 40m x 25m x 9m steel PEB warehouse with roof truss detailing",
+        site_context={"city": "Pune", "soil_sbc_kpa": 220.0, "soil_sbc_provenance": "SITE_DATA"},
+        ingested_artifacts=[],
+    )
+    pkg = struct_adapter.execute_deterministic_pipeline(basis)
+    assert {v["view_id"] for v in (pkg.gate_report.get("views_2d") or [])} == (
+        expected_view_ids | {"struct-peb-bmd-sfd", "struct-peb-shell-contour"}
+    )
+
+
+def test_design_steel_structure_returns_structural_2d_sheets_and_hydrates_studio_metadata(steel_assistant_client):
+    from app.db.models import ModelRevision
+
+    _client, db, _monkeypatch = steel_assistant_client
+    turn_req = route.Turn(
+        request_id=str(uuid4()),
+        message="Design a 40m x 25m x 9m enclosed steel PEB warehouse",
+        page="/projects/1/workspace",
+        project_id=1,
+        revision_id=1,
+    )
+    res = site_tools.execute(
+        "design_steel_structure",
+        {
+            "project_id": 1,
+            "prompt": turn_req.message,
+            "width_m": 25.0,
+            "depth_m": 40.0,
+            "eave_height_m": 9.0,
+            "enclosed": True,
+            "ask_clarification_if_needed": False,
+        },
+        db,
+        1,
+        turn_req,
+    )
+    assert res["kind"] == "dual_audience_steel_report"
+    assert res["studio_id"] == "structural"
+    assert len(res.get("views2d") or []) == 6
+    assert {v["view_id"] for v in res["views2d"]} >= {"steel-framing-plan", "steel-moment-eave-detail", "steel-baseplate-anchor-detail"}
+    assert len(res.get("schedules") or []) >= 1
+
+    rev = db.get(ModelRevision, res["revisionId"])
+    assert rev is not None
+    struct_snap = rev.document_json["metadata"]["studios"]["structural"]
+    assert len(struct_snap["views_2d"]) == 6
+    assert struct_snap["solver_backend"] == "multi_code_steel_solver"
+    assert isinstance(struct_snap["owner_summary"], dict) and struct_snap["owner_summary"].get("title")

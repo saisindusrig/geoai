@@ -469,6 +469,7 @@ def insert_universal_components_into_revision(
     array_count: int = 1,
     array_step_m: list[float] | tuple[float, float, float] = (0.0, 0.0, 0.0),
     summary: str = "",
+    actor_id: int | None = None,
 ) -> dict[str, Any]:
     """Instantiate Universal Library component(s) and persist them into a new ModelRevision."""
     if not rev or not isinstance(rev.document_json, dict):
@@ -506,7 +507,7 @@ def insert_universal_components_into_revision(
     )
     enforce_pre_save_bim_qa(
         doc,
-        strict_catalog_identity=False,
+        strict_catalog_identity=True,
         check_connectivity=False,
         check_clashes=True,
         check_rebar=True,
@@ -527,14 +528,23 @@ def insert_universal_components_into_revision(
     )
     meta["surgical_patches"] = history[-20:]
 
-    new_rev = ModelRevision(
+    from app.services.pipeline.command_service import ProjectCommandService
+    new_rev = ProjectCommandService().commit_external_revision(
+        db,
         project_id=project.id,
-        design_scenario_id=rev.design_scenario_id,
-        revision_number=(rev.revision_number or 1) + 1,
-        document_json=doc,
-    )
-    db.add(new_rev)
-    db.commit()
+        scenario_id=rev.design_scenario_id,
+        actor_id=actor_id,
+        document=doc,
+        source="manual_edit",
+        action="insert_universal_component",
+        prompt=summary or None,
+        allow_in_collaborative_mode=True,
+        normalize_document=True,
+        validate_doc=False,
+        bim_qa_mode="none",
+        qa_bypass_reason="pre_validated_in_universal_library_bridge",
+        commit=True,
+    ).revision
     db.refresh(new_rev)
     return {
         "kind": "model_updated",
@@ -558,6 +568,7 @@ def explode_rebar_cage_in_revision(
     rev: ModelRevision,
     *,
     member_component_id: str,
+    actor_id: int | None = None,
 ) -> dict[str, Any]:
     """Explode a batched member cage into individually inspectable Universal `det.rebar.*` components and save a new ModelRevision."""
     if not rev or not isinstance(rev.document_json, dict):
@@ -606,14 +617,21 @@ def explode_rebar_cage_in_revision(
     )
     meta["surgical_patches"] = history[-20:]
 
-    new_rev = ModelRevision(
+    from app.services.pipeline.command_service import ProjectCommandService
+    new_rev = ProjectCommandService().commit_external_revision(
+        db,
         project_id=project.id,
-        design_scenario_id=rev.design_scenario_id,
-        revision_number=(rev.revision_number or 1) + 1,
-        document_json=updated_doc,
-    )
-    db.add(new_rev)
-    db.commit()
+        scenario_id=rev.design_scenario_id,
+        actor_id=actor_id,
+        document=updated_doc,
+        source="manual_edit",
+        action="explode_rebar_cage",
+        allow_in_collaborative_mode=True,
+        normalize_document=True,
+        validate_doc=False,
+        bim_qa_mode="warn",
+        commit=True,
+    ).revision
     db.refresh(new_rev)
     return {
         "kind": "model_updated",

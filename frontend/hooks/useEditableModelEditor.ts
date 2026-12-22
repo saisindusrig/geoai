@@ -15,6 +15,7 @@ import { evaluatedComponent, resolveNativeQuantities, syncHostedOpenings } from 
 import { syncUniversalComponentEdits } from "@/lib/hardware-catalog";
 import { regenerateBoltedPlateAssembliesInDoc } from "@/lib/hardware-assemblies";
 import { defaultTransformSettings, type TransformSettings } from "@/lib/editor-transform";
+import type { DesignReadinessState, Studio2DViewPayload, StudioId, StudioSchedulePayload } from "@/lib/site-assistant";
 import { isComponentDisplayVisible, nextWorkspaceEditOrder, useProjectStore } from "@/stores/projectStore";
 import { COMPONENT_SIZES, emptySandboxDocument, readSandboxLayout, sandboxPayload, writeSandboxLayout, type SandboxView, type LocalSandboxDraft } from "@/lib/local-sandbox";
 import type {
@@ -190,26 +191,162 @@ export function useEditableModelEditor({
     void Promise.all([
       api.getOptional<ModelRevision>(`/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions/latest`),
       api.get<RevisionList>(`/api/projects/${project.id}/scenarios/${scenarioId}/model-revisions`),
-    ]).then(([latest, list]) => {
-      if (cancelled) return;
-      if (!Array.isArray(list.revisions) || list.revisions.some(r=>r.project_id!==project.id||r.scenario_id!==scenarioId)) throw Error("Revision history identity does not match the active project. Nothing loaded.");
-      if (latest && (!Number.isSafeInteger(latest.id) || latest.project_id !== project.id || latest.scenario_id !== scenarioId || !latest.document || latest.document.project_id !== project.id || latest.document.scenario_id !== scenarioId)) throw Error("Saved revision identity does not match the active project. Nothing loaded.");
-      if(!latest&&scenario?.design_output_json?.editable_model_revision_id)throw Error('Saved revision is unavailable. No generated geometry substitute was loaded.');
-      const fallback = scenario?.design_output_json?.geometry_spec
-        ? documentFromGeometrySpec(project, scenarioId, scenario.design_output_json.geometry_spec)
-        : null;
-      setBaseRevision(latest);
-      setDocument(latest?.document ?? fallback);
-      setRevisions(list.revisions);
-      setDirty(Boolean(!latest && fallback && fallback.components.length > 0));
-      setLoading(false);
-    }).catch((failure) => {
-      if (cancelled) return;
-      setBaseRevision(null);setLoadError(failure instanceof Error ? failure.message : "Saved revision request failed.");
-      setDocument(null);
-      setDirty(false);
-      setLoading(false);
-    });
+    ])
+      .then(([latest, list]) => {
+        if (cancelled) return;
+        if (!Array.isArray(list.revisions) || list.revisions.some((r) => r.project_id !== project.id || r.scenario_id !== scenarioId)) {
+          throw Error("Revision history identity does not match the active project. Nothing loaded.");
+        }
+        if (
+          latest &&
+          (
+            !Number.isSafeInteger(latest.id) ||
+            latest.project_id !== project.id ||
+            latest.scenario_id !== scenarioId ||
+            !latest.document ||
+            latest.document.project_id !== project.id ||
+            latest.document.scenario_id !== scenarioId
+          )
+        ) {
+          throw Error("Saved revision identity does not match the active project. Nothing loaded.");
+        }
+        if (!latest && scenario?.design_output_json?.editable_model_revision_id) {
+          throw Error("Saved revision is unavailable. No generated geometry substitute was loaded.");
+        }
+        const fallback = scenario?.design_output_json?.geometry_spec
+          ? documentFromGeometrySpec(project, scenarioId, scenario.design_output_json.geometry_spec)
+          : null;
+        setBaseRevision(latest);
+        setDocument(latest?.document ?? fallback);
+        setRevisions(list.revisions);
+        setDirty(Boolean(!latest && fallback && fallback.components.length > 0));
+        const loadedDoc = latest?.document ?? fallback;
+        const savedStudios = (loadedDoc?.metadata as { studios?: Record<string, Record<string, unknown>> } | undefined)?.studios;
+        if (savedStudios && typeof savedStudios === "object") {
+          const store = useProjectStore.getState();
+          const revId = latest?.id ?? null;
+          (["architecture", "structural", "mepf", "civil"] as StudioId[]).forEach((studioId) => {
+            const snap = savedStudios[studioId];
+            if (!snap || typeof snap !== "object") return;
+            const snapViews = Array.isArray(snap.views_2d) ? (snap.views_2d as Studio2DViewPayload[]) : [];
+            const snapSchedules = Array.isArray(snap.schedules) ? (snap.schedules as StudioSchedulePayload[]) : [];
+            const snapMetrics =
+              snap.metrics && typeof snap.metrics === "object" ? (snap.metrics as Record<string, unknown>) : {};
+            const snapOwner =
+              snap.owner_summary && typeof snap.owner_summary === "object"
+                ? (snap.owner_summary as Record<string, unknown>)
+                : {};
+            const snapEng =
+              snap.engineer_deliverables && typeof snap.engineer_deliverables === "object"
+                ? (snap.engineer_deliverables as Record<string, unknown>)
+                : {};
+            const hasContent =
+              snapViews.length > 0 ||
+              snapSchedules.length > 0 ||
+              Object.keys(snapMetrics).length > 0 ||
+              Object.keys(snapOwner).length > 0;
+            if (!hasContent) return;
+            const existing = store.studioResults[studioId];
+            if (
+              existing &&
+              existing.project_id === project.id &&
+              existing.revision_id === revId &&
+              existing.views_2d.length >= snapViews.length
+            ) {
+              return;
+            }
+            const readinessState =
+              (typeof snap.readiness_state === "string"
+                ? snap.readiness_state
+                : existing?.readiness_state ?? "PRELIMINARY") as DesignReadinessState;
+            const blockers = Array.isArray(snap.readiness_blockers)
+              ? snap.readiness_blockers.map((v) => String(v))
+              : existing?.readiness_blockers ?? [];
+            const assumed = Array.isArray(snap.assumed_inputs)
+              ? snap.assumed_inputs.map((v) => String(v))
+              : existing?.governance?.assumed_inputs ?? [];
+            const indep =
+              snap.independent_verification && typeof snap.independent_verification === "object"
+                ? (snap.independent_verification as {
+                    verifier_id: string;
+                    verifier_version: string;
+                    passed: boolean;
+                    global_equilibrium_residual_kn: number;
+                    mass_reconciliation_rel_diff: number;
+                    deltas: Array<Record<string, unknown>>;
+                    blockers: string[];
+                  })
+                : existing?.independent_verification ?? {
+                    verifier_id: `${studioId}_verifier`,
+                    verifier_version: "1.0",
+                    passed: Boolean(snapEng.independent_verifier_passed ?? true),
+                    global_equilibrium_residual_kn: Number(snapEng.global_equilibrium_residual_kn ?? 0),
+                    mass_reconciliation_rel_diff: 0,
+                    deltas: [],
+                    blockers: [],
+                  };
+            store.setStudioResult(studioId, {
+              studio_id: studioId,
+              project_id: project.id,
+              revision_id: revId,
+              jurisdiction:
+                typeof snap.jurisdiction === "string"
+                  ? snap.jurisdiction
+                  : existing?.jurisdiction ?? store.studioJurisdiction,
+              solver_backend:
+                typeof snap.solver_backend === "string"
+                  ? snap.solver_backend
+                  : existing?.solver_backend ?? "deterministic_studio_engine",
+              readiness_state: readinessState,
+              readiness_blockers: blockers,
+              compliance_claim_allowed:
+                typeof snap.compliance_claim_allowed === "boolean"
+                  ? snap.compliance_claim_allowed
+                  : existing?.compliance_claim_allowed ?? false,
+              independent_verification: indep,
+              bim_qa:
+                snap.bim_qa && typeof snap.bim_qa === "object"
+                  ? (snap.bim_qa as { passed: boolean })
+                  : existing?.bim_qa ?? { passed: true },
+              governance: existing?.governance ?? {
+                readiness_state: readinessState,
+                readiness_blockers: blockers,
+                compliance_claim_allowed:
+                  typeof snap.compliance_claim_allowed === "boolean" ? snap.compliance_claim_allowed : false,
+                compliance_disclaimer: "Automated preliminary calculation; PE/SE review required.",
+                assumed_inputs: assumed,
+                code_coverage: [],
+                audit_entries: [],
+                independent_verification: indep,
+                dependency_trace: [],
+                solver_version: typeof snap.solver_version === "string" ? snap.solver_version : "1.0",
+              },
+              owner_summary: Object.keys(snapOwner).length > 0 ? snapOwner : existing?.owner_summary ?? {},
+              engineer_deliverables:
+                Object.keys(snapEng).length > 0 ? snapEng : existing?.engineer_deliverables ?? {},
+              metrics: Object.keys(snapMetrics).length > 0 ? snapMetrics : existing?.metrics ?? {},
+              overlays:
+                snap.overlays && typeof snap.overlays === "object"
+                  ? (snap.overlays as Record<string, unknown>)
+                  : existing?.overlays ?? {},
+              views_2d: snapViews.length > 0 ? snapViews : existing?.views_2d ?? [],
+              schedules: snapSchedules.length > 0 ? snapSchedules : existing?.schedules ?? [],
+              dirty_dag_nodes: Array.isArray(snap.dirty_dag_nodes)
+                ? snap.dirty_dag_nodes.map((v) => String(v))
+                : existing?.dirty_dag_nodes ?? store.dirtyDagNodes,
+            });
+          });
+        }
+        setLoading(false);
+      })
+      .catch((failure) => {
+        if (cancelled) return;
+        setBaseRevision(null);
+        setLoadError(failure instanceof Error ? failure.message : "Saved revision request failed.");
+        setDocument(null);
+        setDirty(false);
+        setLoading(false);
+      });
     return () => { cancelled = true; invalidateRequests(); };
   }, [projectId, scenarioId, localSandbox,modelReadVersion,invalidateRequests,setPlatformPreview]);
 

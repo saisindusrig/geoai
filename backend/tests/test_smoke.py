@@ -74,33 +74,44 @@ def test_system_status():
     assert "ollama" in body["ai"]
 
 
-def test_demo_project():
+def test_demo_project_removed():
     r = client.get("/api/projects/demo")
-    assert r.status_code == 200
-    body = r.json()
-    assert "Demo" in body["name"] or body["project_type"] == "flyover"
-    assert body.get("boundary_geojson") is not None
+    assert r.status_code == 404
 
 
 def test_project_validation_endpoint():
-    demo = client.get("/api/projects/demo").json()
-    pid = demo["id"]
-    r = client.get(f"/api/projects/{pid}/validation")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["project_id"] == pid
-    assert isinstance(body["checks"], list)
-    assert len(body["checks"]) >= 5
-    assert "disclaimer" in body
+    created = client.post(
+        "/api/projects",
+        json={"name": "Validation Smoke", "project_type": "flyover", "location_name": "Test"},
+    )
+    assert created.status_code == 201
+    pid = created.json()["id"]
+    try:
+        r = client.get(f"/api/projects/{pid}/validation")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["project_id"] == pid
+        assert isinstance(body["checks"], list)
+        assert len(body["checks"]) >= 5
+        assert "disclaimer" in body
+    finally:
+        client.delete(f"/api/projects/{pid}")
 
 
 def test_report_pdf_does_not_crash():
-    demo = client.get("/api/projects/demo").json()
-    pid = demo["id"]
-    r = client.get(f"/api/projects/{pid}/exports/pdf")
-    assert r.status_code == 200
-    assert r.headers["content-type"] == "application/pdf"
-    assert len(r.content) > 500
+    created = client.post(
+        "/api/projects",
+        json={"name": "PDF Smoke", "project_type": "flyover", "location_name": "Test"},
+    )
+    assert created.status_code == 201
+    pid = created.json()["id"]
+    try:
+        r = client.get(f"/api/projects/{pid}/exports/pdf")
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/pdf"
+        assert len(r.content) > 500
+    finally:
+        client.delete(f"/api/projects/{pid}")
 
 
 def test_auth_token():

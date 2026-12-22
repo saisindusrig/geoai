@@ -18,3 +18,15 @@ it('keeps denied downloads denied and never retries them',async()=>{
  const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({detail:{message:'File access denied'}}),{status:403}));vi.stubGlobal('fetch',fetch);
  await expect(fetchBinary('/files/projects/2/proof.txt')).rejects.toThrow('File access denied');expect(fetch).toHaveBeenCalledTimes(1);
 });
+it('authorizes only the exact local installer path and refuses redirects', async () => {
+ const fetch = vi.fn().mockResolvedValue(new Response('synthetic installer'));
+ vi.stubGlobal('fetch', fetch);
+ setAuthToken('synthetic-test-token');
+ for (const path of ['https://outside.invalid/download/windows/file', '/download/windows/file/other', '/download/windows/file?next=other']) {
+   await expect(fetchBinary(path)).rejects.toThrow('outside the configured API');
+ }
+ expect(fetch).not.toHaveBeenCalled();
+ await fetchBinary('/download/windows/file');
+ expect(fetch).toHaveBeenCalledWith(window.location.origin + '/download/windows/file', expect.objectContaining({ redirect: 'error' }));
+ expect(new Headers(fetch.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer synthetic-test-token');
+});

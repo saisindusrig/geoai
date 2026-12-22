@@ -255,7 +255,7 @@ def enforce_startup(config):
                 or any(getattr(config, key, '') for key in ('GEMINI_API_KEY','GOOGLE_AI_STUDIO_API_KEY','OPENAI_API_KEY',
                     'ANTHROPIC_API_KEY','S3_ACCESS_KEY','S3_SECRET_KEY','SENTRY_DSN',
                     'FIREBASE_AUTH_CREDENTIALS_FILE','CESIUM_ION_TOKEN','CESIUM_ION_READ_TOKEN',
-                    'CESIUM_ION_WRITE_TOKEN','GOOGLE_MAPS_API_KEY','MAPBOX_TOKEN'))):
+                    'CESIUM_ION_WRITE_TOKEN','GOOGLE_MAPS_API_KEY','GOOGLE_MAPS_SERVER_API_KEY','GEOCODE_OSM_API_KEY','MAPBOX_TOKEN'))):
             raise StartupSecurityError('LOCAL_SYNTHETIC_CONFIGURATION_REJECTED: explicit disposable paths, enforced JWT and inactive external services required.')
     elif getattr(config,'LOCAL_FIREBASE_EMULATOR',False):
         raise StartupSecurityError('DISPOSABLE_LOCAL_EMULATOR_NAMESPACE_REQUIRED')

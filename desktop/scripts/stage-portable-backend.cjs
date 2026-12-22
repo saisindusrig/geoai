@@ -34,7 +34,9 @@ if (process.argv.includes('--runtime-only')) process.exit(0);
 const catalogs = fs.readdirSync(path.join(staged, 'core'))
   .filter(name => /^(?:[a-z_]+_catalog|coverage_registry)\.json$/.test(name))
   .map(name => 'core/' + name);
-for (const asset of [...catalogs, 'core/asset-types.json', 'services/exports/assets/struvocivil-main-light.png', 'experimental/cad_review.html']) {
+const optionalAssets = ['services/exports/assets/fonts/Osifont.ttf']
+  .filter(asset => fs.existsSync(path.join(staged, asset)));
+for (const asset of [...catalogs, 'core/asset-types.json', 'services/exports/assets/struvocivil-main-light.png', 'experimental/cad_review.html', ...optionalAssets]) {
   const target = path.join(portable, 'app', asset);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.copyFileSync(path.join(staged, asset), target);

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/api";
 import {
+  getCivilLandXmlUrl,
   getDstvNc1DownloadUrl,
   getIfc4x3DownloadUrl,
   openUniversalCatalogItem,
@@ -70,7 +71,7 @@ export function AntigravityStepChecklist({
 
   return (
     <div
-      className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#0F172A]"
+      className="my-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs text-[#0F172A] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4]"
       aria-label="Engineering workflow checklist"
     >
       <button
@@ -79,26 +80,26 @@ export function AntigravityStepChecklist({
         aria-expanded={isOpen}
         className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
       >
-        <div className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+        <div className="flex items-center gap-1.5 font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
           {active ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E]" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E] dark:text-white" />
           ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-[#4ADE80]" />
           )}
           <span>Engineering Workflow</span>
-          <span className="font-mono text-[11px] font-normal tabular-nums text-[#64748B]">
+          <span className="font-mono text-[11px] font-normal tabular-nums text-[#64748B] dark:text-[#B8C0CC]">
             {doneCount}/{totalCount} done
           </span>
         </div>
         <div className="flex items-center gap-1.5">
           {typeof round === "number" && round > 0 && (
-            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#475569] ring-1 ring-[#E2E8F0]">
+            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#475569] ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44]">
               Round {round}
               {maxRounds ? `/${maxRounds}` : ""}
             </span>
           )}
           {!active && (
-            <span className="text-[#64748B]">
+            <span className="text-[#64748B] dark:text-[#B8C0CC]">
               {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             </span>
           )}
@@ -106,7 +107,7 @@ export function AntigravityStepChecklist({
       </button>
 
       {isOpen && (
-        <ol className="mt-2 space-y-1 border-t border-[#E2E8F0] pt-2">
+        <ol className="mt-2 space-y-1 border-t border-[#E2E8F0] pt-2 dark:border-[#383C44]">
           {steps.map((step, i) => {
             const st = step.status || "pending";
             return (
@@ -115,23 +116,23 @@ export function AntigravityStepChecklist({
                 className="flex items-start gap-2 text-[11.5px] leading-snug"
               >
                 {st === "done" ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-[#4ADE80]" />
                 ) : st === "in_progress" ? (
-                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0F766E]" />
+                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0F766E] dark:text-white" />
                 ) : st === "failed" ? (
-                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-[#F87171]" />
                 ) : (
                   <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
                 )}
                 <span
                   className={
                     st === "in_progress"
-                      ? "font-medium text-[#0F172A]"
+                      ? "font-medium text-[#0F172A] dark:text-[#F1F2F4]"
                       : st === "done"
-                        ? "text-[#475569]"
+                        ? "text-[#475569] dark:text-[#B8C0CC]"
                         : st === "failed"
-                          ? "font-medium text-rose-700"
-                          : "text-[#64748B]"
+                          ? "font-medium text-rose-700 dark:text-[#FCA5A5]"
+                          : "text-[#64748B] dark:text-[#B8C0CC]"
                   }
                 >
                   {step.title}
@@ -181,10 +182,13 @@ export function EngineeringClarificationCard({
   };
 
   const buildReplyPrompt = (useDefaultsOnly: boolean) => {
+    const rawNext = clarification.nextActionAfterAnswers?.trim();
     const nextStep =
-      clarification.nextActionAfterAnswers === "generate_3d_directly"
+      rawNext === "generate_3d_directly"
         ? "Now generate the verified 3D proposal using the selected engineering engine."
-        : "Now draft the structured Engineering Plan (`propose_engineering_plan`) using these confirmed decisions.";
+        : !rawNext || rawNext === "propose_engineering_plan"
+          ? "Now draft the structured Engineering Plan (`propose_engineering_plan`) using these confirmed decisions."
+          : rawNext;
     const lines = (clarification.questions || []).map((q, idx) => {
       const rec = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
       const chosenIndices = useDefaultsOnly ? [rec] : selections[q.id] || [rec];
@@ -203,28 +207,28 @@ export function EngineeringClarificationCard({
 
   return (
     <div
-      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs dark:bg-[#25272B] dark:border-[#383C44]"
       aria-label={`Engineering Clarification: ${clarification.title}`}
     >
-      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 dark:border-[#383C44] dark:bg-[#18191C]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-white">
             <Sliders className="h-3.5 w-3.5" />
             <span>Scope &amp; Scale Clarification</span>
           </div>
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800 ring-1 ring-amber-200">
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800 ring-1 ring-amber-200 dark:bg-[#332714] dark:text-[#FCD581] dark:ring-[#F5B94A]/35">
             {clarification.questions?.length || 0} decisions
           </span>
         </div>
-        <h4 className="mt-1 text-sm font-semibold text-[#0F172A]">{clarification.title}</h4>
-        <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">{clarification.contextSummary}</p>
+        <h4 className="mt-1 text-sm font-semibold text-[#0F172A] dark:text-[#F1F2F4]">{clarification.title}</h4>
+        <p className="mt-0.5 text-xs leading-relaxed text-[#475569] dark:text-[#B8C0CC]">{clarification.contextSummary}</p>
       </div>
 
-      <div className="space-y-3 px-3.5 py-3 text-xs text-[#334155]">
+      <div className="space-y-3 px-3.5 py-3 text-xs text-[#334155] dark:text-[#D1D5DB]">
         {clarification.detectedAmbiguities && clarification.detectedAmbiguities.length > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2">
-            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-900">
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 dark:border-[#F5B94A]/40 dark:bg-[#332714]/80">
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-[#FDE68A]">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-[#F5B94A]" />
               <span>Why we are confirming before modeling</span>
             </div>
             <ul className="space-y-0.5 text-[11px] text-amber-950/90">
@@ -241,11 +245,11 @@ export function EngineeringClarificationCard({
           const recIdx = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
           const selected = selections[q.id] || [recIdx];
           return (
-            <div key={q.id || qIdx} className="space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-              <div className="font-semibold text-[#0F172A]">
+            <div key={q.id || qIdx} className="space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 dark:border-[#383C44] dark:bg-[#18191C]">
+              <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                 {qIdx + 1}. {q.question}
               </div>
-              {q.whyItMatters && <p className="text-[11px] text-[#64748B]">{q.whyItMatters}</p>}
+              {q.whyItMatters && <p className="text-[11px] text-[#64748B] dark:text-[#B8C0CC]">{q.whyItMatters}</p>}
               <div className="space-y-1 pt-0.5">
                 {(q.options || []).map((opt, oIdx) => {
                   const isChosen = selected.includes(oIdx);
@@ -259,13 +263,13 @@ export function EngineeringClarificationCard({
                       onClick={() => toggleOption(q.id, oIdx, q.allowMultiple)}
                       className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         isChosen
-                          ? "border-[#0F766E] bg-[#F0FDFA] font-medium text-[#0F172A]"
-                          : "border-[#E2E8F0] bg-white text-[#334155] hover:border-[#94A3B8]"
+                          ? "border-[#0F766E] bg-[#F0FDFA] font-medium text-[#0F172A] dark:border-white dark:bg-white/12 dark:text-[#F1F2F4]"
+                          : "border-[#E2E8F0] bg-white text-[#334155] hover:border-[#94A3B8] dark:bg-[#25272B] dark:border-[#383C44] dark:text-[#D1D5DB]"
                       }`}
                     >
                       <span className="leading-snug">{opt}</span>
                       {isRec && (
-                        <span className="shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#0F766E] ring-1 ring-[#CCFBF1]">
+                        <span className="shrink-0 font-mono text-[10px] font-semibold text-[#0F766E] dark:text-white">
                           Recommended
                         </span>
                       )}
@@ -285,7 +289,7 @@ export function EngineeringClarificationCard({
             onChange={(e) => setCustomNote(e.target.value)}
             placeholder="Optional engineering note (e.g. main span 280m, 4 lanes + lower walkway)..."
             aria-label="Additional engineering note"
-            className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+            className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none dark:focus:bg-[#1E2024] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:placeholder:text-[#7A8290] dark:focus:border-white"
           />
         </div>
 
@@ -295,7 +299,7 @@ export function EngineeringClarificationCard({
               type="button"
               disabled={disabled || submitted}
               onClick={() => handleConfirm(false)}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-55"
+              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#115E59] disabled:cursor-not-allowed disabled:opacity-55 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>{submitted ? "Submitted choices" : "Confirm & Continue"}</span>
@@ -304,7 +308,7 @@ export function EngineeringClarificationCard({
               type="button"
               disabled={disabled || submitted}
               onClick={() => handleConfirm(true)}
-              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-55"
+              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:border-white dark:hover:text-white"
             >
               Use Recommended Defaults
             </button>
@@ -357,7 +361,7 @@ export function EngineeringPlanCard({
         : `Approved Master Catalog engineering plan "${plan.title}" (${plan.planId || "master"}). Immediately call build_master_structure (REVIEW_REQUIRED) using the planned spans, dimensions, foundation type, and design basis.`;
     } else {
       buildPrompt = looksNonExecutable
-        ? `Approved engineering plan "${plan.title}" (${plan.planId || "concept"}). Proceeding with stated [CONCEPT_ASSUMPTION] values — immediately compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint (FEA + auto-sizing + rebar + BOQ), and call synthesize_universal_structure so I can approve and save the 3D model.`
+        ? `Approved engineering plan "${plan.title}" (${plan.planId || "concept"}). Proceeding with stated [CONCEPT_ASSUMPTION] values. Immediately compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint (FEA + auto-sizing + rebar + BOQ), and call synthesize_universal_structure so I can approve and save the 3D model.`
         : `Approved plan "${plan.title}" (${plan.planId || "concept"}): ${raw}\n\nProceed immediately with stated [CONCEPT_ASSUMPTION] values: compose the 3D UniversalStructureBlueprint, run simulate_universal_blueprint, and call synthesize_universal_structure.`;
     }
     onApprove(buildPrompt);
@@ -365,48 +369,48 @@ export function EngineeringPlanCard({
 
   return (
     <div
-      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs dark:bg-[#25272B] dark:border-[#383C44]"
       aria-label={`Engineering Plan: ${plan.title}`}
     >
       {/* Header */}
-      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 dark:border-[#383C44] dark:bg-[#18191C]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-white">
             <Sparkles className="h-3.5 w-3.5" />
             <span>Engineering Plan Artifact</span>
             {plan.complexityTier === "extreme_mega_project" && (
-              <span className="rounded bg-[#0F766E]/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#0F766E]">
+              <span className="rounded bg-[#0F766E]/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#0F766E] dark:bg-white/12 dark:text-white">
                 MEGA-PROJECT
               </span>
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1]">
+            <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1] dark:bg-white/12 dark:text-white dark:ring-white/25">
               {effectiveEngine === "federated_mega_project"
                 ? "Multi-Zone Federation"
                 : effectiveEngine === "master_structure"
                   ? "Master Catalog LOD 350+"
                   : "Universal Blueprint FEA"}
             </span>
-            <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
+            <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#475569] ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44]">
               {plan.designCode || "IS 456 / IS 800"}
             </span>
           </div>
         </div>
-        <h4 className="mt-1 text-sm font-semibold text-[#0F172A]">{plan.title}</h4>
-        <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">{plan.projectBrief}</p>
+        <h4 className="mt-1 text-sm font-semibold text-[#0F172A] dark:text-[#F1F2F4]">{plan.title}</h4>
+        <p className="mt-0.5 text-xs leading-relaxed text-[#475569] dark:text-[#B8C0CC]">{plan.projectBrief}</p>
       </div>
 
-      <div className="space-y-2.5 px-3.5 py-3 text-xs text-[#334155]">
+      <div className="space-y-2.5 px-3.5 py-3 text-xs text-[#334155] dark:text-[#D1D5DB]">
         {/* Structural system & Load path */}
-        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2">
-          <div className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
-            <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="flex items-center gap-1.5 font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
+            <Layers className="h-3.5 w-3.5 text-[#0F766E] dark:text-white" />
             <span>{plan.structuralSystem}</span>
           </div>
           {plan.loadPath?.length > 0 && (
-            <p className="mt-1 text-[11px] leading-relaxed text-[#475569]">
-              <span className="font-semibold text-[#334155]">Load Path: </span>
+            <p className="mt-1 text-[11px] leading-relaxed text-[#475569] dark:text-[#B8C0CC]">
+              <span className="font-semibold text-[#334155] dark:text-[#D1D5DB]">Load Path: </span>
               {plan.loadPath.join(" → ")}
             </p>
           )}
@@ -415,26 +419,26 @@ export function EngineeringPlanCard({
         {/* Multi-Zone Execution Matrix (Extreme / Federated Projects) */}
         {plan.zones && plan.zones.length > 0 && (
           <div>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
               Coordinated Project Zones ({plan.zones.length})
             </div>
             <div className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
               {plan.zones.map((z, idx) => (
                 <div
                   key={`${z.zone_id}-${idx}`}
-                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5"
+                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-semibold text-[#0F172A]">
+                    <span className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                       {idx + 1}. {z.title}
                     </span>
-                    <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#0F766E] ring-1 ring-[#E2E8F0]">
+                    <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#0F766E] ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-white dark:ring-[#383C44]">
                       {z.engine === "master_structure" ? "Master Catalog" : "FEA Blueprint"}
                       {z.registry_or_assembly_hint ? ` · ${z.registry_or_assembly_hint}` : ""}
                     </span>
                   </div>
                   {(z.dimensions_summary || z.role_in_project) && (
-                    <div className="mt-0.5 text-[11px] text-[#475569]">
+                    <div className="mt-0.5 text-[11px] text-[#475569] dark:text-[#B8C0CC]">
                       {[z.dimensions_summary, z.role_in_project].filter(Boolean).join(" — ")}
                     </div>
                   )}
@@ -447,13 +451,13 @@ export function EngineeringPlanCard({
         {/* Morphology decomposition */}
         {plan.morphologyDecomposition?.length > 0 && (
           <div>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
               Morphology Decomposition
             </div>
             <ul className="space-y-1">
               {plan.morphologyDecomposition.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E]" />
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E] dark:bg-white" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -464,30 +468,30 @@ export function EngineeringPlanCard({
         {/* Universal Library Components */}
         {plan.universalComponents?.length > 0 && (
           <div>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
               Universal Library Components ({plan.universalComponents.length})
             </div>
             <div className="max-h-44 space-y-1 overflow-y-auto pr-0.5">
               {plan.universalComponents.map((comp, idx) => (
                 <div
                   key={`${comp.catalog_id}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5"
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-[#0F172A]">{comp.role}</div>
+                    <div className="font-medium text-[#0F172A] dark:text-[#F1F2F4]">{comp.role}</div>
                     {comp.rationale && (
-                      <div className="text-[10.5px] text-[#64748B]">{comp.rationale}</div>
+                      <div className="text-[10.5px] text-[#64748B] dark:text-[#B8C0CC]">{comp.rationale}</div>
                     )}
                   </div>
                   <button
                     type="button"
                     onClick={() => openUniversalCatalogItem(comp.catalog_id, comp.variant_id || undefined)}
                     title="Inspect this component in the Universal Library"
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1] transition-colors hover:bg-[#F0FDFA]"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#0F766E] ring-1 ring-[#CCFBF1] transition-colors hover:bg-[#F0FDFA] dark:bg-[#25272B] dark:text-white dark:ring-white/25 dark:hover:bg-white/10"
                   >
                     <Box className="h-3 w-3" />
                     <span>{comp.catalog_id}</span>
-                    {comp.variant_id && <span className="text-[#64748B]">· {comp.variant_id}</span>}
+                    {comp.variant_id && <span className="text-[#64748B] dark:text-[#B8C0CC]">· {comp.variant_id}</span>}
                     <ExternalLink className="h-2.5 w-2.5 opacity-70" />
                   </button>
                 </div>
@@ -499,11 +503,11 @@ export function EngineeringPlanCard({
         {/* Load Cases */}
         {plan.loadCases?.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[10.5px] font-semibold text-[#64748B]">Load Cases:</span>
+            <span className="text-[10.5px] font-semibold text-[#64748B] dark:text-[#B8C0CC]">Load Cases:</span>
             {plan.loadCases.map((lc, i) => (
               <span
                 key={i}
-                className="rounded bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] text-[#334155] ring-1 ring-[#E2E8F0]"
+                className="rounded bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] text-[#334155] ring-1 ring-[#E2E8F0] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:ring-[#383C44]"
               >
                 {lc}
               </span>
@@ -513,14 +517,14 @@ export function EngineeringPlanCard({
 
         {/* Assumptions & Unknowns */}
         {plan.assumptionsAndUnknowns?.length > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5">
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 dark:border-[#F5B94A]/40 dark:bg-[#332714]/80">
             <button
               type="button"
               onClick={() => setShowAssumptions((v) => !v)}
-              className="flex w-full cursor-pointer items-center justify-between text-[11px] font-semibold text-amber-900"
+              className="flex w-full cursor-pointer items-center justify-between text-[11px] font-semibold text-amber-900 dark:text-[#FDE68A]"
             >
               <span className="flex items-center gap-1.5">
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-[#F5B94A]" />
                 Assumptions &amp; Unverified Inputs ({plan.assumptionsAndUnknowns.length})
               </span>
               {showAssumptions ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -543,13 +547,13 @@ export function EngineeringPlanCard({
             <button
               type="button"
               onClick={() => setShowCriteria((v) => !v)}
-              className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#475569] hover:text-[#0F172A]"
+              className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#475569] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
             >
               {showCriteria ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
               <span>Verification Gate Criteria ({plan.verificationCriteria.length})</span>
             </button>
             {showCriteria && (
-              <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-[#475569]">
+              <ul className="mt-1 space-y-0.5 pl-4 text-[11px] text-[#475569] dark:text-[#B8C0CC]">
                 {plan.verificationCriteria.map((c, i) => (
                   <li key={i} className="list-disc">
                     {c}
@@ -569,7 +573,7 @@ export function EngineeringPlanCard({
                 type="button"
                 disabled={disabled}
                 onClick={() => onRefine(chip.prompt)}
-                className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[10.5px] font-medium text-[#334155] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50"
+                className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[10.5px] font-medium text-[#334155] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA] hover:text-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:hover:border-white dark:hover:bg-white/10 dark:hover:text-white"
               >
                 {chip.label}
               </button>
@@ -584,7 +588,7 @@ export function EngineeringPlanCard({
               type="button"
               disabled={disabled}
               onClick={handleApprove}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>Approve Plan &amp; Build 3D</span>
@@ -593,7 +597,7 @@ export function EngineeringPlanCard({
         )}
 
         {plan.disclaimer && (
-          <p className="border-t border-[#E2E8F0] pt-2 text-[10.5px] leading-snug text-[#64748B]">
+          <p className="border-t border-[#E2E8F0] pt-2 text-[10.5px] leading-snug text-[#64748B] dark:border-[#383C44] dark:text-[#B8C0CC]">
             {plan.disclaimer}
           </p>
         )}
@@ -665,14 +669,14 @@ export function VerificationSummaryCard({
   const rebarStatus = rebar?.release_status || (rebar ? "READY" : null);
 
   const dcrTone = isSingular
-    ? "text-rose-700"
+    ? "text-rose-700 dark:text-[#FCA5A5]"
     : typeof maxDcr === "number"
       ? maxDcr <= 0.85
-        ? "text-emerald-700"
+        ? "text-emerald-700 dark:text-[#86EFAC]"
         : maxDcr <= 1.0
-          ? "text-amber-700"
-          : "text-rose-700"
-      : "text-[#0F172A]";
+          ? "text-amber-700 dark:text-[#FCD581]"
+          : "text-rose-700 dark:text-[#FCA5A5]"
+      : "text-[#0F172A] dark:text-[#F1F2F4]";
 
   const bearingUtil =
     typeof maxBearing === "number" && typeof sbcKpa === "number" && sbcKpa > 0
@@ -681,11 +685,11 @@ export function VerificationSummaryCard({
   const bearingTone =
     bearingUtil !== null
       ? bearingUtil <= 0.85
-        ? "text-emerald-700"
+        ? "text-emerald-700 dark:text-[#86EFAC]"
         : bearingUtil <= 1.0
-          ? "text-amber-700"
-          : "text-rose-700"
-      : "text-[#0F172A]";
+          ? "text-amber-700 dark:text-[#FCD581]"
+          : "text-rose-700 dark:text-[#FCA5A5]"
+      : "text-[#0F172A] dark:text-[#F1F2F4]";
 
   const tabs: Array<{ id: VerificationTabId; label: string; count?: number }> = [
     { id: "overview", label: "Overview" },
@@ -696,14 +700,14 @@ export function VerificationSummaryCard({
   ];
 
   const compactDisclaimer =
-    "Preliminary automated engineering calculation — requires licensed SE review.";
+    "Preliminary automated engineering calculation. Requires licensed SE review.";
   const fullDisclaimer = (report.disclaimer || "").trim();
   const hasLongDisclaimer =
     fullDisclaimer.length > 0 && fullDisclaimer.toLowerCase() !== compactDisclaimer.toLowerCase();
 
   return (
     <section
-      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs"
+      className="my-2 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs dark:bg-[#25272B] dark:border-[#383C44]"
       aria-label={`FEA Verification Report: ${report.title || "Universal Blueprint"}`}
     >
       {/* Crisp 1-line Header Bar */}
@@ -712,28 +716,28 @@ export function VerificationSummaryCard({
           isBlocked
             ? "border-t-2 border-t-rose-600 bg-rose-50/50"
             : passed
-              ? "bg-[#F8FAFC] border-t-2 border-t-emerald-500"
+              ? "bg-[#F8FAFC] border-t-2 border-t-emerald-500 dark:bg-[#18191C]"
               : "bg-amber-50/40 border-t-2 border-t-amber-500"
         }`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             {isBlocked ? (
-              <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+              <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-[#F87171]" />
             ) : passed ? (
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-[#4ADE80]" />
             ) : (
-              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-[#F5B94A]" />
             )}
             <div className="min-w-0">
               <div
-                className="truncate text-[12px] font-semibold leading-tight text-[#0F172A]"
+                className="truncate text-[12px] font-semibold leading-tight text-[#0F172A] dark:text-[#F1F2F4]"
                 title={[report.title, report.designCode, report.structuralSystem].filter(Boolean).join(" · ")}
               >
                 {report.title || "3D FEA & Code Verification"}
               </div>
               {(report.designCode || report.structuralSystem) && (
-                <div className="truncate font-mono text-[9.5px] leading-tight text-[#64748B]">
+                <div className="truncate font-mono text-[9.5px] leading-tight text-[#64748B] dark:text-[#B8C0CC]">
                   {[report.designCode, report.structuralSystem].filter(Boolean).join(" · ")}
                 </div>
               )}
@@ -743,10 +747,10 @@ export function VerificationSummaryCard({
             <span
               className={`inline-flex items-center rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${
                 isBlocked
-                  ? "bg-rose-100 text-rose-800"
+                  ? "bg-rose-100 text-rose-800 dark:bg-[#462529] dark:text-[#FCA5A5]"
                   : passed
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-amber-100 text-amber-900"
+                    ? "bg-emerald-100 text-emerald-800 dark:bg-[#1E3829] dark:text-[#86EFAC]"
+                    : "bg-amber-100 text-amber-900 dark:bg-[#3F3017] dark:text-[#FDE68A]"
               }`}
             >
               {isBlocked ? "BLOCKED" : passed ? "FEA PASSED" : report.status || "REVIEW"}
@@ -759,8 +763,8 @@ export function VerificationSummaryCard({
               title={heatmapEnabled ? "Hide 3D FEA DCR Heatmap" : "Toggle 3D FEA DCR Heatmap (display-only)"}
               className={`!min-h-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-colors ${
                 heatmapEnabled
-                  ? "bg-[#0F766E] text-white"
-                  : "bg-white text-[#475569] ring-1 ring-[#E2E8F0] hover:border-[#0F766E] hover:text-[#0F766E]"
+                  ? "bg-[#0F766E] text-white dark:bg-white dark:text-[#18191C]"
+                  : "bg-white text-[#475569] ring-1 ring-[#E2E8F0] hover:border-[#0F766E] hover:text-[#0F766E] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44] dark:hover:border-white dark:hover:text-white"
               }`}
             >
               <Flame className="h-3 w-3" />
@@ -771,7 +775,7 @@ export function VerificationSummaryCard({
                 onClick={onExportDossier}
                 aria-label="Export Dossier"
                 title="Export engineering verification dossier (.md)"
-                className="!min-h-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white text-[#475569] ring-1 ring-[#E2E8F0] transition-colors hover:text-[#0F766E]"
+                className="!min-h-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md bg-white text-[#475569] ring-1 ring-[#E2E8F0] transition-colors hover:text-[#0F766E] dark:bg-[#25272B] dark:text-[#B8C0CC] dark:ring-[#383C44] dark:hover:text-white"
               >
                 <Download className="h-3 w-3" />
               </button>
@@ -784,10 +788,10 @@ export function VerificationSummaryCard({
       {isBlocked && (
         <div
           role="alert"
-          className="border-b border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] text-rose-950"
+          className="border-b border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] text-rose-950 dark:border-[#F87171]/40 dark:bg-[#381F22]"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate font-mono text-[10px] font-bold tracking-wide text-rose-800">
+            <span className="truncate font-mono text-[10px] font-bold tracking-wide text-rose-800 dark:text-[#FCA5A5]">
               {isSingular || !eqVerified ? "MECHANISM / UNSTABLE · CANNOT SAVE" : "BIM QA BLOCKED · CANNOT SAVE"}
             </span>
             {onRequestFix && (
@@ -807,7 +811,7 @@ export function VerificationSummaryCard({
                     `Repair the blocked blueprint "${report.title || "structure"}" (${reasons.join("; ")}). Fix support fixity/bracing and eliminate clashes/rebar errors, re-run simulate_universal_blueprint until passed, then propose save.`,
                   );
                 }}
-                className="!min-h-0 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-rose-800 hover:bg-rose-100"
+                className="!min-h-0 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-rose-800 hover:bg-rose-100 dark:border-[#F87171]/50 dark:bg-[#25272B] dark:text-[#FCA5A5] dark:hover:bg-[#522B30]"
               >
                 <Wrench className="h-2.5 w-2.5" />
                 <span>Fix in Chat</span>
@@ -815,7 +819,7 @@ export function VerificationSummaryCard({
             )}
           </div>
           {qaBlocked && Array.isArray(qaGate?.violations) && qaGate.violations.length > 0 ? (
-            <ul className="mt-1 space-y-0.5 text-[10px] leading-snug text-rose-900">
+            <ul className="mt-1 space-y-0.5 text-[10px] leading-snug text-rose-900 dark:text-[#FECACA]">
               {qaGate.violations.slice(0, 3).map((v, idx) => (
                 <li key={`${v.code || "v"}-${idx}`} className="truncate" title={v.message || v.code || ""}>
                   <span className="font-mono font-semibold">{v.code || v.gate || "QA"}</span>
@@ -823,57 +827,57 @@ export function VerificationSummaryCard({
                 </li>
               ))}
               {qaGate.violations.length > 3 && (
-                <li className="font-mono text-[9.5px] text-rose-700">
+                <li className="font-mono text-[9.5px] text-rose-700 dark:text-[#FCA5A5]">
                   +{qaGate.violations.length - 3} more coordination issues
                 </li>
               )}
             </ul>
           ) : (
-            qaBlocked && qaGate?.summary && <p className="mt-0.5 truncate text-[10px] text-rose-900">{qaGate.summary}</p>
+            qaBlocked && qaGate?.summary && <p className="mt-0.5 truncate text-[10px] text-rose-900 dark:text-[#FECACA]">{qaGate.summary}</p>
           )}
         </div>
       )}
 
       {/* Compact 4-KPI Strip */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-[#E2E8F0] bg-white p-2 text-xs">
-        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1">
-          <div className="text-[9.5px] font-medium text-[#64748B]">Max Member DCR</div>
+      <div className="grid grid-cols-2 gap-1.5 border-b border-[#E2E8F0] bg-white p-2 text-xs dark:bg-[#25272B] dark:border-[#383C44]">
+        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[9.5px] font-medium text-[#64748B] dark:text-[#B8C0CC]">Max Member DCR</div>
           <div className={`mt-0.5 font-mono text-[12.5px] font-semibold leading-tight tabular-nums ${dcrTone}`}>
             {isSingular ? "INVALID" : formatNumber(maxDcr, 3)}
           </div>
-          <div className="font-mono text-[9.5px] tabular-nums text-[#64748B]">
+          <div className="font-mono text-[9.5px] tabular-nums text-[#64748B] dark:text-[#B8C0CC]">
             {isSingular ? "Mechanism · unrestrained" : `Defl. ${formatNumber(maxDefl, 2)} mm`}
           </div>
         </div>
 
-        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1">
-          <div className="text-[9.5px] font-medium text-[#64748B]">Lateral Drift</div>
-          <div className="mt-0.5 font-mono text-[12.5px] font-semibold leading-tight tabular-nums text-[#0F172A]">
+        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[9.5px] font-medium text-[#64748B] dark:text-[#B8C0CC]">Lateral Drift</div>
+          <div className="mt-0.5 font-mono text-[12.5px] font-semibold leading-tight tabular-nums text-[#0F172A] dark:text-[#F1F2F4]">
             {formatDriftRatio(driftRatio)}
           </div>
-          <div className="font-mono text-[9.5px] tabular-nums text-[#64748B]">
+          <div className="font-mono text-[9.5px] tabular-nums text-[#64748B] dark:text-[#B8C0CC]">
             OT {formatNumber(otFs, 2)} · SL {formatNumber(slFs, 2)}
           </div>
         </div>
 
-        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1">
-          <div className="text-[9.5px] font-medium text-[#64748B]">Footing Bearing</div>
+        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[9.5px] font-medium text-[#64748B] dark:text-[#B8C0CC]">Footing Bearing</div>
           <div className={`mt-0.5 font-mono text-[12px] font-semibold leading-tight tabular-nums ${bearingTone}`}>
             {formatNumber(maxBearing, 1)} / {formatNumber(sbcKpa, 0)} kPa
           </div>
-          <div className="truncate font-mono text-[9.5px] text-[#64748B]" title={sbcSource}>
+          <div className="truncate font-mono text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]" title={sbcSource}>
             {sbcSource === "ASSUMED_GEOTECH_DEFAULT" ? "SBC Assumed" : sbcSource}
           </div>
         </div>
 
-        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1">
-          <div className="text-[9.5px] font-medium text-[#64748B]">Equilibrium: {eqVerified ? "VERIFIED" : "CHECK"}</div>
-          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11.5px] font-semibold leading-tight tabular-nums text-[#0F172A]">
-            <span className={eqVerified ? "text-emerald-700" : "text-rose-700"}>
+        <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[9.5px] font-medium text-[#64748B] dark:text-[#B8C0CC]">Equilibrium: {eqVerified ? "VERIFIED" : "CHECK"}</div>
+          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11.5px] font-semibold leading-tight tabular-nums text-[#0F172A] dark:text-[#F1F2F4]">
+            <span className={eqVerified ? "text-emerald-700 dark:text-[#86EFAC]" : "text-rose-700 dark:text-[#FCA5A5]"}>
               ΔF {formatNumber(eq.max_force_residual_kn ?? summary.max_force_residual_kn, 4)} kN
             </span>
           </div>
-          <div className="truncate font-mono text-[9.5px] tabular-nums text-[#64748B]">
+          <div className="truncate font-mono text-[9.5px] tabular-nums text-[#64748B] dark:text-[#B8C0CC]">
             {rebarStatus ? `Rebar: ${rebarStatus}` : compCount != null ? `${compCount} components` : "Steel / RCC"}
           </div>
         </div>
@@ -884,7 +888,7 @@ export function VerificationSummaryCard({
         type="button"
         aria-expanded={detailsOpen}
         onClick={() => setDetailsOpen((o) => !o)}
-        className="!min-h-0 flex w-full cursor-pointer items-center justify-between gap-2 bg-[#F8FAFC] px-2.5 py-1.5 text-left text-[10.5px] font-medium text-[#475569] transition-colors hover:bg-slate-100 hover:text-[#0F172A]"
+        className="!min-h-0 flex w-full cursor-pointer items-center justify-between gap-2 bg-[#F8FAFC] px-2.5 py-1.5 text-left text-[10.5px] font-medium text-[#475569] transition-colors hover:bg-slate-100 hover:text-[#0F172A] dark:hover:bg-[#2E3137] dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
       >
         <span className="truncate font-mono tabular-nums">
           Details · {diffRows.length} diffs
@@ -896,11 +900,11 @@ export function VerificationSummaryCard({
       </button>
 
       {detailsOpen && (
-      <div className="border-t border-[#E2E8F0] bg-white">
+      <div className="border-t border-[#E2E8F0] bg-white dark:bg-[#25272B] dark:border-[#383C44]">
         <div
           role="tablist"
           aria-label="Verification report details"
-          className="flex items-center gap-0.5 overflow-x-auto border-b border-[#E2E8F0] bg-[#F8FAFC] px-2 pt-1.5"
+          className="flex items-center gap-0.5 overflow-x-auto border-b border-[#E2E8F0] bg-[#F8FAFC] px-2 pt-1.5 dark:border-[#383C44] dark:bg-[#18191C]"
         >
           {tabs.map((tab) => {
             const selected = activeTab === tab.id;
@@ -913,8 +917,8 @@ export function VerificationSummaryCard({
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-t-md border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors ${
                   selected
-                    ? "border-[#0F766E] bg-white text-[#0F766E]"
-                    : "border-transparent text-[#64748B] hover:text-[#0F172A]"
+                    ? "border-[#0F766E] bg-white text-[#0F766E] dark:bg-[#25272B] dark:border-white dark:text-white"
+                    : "border-transparent text-[#64748B] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -922,8 +926,8 @@ export function VerificationSummaryCard({
                   <span
                     className={`rounded-full px-1.5 py-0.2 font-mono text-[9.5px] tabular-nums ${
                       selected
-                        ? "bg-[#F0FDFA] text-[#0F766E]"
-                        : "bg-slate-200/70 text-[#475569]"
+                        ? "bg-[#F0FDFA] text-[#0F766E] dark:bg-white/12 dark:text-white"
+                        : "bg-slate-200/70 text-[#475569] dark:bg-[#2E3137]/70 dark:text-[#B8C0CC]"
                     }`}
                   >
                     {tab.count}
@@ -936,37 +940,37 @@ export function VerificationSummaryCard({
 
         <div
           role="tabpanel"
-          className="max-h-60 overflow-y-auto px-3 py-2.5 text-xs text-[#334155]"
+          className="max-h-60 overflow-y-auto px-3 py-2.5 text-xs text-[#334155] dark:text-[#D1D5DB]"
         >
           {activeTab === "overview" && (
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
-                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
-                  <div className="font-sans text-[9.5px] text-[#64748B]">Max Deflection</div>
-                  <div className="font-semibold text-[#0F172A]">{formatNumber(maxDefl, 2)} mm</div>
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                  <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Max Deflection</div>
+                  <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">{formatNumber(maxDefl, 2)} mm</div>
                 </div>
-                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
-                  <div className="font-sans text-[9.5px] text-[#64748B]">Components</div>
-                  <div className="font-semibold text-[#0F172A]">{compCount ?? "—"}</div>
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                  <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Components</div>
+                  <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">{compCount ?? "—"}</div>
                 </div>
-                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
-                  <div className="font-sans text-[9.5px] text-[#64748B]">Iterations</div>
-                  <div className="font-semibold text-[#0F172A]">
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                  <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Iterations</div>
+                  <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                     {summary.iterations_run ?? report.iterations?.length ?? 1}
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
-                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
-                  <div className="font-sans text-[9.5px] text-[#64748B]">Overturning / Sliding FS</div>
-                  <div className="font-semibold text-[#0F172A]">
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                  <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Overturning / Sliding FS</div>
+                  <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                     {formatNumber(otFs, 2)} / {formatNumber(slFs, 2)}
                   </div>
                 </div>
-                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5">
-                  <div className="font-sans text-[9.5px] text-[#64748B]">Moment Residual ΔM</div>
-                  <div className="font-semibold text-[#0F172A]">
+                <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                  <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Moment Residual ΔM</div>
+                  <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                     {formatNumber(eq.max_moment_residual_knm ?? summary.max_moment_residual_knm, 4)} kN·m
                   </div>
                 </div>
@@ -977,7 +981,7 @@ export function VerificationSummaryCard({
                   <button
                     type="button"
                     onClick={() => setActiveTab("diff")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#0F766E] hover:bg-[#F0FDFA] dark:border-[#383C44] dark:bg-[#18191C] dark:text-white dark:hover:bg-white/10"
                   >
                     <Sliders className="h-3 w-3" />
                     <span>{diffRows.length} auto-sizing changes</span>
@@ -987,7 +991,7 @@ export function VerificationSummaryCard({
                   <button
                     type="button"
                     onClick={() => setActiveTab("rebar")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#334155] hover:text-[#0F766E]"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[10.5px] font-medium text-[#334155] hover:text-[#0F766E] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:hover:text-white"
                   >
                     <Wrench className="h-3 w-3" />
                     <span>
@@ -999,7 +1003,7 @@ export function VerificationSummaryCard({
                   <button
                     type="button"
                     onClick={() => setActiveTab("notices")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1 text-[10.5px] font-medium text-amber-800 hover:bg-amber-100/70"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1 text-[10.5px] font-medium text-amber-800 hover:bg-amber-100/70 dark:border-[#F5B94A]/40 dark:bg-[#332714]/80 dark:text-[#FCD581]"
                   >
                     <AlertTriangle className="h-3 w-3" />
                     <span>{noticeRows.length} notices</span>
@@ -1012,8 +1016,8 @@ export function VerificationSummaryCard({
           {activeTab === "diff" && (
             diffRows.length > 0 ? (
               <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="sticky top-0 bg-white text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-                  <tr className="border-b border-[#E2E8F0]">
+                <thead className="sticky top-0 bg-white text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:bg-[#25272B] dark:text-[#B8C0CC]">
+                  <tr className="border-b border-[#E2E8F0] dark:border-[#383C44]">
                     <th className="py-1 pr-2">Iter</th>
                     <th className="py-1 pr-2">Element</th>
                     <th className="py-1 pr-2">Change</th>
@@ -1025,8 +1029,8 @@ export function VerificationSummaryCard({
                     const target = row.target || row.member_id || row.node_id || row.field || "member";
                     const changeStr = formatAutoSizingChange(row, "→");
                     return (
-                      <tr key={i} className="hover:bg-[#F8FAFC]">
-                        <td className="py-1.5 pr-2 font-mono text-[10px] tabular-nums text-[#64748B]">
+                      <tr key={i} className="hover:bg-[#F8FAFC] dark:hover:bg-[#2E3137]">
+                        <td className="py-1.5 pr-2 font-mono text-[10px] tabular-nums text-[#64748B] dark:text-[#B8C0CC]">
                           #{row.iteration ?? i + 1}
                         </td>
                         <td className="py-1.5 pr-2">
@@ -1037,16 +1041,16 @@ export function VerificationSummaryCard({
                                 new CustomEvent("geoai:locate-component", { detail: target }),
                               )
                             }
-                            className="cursor-pointer font-mono text-[10.5px] font-medium text-[#0F766E] underline decoration-[#0F766E]/40 underline-offset-2 hover:text-[#0D655E]"
+                            className="cursor-pointer font-mono text-[10.5px] font-medium text-[#0F766E] underline decoration-[#0F766E]/40 underline-offset-2 hover:text-[#0D655E] dark:text-white"
                             title="Locate element in 3D viewport"
                           >
                             {target}
                           </button>
                         </td>
-                        <td className="py-1.5 pr-2 font-mono text-[10.5px] text-[#0F172A]">
+                        <td className="py-1.5 pr-2 font-mono text-[10.5px] text-[#0F172A] dark:text-[#F1F2F4]">
                           {changeStr}
                         </td>
-                        <td className="py-1.5 text-[10.5px] text-[#64748B]">
+                        <td className="py-1.5 text-[10.5px] text-[#64748B] dark:text-[#B8C0CC]">
                           {row.reason || "Code DCR / stability"}
                         </td>
                       </tr>
@@ -1055,7 +1059,7 @@ export function VerificationSummaryCard({
                 </tbody>
               </table>
             ) : (
-              <p className="py-2 text-[11px] text-[#64748B]">
+              <p className="py-2 text-[11px] text-[#64748B] dark:text-[#B8C0CC]">
                 All initial sections satisfied strength, deflection, and stability checks without resizing.
               </p>
             )
@@ -1064,12 +1068,12 @@ export function VerificationSummaryCard({
           {activeTab === "rebar" && (
             rebar ? (
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
                   <div className="space-y-0.5">
-                    <div className="text-[11px] font-semibold text-[#0F172A]">
+                    <div className="text-[11px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                       IS 456 / IS 13920 Rebar &amp; BBS Gate
                     </div>
-                    <div className="font-mono text-[11px] tabular-nums text-[#475569]">
+                    <div className="font-mono text-[11px] tabular-nums text-[#475569] dark:text-[#B8C0CC]">
                       {rebar.cage_count ?? 0} cages · {rebar.unique_bar_marks ?? 0} bar marks ·{" "}
                       {formatNumber(rebar.total_weight_kg, 1)} kg
                     </div>
@@ -1077,8 +1081,8 @@ export function VerificationSummaryCard({
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
                       rebar.release_status === "RELEASE_READY"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-900"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-[#1E3829] dark:text-[#86EFAC]"
+                        : "bg-amber-100 text-amber-900 dark:bg-[#3F3017] dark:text-[#FDE68A]"
                     }`}
                   >
                     {rebar.release_status || "DRAFT"}
@@ -1087,21 +1091,21 @@ export function VerificationSummaryCard({
 
                 {rebar.validation_summary && (
                   <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
-                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
-                      <div className="font-sans text-[9.5px] text-[#64748B]">Passed Cages</div>
-                      <div className="font-semibold text-emerald-700">
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5 dark:border-[#383C44]">
+                      <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Passed Cages</div>
+                      <div className="font-semibold text-emerald-700 dark:text-[#86EFAC]">
                         {rebar.validation_summary.passed_cages ?? 0}
                       </div>
                     </div>
-                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
-                      <div className="font-sans text-[9.5px] text-[#64748B]">Blocked Cages</div>
-                      <div className="font-semibold text-rose-700">
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5 dark:border-[#383C44]">
+                      <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Blocked Cages</div>
+                      <div className="font-semibold text-rose-700 dark:text-[#FCA5A5]">
                         {rebar.validation_summary.blocked_cages ?? 0}
                       </div>
                     </div>
-                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5">
-                      <div className="font-sans text-[9.5px] text-[#64748B]">Warnings</div>
-                      <div className="font-semibold text-amber-700">
+                    <div className="rounded border border-[#E2E8F0] px-2 py-1.5 dark:border-[#383C44]">
+                      <div className="font-sans text-[9.5px] text-[#64748B] dark:text-[#B8C0CC]">Warnings</div>
+                      <div className="font-semibold text-amber-700 dark:text-[#FCD581]">
                         {rebar.validation_summary.warnings ?? 0}
                       </div>
                     </div>
@@ -1114,8 +1118,8 @@ export function VerificationSummaryCard({
                   aria-pressed={xrayMode === "concrete"}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                     xrayMode === "concrete"
-                      ? "bg-[#0F766E] text-white"
-                      : "bg-[#F8FAFC] text-[#334155] ring-1 ring-[#E2E8F0] hover:text-[#0F766E]"
+                      ? "bg-[#0F766E] text-white dark:bg-white dark:text-[#18191C]"
+                      : "bg-[#F8FAFC] text-[#334155] ring-1 ring-[#E2E8F0] hover:text-[#0F766E] dark:bg-[#18191C] dark:text-[#D1D5DB] dark:ring-[#383C44] dark:hover:text-white"
                   }`}
                 >
                   <ScanEye className="h-3.5 w-3.5" />
@@ -1123,7 +1127,7 @@ export function VerificationSummaryCard({
                 </button>
               </div>
             ) : (
-              <p className="py-2 text-[11px] text-[#64748B]">
+              <p className="py-2 text-[11px] text-[#64748B] dark:text-[#B8C0CC]">
                 No reinforced concrete rebar cages were required for this blueprint.
               </p>
             )
@@ -1135,25 +1139,25 @@ export function VerificationSummaryCard({
                 {boqRows.map((b, i) => (
                   <div
                     key={`${b.catalogId}-${b.variantId}-${i}`}
-                    className="flex items-center justify-between gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]"
                   >
                     <button
                       type="button"
                       onClick={() => openUniversalCatalogItem(b.catalogId, b.variantId)}
-                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate font-mono text-[10.5px] font-medium text-[#0F766E] hover:underline"
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate font-mono text-[10.5px] font-medium text-[#0F766E] hover:underline dark:text-white"
                     >
                       <Box className="h-3 w-3 shrink-0" />
                       <span className="truncate">{b.catalogId}</span>
-                      {b.variantId && <span className="text-[#64748B]">· {b.variantId}</span>}
+                      {b.variantId && <span className="text-[#64748B] dark:text-[#B8C0CC]">· {b.variantId}</span>}
                     </button>
-                    <span className="shrink-0 font-mono text-[10.5px] font-semibold tabular-nums text-[#0F172A]">
+                    <span className="shrink-0 font-mono text-[10.5px] font-semibold tabular-nums text-[#0F172A] dark:text-[#F1F2F4]">
                       × {b.count}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="py-2 text-[11px] text-[#64748B]">
+              <p className="py-2 text-[11px] text-[#64748B] dark:text-[#B8C0CC]">
                 Universal BOQ breakdown not included in this verification snapshot.
               </p>
             )
@@ -1165,15 +1169,15 @@ export function VerificationSummaryCard({
                 {noticeRows.map((w, i) => (
                   <li
                     key={i}
-                    className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1.5 text-[11px] leading-snug text-amber-950"
+                    className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2 py-1.5 text-[11px] leading-snug text-amber-950 dark:border-[#F5B94A]/40 dark:bg-[#332714]/80"
                   >
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-[#F5B94A]" />
                     <span>{w}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="py-2 text-[11px] text-[#64748B]">No engineering notices or warnings.</p>
+              <p className="py-2 text-[11px] text-[#64748B] dark:text-[#B8C0CC]">No engineering notices or warnings.</p>
             )
           )}
         </div>
@@ -1181,10 +1185,10 @@ export function VerificationSummaryCard({
       )}
 
       {/* Compact Disclaimer Footer */}
-      <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B]">
+      <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[10.5px] text-[#64748B] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1 truncate">
-            <Info className="h-3 w-3 shrink-0 text-[#94A3B8]" />
+            <Info className="h-3 w-3 shrink-0 text-[#94A3B8] dark:text-[#94A3B8]" />
             <span className="truncate">{compactDisclaimer}</span>
           </span>
           {hasLongDisclaimer && (
@@ -1192,14 +1196,14 @@ export function VerificationSummaryCard({
               type="button"
               onClick={() => setShowFullDisclaimer((v) => !v)}
               aria-expanded={showFullDisclaimer}
-              className="shrink-0 cursor-pointer font-medium text-[#0F766E] hover:underline"
+              className="shrink-0 cursor-pointer font-medium text-[#0F766E] hover:underline dark:text-white"
             >
               {showFullDisclaimer ? "Hide" : "Full disclaimer"}
             </button>
           )}
         </div>
         {showFullDisclaimer && hasLongDisclaimer && (
-          <p className="mt-1 leading-relaxed text-[#475569]">{fullDisclaimer}</p>
+          <p className="mt-1 leading-relaxed text-[#475569] dark:text-[#B8C0CC]">{fullDisclaimer}</p>
         )}
       </div>
     </section>
@@ -1207,11 +1211,11 @@ export function VerificationSummaryCard({
 }
 
 const READINESS_BADGE_STYLES: Record<string, string> = {
-  PROFESSIONALLY_APPROVED: "border-emerald-300 bg-emerald-100 text-emerald-900",
-  COMPUTATIONALLY_VERIFIED: "border-teal-300 bg-teal-50 text-teal-900",
-  DETAILED: "border-sky-300 bg-sky-50 text-sky-900",
-  PRELIMINARY: "border-amber-300 bg-amber-50 text-amber-900",
-  CONCEPTUAL: "border-slate-300 bg-slate-100 text-slate-800",
+  PROFESSIONALLY_APPROVED: "text-emerald-700 dark:text-[#86EFAC]",
+  COMPUTATIONALLY_VERIFIED: "text-teal-700 dark:text-white",
+  DETAILED: "text-sky-700 dark:text-[#7DD3FC]",
+  PRELIMINARY: "text-amber-700 dark:text-[#FCD581]",
+  CONCEPTUAL: "text-slate-600 dark:text-[#B8C0CC]",
 };
 
 type AnyRecord = Record<string, unknown>;
@@ -1294,6 +1298,69 @@ export function DualAudienceEngineeringCard({
 
   const projectId = (raw.project_id ?? raw.projectId ?? null) as number | null;
   const revisionId = (raw.revision_id ?? raw.revisionId ?? null) as number | null;
+  const studioKey = String(raw.studio_id ?? raw.discipline ?? "steel").toLowerCase();
+  const isSteelOrStructural =
+    studioKey === "steel" ||
+    studioKey === "structural" ||
+    Boolean(eng.dstv_nc1_ready);
+
+  const studioBadgeLabel =
+    studioKey === "architecture"
+      ? "Architecture Studio · Owner Summary (Plain English)"
+      : studioKey === "mepf"
+        ? "MEPF Studio · Owner Summary (Plain English)"
+        : studioKey === "civil"
+          ? "Civil & Infra Studio · Owner Summary (Plain English)"
+          : "Owner Summary (Plain English)";
+
+  const tile1Label =
+    studioKey === "architecture"
+      ? "Building Footprint & Area"
+      : studioKey === "mepf"
+        ? "Cooling & Ventilation"
+        : studioKey === "civil"
+          ? "Alignment & Corridor"
+          : "Building Dimensions";
+  const tile1Value =
+    studioKey === "mepf"
+      ? String(owner.hvac_summary ?? dimensionsSummary)
+      : studioKey === "civil"
+        ? String(owner.corridor_summary ?? dimensionsSummary)
+        : dimensionsSummary;
+
+  const tile2Label =
+    studioKey === "architecture"
+      ? "Envelope & Daylight"
+      : studioKey === "mepf"
+        ? "Electrical & Fault Load"
+        : studioKey === "civil"
+          ? "Earthwork & Drainage"
+          : "Estimated Steel Tonnage";
+  const tile2Value =
+    studioKey === "architecture"
+      ? String(owner.envelope_summary ?? owner.daylight_summary ?? "Code-checked envelope & daylight")
+      : studioKey === "mepf"
+        ? String(owner.electrical_summary ?? "SLD & Arc-Flash checked")
+        : studioKey === "civil"
+          ? String(owner.earthwork_summary ?? "Cut/fill & stormwater checked")
+          : `${formatNumber(steelTonnageT, 1)} t`;
+
+  const tile3Label =
+    studioKey === "architecture"
+      ? "Egress & Spatial Program"
+      : studioKey === "mepf"
+        ? "Piping & Fire Safety"
+        : studioKey === "civil"
+          ? "Geotech & Slope Stability"
+          : "Foundation Summary";
+  const tile3Value =
+    studioKey === "architecture"
+      ? String(owner.egress_summary ?? foundationSummary)
+      : studioKey === "mepf"
+        ? String(owner.plumbing_fire_summary ?? foundationSummary)
+        : studioKey === "civil"
+          ? String(owner.geotech_summary ?? foundationSummary)
+          : foundationSummary;
 
   const maxUr = Number(eng.max_utilization_ratio ?? eng.maxUr ?? 0);
   const eqResidual = Number(eng.global_equilibrium_residual_kn ?? eng.globalEquilibriumResidualKn ?? 0);
@@ -1354,63 +1421,63 @@ export function DualAudienceEngineeringCard({
   return (
     <section
       data-testid="dual-audience-steel-card"
-      className="my-2 overflow-hidden rounded-xl border border-[#CBD5E1] bg-white shadow-sm"
+      className="my-2 overflow-hidden rounded-xl border border-[#CBD5E1] bg-white shadow-sm dark:bg-[#25272B] dark:border-[#4A505A]"
     >
       {/* 1. Owner Plain-English Summary */}
-      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#383C44] dark:bg-[#18191C]">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#0F766E] dark:text-white">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Owner Summary (Plain English)</span>
+              <span>{studioBadgeLabel}</span>
             </div>
-            <h3 className="mt-0.5 text-[14px] font-semibold text-[#0F172A]">
+            <h3 className="mt-0.5 text-[14px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
               {title}
             </h3>
           </div>
           <span
             data-testid="readiness-badge"
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle}`}
+            className={`inline-flex items-center text-[11px] font-semibold ${badgeStyle}`}
           >
             {badgeText}
           </span>
         </div>
-        <p className="mt-1.5 text-[12px] leading-relaxed text-[#334155]">
+        <p className="mt-1.5 text-[12px] leading-relaxed text-[#334155] dark:text-[#D1D5DB]">
           {overview}
         </p>
       </div>
 
       {/* Owner Metrics Grid */}
       <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-3">
-        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-            Building Dimensions
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
+            {tile1Label}
           </div>
-          <div className="mt-0.5 text-[12px] font-semibold text-[#0F172A]">
-            {dimensionsSummary}
-          </div>
-        </div>
-        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-            Estimated Steel Tonnage
-          </div>
-          <div className="mt-0.5 text-[14px] font-bold text-[#0F172A]">
-            {formatNumber(steelTonnageT, 1)} t
+          <div className="mt-0.5 text-[12px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
+            {tile1Value}
           </div>
         </div>
-        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
-            Foundation Summary
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
+            {tile2Label}
           </div>
-          <div className="mt-0.5 text-[11.5px] font-medium text-[#1E293B]">
-            {foundationSummary}
+          <div className="mt-0.5 text-[14px] font-bold text-[#0F172A] dark:text-[#F1F2F4]">
+            {tile2Value}
+          </div>
+        </div>
+        <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 dark:border-[#383C44] dark:bg-[#18191C]">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#B8C0CC]">
+            {tile3Label}
+          </div>
+          <div className="mt-0.5 text-[11.5px] font-medium text-[#1E293B] dark:text-[#F1F2F4]">
+            {tile3Value}
           </div>
         </div>
       </div>
 
       {/* Safety Status */}
-      <div className="mx-3.5 mb-2.5 flex items-start gap-2 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#115E59]">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E]" />
+      <div className="mx-3.5 mb-2.5 flex items-start gap-2 rounded-lg border border-[#CCFBF1] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#115E59] dark:border-white/40 dark:bg-white/12 dark:text-white">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E] dark:text-white" />
         <span>{safetyPlain}</span>
       </div>
 
@@ -1418,10 +1485,10 @@ export function DualAudienceEngineeringCard({
       {assumedInputs.length > 0 && (
         <div
           data-testid="assumed-inputs-warning"
-          className="mx-3.5 mb-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900"
+          className="mx-3.5 mb-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 dark:border-[#F5B94A]/40 dark:bg-[#332714] dark:text-[#FDE68A]"
         >
           <div className="flex items-center gap-1.5 font-semibold">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-[#F5B94A]" />
             <span>Assumed Field Inputs (Verify Before Construction)</span>
           </div>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
@@ -1433,24 +1500,24 @@ export function DualAudienceEngineeringCard({
       )}
 
       {/* PE/SE Sign-Off Notice */}
-      <div className="mx-3.5 mb-3 flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569]">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B]" />
+      <div className="mx-3.5 mb-3 flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#B8C0CC]">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B] dark:text-[#B8C0CC]" />
         <span>{signoffNotice}</span>
       </div>
 
       {/* 2. Collapsible Licensed Engineer Deliverables */}
-      <div className="border-t border-[#E2E8F0]">
+      <div className="border-t border-[#E2E8F0] dark:border-[#383C44]">
         <button
           type="button"
           onClick={() => setEngineerOpen((v) => !v)}
           aria-expanded={engineerOpen}
-          className="flex w-full cursor-pointer items-center justify-between bg-[#F1F5F9] px-4 py-2.5 text-left text-[12px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0]/70"
+          className="flex w-full cursor-pointer items-center justify-between bg-[#F1F5F9] px-4 py-2.5 text-left text-[12px] font-semibold text-[#0F172A] hover:bg-[#E2E8F0]/70 dark:bg-[#1E2024] dark:text-[#F1F2F4]"
         >
           <span className="flex items-center gap-2">
-            <Sliders className="h-3.5 w-3.5 text-[#0F766E]" />
+            <Sliders className="h-3.5 w-3.5 text-[#0F766E] dark:text-white" />
             <span>Licensed Engineer Deliverables ({designCode})</span>
           </span>
-          <span className="flex items-center gap-2 text-[11px] font-medium text-[#475569]">
+          <span className="flex items-center gap-2 text-[11px] font-medium text-[#475569] dark:text-[#B8C0CC]">
             <span>
               UR max {formatNumber(maxUr, 2)} · {auditCount} checks
             </span>
@@ -1462,27 +1529,27 @@ export function DualAudienceEngineeringCard({
           <div className="space-y-3 p-3.5 text-[11.5px]">
             {/* Solver / Verification Metadata */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
-                <div className="text-[10px] text-[#64748B]">Max Utilization</div>
-                <div className="font-semibold text-[#0F172A]">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                <div className="text-[10px] text-[#64748B] dark:text-[#B8C0CC]">Max Utilization</div>
+                <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   {formatNumber(maxUr, 3)}
                 </div>
               </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
-                <div className="text-[10px] text-[#64748B]">Equilibrium Residual</div>
-                <div className="font-semibold text-[#0F172A]">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                <div className="text-[10px] text-[#64748B] dark:text-[#B8C0CC]">Equilibrium Residual</div>
+                <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   {formatNumber(eqResidual, 4)} kN
                 </div>
               </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
-                <div className="text-[10px] text-[#64748B]">Independent Verifier</div>
-                <div className="font-semibold text-[#0F172A]">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                <div className="text-[10px] text-[#64748B] dark:text-[#B8C0CC]">Independent Verifier</div>
+                <div className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   {indPassed ? "PASSED" : "REVIEW REQUIRED"}
                 </div>
               </div>
-              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
-                <div className="text-[10px] text-[#64748B]">IFC / Catalog</div>
-                <div className="truncate font-semibold text-[#0F172A]">
+              <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 dark:border-[#383C44] dark:bg-[#18191C]">
+                <div className="text-[10px] text-[#64748B] dark:text-[#B8C0CC]">IFC / Catalog</div>
+                <div className="truncate font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   {ifcSchema} ({catalogEdition})
                 </div>
               </div>
@@ -1491,36 +1558,36 @@ export function DualAudienceEngineeringCard({
             {/* Calculation Audit Dossier Table */}
             {auditRows.length > 0 && (
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-[#0F172A]">
+                <div className="mb-1 text-[11px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   Deterministic Calculation Audit Dossier
                 </div>
-                <div className="max-h-52 overflow-auto rounded-lg border border-[#E2E8F0]">
-                  <table className="w-full border-collapse text-left text-[11px]">
-                    <thead className="bg-[#F8FAFC] text-[#475569]">
+                <div className="max-h-52 overflow-auto rounded-lg border border-[#E2E8F0] dark:border-[#383C44]">
+                  <table className="w-full min-w-[460px] border-collapse text-left text-[11px]">
+                    <thead className="bg-[#F8FAFC] text-[#475569] dark:bg-[#18191C] dark:text-[#B8C0CC]">
                       <tr>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Check</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Clause</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Demand</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Capacity</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">UR</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Status</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Check</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Clause</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">Demand</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">Capacity</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">UR</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {auditRows.map((row, idx) => (
-                        <tr key={String(row.check_id ?? idx)} className="border-b border-[#F1F5F9] last:border-b-0">
-                          <td className="px-2 py-1 text-[#0F172A]">{String(row.title ?? "")}</td>
-                          <td className="px-2 py-1 text-[#475569]">{String(row.code_clause ?? "")}</td>
-                          <td className="px-2 py-1 text-right text-[#334155]">
+                        <tr key={String(row.check_id ?? idx)} className="border-b border-[#F1F5F9] last:border-b-0 dark:border-[#32363E]">
+                          <td className="px-2 py-1 text-[#0F172A] min-w-[120px] dark:text-[#F1F2F4]">{String(row.title ?? "")}</td>
+                          <td className="px-2 py-1 text-[#475569] min-w-[96px] dark:text-[#B8C0CC]">{String(row.code_clause ?? "")}</td>
+                          <td className="px-2 py-1 text-right text-[#334155] whitespace-nowrap tabular-nums dark:text-[#D1D5DB]">
                             {formatNumber(row.demand ?? row.demand_value, 2)} {String(row.si_units ?? "")}
                           </td>
-                          <td className="px-2 py-1 text-right text-[#334155]">
+                          <td className="px-2 py-1 text-right text-[#334155] whitespace-nowrap tabular-nums dark:text-[#D1D5DB]">
                             {formatNumber(row.capacity ?? row.capacity_value, 2)} {String(row.si_units ?? "")}
                           </td>
-                          <td className="px-2 py-1 text-right font-semibold text-[#0F172A]">
+                          <td className="px-2 py-1 text-right font-semibold text-[#0F172A] whitespace-nowrap tabular-nums dark:text-[#F1F2F4]">
                             {formatNumber(row.utilization_ratio, 3)}
                           </td>
-                          <td className="px-2 py-1 font-medium text-[#0F766E]">{String(row.status ?? "")}</td>
+                          <td className="px-2 py-1 font-medium text-[#0F766E] whitespace-nowrap dark:text-white">{String(row.status ?? "")}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1532,30 +1599,30 @@ export function DualAudienceEngineeringCard({
             {/* Piece-Mark BOM Table */}
             {bomRows.length > 0 && (
               <div>
-                <div className="mb-1 text-[11px] font-semibold text-[#0F172A]">
+                <div className="mb-1 text-[11px] font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
                   Fabrication Piece-Mark BOM
                 </div>
-                <div className="max-h-48 overflow-auto rounded-lg border border-[#E2E8F0]">
-                  <table className="w-full border-collapse text-left text-[11px]">
-                    <thead className="bg-[#F8FAFC] text-[#475569]">
+                <div className="max-h-48 overflow-auto rounded-lg border border-[#E2E8F0] dark:border-[#383C44]">
+                  <table className="w-full min-w-[440px] border-collapse text-left text-[11px]">
+                    <thead className="bg-[#F8FAFC] text-[#475569] dark:bg-[#18191C] dark:text-[#B8C0CC]">
                       <tr>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Mark</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Section</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold">Grade</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Qty</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Length (m)</th>
-                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right">Mass (kg)</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Mark</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Section</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold whitespace-nowrap dark:border-[#383C44]">Grade</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">Qty</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">Length (m)</th>
+                        <th className="border-b border-[#E2E8F0] px-2 py-1.5 font-semibold text-right whitespace-nowrap dark:border-[#383C44]">Mass (kg)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {bomRows.map((row, idx) => (
-                        <tr key={`${String(row.piece_mark ?? idx)}-${idx}`} className="border-b border-[#F1F5F9] last:border-b-0">
-                          <td className="px-2 py-1 font-medium text-[#0F172A]">{String(row.piece_mark ?? "")}</td>
-                          <td className="px-2 py-1 text-[#334155]">{String(row.section ?? "")}</td>
-                          <td className="px-2 py-1 text-[#475569]">{String(row.steel_grade ?? row.grade ?? "")}</td>
-                          <td className="px-2 py-1 text-right text-[#334155]">{String(row.quantity ?? 0)}</td>
-                          <td className="px-2 py-1 text-right text-[#334155]">{formatNumber(row.total_length_m, 2)}</td>
-                          <td className="px-2 py-1 text-right font-medium text-[#0F172A]">
+                        <tr key={`${String(row.piece_mark ?? idx)}-${idx}`} className="border-b border-[#F1F5F9] last:border-b-0 dark:border-[#32363E]">
+                          <td className="px-2 py-1 font-medium text-[#0F172A] whitespace-nowrap dark:text-[#F1F2F4]">{String(row.piece_mark ?? "")}</td>
+                          <td className="px-2 py-1 text-[#334155] min-w-[130px] dark:text-[#D1D5DB]">{String(row.section ?? "")}</td>
+                          <td className="px-2 py-1 text-[#475569] whitespace-nowrap dark:text-[#B8C0CC]">{String(row.steel_grade ?? row.grade ?? "")}</td>
+                          <td className="px-2 py-1 text-right text-[#334155] whitespace-nowrap tabular-nums dark:text-[#D1D5DB]">{String(row.quantity ?? 0)}</td>
+                          <td className="px-2 py-1 text-right text-[#334155] whitespace-nowrap tabular-nums dark:text-[#D1D5DB]">{formatNumber(row.total_length_m, 2)}</td>
+                          <td className="px-2 py-1 text-right font-medium text-[#0F172A] whitespace-nowrap tabular-nums dark:text-[#F1F2F4]">
                             {formatNumber(row.net_mass_kg ?? row.total_mass_kg, 1)}
                           </td>
                         </tr>
@@ -1580,23 +1647,42 @@ export function DualAudienceEngineeringCard({
                       setDownloadErr(err instanceof Error ? err.message : "IFC download failed.");
                     });
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:bg-[#25272B] dark:border-[#4A505A] dark:text-[#F1F2F4] dark:hover:bg-[#2E3137]"
                 >
-                  <Download className="h-3.5 w-3.5 text-[#0F766E]" />
+                  <Download className="h-3.5 w-3.5 text-[#0F766E] dark:text-white" />
                   <span>Download IFC 4x3 ({ifcPset})</span>
                 </button>
               )}
 
-              {dstvLocked ? (
+              {studioKey === "civil" && projectId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDownloadErr(null);
+                    void triggerAuthenticatedDownload(
+                      getCivilLandXmlUrl(projectId),
+                      `struvocivil-project-${projectId}-alignment.xml`,
+                    ).catch((err) => {
+                      setDownloadErr(err instanceof Error ? err.message : "LandXML download failed.");
+                    });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] dark:bg-[#25272B] dark:border-[#4A505A] dark:text-[#F1F2F4] dark:hover:bg-[#2E3137]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#047857]" />
+                  <span>Download LandXML 1.2</span>
+                </button>
+              )}
+
+              {isSteelOrStructural && (dstvLocked ? (
                 <button
                   type="button"
                   disabled
                   title={dstvLockMessage}
                   data-testid="dstv-nc1-locked-button"
-                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-medium text-red-700 opacity-85"
+                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-medium text-red-700 opacity-85 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  <span>Download DSTV .nc1 (Locked — Gate 1)</span>
+                  <span>Download DSTV .nc1 (Locked: Gate 1)</span>
                 </button>
               ) : (
                 <button
@@ -1612,18 +1698,18 @@ export function DualAudienceEngineeringCard({
                     });
                   }}
                   data-testid="dstv-nc1-download-link"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#0F766E] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0D9488]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#0F766E] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0D9488] dark:border-white dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Download DSTV .nc1</span>
                 </button>
-              )}
+              ))}
 
               {onExportDossier && (
                 <button
                   type="button"
                   onClick={onExportDossier}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[11px] font-medium text-[#334155] hover:bg-[#F8FAFC] dark:bg-[#25272B] dark:border-[#4A505A] dark:text-[#D1D5DB] dark:hover:bg-[#2E3137]"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>Export Calculation Dossier</span>
@@ -1632,13 +1718,13 @@ export function DualAudienceEngineeringCard({
             </div>
 
             {downloadErr && (
-              <p className="text-[11px] text-red-700" role="alert">
+              <p className="text-[11px] text-red-700 dark:text-[#FCA5A5]" role="alert">
                 {downloadErr}
               </p>
             )}
 
-            {dstvLocked && (
-              <p data-testid="dstv-lock-reason" className="text-[11px] text-red-700">
+            {isSteelOrStructural && dstvLocked && (
+              <p data-testid="dstv-lock-reason" className="text-[11px] text-red-700 dark:text-[#FCA5A5]">
                 {dstvLockMessage}
               </p>
             )}

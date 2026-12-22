@@ -271,26 +271,38 @@ def _transform_and_namespace_zone(
 
 
 def _resolve_master_registry_id(zone: MegaProjectZoneSpec) -> tuple[str, str]:
+    from app.domain.routing_errors import AmbiguousStructureIntentError
+    from app.domain.structure_intent import StructureGenerationIntent
+    from app.services.design.unified_router import UnifiedStructureRouter
+
     cat = build_master_structure_catalog()
     by_id = {it["registry_id"]: it for it in cat["items"]}
-    if zone.registry_id and zone.registry_id in by_id:
-        return zone.registry_id, str(by_id[zone.registry_id]["label"])
-    sem = build_semantic_design_spec(
-        prompt_notes=f"{zone.title} {zone.brief_text}".strip(),
-        overrides=dict(zone.params or {}),
-        master_registry_id=zone.registry_id,
+    if zone.registry_id:
+        if zone.registry_id in by_id:
+            return zone.registry_id, str(by_id[zone.registry_id]["label"])
+        import difflib
+
+        suggestions = difflib.get_close_matches(zone.registry_id, list(by_id.keys()), n=4, cutoff=0.35)
+        hint = f" Closest valid IDs: {', '.join(suggestions)}." if suggestions else " Omit registry_id and provide brief_text to auto-resolve."
+        raise ValueError(
+            f"Unknown Master Structure registry_id '{zone.registry_id}' for zone '{zone.title or zone.zone_id}'.{hint}"
+        )
+
+    brief = f"{zone.title} {zone.brief_text}".strip()
+    intent = StructureGenerationIntent(
+        master_registry_id=zone.registry_id if zone.registry_id and zone.registry_id.startswith("STRUC-") else None,
+        brief=brief,
     )
-    rid = sem.master_registry_id
+    resolved, capability = UnifiedStructureRouter().resolve_intent(intent)
+    rid = resolved.master_registry_id
     if rid and rid in by_id:
         return rid, str(by_id[rid]["label"])
-    # Safe fallback to commercial building or bridge depending on title keywords
-    t_l = f"{zone.title} {zone.brief_text}".lower()
-    if "bridge" in t_l or "viaduct" in t_l:
-        for it in cat["items"]:
-            if it["category_number"] == 6 and ("cable-stayed" in it["label"].lower() if "cable" in t_l else True):
-                return it["registry_id"], str(it["label"])
-    first = cat["items"][0]
-    return first["registry_id"], str(first["label"])
+    if capability.registry_id and capability.registry_id in by_id:
+        return capability.registry_id, str(by_id[capability.registry_id]["label"])
+    raise AmbiguousStructureIntentError(
+        f"Could not unambiguously map zone '{zone.title or zone.zone_id}' to a Master Structure catalog entry.",
+        details={"zone_id": zone.zone_id, "title": zone.title, "brief": brief},
+    )
 
 
 def _boxes_overlap_2d(
@@ -431,8 +443,9 @@ def compile_mega_project(
 
     build_stages = build_0_to_100_stages(federated_components, spec.project_title)
     document: dict[str, Any] = {
-        "schema_version": "2.0",
-        "units": "meters",
+        "schema_version": 1,
+        "units": "metric",
+        "origin": {"lng": 0.0, "lat": 0.0, "elevation_m": 0.0, "heading_deg": 0.0},
         "components": federated_components,
         "metadata": {
             "title": spec.project_title,
@@ -573,25 +586,67 @@ def persist_mega_project(
     db.add(scenario)
     db.flush()
 
-    prev_rev = (
-        db.query(ModelRevision)
-        .filter_by(project_id=project.id)
-        .order_by(ModelRevision.revision_number.desc())
-        .first()
+    from app.db.models import ProjectHead
+    from app.services.pipeline.command_service import ProjectCommandService, _load_head_and_state
+    head = db.get(ProjectHead, project.id)
+    is_collaborative = head is not None and bool(head.collaborative_mode)
+    target_scenario_id = (
+        head.canonical_scenario_id
+        if is_collaborative and head is not None and head.canonical_scenario_id is not None
+        else scenario.id
     )
-    next_rev_num = (int(prev_rev.revision_number) + 1) if prev_rev is not None else 1
+    if is_collaborative:
+        _, _, prev_doc, p_state = _load_head_and_state(db, project.id)
+        if p_state is not None:
+            approved_part_keys = {
+                k for k, rec in p_state.parts.items() if rec.state == "approved"
+            }
+            preserved_approved = [
+                c
+                for c in (prev_doc or {}).get("components") or []
+                if isinstance(c, dict)
+                and f"{(c.get('metadata') or {}).get('zone_id')}:{(c.get('metadata') or {}).get('part_id')}"
+                in approved_part_keys
+            ]
+            if preserved_approved:
+                incoming_ids = {str(c.get("id")) for c in document.get("components") or [] if isinstance(c, dict)}
+                preserved_ids = {str(c.get("id")) for c in preserved_approved}
+                if incoming_ids & preserved_ids:
+                    from fastapi import HTTPException
 
-    revision = ModelRevision(
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "code": "OWNERSHIP_VIOLATION",
+                            "message": "Cannot overwrite approved pipeline part components via compose_mega_project. Reopen the part for revision first.",
+                        },
+                    )
+                document["components"] = preserved_approved + list(document.get("components") or [])
+            document.setdefault("metadata", {})["pipeline"] = p_state.model_dump(mode="json")
+
+    document["project_id"] = project.id
+    document["scenario_id"] = target_scenario_id
+    document["project_type"] = project.project_type
+    document.setdefault("origin", {
+        "lng": float(getattr(project, "origin_lng", None) if getattr(project, "origin_lng", None) is not None else (getattr(project, "center_lng", None) or 0.0)),
+        "lat": float(getattr(project, "origin_lat", None) if getattr(project, "origin_lat", None) is not None else (getattr(project, "center_lat", None) or 0.0)),
+        "elevation_m": float(getattr(project, "offset_h_m", None) or 0.0),
+        "heading_deg": 0.0,
+    })
+    revision = ProjectCommandService().commit_external_revision(
+        db,
         project_id=project.id,
-        design_scenario_id=scenario.id,
-        revision_number=next_rev_num,
-        document_json=document,
+        scenario_id=target_scenario_id,
+        actor_id=owner_id,
+        document=document,
         source="ai_generate",
-        user_id=owner_id,
+        action="mega_project_persist",
         prompt=spec.project_title[:255],
-    )
-    db.add(revision)
-    db.flush()
+        allow_in_collaborative_mode=is_collaborative,
+        validate_doc=False,
+        bim_qa_mode="warn",
+        commit=False,
+    ).revision
 
     anchor_lng = getattr(project, "origin_lng", None)
     if anchor_lng is None:

@@ -415,6 +415,8 @@ def _resolve_project_site_context(
     if pid is not None:
         dem = load_project_dem(int(pid))
         if isinstance(dem, dict):
+            ctx["dem_vertical_datum"] = dem.get("vertical_datum") or "UNKNOWN"
+            ctx["dem_elevation_unit"] = dem.get("elevation_unit") or "UNKNOWN"
             stats = dem.get("elevation_stats") or dem.get("stats") or {}
             if stats:
                 ctx["elevation_stats"] = stats
@@ -464,6 +466,7 @@ def persist_master_structure_build(
     structural_system: str | None = None,
     include_mepf: bool | None = None,
     idempotency_key: str | None = None,
+    pre_persist_doc_transform: Any | None = None,
 ) -> dict[str, Any]:
     """Orchestrate 1-of-476 Master Structure -> route via UnifiedStructureRouter & finalization_pipeline."""
     from app.services.design.finalization_pipeline import (
@@ -643,40 +646,51 @@ def persist_master_structure_build(
     review = orch.get("engineering_review") or {}
 
     row = reserve_generation(db, project, owner_id, prepared, scenario_name=scenario_title)
+    build_stages_holder: list[Any] = []
     if row.state == "COMPLETE" and isinstance(row.result_json, dict) and row.result_json.get("model_revision_id"):
         rev = db.get(ModelRevision, row.result_json["model_revision_id"])
         final_res = dict(row.result_json)
+        doc = deepcopy(rev.document_json) if rev else {"components": []}
+        build_stages = build_0_to_100_stages(normalize_components_for_layers(doc.get("components") or [], label), label)
     else:
-        final_res = finalize_generated_structure(db, prep_project, row)
-        rev = db.get(ModelRevision, final_res["model_revision_id"])
+        def _enrich_master_doc(raw_doc: dict[str, Any]) -> dict[str, Any]:
+            enriched = deepcopy(raw_doc)
+            comps = normalize_components_for_layers(enriched.get("components") or [], label)
+            stages = build_0_to_100_stages(comps, label)
+            build_stages_holder.clear()
+            build_stages_holder.append(stages)
+            enriched["components"] = comps
+            bim_qa = enforce_pre_save_bim_qa(
+                enriched,
+                strict_catalog_identity=True,
+                check_connectivity=True,
+                check_clashes=True,
+                check_rebar=True,
+            )
+            enriched.setdefault("metadata", {}).update({
+                "cde_state": "WIP",
+                "cde_suitability": "S0",
+                "cde_locked": False,
+                "master_structure_id": resolved_intent.master_registry_id or interp["matched_registry_id"],
+                "structure_label": label,
+                "category_title": interp["category_title"],
+                "build_stages": stages,
+                "lod_summary": lod_summary,
+                "engineering_review": review,
+                "bim_qa_gate": {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa},
+                "requirements_report": sem.requirements_report,
+                "conceptual_transient_alignment": conceptual_transient_alignment,
+            })
+            if pre_persist_doc_transform is not None:
+                res_doc = pre_persist_doc_transform(enriched)
+                if res_doc is not None:
+                    enriched = res_doc
+            return enriched
 
-    doc = deepcopy(rev.document_json) if rev else {"components": []}
-    components = normalize_components_for_layers(doc.get("components") or [], label)
-    build_stages = build_0_to_100_stages(components, label)
-    if rev is not None:
-        doc["components"] = components
-        bim_qa = enforce_pre_save_bim_qa(
-            doc,
-            strict_catalog_identity=True,
-            check_connectivity=True,
-            check_clashes=True,
-            check_rebar=True,
-        )
-        doc.setdefault("metadata", {}).update({
-            "cde_state": "WIP",
-            "cde_suitability": "S0",
-            "cde_locked": False,
-            "master_structure_id": resolved_intent.master_registry_id or interp["matched_registry_id"],
-            "structure_label": label,
-            "category_title": interp["category_title"],
-            "build_stages": build_stages,
-            "lod_summary": lod_summary,
-            "engineering_review": review,
-            "bim_qa_gate": {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa},
-            "requirements_report": sem.requirements_report,
-            "conceptual_transient_alignment": conceptual_transient_alignment,
-        })
-        rev.document_json = doc
+        final_res = finalize_generated_structure(db, prep_project, row, pre_persist_doc_transform=_enrich_master_doc)
+        rev = db.get(ModelRevision, final_res["model_revision_id"])
+        doc = deepcopy(rev.document_json) if rev else {"components": []}
+        build_stages = build_stages_holder[0] if build_stages_holder else build_0_to_100_stages(doc.get("components") or [], label)
         scen = db.get(DesignScenario, final_res["scenario_id"])
         if scen is not None:
             scen.design_output_json = {
@@ -687,8 +701,7 @@ def persist_master_structure_build(
                 "requirements_report": sem.requirements_report,
                 "conceptual_transient_alignment": conceptual_transient_alignment,
             }
-        db.commit()
-        db.refresh(rev)
+            db.commit()
 
     return {
         "kind": "master_build_0_to_100",
@@ -704,7 +717,7 @@ def persist_master_structure_build(
         "categoryNumber": cnum,
         "categoryTitle": interp["category_title"],
         "jurisdiction": req.jurisdiction,
-        "componentCount": len(components),
+        "componentCount": len(doc.get("components") or []),
         "buildStages": build_stages,
         "lodSummary": lod_summary,
         "requirementsReport": sem.requirements_report,

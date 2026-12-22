@@ -17,18 +17,51 @@ from .store import ConfidenceLevelLiteral, IngestedAttachmentSummary
 
 _BACKEND_DIR = Path(__file__).resolve().parents[3]
 
-_STRUCTURAL_IFC_TYPES = (
-    "IfcColumn",
-    "IfcBeam",
-    "IfcMember",
-    "IfcPlate",
-    "IfcFooting",
-    "IfcSlab",
-    "IfcWall",
-    "IfcPile",
-    "IfcRoof",
-    "IfcMechanicalFastener",
-    "IfcBuildingElementProxy",
+_IFC_DISCIPLINE_TYPES: dict[str, tuple[str, ...]] = {
+    "structural": (
+        "IfcColumn",
+        "IfcBeam",
+        "IfcMember",
+        "IfcPlate",
+        "IfcFooting",
+        "IfcSlab",
+        "IfcWall",
+        "IfcPile",
+        "IfcRoof",
+        "IfcMechanicalFastener",
+        "IfcBuildingElementProxy",
+    ),
+    "architecture": (
+        "IfcSpace",
+        "IfcDoor",
+        "IfcWindow",
+        "IfcCurtainWall",
+        "IfcStair",
+        "IfcRamp",
+        "IfcCovering",
+    ),
+    "mepf": (
+        "IfcDuctSegment",
+        "IfcPipeSegment",
+        "IfcCableCarrierSegment",
+        "IfcFlowTerminal",
+        "IfcDistributionFlowElement",
+        "IfcFlowController",
+    ),
+    "civil": (
+        "IfcAlignment",
+        "IfcBridge",
+        "IfcRoad",
+        "IfcRailway",
+        "IfcGeotechnicalStratum",
+        "IfcBorehole",
+    ),
+}
+
+_STRUCTURAL_IFC_TYPES = tuple(
+    ifc_type
+    for types in _IFC_DISCIPLINE_TYPES.values()
+    for ifc_type in types
 )
 
 
@@ -86,12 +119,23 @@ def ingest_ifc(
                 )
 
             element_counts: dict[str, int] = {}
+            discipline_counts: dict[str, int] = {k: 0 for k in _IFC_DISCIPLINE_TYPES}
             sample_elements: list[dict[str, Any]] = []
             total_structural = 0
+            type_to_disc = {
+                ifc_type: disc
+                for disc, types in _IFC_DISCIPLINE_TYPES.items()
+                for ifc_type in types
+            }
             for ifc_type in _STRUCTURAL_IFC_TYPES:
-                items = model.by_type(ifc_type)
+                try:
+                    items = model.by_type(ifc_type)
+                except Exception:
+                    items = []
                 if items:
                     element_counts[ifc_type] = len(items)
+                    disc = type_to_disc.get(ifc_type, "structural")
+                    discipline_counts[disc] = discipline_counts.get(disc, 0) + len(items)
                     total_structural += len(items)
                     for el in items:
                         if len(sample_elements) >= 40:
@@ -196,6 +240,7 @@ def ingest_ifc(
             "length_unit": length_unit,
             "storeys": storeys,
             "element_counts": element_counts,
+            "discipline_counts": discipline_counts,
             "total_structural_elements": total_structural,
             "sample_elements": sample_elements,
             "materials": materials,

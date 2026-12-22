@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
+from pathlib import Path
 from zipfile import BadZipFile
 from typing import Any
 
@@ -10,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.core.disclaimer import DISCLAIMER
 from app.core.security import get_current_user_id
 from app.services.upload_limits import SURVEY_UPLOAD_MAX_BYTES
@@ -38,6 +40,8 @@ from app.services.survey.import_pipeline import (
     ingest_osm_context,
     ingest_shapefile_zip,
 )
+from app.services.ingestion.gateway import ingest_attachment
+from app.services.ingestion.store import AttachmentRejectedError
 from app.services.survey.project_helpers import ensure_project_crs, require_postgis
 from app.services.survey.legacy_sync import sync_legacy_geometry
 
@@ -82,7 +86,7 @@ class TerrainActivate(BaseModel):
 
 @router.post("/terrain-datasets")
 def create_terrain_dataset(project_id: int, payload: TerrainCreate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     dataset = TerrainDataset(project_id=project_id, name=payload.name, kind=payload.kind, created_by=user_id)
     db.add(dataset); db.flush()
     version = TerrainDatasetVersion(terrain_dataset_id=dataset.id, project_id=project_id, version=1)
@@ -91,7 +95,7 @@ def create_terrain_dataset(project_id: int, payload: TerrainCreate, db: Session 
 
 @router.post("/terrain-datasets/{dataset_id}/versions/{version_id}/activate")
 def activate_terrain_version(project_id: int, dataset_id: int, version_id: int, payload: TerrainActivate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="editor")
     try:
         active = activate_terrain(db, project_id=project_id, dataset_id=dataset_id, version_id=version_id, actor_user_id=user_id, expected_revision=payload.expected_revision)
         db.commit()
@@ -134,7 +138,7 @@ def _layer_out(layer: EngineeringLayer) -> dict:
 
 @router.get("/status")
 def survey_status(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     return {
         "postgis_available": IS_POSTGRES,
         "survey_mode_enabled": project.survey_mode_enabled,
@@ -154,7 +158,7 @@ def toggle_survey_mode(
 ):
     if payload.enabled:
         require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     project.survey_mode_enabled = payload.enabled
     if payload.enabled:
         ensure_project_crs(project)
@@ -166,7 +170,7 @@ def toggle_survey_mode(
 @router.get("/crs")
 def get_crs(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     epsg = ensure_project_crs(project)
     db.commit()
     lng = project.origin_lng or project.center_lng or 0
@@ -196,42 +200,80 @@ async def import_survey_data(
     rmse_v_m: float | None = Form(None),
 ):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     fmt = format.lower().strip()
     if fmt not in ('geojson', 'json', 'shapefile', 'shp', 'zip', 'geotiff', 'tif', 'tiff', 'gcp_csv', 'las', 'laz', 'dxf'):
         raise HTTPException(422, 'Unsupported survey format')
     content = await file.read(SURVEY_UPLOAD_MAX_BYTES + 1)
+    if not content:
+        raise HTTPException(422, "Empty survey upload")
     if len(content) > SURVEY_UPLOAD_MAX_BYTES:
         raise HTTPException(413, 'Survey upload exceeds the 32 MiB limit')
+
+    ext_for_fmt = {
+        "geojson": ".geojson",
+        "json": ".json",
+        "gcp_csv": ".csv",
+        "dxf": ".dxf",
+    }
+    attachment_id: str | None = None
+    if fmt in ext_for_fmt:
+        if fmt == "geojson" and content.strip() == b"{}":
+            gw_name = "survey.json"
+        else:
+            raw_name = Path(getattr(file, "filename", None) or f"survey{ext_for_fmt[fmt]}").name
+            gw_name = raw_name if raw_name.lower().endswith(ext_for_fmt[fmt]) else f"{raw_name}{ext_for_fmt[fmt]}"
+        try:
+            ingested = ingest_attachment(
+                content,
+                filename=gw_name,
+                user_id=user_id,
+                project_id=project_id,
+            )
+        except AttachmentRejectedError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+        source_sha256 = ingested.sha256
+        attachment_id = ingested.attachment_id
+    else:
+        if fmt in ("geotiff", "tif", "tiff"):
+            if len(content) < 4 or content[:4] not in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+                raise HTTPException(422, "Magic-byte firewall rejected GeoTIFF survey upload: invalid TIFF header")
+        elif fmt in ("las", "laz"):
+            if not content.startswith(b"LASF"):
+                raise HTTPException(422, "Magic-byte firewall rejected LAS/LAZ survey upload: missing LASF header")
+        elif fmt in ("zip", "shapefile", "shp"):
+            if not (content.startswith((b"PK\x03\x04", b"PK\x05\x06")) or (fmt in ("shapefile", "shp") and content[:4] == b"\x00\x00'\n")):
+                raise HTTPException(422, "Magic-byte firewall rejected shapefile archive: invalid ZIP/SHP header")
+        source_sha256 = hashlib.sha256(content).hexdigest()
 
     try:
         if fmt in ("geojson", "json"):
             layer = ingest_geojson_file(db, project, content, layer_type, name, source=source)
             db.commit()
-            return {"type": "layer", "layer": _layer_out(layer)}
+            return {"type": "layer", "layer": _layer_out(layer), "source_sha256": source_sha256, "attachment_id": attachment_id}
         if fmt in ("shapefile", "shp", "zip"):
             layers = ingest_shapefile_zip(db, project, content, layer_type, name, source=source)
             db.commit()
-            return {"type": "layers", "layers": [_layer_out(l) for l in layers]}
+            return {"type": "layers", "layers": [_layer_out(l) for l in layers], "source_sha256": source_sha256}
         if fmt in ("geotiff", "tif", "tiff"):
             ds = ingest_geotiff(
                 db, project, content, kind if kind in ("dem", "orthomosaic") else "dem", name,
                 source=source, capture_date=capture_date, rmse_h_m=rmse_h_m, rmse_v_m=rmse_v_m,
             )
             db.commit()
-            return {"type": "dataset", "dataset": _dataset_out(ds)}
+            return {"type": "dataset", "dataset": _dataset_out(ds), "source_sha256": source_sha256}
         if fmt == "gcp_csv":
             gcps = ingest_gcp_csv(db, project, content)
             db.commit()
-            return {"type": "gcps", "count": len(gcps)}
+            return {"type": "gcps", "count": len(gcps), "source_sha256": source_sha256, "attachment_id": attachment_id}
         if fmt in ("las", "laz"):
-            ds = ingest_las_laz(db, project, content, file.filename or "cloud.laz", name, source=source)
+            ds = ingest_las_laz(db, project, content, getattr(file, "filename", None) or "cloud.laz", name, source=source)
             db.commit()
-            return {"type": "dataset", "dataset": _dataset_out(ds)}
+            return {"type": "dataset", "dataset": _dataset_out(ds), "source_sha256": source_sha256}
         if fmt == "dxf":
             layers = ingest_dxf(db, project, content, name, layer_type=layer_type)
             db.commit()
-            return {"type": "layers", "layers": [_layer_out(l) for l in layers]}
+            return {"type": "layers", "layers": [_layer_out(l) for l in layers], "source_sha256": source_sha256, "attachment_id": attachment_id}
         raise HTTPException(422, f"Unsupported format: {format}")
     except BadZipFile:
         raise HTTPException(422, 'Invalid survey archive') from None
@@ -249,7 +291,7 @@ def import_osm_context(
     user_id: int = Depends(get_current_user_id),
 ):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     layer = ingest_osm_context(db, project, payload, name="OSM context")
     db.commit()
     return _layer_out(layer)
@@ -257,7 +299,7 @@ def import_osm_context(
 
 @router.get("/datasets")
 def list_datasets(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = db.query(SurveyDataset).filter(SurveyDataset.project_id == project_id).all()
     return [_dataset_out(d) for d in rows]
 
@@ -269,7 +311,7 @@ def list_layers(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     q = db.query(EngineeringLayer).filter(EngineeringLayer.project_id == project_id)
     if layer_type:
         q = q.filter(EngineeringLayer.layer_type == layer_type)
@@ -284,7 +326,7 @@ def add_gcp(
     user_id: int = Depends(get_current_user_id),
 ):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     epsg = ensure_project_crs(project)
     from app.services.geospatial.crs import wgs84_to_project
 
@@ -315,7 +357,7 @@ def add_gcp(
 
 @router.get("/gcp")
 def list_gcp(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = db.query(GroundControlPoint).filter(GroundControlPoint.project_id == project_id).all()
     return [
         {
@@ -336,7 +378,7 @@ def list_gcp(project_id: int, db: Session = Depends(get_db), user_id: int = Depe
 @router.get("/gcp/adjustment")
 def gcp_adjustment(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
     gcps = db.query(GroundControlPoint).filter(GroundControlPoint.project_id == project_id).all()
     return compute_gcp_adjustment(project, gcps)
 
@@ -349,7 +391,7 @@ def apply_gcp_offset(
     user_id: int = Depends(get_current_user_id),
 ):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     project.offset_e_m = payload.offset_e_m
     project.offset_n_m = payload.offset_n_m
     project.offset_h_m = payload.offset_h_m
@@ -364,7 +406,7 @@ def apply_gcp_offset(
 @router.post("/validate")
 def validate_survey(project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     report = run_validation(db, project)
     db.commit()
     return report
@@ -374,7 +416,7 @@ def validate_survey(project_id: int, db: Session = Depends(get_db), user_id: int
 def list_accuracy_reports(
     project_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)
 ):
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     rows = (
         db.query(AccuracyReport)
         .filter(AccuracyReport.project_id == project_id)
@@ -393,7 +435,7 @@ def survey_cut_fill(
     user_id: int = Depends(get_current_user_id),
 ):
     require_postgis()
-    project = get_owned_project(project_id, db, user_id)
+    project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
     try:
         return compute_cut_fill(
             db, project,

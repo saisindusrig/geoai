@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { useProjectStore } from "@/stores/projectStore";
 import { useWorkspaceHistory } from "@/hooks/useWorkspaceHistory";
 import { deleteWorkspaceSelection, requestWorkspacePresentation, selectWorkspaceDrawingTool, selectWorkspaceTool, workspaceEditActions } from "@/lib/workspace-edit-actions";
+import { getCivilLandXmlUrl } from "@/lib/site-assistant";
+import { STUDIO_LIST } from "@/lib/studio-registry";
 
 interface WorkspaceMenuBarProps {
   projectId: number;
@@ -59,6 +61,11 @@ export default function WorkspaceMenuBar({
   const setSpatialHazardsEnabled = useProjectStore((s) => s.setSpatialHazardsEnabled);
   const vectorTilesEnabled = useProjectStore((s) => s.vectorTilesEnabled);
   const setVectorTilesEnabled = useProjectStore((s) => s.setVectorTilesEnabled);
+  const activeStudio = useProjectStore((s) => s.activeStudio);
+  const setActiveStudio = useProjectStore((s) => s.setActiveStudio);
+  const viewportMode = useProjectStore((s) => s.viewportMode);
+  const setViewportMode = useProjectStore((s) => s.setViewportMode);
+  const setStudioDrawerOpen = useProjectStore((s) => s.setStudioDrawerOpen);
   const history = useWorkspaceHistory(editor);
   const eligibility = workspaceEditActions(editor);
 
@@ -137,6 +144,67 @@ export default function WorkspaceMenuBar({
             void downloadFile(
               `/api/projects/${projectId}/exports/model.ifc${rev}`,
               `project-${projectId}-model.ifc`,
+            );
+          },
+        },
+        {
+          id: "export-landxml",
+          label: "Export Alignment (LandXML 1.2)",
+          onSelect: () => {
+            void downloadFile(
+              getCivilLandXmlUrl(projectId),
+              `project-${projectId}-alignment.xml`,
+            );
+          },
+        },
+        {
+          id: "cad2d-import-underlay",
+          label: "Import 2D Underlay / DXF / PDF…",
+          separatorBefore: true,
+          onSelect: () => {
+            if (activeStudio === "architecture" && viewportMode !== "canvas_2d" && viewportMode !== "split_2d_3d") {
+              setViewportMode("split_2d_3d");
+            }
+            window.dispatchEvent(new CustomEvent("struvo:cad2d-import"));
+          },
+        },
+        {
+          id: "cad2d-export-dxf",
+          label: "Export 2D CAD (.dxf)",
+          onSelect: () => {
+            void downloadFile(
+              `/api/v2/projects/${projectId}/cad2d/exports/sheet.dxf`,
+              `project-${projectId}-sheet.dxf`,
+            );
+          },
+        },
+        {
+          id: "cad2d-export-pdf",
+          label: "Plot 2D Vector Sheet (.pdf)",
+          onSelect: () => {
+            void downloadFile(
+              `/api/v2/projects/${projectId}/cad2d/exports/sheet.pdf`,
+              `project-${projectId}-sheet.pdf`,
+            );
+          },
+        },
+        {
+          id: "cad2d-export-svg",
+          label: "Export 2D Vector (.svg)",
+          onSelect: () => {
+            void downloadFile(
+              `/api/v2/projects/${projectId}/cad2d/exports/sheet.svg`,
+              `project-${projectId}-sheet.svg`,
+            );
+          },
+        },
+        {
+          id: "cad2d-batch-publish",
+          label: "Batch Publish 2D Sheet Set (.zip)",
+          onSelect: () => {
+            void downloadFile(
+              `/api/v2/projects/${projectId}/cad2d/exports/sheet.zip?publish=true`,
+              `project-${projectId}-sheet-set.zip`,
             );
           },
         },
@@ -301,6 +369,26 @@ export default function WorkspaceMenuBar({
           onSelect: () => requestWorkspacePresentation("model"),
         },
         {
+          id: "view-split-2d-3d",
+          label: "2D + 3D Split View",
+          checked: viewportMode === "split_2d_3d",
+          separatorBefore: true,
+          onSelect: () => setViewportMode("split_2d_3d"),
+        },
+        {
+          id: "view-canvas-2d",
+          label: "2D Engineering Sheet",
+          checked: viewportMode === "canvas_2d",
+          onSelect: () => setViewportMode("canvas_2d"),
+        },
+        ...STUDIO_LIST.map((st, idx) => ({
+          id: `switch-studio-${st.id}`,
+          label: `Studio: ${st.label}`,
+          checked: activeStudio === st.id,
+          separatorBefore: idx === 0,
+          onSelect: () => setActiveStudio(st.id),
+        })),
+        {
           id: "sun-study",
           label: "Scene & Sunlight Study",
           separatorBefore: true,
@@ -385,6 +473,17 @@ export default function WorkspaceMenuBar({
           onSelect: () => window.dispatchEvent(new CustomEvent("geoai:dock-tab", { detail: "VALIDATION" })),
         },
         {
+          id: "studio-schedules",
+          label: "Studio Schedules & BOQ Drawer",
+          separatorBefore: true,
+          onSelect: () => setStudioDrawerOpen(true),
+        },
+        {
+          id: "studio-inspector",
+          label: "Studio Solver Inspector",
+          onSelect: () => window.dispatchEvent(new Event("geoai:open-studio-inspector")),
+        },
+        {
           id: "open-assistant",
           label: "StruvoCivil Assistant",
           separatorBefore: true,
@@ -426,7 +525,7 @@ export default function WorkspaceMenuBar({
               className={cn(
                 "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
                 isOpen
-                  ? "bg-[#f0fdfa] text-[#0f766e]"
+                  ? "bg-[#f0fdfa] text-[#0f766e] dark:bg-white/12 dark:text-white"
                   : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
               )}
             >
@@ -437,7 +536,7 @@ export default function WorkspaceMenuBar({
               <div
                 role="menu"
                 aria-label={`${menu.label} menu`}
-                className="absolute left-0 top-full z-[140] mt-1 w-60 rounded-xl border border-border bg-white/95 p-1 shadow-xl backdrop-blur-md"
+                className="absolute left-0 top-full z-[140] mt-1 w-60 rounded-xl border border-border bg-white/95 p-1 shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"
               >
                 {menu.items.map((item) => (
                   <div key={item.id}>
@@ -450,7 +549,7 @@ export default function WorkspaceMenuBar({
                         setOpenMenu(null);
                         item.onSelect();
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors hover:bg-[#f0fdfa] hover:text-[#0f766e] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors hover:bg-[#f0fdfa] hover:text-[#0f766e] disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white"
                     >
                       <span className="flex items-center gap-1.5 truncate">
                         <span className="inline-block w-3 text-center text-[10px] font-semibold text-primary">

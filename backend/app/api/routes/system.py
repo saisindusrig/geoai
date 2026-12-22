@@ -57,6 +57,9 @@ async def _ai_provider_status() -> dict:
 def _map_provider_status() -> dict:
     return {
         "google_maps_configured": bool(settings.GOOGLE_MAPS_API_KEY),
+        "google_geocoding_configured": bool(settings.effective_google_maps_server_api_key),
+        "google_geocoding_enabled": bool(getattr(settings, "GOOGLE_MAPS_GEOCODE_ENABLED", False)),
+        "osm_provider_mode": getattr(settings, "GEOCODE_OSM_PROVIDER_MODE", "public_nominatim"),
         "mapbox_configured": bool(settings.MAPBOX_TOKEN),
         "cesium_ion_configured": bool(settings.CESIUM_ION_READ_TOKEN),
         "osm_fallback": True,

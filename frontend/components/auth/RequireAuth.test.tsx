@@ -57,12 +57,12 @@ describe("useRequireAuth", () => {
     });
   });
 
-  it("allows the explicitly marked demo workspace without a token", async () => {
+  it("redirects demo-marked workspace routes to login when JWT is required", async () => {
     vi.mocked(usePathname).mockReturnValue("/projects/5/workspace");
     window.history.replaceState({}, "", "/projects/5/workspace?demo=1");
     renderHook(() => useRequireAuth());
     await waitFor(() => {
-      expect(replace).not.toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledWith("/login?next=%2Fprojects%2F5%2Fworkspace");
     });
   });
 });

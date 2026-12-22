@@ -18,6 +18,20 @@ import {
   type Member,
   type Point,
 } from "./bimPrimitives";
+import {
+  buildArchedPortalBeamGeometry,
+  buildChamferedBlockGeometry,
+  buildChamferedPylonLegGeometry,
+  buildCurvedPipeSaddleGeometry,
+  buildCurvedPowerhouseGeometry,
+  buildCutwaterPedestalGeometry,
+  buildHammerheadPierCapGeometry,
+  buildSculptedAbutmentGeometry,
+  buildSlopedWingwallGeometry,
+  buildSweptClosedProfileGeometry,
+  deckWindFairingProfile,
+  newJerseyBarrierProfile,
+} from "./sculptedGeometries";
 
 /** Curved arch-gravity dam centerline offset (convex upstream into the reservoir). */
 export function damCurveZ(x: number) {
@@ -27,13 +41,23 @@ export function damCurveZ(x: number) {
 
 /** Extrude a 2D cross-section profile along an X range [xStart, xEnd] following yFn(x) and zFn(x). */
 function buildSweptProfileGeometry(
-  profile: [number, number][],
+  rawProfile: [number, number][],
   xStart: number,
   xEnd: number,
   segs: number,
   yFn: (x: number) => number,
   zFn: (x: number) => number
 ) {
+  const open = rawProfile.slice(0, -1);
+  let area = 0;
+  for (let i = 0; i < open.length; i++) {
+    const [z0, y0] = open[i];
+    const [z1, y1] = open[(i + 1) % open.length];
+    area += z0 * y1 - z1 * y0;
+  }
+  // Positive signed area (CCW in (dz, dy)) guarantees outward normals for (a, b, d, b, c, d).
+  const profile = area < 0 ? [...rawProfile].reverse() : rawProfile;
+
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -60,7 +84,7 @@ function buildSweptProfileGeometry(
     }
   }
 
-  // End caps so cutaway cross-sections are solid architectural faces
+  // End caps so cutaway cross-sections are solid outward-facing architectural faces
   const addCap = (ringIdx: number, flip: boolean) => {
     const shape = new THREE.Shape();
     shape.moveTo(profile[0][0], profile[0][1]);
@@ -88,8 +112,8 @@ function buildSweptProfileGeometry(
     }
     capGeo.dispose();
   };
-  addCap(0, true);
-  addCap(segs, false);
+  addCap(0, false);
+  addCap(segs, true);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -191,15 +215,23 @@ export function BridgeStructure() {
     footingSolids,
     farPiles,
     concreteSolids,
+    sculptedGeos,
+    deckSweptGeos,
+    roundPierCols,
+    pierPlinths,
+    potBearings,
     bearingPads,
     deckBarriers,
     expansionJoints,
     asphaltSlabs,
     laneMarks,
     steelAnchors,
+    anchorTrumpets,
+    gantryTubes,
     cables,
     rails,
     luminaires,
+    riprapBoulders,
     rebarMembers,
     tendonMembers,
     ptAnchorPlates,
@@ -213,22 +245,30 @@ export function BridgeStructure() {
     const fList: Member[] = [];
     const farPileList: Member[] = [];
     const cList: Member[] = [];
+    const sGeos: { geo: THREE.BufferGeometry; color: string; pos?: Point; rot?: Point }[] = [];
+    const dSwept: { geo: THREE.BufferGeometry; color: string }[] = [];
+    const pierColList: Member[] = [];
+    const plinthList: Member[] = [];
+    const potBearingList: Member[] = [];
     const bPads: Member[] = [];
     const barrierList: Member[] = [];
     const jointList: Member[] = [];
     const aList: Member[] = [];
     const mList: Member[] = [];
     const sList: Member[] = [];
+    const trumpetList: Member[] = [];
+    const gantryTubeList: Member[] = [];
     const cableList: Member[] = [];
     const railList: Member[] = [];
     const lampList: Member[] = [];
+    const boulderList: Member[] = [];
     const rebarList: Member[] = [];
     const ptList: Member[] = [];
     const ptPlateList: Member[] = [];
     const sensors: Point[] = [];
     const beacons: Point[] = [];
 
-    // 1. Twin Sculpted Rectangular A/H-Frame Concrete Pylons at x = -4.2 and x = +4.2
+    // 1. Twin Sculpted Chamfered-Octagonal A/H-Frame Concrete Pylons at x = -4.2 and x = +4.2
     for (const px of [-4.2, 4.2]) {
       const pz = alignmentZ(px);
       const baseY = terrainHeight(px, pz) - 0.12;
@@ -241,23 +281,52 @@ export function BridgeStructure() {
         const botZ = pz + side * 0.96;
         const midZ = pz + side * 0.64;
         const topZ = pz + side * 0.44;
+        const shoulderY = deckY + 2.15;
+        const shoulderZ = THREE.MathUtils.lerp(midZ, topZ, (shoulderY - (deckY + 0.12)) / (topY - (deckY + 0.12)));
 
         if (!isCutawayLeg) {
-          cList.push(
-            { center: [px, baseY + 0.24, botZ], size: [0.46, 0.24, 0.44] },
-            beam([px, baseY + 0.22, botZ], [px, deckY + 0.15, midZ], 0.36, 0.34),
-            beam([px, deckY + 0.1, midZ], [px, topY, topZ], 0.32, 0.3),
-            { center: [px, deckY + 1.18, THREE.MathUtils.lerp(midZ, topZ, 0.32)], size: [0.36, 0.08, 0.34] },
-            { center: [px, topY + 0.08, topZ], size: [0.34, 0.16, 0.32] }
-          );
+          sGeos.push({
+            geo: buildChamferedPylonLegGeometry([
+              { center: [px, baseY + 0.1, botZ], width: 0.52, depth: 0.50, chamfer: 0.11 },
+              { center: [px, baseY + 0.34, THREE.MathUtils.lerp(botZ, midZ, 0.08)], width: 0.40, depth: 0.38, chamfer: 0.09 },
+              { center: [px, deckY + 0.12, midZ], width: 0.36, depth: 0.34, chamfer: 0.08 },
+              { center: [px, shoulderY, shoulderZ], width: 0.32, depth: 0.30, chamfer: 0.07 },
+              { center: [px, topY, topZ], width: 0.28, depth: 0.27, chamfer: 0.06 },
+            ]),
+            color: SCENE.concrete,
+          });
+          sGeos.push({
+            geo: buildChamferedBlockGeometry(0.35, 0.15, 0.33, 0.06),
+            color: SCENE.concreteLight,
+            pos: [px, topY + 0.075, topZ],
+          });
+          // Architectural belt molding at deck + 1.18
+          sGeos.push({
+            geo: buildChamferedBlockGeometry(0.39, 0.07, 0.37, 0.06),
+            color: SCENE.concreteLight,
+            pos: [px, deckY + 1.18, THREE.MathUtils.lerp(midZ, topZ, 0.32)],
+          });
           // Pylon base steel inspection access door hatch
           bPads.push({ center: [px + (isNear ? -0.19 : 0.19), baseY + 0.62, botZ - side * 0.04], size: [0.03, 0.28, 0.16] });
         } else {
-          cList.push(
-            beam([px, deckY + 0.72, midZ - 0.04], [px, topY, topZ], 0.32, 0.3),
-            { center: [px, deckY + 1.18, THREE.MathUtils.lerp(midZ, topZ, 0.32)], size: [0.36, 0.08, 0.34] },
-            { center: [px, topY + 0.08, topZ], size: [0.34, 0.16, 0.32] }
-          );
+          sGeos.push({
+            geo: buildChamferedPylonLegGeometry([
+              { center: [px, deckY + 0.72, midZ - 0.04], width: 0.35, depth: 0.33, chamfer: 0.08 },
+              { center: [px, shoulderY, shoulderZ], width: 0.32, depth: 0.30, chamfer: 0.07 },
+              { center: [px, topY, topZ], width: 0.28, depth: 0.27, chamfer: 0.06 },
+            ]),
+            color: SCENE.concrete,
+          });
+          sGeos.push({
+            geo: buildChamferedBlockGeometry(0.39, 0.07, 0.37, 0.06),
+            color: SCENE.concreteLight,
+            pos: [px, deckY + 1.18, THREE.MathUtils.lerp(midZ, topZ, 0.32)],
+          });
+          sGeos.push({
+            geo: buildChamferedBlockGeometry(0.35, 0.15, 0.33, 0.06),
+            color: SCENE.concreteLight,
+            pos: [px, topY + 0.075, topZ],
+          });
           for (const rx of [-0.11, 0, 0.11]) {
             for (const rz of [-0.11, 0.11]) {
               rebarList.push(
@@ -286,9 +355,13 @@ export function BridgeStructure() {
         beacons.push([px, topY + 0.58, topZ]);
       }
 
-      // Sculpted lower pier-table crossbeam, elastomeric pot bearings, seismic shear keys & upper portal tie struts
+      // Sculpted lower pier-table hammerhead crossbeam, pot bearings, seismic shear keys & arched portal struts
       if (!isNear) {
-        cList.push({ center: [px, deckY - 0.42, pz], size: [0.44, 0.26, 1.56] });
+        sGeos.push({
+          geo: buildHammerheadPierCapGeometry(1.68, 0.34, 0.20, 0.44),
+          color: SCENE.concrete,
+          pos: [px, deckY - 0.44, pz],
+        });
       } else {
         cList.push({ center: [px, deckY - 0.42, pz - 0.39], size: [0.44, 0.26, 0.78] });
         rebarList.push(...buildRebarCageMembers([px, deckY - 0.42, pz + 0.39], [0.38, 0.2, 0.78], 4, 2, 5, 0.014));
@@ -303,14 +376,20 @@ export function BridgeStructure() {
         // Seismic transverse wind-lock shear key pedestals
         { center: [px, deckY - 0.25, pz], size: [0.24, 0.12, 0.12] }
       );
-      cList.push(
-        { center: [px, deckY + 2.15, pz], size: [0.26, 0.24, 1.02] },
-        { center: [px, topY - 0.12, pz], size: [0.22, 0.18, 0.86] },
-        { center: [px, deckY + 2.02, pz - 0.4], size: [0.24, 0.14, 0.18], rotation: [0.35, 0, 0] },
-        { center: [px, deckY + 2.02, pz + 0.4], size: [0.24, 0.14, 0.18], rotation: [-0.35, 0, 0] }
+      sGeos.push(
+        {
+          geo: buildArchedPortalBeamGeometry(1.12, 0.30, 0.42, 0.26),
+          color: SCENE.concrete,
+          pos: [px, deckY + 2.13, pz],
+        },
+        {
+          geo: buildArchedPortalBeamGeometry(0.90, 0.22, 0.32, 0.22),
+          color: SCENE.concreteLight,
+          pos: [px, topY - 0.14, pz],
+        },
       );
 
-      // Dual-plane semi-harp stay cables (8 pairs per pylon side = 32 cables per pylon!) + damper sleeves + cross-ties
+      // Dual-plane semi-harp stay cables (8 pairs per pylon side = 32 cables per pylon!) + angled steel anchor trumpets + damper sleeves
       const cableOffsets = [0.95, 1.58, 2.22, 2.86, 3.5, 4.14, 4.78, 5.42];
       const fanMidPoints: Record<string, Point[]> = {};
       cableOffsets.forEach((off, idx) => {
@@ -326,15 +405,16 @@ export function BridgeStructure() {
             const legZ = pz + side * legZOff;
             const deckAnchorZ = dz + side * 0.63;
             cableList.push(beam([px, anchorY, legZ], [dx, dy, deckAnchorZ], 0.017));
-            // Stay-cable damper guide tube at deck anchorage
+            // Angled cylindrical steel stay-cable trumpet at pylon anchorage
+            const pEndX = THREE.MathUtils.lerp(px, dx, 0.09);
+            const pEndY = THREE.MathUtils.lerp(anchorY, dy, 0.09);
+            const pEndZ = THREE.MathUtils.lerp(legZ, deckAnchorZ, 0.09);
+            trumpetList.push(beam([px, anchorY, legZ], [pEndX, pEndY, pEndZ], 0.056));
+            // Cylindrical neoprene damper boot tube at deck anchorage
             const dEndX = THREE.MathUtils.lerp(dx, px, 0.12);
             const dEndY = THREE.MathUtils.lerp(dy, anchorY, 0.12);
             const dEndZ = THREE.MathUtils.lerp(deckAnchorZ, legZ, 0.12);
-            cableList.push(beam([dx, dy, deckAnchorZ], [dEndX, dEndY, dEndZ], 0.038));
-            sList.push(
-              { center: [px, anchorY, legZ], size: [0.08, 0.07, 0.08] },
-              { center: [dx, dy + 0.02, deckAnchorZ], size: [0.09, 0.06, 0.08] }
-            );
+            trumpetList.push(beam([dx, dy, deckAnchorZ], [dEndX, dEndY, dEndZ], 0.044));
             const fanKey = `${dir}_${side}`;
             if (!fanMidPoints[fanKey]) fanMidPoints[fanKey] = [];
             fanMidPoints[fanKey].push([
@@ -345,6 +425,32 @@ export function BridgeStructure() {
           }
         }
       });
+      // Formwork lift-joint architectural reveal bands along solid pylon shafts + maintenance ladder on inner mast
+      for (const frac of [0.22, 0.44, 0.66, 0.88]) {
+        const yBand = THREE.MathUtils.lerp(deckY + 0.15, topY - 0.15, frac);
+        const zBandOff = THREE.MathUtils.lerp(0.64, 0.44, frac);
+        const wBand = THREE.MathUtils.lerp(0.37, 0.30, frac);
+        for (const side of [-1, 1]) {
+          sGeos.push({
+            geo: buildChamferedBlockGeometry(wBand + 0.02, 0.032, wBand, 0.05),
+            color: SCENE.concreteDark,
+            pos: [px, yBand, pz + side * zBandOff],
+          });
+        }
+      }
+      const ladX = px + (isNear ? 0.19 : -0.19);
+      const ladZ0 = pz - 0.64;
+      const ladZ1 = pz - 0.44;
+      railList.push(
+        beam([ladX, deckY + 0.2, ladZ0 - 0.04], [ladX, topY - 0.18, ladZ1 - 0.04], 0.011),
+        beam([ladX, deckY + 0.2, ladZ0 + 0.04], [ladX, topY - 0.18, ladZ1 + 0.04], 0.011),
+      );
+      for (let rs = 0; rs < 11; rs++) {
+        const rt = rs / 10;
+        const ry = THREE.MathUtils.lerp(deckY + 0.28, topY - 0.28, rt);
+        const rz = THREE.MathUtils.lerp(ladZ0, ladZ1, rt);
+        railList.push(beam([ladX, ry, rz - 0.04], [ladX, ry, rz + 0.04], 0.008));
+      }
       // Aerodynamic cross-tie vibration-damper cables linking adjacent stay cables across each fan
       for (const pts of Object.values(fanMidPoints)) {
         for (let ci = 0; ci < pts.length - 1; ci++) {
@@ -353,26 +459,38 @@ export function BridgeStructure() {
       }
     }
 
-    // Under-deck steel inspection traveler gantry rail & maintenance carriage bogie under main span (Tier 1)
+    // Under-deck steel inspection traveler gantry rail & open-lattice maintenance truss carriage (Tier 1)
     const travX = 0.55;
     const travZ = alignmentZ(travX);
     const travY = bridgeGrade(travX) - 0.54;
     bPads.push(
-      beam([-3.6, bridgeGrade(-3.6) - 0.42, alignmentZ(-3.6) - 0.46], [3.6, bridgeGrade(3.6) - 0.42, alignmentZ(3.6) - 0.46], 0.032),
-      beam([-3.6, bridgeGrade(-3.6) - 0.42, alignmentZ(-3.6) + 0.46], [3.6, bridgeGrade(3.6) - 0.42, alignmentZ(3.6) + 0.46], 0.032),
-      { center: [travX, travY, travZ], size: [0.46, 0.08, 1.32] },
-      { center: [travX - 0.18, travY + 0.09, travZ - 0.48], size: [0.06, 0.16, 0.06] },
-      { center: [travX - 0.18, travY + 0.09, travZ + 0.48], size: [0.06, 0.16, 0.06] },
-      { center: [travX + 0.18, travY + 0.09, travZ - 0.48], size: [0.06, 0.16, 0.06] },
-      { center: [travX + 0.18, travY + 0.09, travZ + 0.48], size: [0.06, 0.16, 0.06] }
+      beam([-3.6, bridgeGrade(-3.6) - 0.42, alignmentZ(-3.6) - 0.46], [3.6, bridgeGrade(3.6) - 0.42, alignmentZ(3.6) - 0.46], 0.028),
+      beam([-3.6, bridgeGrade(-3.6) - 0.42, alignmentZ(-3.6) + 0.46], [3.6, bridgeGrade(3.6) - 0.42, alignmentZ(3.6) + 0.46], 0.028),
+    );
+    gantryTubeList.push(
+      beam([travX - 0.2, travY, travZ - 0.66], [travX - 0.2, travY, travZ + 0.66], 0.026),
+      beam([travX + 0.2, travY, travZ - 0.66], [travX + 0.2, travY, travZ + 0.66], 0.026),
+      beam([travX - 0.2, travY + 0.14, travZ - 0.62], [travX - 0.2, travY + 0.14, travZ + 0.62], 0.02),
+      beam([travX + 0.2, travY + 0.14, travZ - 0.62], [travX + 0.2, travY + 0.14, travZ + 0.62], 0.02),
+      beam([travX - 0.2, travY, travZ - 0.48], [travX - 0.2, travY + 0.16, travZ - 0.48], 0.024),
+      beam([travX - 0.2, travY, travZ + 0.48], [travX - 0.2, travY + 0.16, travZ + 0.48], 0.024),
+      beam([travX + 0.2, travY, travZ - 0.48], [travX + 0.2, travY + 0.16, travZ - 0.48], 0.024),
+      beam([travX + 0.2, travY, travZ + 0.48], [travX + 0.2, travY + 0.16, travZ + 0.48], 0.024),
+      beam([travX - 0.2, travY, travZ - 0.48], [travX + 0.2, travY, travZ + 0.48], 0.018),
+      beam([travX + 0.2, travY, travZ - 0.48], [travX - 0.2, travY, travZ + 0.48], 0.018),
     );
 
-    // 2. Approach Viaduct Hammerhead Piers & Winged Abutments (Footings in Tier 0, Stems/Caps in Tier 1!)
+    // 2. Approach Viaduct Tapered Cylindrical Piers, Hammerhead Caps & Sloped Winged Abutments
     for (const px of [-8.8, 8.8]) {
       const pz = alignmentZ(px);
       const ty = terrainHeight(px, pz) - 0.15;
       const dy = bridgeGrade(px);
-      fList.push({ center: [px, ty + 0.14, pz], size: [1.15, 0.32, 1.62] });
+      const colH = Math.max(0.3, dy - 0.42 - ty);
+      sGeos.push({
+        geo: buildChamferedBlockGeometry(1.18, 0.32, 1.66, 0.14),
+        color: SCENE.footing,
+        pos: [px, ty + 0.14, pz],
+      });
       for (const pOffX of [-0.32, 0.32]) {
         for (const pOffZ of [-0.46, 0.46]) {
           farPileList.push(
@@ -386,27 +504,76 @@ export function BridgeStructure() {
       const abZ = alignmentZ(abX);
       const abY = terrainHeight(abX, abZ) - 0.1;
       fList.push(beam([px, ty + 0.06, pz], [abX, abY, abZ], 0.24, 0.22));
-      cList.push(
-        { center: [px, (ty + dy - 0.38) * 0.5, pz - 0.3], size: [0.32, Math.max(0.3, dy - 0.38 - ty), 0.34] },
-        { center: [px, (ty + dy - 0.38) * 0.5, pz + 0.3], size: [0.32, Math.max(0.3, dy - 0.38 - ty), 0.34] },
-        { center: [px, dy - 0.38, pz], size: [0.46, 0.24, 1.34] }
-      );
-      bPads.push(
-        { center: [px, dy - 0.24, pz - 0.32], size: [0.24, 0.05, 0.24] },
-        { center: [px, dy - 0.24, pz + 0.32], size: [0.24, 0.05, 0.24] }
-      );
+      for (const sOff of [-0.3, 0.3]) {
+        pierColList.push({ center: [px, ty + 0.28 + colH * 0.5, pz + sOff], size: [0.36, colH, 0.36] });
+        plinthList.push(
+          { center: [px, ty + 0.34, pz + sOff], size: [0.46, 0.14, 0.46] },
+          // Flared concrete column capital crown meeting hammerhead pier cap
+          { center: [px, dy - 0.54, pz + sOff], size: [0.44, 0.12, 0.44] },
+        );
+      }
+      if (colH > 0.72) {
+        sGeos.push({
+          geo: buildArchedPortalBeamGeometry(0.68, 0.16, 0.22, 0.22),
+          color: SCENE.concreteLight,
+          pos: [px, ty + 0.28 + colH * 0.48, pz],
+        });
+      }
+      sGeos.push({
+        geo: buildHammerheadPierCapGeometry(1.48, 0.32, 0.18, 0.44),
+        color: SCENE.concrete,
+        pos: [px, dy - 0.4, pz],
+      });
+      // Multi-plate flanged elastomeric pot-bearing stack (lower masonry plate + elastomer drum + upper sole plate)
+      for (const bOff of [-0.32, 0.32]) {
+        bPads.push(
+          { center: [px, dy - 0.265, pz + bOff], size: [0.28, 0.025, 0.28] },
+          { center: [px, dy - 0.195, pz + bOff], size: [0.26, 0.02, 0.26] },
+        );
+        potBearingList.push({ center: [px, dy - 0.23, pz + bOff], size: [0.22, 0.055, 0.22] });
+      }
     }
     for (const ax of [-12.5, 12.5]) {
       const az = alignmentZ(ax);
       const ay = bridgeGrade(ax);
       const ty = terrainHeight(ax, az);
-      const dir = ax < 0 ? -1 : 1;
-      fList.push({ center: [ax + dir * 0.18, ty - 0.08, az], size: [1.35, 0.32, 1.72] });
-      cList.push(
-        { center: [ax, (ay + ty) * 0.5 - 0.04, az], size: [0.82, Math.max(0.65, ay - ty + 0.4), 1.48] },
-        { center: [ax + dir * 0.48, ay - 0.22, az - 0.66], size: [0.84, 0.46, 0.16] },
-        { center: [ax + dir * 0.48, ay - 0.22, az + 0.66], size: [0.84, 0.46, 0.16] }
+      const dir: 1 | -1 = ax < 0 ? -1 : 1;
+      const abH = Math.max(0.75, ay - ty + 0.42);
+      sGeos.push({
+        geo: buildChamferedBlockGeometry(1.42, 0.32, 1.82, 0.16),
+        color: SCENE.footing,
+        pos: [ax + dir * 0.18, ty - 0.08, az],
+      });
+      sGeos.push({
+        geo: buildSculptedAbutmentGeometry(dir, abH, 1.54, 0.96),
+        color: SCENE.concrete,
+        pos: [ax + dir * 0.1, (ay + ty) * 0.5 - 0.02, az],
+      });
+      sGeos.push(
+        {
+          geo: buildSlopedWingwallGeometry(dir, 1.05, 0.58, 0.2, 0.16),
+          color: SCENE.concrete,
+          pos: [ax + dir * 0.18, ay - 0.26, az - 0.7],
+        },
+        {
+          geo: buildSlopedWingwallGeometry(dir, 1.05, 0.58, 0.2, 0.16),
+          color: SCENE.concrete,
+          pos: [ax + dir * 0.18, ay - 0.26, az + 0.7],
+        },
       );
+      // Embankment riprap slope protection boulders beside each abutment wingwall
+      for (const side of [-1, 1]) {
+        for (let b = 0; b < 5; b++) {
+          const bx = ax - dir * (0.28 + (b % 3) * 0.22);
+          const bz = az + side * (0.86 + Math.floor(b / 2) * 0.18);
+          const by = terrainHeight(bx, bz) + 0.04;
+          boulderList.push({
+            center: [bx, by, bz],
+            size: [0.16 + (b % 2) * 0.06, 0.12 + (b % 3) * 0.03, 0.16 + ((b + 1) % 2) * 0.06],
+            rotation: [b * 0.5, b * 1.1, b * 0.3],
+          });
+        }
+      }
       jointList.push({ center: [ax, ay + 0.025, az], size: [0.12, 0.04, 1.32] });
       // Approach transition sleeper slab behind abutment
       barrierList.push({ center: [ax + dir * 0.92, ay - 0.06, az], size: [1.1, 0.14, 1.36] });
@@ -415,20 +582,37 @@ export function BridgeStructure() {
       jointList.push({ center: [jx, bridgeGrade(jx) + 0.025, alignmentZ(jx)], size: [0.1, 0.04, 1.28] });
     }
 
-    // Overhead Variable Message Sign (VMS) Highway Gantry Portal on right approach (Tier 4)
+    // Overhead Variable Message Sign (VMS) Tubular Steel Highway Gantry Portal on right approach (Tier 4)
     const vmsX = 7.4;
     const vmsZ = alignmentZ(vmsX);
     const vmsY = bridgeGrade(vmsX);
+    gantryTubeList.push(
+      beam([vmsX, vmsY + 0.02, vmsZ - 0.64], [vmsX, vmsY + 1.06, vmsZ - 0.64], 0.075),
+      beam([vmsX, vmsY + 0.02, vmsZ + 0.64], [vmsX, vmsY + 1.06, vmsZ + 0.64], 0.075),
+      beam([vmsX, vmsY + 0.98, vmsZ - 0.68], [vmsX, vmsY + 0.98, vmsZ + 0.68], 0.095),
+    );
     sList.push(
-      { center: [vmsX, vmsY + 0.54, vmsZ - 0.64], size: [0.08, 1.02, 0.08] },
-      { center: [vmsX, vmsY + 0.54, vmsZ + 0.64], size: [0.08, 1.02, 0.08] },
-      { center: [vmsX, vmsY + 0.98, vmsZ], size: [0.12, 0.14, 1.38] },
       { center: [vmsX - 0.07, vmsY + 0.96, vmsZ + 0.22], size: [0.04, 0.26, 0.52] },
       { center: [vmsX - 0.07, vmsY + 0.96, vmsZ - 0.28], size: [0.04, 0.22, 0.36] }
     );
     beacons.push([vmsX, vmsY + 1.12, vmsZ - 0.58], [vmsX, vmsY + 1.12, vmsZ + 0.58]);
 
-    // 3. Segmented Asphalt Carriageway, Median Barrier, Edge Parapets, Luminaires & Approach Roadways
+    // 3. Seamless Continuous Swept New-Jersey Barriers & Aerodynamic Deck-Edge Wind Fairings
+    for (const [x0, x1, segs] of [[-22, BRIDGE_CUT_L, 28], [BRIDGE_CUT_R, 22, 48]] as [number, number, number][]) {
+      dSwept.push(
+        { geo: buildSweptClosedProfileGeometry(newJerseyBarrierProfile(0, 0.125, 0.082, 0.03), x0, x1, segs, bridgeGrade, alignmentZ), color: SCENE.concreteLight },
+        { geo: buildSweptClosedProfileGeometry(newJerseyBarrierProfile(-0.61, 0.135, 0.092, 0.034), x0, x1, segs, bridgeGrade, alignmentZ), color: SCENE.concreteLight },
+        { geo: buildSweptClosedProfileGeometry(newJerseyBarrierProfile(0.61, 0.135, 0.092, 0.034), x0, x1, segs, bridgeGrade, alignmentZ), color: SCENE.concreteLight },
+      );
+    }
+    for (const [x0, x1, segs] of [[-11.8, BRIDGE_CUT_L, 12], [BRIDGE_CUT_R, 11.8, 30]] as [number, number, number][]) {
+      dSwept.push(
+        { geo: buildSweptClosedProfileGeometry(deckWindFairingProfile(-1), x0, x1, segs, bridgeGrade, alignmentZ), color: SCENE.concreteLight },
+        { geo: buildSweptClosedProfileGeometry(deckWindFairingProfile(1), x0, x1, segs, bridgeGrade, alignmentZ), color: SCENE.concreteLight },
+      );
+    }
+
+    // Segmented Asphalt Carriageway, Luminaires & Approach Roadways
     for (let x = -22; x < 22; x += 0.55) {
       const mx = x + 0.275;
       const z = alignmentZ(mx);
@@ -442,11 +626,6 @@ export function BridgeStructure() {
         aList.push(
           { center: [mx, y + 0.016, z - 0.29], size: [0.56, 0.03, 0.48], rotation: rot },
           { center: [mx, y + 0.016, z + 0.29], size: [0.56, 0.03, 0.48], rotation: rot }
-        );
-        barrierList.push(
-          { center: [mx, y + 0.06, z], size: [0.56, 0.1, 0.07], rotation: rot },
-          { center: [mx, y + 0.065, z - 0.61], size: [0.56, 0.12, 0.08], rotation: rot },
-          { center: [mx, y + 0.065, z + 0.61], size: [0.56, 0.12, 0.08], rotation: rot }
         );
         if (Math.abs(mx) <= 12.5) {
           for (const side of [-1, 1]) {
@@ -464,25 +643,20 @@ export function BridgeStructure() {
               const lx = mx;
               const lz = z + side * 0.62;
               lampList.push(
-                beam([lx, y + 0.12, lz], [lx, y + 0.64, lz], 0.022),
-                beam([lx, y + 0.64, lz], [lx, y + 0.72, lz - side * 0.18], 0.018)
+                beam([lx, y + 0.12, lz], [lx, y + 0.60, lz], 0.022),
+                beam([lx, y + 0.60, lz], [lx, y + 0.69, lz - side * 0.08], 0.019),
+                beam([lx, y + 0.69, lz - side * 0.08], [lx, y + 0.72, lz - side * 0.19], 0.016)
               );
               // Cobra-head luminaire fixture housing
-              sList.push({ center: [lx, y + 0.72, lz - side * 0.2], size: [0.07, 0.032, 0.11] });
+              sList.push({ center: [lx, y + 0.72, lz - side * 0.21], size: [0.07, 0.028, 0.11] });
             }
           }
-          // Aerodynamic wind-fairing edge noses & kerb drainage scupper grates
-          if (Math.abs(mx) <= 11.4) {
-            barrierList.push(
-              { center: [mx, y - 0.04, z - 0.7], size: [0.56, 0.055, 0.12], rotation: [0.32, yaw, Math.atan(0.02)] },
-              { center: [mx, y - 0.04, z + 0.7], size: [0.56, 0.055, 0.12], rotation: [-0.32, yaw, Math.atan(0.02)] }
+          // Kerb drainage scupper grates
+          if (Math.abs(mx) <= 11.4 && Math.round((x + 22) / 0.55) % 3 === 0) {
+            jointList.push(
+              { center: [mx, y + 0.024, z - 0.55], size: [0.14, 0.02, 0.06], rotation: rot },
+              { center: [mx, y + 0.024, z + 0.55], size: [0.14, 0.02, 0.06], rotation: rot }
             );
-            if (Math.round((x + 22) / 0.55) % 3 === 0) {
-              jointList.push(
-                { center: [mx, y + 0.024, z - 0.55], size: [0.14, 0.02, 0.06], rotation: rot },
-                { center: [mx, y + 0.024, z + 0.55], size: [0.14, 0.02, 0.06], rotation: rot }
-              );
-            }
           }
         }
         if (Math.round((x + 22) / 0.55) % 2 === 0) {
@@ -555,10 +729,18 @@ export function BridgeStructure() {
     const nearBaseY = terrainHeight(-4.2, nearPz) + 0.12;
     const farPz = alignmentZ(4.2);
     const farBaseY = terrainHeight(4.2, farPz) + 0.04;
-    fList.push(
-      { center: [4.2, farBaseY + 0.08, farPz], size: [1.65, 0.44, 2.35] },
-      // Stepped concrete river-scour protection collar & blinding pad around far pylon cap
-      { center: [4.2, farBaseY - 0.18, farPz], size: [2.05, 0.14, 2.75] }
+    sGeos.push(
+      {
+        geo: buildCutwaterPedestalGeometry(1.76, 2.68, 0.44),
+        color: SCENE.footing,
+        pos: [4.2, farBaseY + 0.08, farPz],
+      },
+      // Hydrodynamic pointed river-scour protection collar around far pylon cutwater
+      {
+        geo: buildCutwaterPedestalGeometry(2.14, 3.06, 0.14),
+        color: SCENE.footing,
+        pos: [4.2, farBaseY - 0.18, farPz],
+      },
     );
     for (const pOffX of [-0.46, 0.46]) {
       for (const pOffZ of [-0.72, 0, 0.72]) {
@@ -573,15 +755,23 @@ export function BridgeStructure() {
       footingSolids: fList,
       farPiles: farPileList,
       concreteSolids: cList,
+      sculptedGeos: sGeos,
+      deckSweptGeos: dSwept,
+      roundPierCols: pierColList,
+      pierPlinths: plinthList,
+      potBearings: potBearingList,
       bearingPads: bPads,
       deckBarriers: barrierList,
       expansionJoints: jointList,
       asphaltSlabs: aList,
       laneMarks: mList,
       steelAnchors: sList,
+      anchorTrumpets: trumpetList,
+      gantryTubes: gantryTubeList,
       cables: cableList,
       rails: railList,
       luminaires: lampList,
+      riprapBoulders: boulderList,
       rebarMembers: rebarList,
       tendonMembers: ptList,
       ptAnchorPlates: ptPlateList,
@@ -594,9 +784,17 @@ export function BridgeStructure() {
     };
   }, []);
 
+  useEffect(
+    () => () => {
+      sculptedGeos.forEach((item) => item.geo.dispose());
+      deckSweptGeos.forEach((item) => item.geo.dispose());
+    },
+    [sculptedGeos, deckSweptGeos],
+  );
+
   return (
     <group>
-      {/* Tier 0: Subsurface Excavated X-Ray Pile Cap, 6 Bored Shafts & Full Corridor Footings */}
+      {/* Tier 0: Subsurface Excavated X-Ray Pile Cap, Corrugated Cofferdam, River Cutwater & Riprap */}
       <group userData={{ bimTier: 0 }}>
         <BoredPileFoundation
           center={nearFoundationCenter}
@@ -606,14 +804,29 @@ export function BridgeStructure() {
           pileDepth={1.45}
           pileRadius={0.14}
         />
-        <CadBoxes items={footingSolids} color={SCENE.footing} />
-        <TaperedMembers items={farPiles} color={SCENE.concreteDark} roughness={0.84} radialSegments={12} edges />
+        <CadBoxes items={footingSolids} color={SCENE.footing} edgeOpacity={0.2} />
+        <TaperedMembers items={farPiles} color={SCENE.concreteDark} roughness={0.82} radialSegments={16} />
+        <TaperedMembers items={riprapBoulders} color={SCENE.concreteDark} roughness={0.95} radialSegments={7} />
       </group>
 
-      {/* Tier 1: Primary Concrete Pylons, Crossbeams, Pot Bearings, Approach Piers & Abutments */}
+      {/* Tier 1: Sculpted Chamfered Pylons, Arched Portal Struts, Hammerhead Caps, Tapered Piers, Cutwaters & Abutments */}
       <group userData={{ bimTier: 1 }}>
-        <CadBoxes items={concreteSolids} color={SCENE.concrete} />
-        <CadBoxes items={bearingPads} color={SCENE.steel} textureKind="steel" metalness={0.75} roughness={0.34} />
+        {sculptedGeos.map((item, idx) => (
+          <CadSolid
+            key={idx}
+            geometry={item.geo}
+            color={item.color}
+            position={item.pos}
+            rotation={item.rot}
+            edgeOpacity={0.24}
+            thresholdAngle={26}
+          />
+        ))}
+        <CadBoxes items={concreteSolids} color={SCENE.concrete} edgeOpacity={0.22} />
+        <TaperedMembers items={roundPierCols} color={SCENE.concrete} topScale={0.88} radialSegments={18} />
+        <TaperedMembers items={pierPlinths} color={SCENE.concreteLight} topScale={0.82} radialSegments={18} />
+        <TaperedMembers items={potBearings} color={SCENE.steel} textureKind="steel" metalness={0.8} roughness={0.28} radialSegments={16} />
+        <CadBoxes items={bearingPads} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.3} edgeOpacity={0.2} />
       </group>
 
       {/* Tier 2: Internal 3D Rebar Cage, Parabolic PT Tendon Ducts, X-Ray Cutaways & Hollow Diaphragms */}
@@ -645,22 +858,27 @@ export function BridgeStructure() {
         ))}
       </group>
 
-      {/* Tier 3: Trapezoidal Box-Girder Decks, Parapet Curbs, Expansion Joints & Asphalt Wearing Courses */}
+      {/* Tier 3: Seamless Trapezoidal Box-Girder Decks, Swept New-Jersey Barriers, Wind Fairings & Asphalt */}
       <group userData={{ bimTier: 3 }}>
-        <CadSolid geometry={girderLeftGeo} color={SCENE.concrete} />
-        <CadSolid geometry={girderRightGeo} color={SCENE.concrete} />
-        <CadBoxes items={deckBarriers} color={SCENE.concreteLight} />
-        <CadBoxes items={expansionJoints} color={SCENE.steel} textureKind="steel" metalness={0.76} roughness={0.32} />
-        <CadBoxes items={asphaltSlabs} color={SCENE.asphalt} textureKind="asphalt" roughness={0.9} edgeOpacity={0.38} />
+        <CadSolid geometry={girderLeftGeo} color={SCENE.concrete} edgeOpacity={0.22} thresholdAngle={26} />
+        <CadSolid geometry={girderRightGeo} color={SCENE.concrete} edgeOpacity={0.22} thresholdAngle={26} />
+        {deckSweptGeos.map((item, idx) => (
+          <CadSolid key={idx} geometry={item.geo} color={item.color} edgeOpacity={0.2} thresholdAngle={28} />
+        ))}
+        <CadBoxes items={deckBarriers} color={SCENE.concreteLight} edgeOpacity={0.2} />
+        <CadBoxes items={expansionJoints} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.28} edges={false} />
+        <CadBoxes items={asphaltSlabs} color={SCENE.asphalt} textureKind="asphalt" roughness={0.92} edges={false} />
         <CadBoxes items={laneMarks} color={SCENE.laneMark} edges={false} castShadow={false} />
       </group>
 
-      {/* Tier 4: Outer Envelope — Dual-Plane Stay Cables, Cross-Ties, Damper Sleeves, VMS Gantry, Handrails & Beacons */}
+      {/* Tier 4: Outer Envelope — Dual-Plane Stay Cables, Angled Anchor Trumpets, Tubular VMS Gantry, Handrails & Beacons */}
       <group userData={{ bimTier: 4 }}>
-        <CadBoxes items={steelAnchors} color={SCENE.steel} textureKind="steel" metalness={0.76} roughness={0.34} edgeOpacity={0.5} />
-        <TaperedMembers items={cables} color={SCENE.cable} metalness={0.78} roughness={0.28} textureKind="steel" radialSegments={6} />
-        <TaperedMembers items={rails} color={SCENE.hardware} metalness={0.72} roughness={0.34} textureKind="hardware" radialSegments={6} />
-        <TaperedMembers items={luminaires} color={SCENE.steel} metalness={0.74} roughness={0.32} textureKind="steel" radialSegments={6} />
+        <CadBoxes items={steelAnchors} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.3} edgeOpacity={0.2} />
+        <TaperedMembers items={anchorTrumpets} color={SCENE.steel} textureKind="steel" metalness={0.82} roughness={0.26} radialSegments={10} />
+        <TaperedMembers items={gantryTubes} color={SCENE.steel} textureKind="steel" metalness={0.8} roughness={0.28} radialSegments={12} />
+        <TaperedMembers items={cables} color={SCENE.cable} metalness={0.82} roughness={0.24} textureKind="steel" radialSegments={8} />
+        <TaperedMembers items={rails} color={SCENE.hardware} metalness={0.76} roughness={0.3} textureKind="hardware" radialSegments={8} />
+        <TaperedMembers items={luminaires} color={SCENE.steel} metalness={0.78} roughness={0.28} textureKind="steel" radialSegments={10} />
         {aviationBeacons.map((pt, idx) => (
           <mesh key={idx} position={pt}>
             <sphereGeometry args={[0.048, 10, 10]} />
@@ -690,7 +908,10 @@ export function RoadStructure() {
 
   const {
     archSegments,
+    archRibGeos,
+    archTubeStruts,
     spandrelCols,
+    spandrelShafts,
     bearingPads,
     concreteDeck,
     precastGirders,
@@ -714,6 +935,7 @@ export function RoadStructure() {
   } = useMemo(() => {
     const arches: Member[] = [];
     const spandrels: Member[] = [];
+    const spandrelCyls: Member[] = [];
     const bearings: Member[] = [];
     const deckBlocks: Member[] = [];
     const girders: Member[] = [];
@@ -736,8 +958,24 @@ export function RoadStructure() {
       return roadGrade(x) - 1.55 + 1.28 * (1 - u * u);
     };
 
-    // 1. Twin Parabolic Concrete Box-Arch Ribs + Transverse K-Bracing & Cross-Diaphragms
+    // 1. Twin Seamless Swept Parabolic Concrete Box-Arch Ribs + Tubular Transverse K-Bracing
     const archSteps = 20;
+    const archProf = (zOff: number): [number, number][] => [
+      [zOff - 0.13, -0.14],
+      [zOff + 0.13, -0.14],
+      [zOff + 0.15, -0.09],
+      [zOff + 0.15, 0.09],
+      [zOff + 0.13, 0.14],
+      [zOff - 0.13, 0.14],
+      [zOff - 0.15, 0.09],
+      [zOff - 0.15, -0.09],
+    ];
+    const archSweptGeos: THREE.BufferGeometry[] = [
+      buildSweptClosedProfileGeometry(archProf(-0.42), riverMidX - ARCH_HALF, riverMidX + ARCH_HALF, 36, archY, roadZ),
+      buildSweptClosedProfileGeometry(archProf(0.42), riverMidX - ARCH_HALF, CUT_L, 14, archY, roadZ),
+      buildSweptClosedProfileGeometry(archProf(0.42), CUT_R, riverMidX + ARCH_HALF, 20, archY, roadZ),
+    ];
+    const archStruts: Member[] = [];
     for (let i = 0; i < archSteps; i++) {
       const x1 = riverMidX - ARCH_HALF + (2 * ARCH_HALF * i) / archSteps;
       const x2 = riverMidX - ARCH_HALF + (2 * ARCH_HALF * (i + 1)) / archSteps;
@@ -747,26 +985,20 @@ export function RoadStructure() {
       const z1 = roadZ(x1);
       const z2 = roadZ(x2);
 
-      for (const side of [-0.42, 0.42]) {
-        const isCutRib = side > 0 && mx >= CUT_L && mx <= CUT_R;
-        const rib = beam([x1, y1, z1 + side], [x2, y2, z2 + side], 0.24, 0.28);
-        if (!isCutRib) {
-          arches.push(rib);
-        } else {
-          xrays.push(rib);
-          rebar.push(...buildRebarCageMembers(rib.center, [0.2, rib.size[1] * 0.94, 0.22], 2, 4, 2, 0.014, rib.rotation));
-        }
+      if (mx >= CUT_L && mx <= CUT_R) {
+        const rib = beam([x1, y1, z1 + 0.42], [x2, y2, z2 + 0.42], 0.24, 0.28);
+        xrays.push(rib);
+        rebar.push(...buildRebarCageMembers(rib.center, [0.2, rib.size[1] * 0.94, 0.22], 2, 4, 2, 0.014, rib.rotation));
       }
       if (i % 2 === 1) {
-        arches.push({ center: [mx, (y1 + y2) * 0.5, (z1 + z2) * 0.5], size: [0.2, 0.18, 0.64] });
-        // Diagonal K-bracing wind struts between twin parabolic arch ribs
+        archStruts.push(beam([mx, (y1 + y2) * 0.5, (z1 + z2) * 0.5 - 0.4], [mx, (y1 + y2) * 0.5, (z1 + z2) * 0.5 + 0.4], 0.16));
         if (i < archSteps - 1) {
           const xNext = riverMidX - ARCH_HALF + (2 * ARCH_HALF * (i + 2)) / archSteps;
           const yNext = archY(xNext);
           const zNext = roadZ(xNext);
-          arches.push(
-            beam([x1, y1, z1 - 0.38], [xNext, yNext, zNext + 0.38], 0.08, 0.08),
-            beam([x1, y1, z1 + 0.38], [xNext, yNext, zNext - 0.38], 0.08, 0.08)
+          archStruts.push(
+            beam([x1, y1, z1 - 0.38], [xNext, yNext, zNext + 0.38], 0.075),
+            beam([x1, y1, z1 + 0.38], [xNext, yNext, zNext - 0.38], 0.075),
           );
         }
       }
@@ -782,9 +1014,9 @@ export function RoadStructure() {
           const isCutCol = side > 0 && sx >= CUT_L && sx <= CUT_R;
           const col: Member = { center: [sx, (ay + dy) * 0.5, sz + side], size: [0.18, dy - ay, 0.2] };
           if (!isCutCol) {
-            spandrels.push(col);
-            // Sculpted haunched column capital beneath bent cap
-            spandrels.push({ center: [sx, dy - 0.14, sz + side], size: [0.26, 0.1, 0.28] });
+            spandrelCyls.push(col);
+            // Sculpted tapered column capital beneath bent cap
+            spandrelCyls.push({ center: [sx, dy - 0.14, sz + side], size: [0.27, 0.1, 0.27] });
           } else {
             xrays.push(col);
             rebar.push(...buildRebarCageMembers(col.center, [0.14, col.size[1], 0.15], 2, 3, 2, 0.013));
@@ -984,7 +1216,10 @@ export function RoadStructure() {
 
     return {
       archSegments: arches,
+      archRibGeos: archSweptGeos,
+      archTubeStruts: archStruts,
       spandrelCols: spandrels,
+      spandrelShafts: spandrelCyls,
       bearingPads: bearings,
       concreteDeck: deckBlocks,
       precastGirders: girders,
@@ -1008,11 +1243,18 @@ export function RoadStructure() {
     };
   }, [riverMidX, CUT_L, CUT_R]);
 
+  useEffect(
+    () => () => {
+      archRibGeos.forEach((g) => g.dispose());
+    },
+    [archRibGeos],
+  );
+
   return (
     <group>
       <group userData={{ bimTier: 0 }}>
-        <CadBoxes items={retainingWalls} color={SCENE.footing} />
-        <TaperedMembers items={farPiles} color={SCENE.concreteDark} roughness={0.84} radialSegments={12} edges />
+        <CadBoxes items={retainingWalls} color={SCENE.footing} edgeOpacity={0.22} />
+        <TaperedMembers items={farPiles} color={SCENE.concreteDark} roughness={0.82} radialSegments={16} />
         <BoredPileFoundation
           center={foundationCenter}
           capSize={[1.55, 0.42, 1.95]}
@@ -1024,9 +1266,14 @@ export function RoadStructure() {
       </group>
 
       <group userData={{ bimTier: 1 }}>
-        <CadBoxes items={archSegments} color={SCENE.concrete} />
-        <CadBoxes items={spandrelCols} color={SCENE.concreteLight} />
-        <CadBoxes items={bearingPads} color={SCENE.steel} textureKind="steel" metalness={0.75} roughness={0.34} />
+        {archRibGeos.map((g, idx) => (
+          <CadSolid key={idx} geometry={g} color={SCENE.concrete} edgeOpacity={0.24} thresholdAngle={28} />
+        ))}
+        <TaperedMembers items={archTubeStruts} color={SCENE.concreteLight} radialSegments={12} />
+        <CadBoxes items={archSegments} color={SCENE.concrete} edgeOpacity={0.22} />
+        <TaperedMembers items={spandrelShafts} color={SCENE.concreteLight} topScale={0.94} radialSegments={14} />
+        <CadBoxes items={spandrelCols} color={SCENE.concreteLight} edgeOpacity={0.22} />
+        <TaperedMembers items={bearingPads} color={SCENE.steel} textureKind="steel" metalness={0.8} roughness={0.28} radialSegments={14} />
       </group>
 
       <group userData={{ bimTier: 2 }}>
@@ -1103,6 +1350,7 @@ export function PipelineStructure() {
     footingPads,
     farPiles,
     concretePiers,
+    saddleGeos,
     portalTowers,
     catwalkDeck,
     trussMembers,
@@ -1134,6 +1382,7 @@ export function PipelineStructure() {
     const footings: Member[] = [];
     const farPileList: Member[] = [];
     const piers: Member[] = [];
+    const sGeos: { geo: THREE.BufferGeometry; pos: Point; rot: Point }[] = [];
     const towers: Member[] = [];
     const catwalk: Member[] = [];
     const truss: Member[] = [];
@@ -1155,12 +1404,12 @@ export function PipelineStructure() {
       const yaw = -Math.atan(0.005 * x);
       const inCut = x > PIPE_CUT_L + 0.2 && x < PIPE_CUT_R - 0.2;
       if (!inCut) {
-        piers.push(
-          { center: [x, (ty + py - 0.14) * 0.5, z], size: [0.34, Math.max(0.28, py - ty), 0.92], rotation: [0, yaw, 0] },
-          // Sculpted saddle-pier bolster cradle collars beneath each main
-          { center: [x, py - 0.16, z - 0.22], size: [0.38, 0.08, 0.34], rotation: [0, yaw, 0] },
-          { center: [x, py - 0.16, z + 0.22], size: [0.38, 0.08, 0.38], rotation: [0, yaw, 0] }
-        );
+        const pierH = Math.max(0.28, py - ty);
+        sGeos.push({
+          geo: buildCurvedPipeSaddleGeometry(pierH, 0.34, -0.22, 0.135, 0.22, 0.165),
+          pos: [x, py, z],
+          rot: [0, yaw, 0],
+        });
         footings.push(
           { center: [x, ty + 0.04, z], size: [0.58, 0.14, 1.16], rotation: [0, yaw, 0] },
           // Pipe-trench concrete bedding apron pad
@@ -1168,8 +1417,8 @@ export function PipelineStructure() {
         );
       }
       flanges.push(
-        { center: [x, py, z - 0.22], size: [0.05, 0.32, 0.32], rotation: [0, yaw, 0] },
-        ...(inCut ? [] : [{ center: [x, py, z + 0.22] as Point, size: [0.05, 0.38, 0.38] as Point, rotation: [0, yaw, 0] as Point }])
+        { center: [x, py, z - 0.22], size: [0.34, 0.05, 0.34], rotation: [0, yaw, Math.PI / 2] },
+        ...(inCut ? [] : [{ center: [x, py, z + 0.22] as Point, size: [0.40, 0.05, 0.40] as Point, rotation: [0, yaw, Math.PI / 2] as Point }])
       );
     }
 
@@ -1224,10 +1473,25 @@ export function PipelineStructure() {
       }
 
       for (const side of [-1, 1]) {
-        towers.push(
-          { center: [tx, ty + 0.24, tz + side * 0.74], size: [0.38, 0.2, 0.38] },
-          beam([tx, ty + 0.24, tz + side * 0.74], [tx, apexY, tz + side * 0.42], 0.28, 0.28),
-          { center: [tx, apexY + 0.07, tz + side * 0.42], size: [0.3, 0.14, 0.3] }
+        const legBotZ = tz + side * 0.74;
+        const legMidZ = THREE.MathUtils.lerp(legBotZ, tz + side * 0.42, 0.48);
+        const legTopZ = tz + side * 0.42;
+        sGeos.push(
+          {
+            geo: buildChamferedPylonLegGeometry([
+              { center: [tx, ty + 0.14, legBotZ], width: 0.4, depth: 0.4, chamfer: 0.09 },
+              { center: [tx, ty + 0.36, THREE.MathUtils.lerp(legBotZ, legMidZ, 0.12)], width: 0.32, depth: 0.32, chamfer: 0.08 },
+              { center: [tx, py + 1.18, legMidZ], width: 0.28, depth: 0.28, chamfer: 0.07 },
+              { center: [tx, apexY, legTopZ], width: 0.24, depth: 0.24, chamfer: 0.06 },
+            ]),
+            pos: [0, 0, 0],
+            rot: [0, 0, 0],
+          },
+          {
+            geo: buildChamferedBlockGeometry(0.32, 0.14, 0.32, 0.07),
+            pos: [tx, apexY + 0.07, legTopZ],
+            rot: [0, 0, 0],
+          },
         );
         // Steel top cable-saddle housing & lightning finial on every portal tower peak (Tier 4)
         manifold.push({ center: [tx, apexY + 0.18, tz + side * 0.42], size: [0.22, 0.12, 0.22] });
@@ -1247,10 +1511,22 @@ export function PipelineStructure() {
           truss.push(beam([tx - 0.16, ly, lz - 0.05], [tx - 0.16, ly, lz + 0.05], 0.01));
         }
       }
-      towers.push(
-        { center: [tx, py - 0.28, tz], size: [0.36, 0.22, 1.28] },
-        { center: [tx, py + 1.18, tz], size: [0.24, 0.18, 1.06] },
-        { center: [tx, apexY - 0.18, tz], size: [0.24, 0.22, 0.96] }
+      sGeos.push(
+        {
+          geo: buildHammerheadPierCapGeometry(1.36, 0.26, 0.16, 0.36),
+          pos: [tx, py - 0.28, tz],
+          rot: [0, 0, 0],
+        },
+        {
+          geo: buildArchedPortalBeamGeometry(1.12, 0.22, 0.32, 0.22),
+          pos: [tx, py + 1.18, tz],
+          rot: [0, 0, 0],
+        },
+        {
+          geo: buildArchedPortalBeamGeometry(0.96, 0.24, 0.34, 0.22),
+          pos: [tx, apexY - 0.18, tz],
+          rot: [0, 0, 0],
+        },
       );
     }
 
@@ -1394,6 +1670,7 @@ export function PipelineStructure() {
       footingPads: footings,
       farPiles: farPileList,
       concretePiers: piers,
+      saddleGeos: sGeos,
       portalTowers: towers,
       catwalkDeck: catwalk,
       trussMembers: truss,
@@ -1419,8 +1696,9 @@ export function PipelineStructure() {
       auxPipeGeo.dispose();
       xrayOuterPipeGeo.dispose();
       flowCoreGeo.dispose();
+      saddleGeos.forEach((item) => item.geo.dispose());
     },
-    [mainPipeLeftGeo, mainPipeRightGeo, auxPipeGeo, xrayOuterPipeGeo, flowCoreGeo]
+    [mainPipeLeftGeo, mainPipeRightGeo, auxPipeGeo, xrayOuterPipeGeo, flowCoreGeo, saddleGeos]
   );
 
   return (
@@ -1444,10 +1722,13 @@ export function PipelineStructure() {
         />
       </group>
 
-      {/* Tier 1: Concrete Saddle Pier Stems & A-Frame Suspension Portal Towers */}
+      {/* Tier 1: Curved Twin Y-Cradle Concrete Saddle Piers & A-Frame Suspension Portal Towers */}
       <group userData={{ bimTier: 1 }}>
-        <CadBoxes items={concretePiers} color={SCENE.concrete} />
-        <CadBoxes items={portalTowers} color={SCENE.concreteLight} />
+        {saddleGeos.map((item, idx) => (
+          <CadSolid key={idx} geometry={item.geo} color={SCENE.concrete} position={item.pos} rotation={item.rot} edgeOpacity={0.22} thresholdAngle={26} />
+        ))}
+        <CadBoxes items={concretePiers} color={SCENE.concrete} edgeOpacity={0.22} />
+        <CadBoxes items={portalTowers} color={SCENE.concreteLight} edgeOpacity={0.22} />
       </group>
 
       {/* Tier 2: Surgical X-Ray Pipe Casing Cutaway, Internal Ring Stiffeners, Flow Core & Rock Anchors */}
@@ -1472,16 +1753,16 @@ export function PipelineStructure() {
         <CadSolid geometry={mainPipeLeftGeo} color={SCENE.steel} textureKind="steel" metalness={0.72} roughness={0.34} thresholdAngle={26} />
         <CadSolid geometry={mainPipeRightGeo} color={SCENE.steel} textureKind="steel" metalness={0.72} roughness={0.34} thresholdAngle={26} />
         <CadSolid geometry={auxPipeGeo} color={SCENE.hardware} textureKind="steel" metalness={0.68} roughness={0.38} thresholdAngle={26} />
-        <CadBoxes items={flangeRings} color={SCENE.steel} textureKind="steel" metalness={0.75} roughness={0.32} />
-        <CadBoxes items={catwalkDeck} color={SCENE.concreteLight} />
+        <TaperedMembers items={flangeRings} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.28} radialSegments={18} />
+        <CadBoxes items={catwalkDeck} color={SCENE.concreteLight} edgeOpacity={0.24} />
       </group>
 
       {/* Tier 4: Outer Envelope — Space-Frame Warren Truss, Catenary Suspension & Valve Station */}
       <group userData={{ bimTier: 4 }}>
-        <CadBoxes items={valvemanifold} color={SCENE.hardware} textureKind="hardware" metalness={0.74} roughness={0.32} />
-        <TaperedMembers items={orangeAccents} color={SCENE.datumOrange} metalness={0.3} roughness={0.4} radialSegments={12} />
-        <TaperedMembers items={trussMembers} color={SCENE.steel} metalness={0.78} roughness={0.32} textureKind="steel" radialSegments={6} />
-        <TaperedMembers items={cables} color={SCENE.cable} metalness={0.82} roughness={0.26} textureKind="steel" radialSegments={6} />
+        <CadBoxes items={valvemanifold} color={SCENE.hardware} textureKind="hardware" metalness={0.74} roughness={0.32} edgeOpacity={0.26} />
+        <TaperedMembers items={orangeAccents} color={SCENE.datumOrange} metalness={0.3} roughness={0.4} radialSegments={14} />
+        <TaperedMembers items={trussMembers} color={SCENE.steel} metalness={0.78} roughness={0.3} textureKind="steel" radialSegments={8} />
+        <TaperedMembers items={cables} color={SCENE.cable} metalness={0.82} roughness={0.24} textureKind="steel" radialSegments={8} />
       </group>
 
       <CadElevationCallout anchor={towerCallout} offset={[2.2, 0.05, 0]} label="EL +126.8m" />
@@ -1498,14 +1779,15 @@ export function PipelineStructure() {
  *    3D rebar grid, and deep foundation grout curtain.
  * ============================================================================ */
 function buildDamSegmentGeometry(xStart: number, xEnd: number, segsX: number) {
+  // Upstream face nearly vertical (+Z facing reservoir); downstream face battered (-Z toward river tailrace).
   const profile: [number, number][] = [
-    [-0.28, 0.0],
-    [-0.24, 2.55],
-    [0.26, 2.55],
-    [0.58, 1.65],
-    [1.18, 0.72],
-    [1.82, 0.0],
-    [-0.28, 0.0],
+    [0.28, 0.0],
+    [0.24, 2.55],
+    [-0.26, 2.55],
+    [-0.58, 1.65],
+    [-1.18, 0.72],
+    [-1.82, 0.0],
+    [0.28, 0.0],
   ];
   return buildSweptProfileGeometry(
     profile,
@@ -1517,24 +1799,58 @@ function buildDamSegmentGeometry(xStart: number, xEnd: number, segsX: number) {
   );
 }
 
+/** Slim beveled spillway guide fin pier hugging the exact downstream ogee chute curve. */
+function buildSpillwayGuidePierGeometry(thickness = 0.16): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0.32, 0.08);
+  shape.lineTo(0.32, 2.74);
+  shape.quadraticCurveTo(0.26, 2.86, 0.14, 2.86);
+  shape.lineTo(-0.56, 2.86);
+  shape.lineTo(-0.82, 2.48);
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const zDown = -0.82 - t * 1.84;
+    const yTop = 2.18 * Math.pow(1 - (0.24 + t * 0.76), 1.38) + 0.16 * Math.sin((0.24 + t * 0.76) * Math.PI) + 0.28;
+    shape.lineTo(zDown, Math.max(0.26, yTop));
+  }
+  shape.lineTo(-2.68, 0.08);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: true,
+    bevelSize: 0.015,
+    bevelThickness: 0.015,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
+  // rotateY(-PI/2) maps (x, y, z) -> (-z, y, +x), keeping +0.32 upstream and -2.68 downstream.
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(thickness * 0.5, 0, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildOgeeSpillwayGeometry() {
   const profile = new THREE.Shape();
-  profile.moveTo(-0.22, 0.08);
+  profile.moveTo(0.26, 0.08);
+  profile.lineTo(0.22, 2.18);
   profile.lineTo(-0.22, 2.18);
   const steps = 24;
-  for (let i = 0; i <= steps; i++) {
+  for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const zDown = -0.22 - t * 2.45;
     const yOut = 2.18 * Math.pow(1 - t, 1.38) + 0.16 * Math.sin(t * Math.PI);
     profile.lineTo(zDown, Math.max(0.08, yOut));
   }
-  profile.lineTo(-2.72, 0.24);
   profile.lineTo(-2.72, 0.08);
   profile.closePath();
 
   const geo = new THREE.ExtrudeGeometry(profile, { depth: 3.44, bevelEnabled: false, curveSegments: 16 });
-  geo.rotateY(Math.PI / 2);
-  geo.translate(-1.72, 0, damCurveZ(0));
+  // rotateY(-PI/2) maps negative zDown downstream (-Z) toward the stilling basin instead of into the reservoir.
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(1.72, 0, damCurveZ(0));
   geo.computeVertexNormals();
   return geo;
 }
@@ -1544,7 +1860,9 @@ const DAM_CUT_R = -2.3;
 
 export function DamStructure() {
   const damLeftGeo = useMemo(() => buildDamSegmentGeometry(-8.5, DAM_CUT_L, 12), []);
-  const damRightGeo = useMemo(() => buildDamSegmentGeometry(DAM_CUT_R, 8.5, 28), []);
+  // Split around the open gated spillway bays (-1.72 .. +1.72) so the curved ogee chute & Tainter gates stay unobstructed.
+  const damMidGeo = useMemo(() => buildDamSegmentGeometry(DAM_CUT_R, -1.72, 4), []);
+  const damRightGeo = useMemo(() => buildDamSegmentGeometry(1.72, 8.5, 22), []);
   const damXrayGeo = useMemo(() => buildDamSegmentGeometry(DAM_CUT_L, DAM_CUT_R, 10), []);
   const ogeeGeo = useMemo(() => buildOgeeSpillwayGeometry(), []);
   const penstockGeo = useMemo(() => {
@@ -1559,20 +1877,30 @@ export function DamStructure() {
     ];
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, 0.17, 16, false);
   }, []);
+  const bullnosePierGeo = useMemo(() => buildSpillwayGuidePierGeometry(0.16), []);
+  const powerhouseGeo = useMemo(() => buildCurvedPowerhouseGeometry(1.86, 0.72, 1.18), []);
+  const powerhousePos = useMemo<Point>(() => {
+    const xMid = (DAM_CUT_L + DAM_CUT_R) * 0.5;
+    return [xMid, 0.08, damCurveZ(xMid) - 2.72];
+  }, []);
 
   useEffect(
     () => () => {
       damLeftGeo.dispose();
+      damMidGeo.dispose();
       damRightGeo.dispose();
       damXrayGeo.dispose();
       ogeeGeo.dispose();
       penstockGeo.dispose();
+      bullnosePierGeo.dispose();
+      powerhouseGeo.dispose();
     },
-    [damLeftGeo, damRightGeo, damXrayGeo, ogeeGeo, penstockGeo]
+    [damLeftGeo, damMidGeo, damRightGeo, damXrayGeo, ogeeGeo, penstockGeo, bullnosePierGeo, powerhouseGeo]
   );
 
   const {
     spillwayPiers,
+    bullnosePierPositions,
     crestBlocks,
     crestAsphalt,
     trainingWalls,
@@ -1605,14 +1933,13 @@ export function DamStructure() {
     const grout: Member[] = [];
     const dBeacons: Point[] = [];
 
-    // 5 Rounded/Chamfered Spillway Guide Piers, Upstream Bullnoses, Stoplog Guides & Control Balconies
+    // 5 Sleek Profile-Matched Curved Spillway Guide Fin Piers (hugging ogee chute curve!)
+    const pierGeos: { geo: THREE.BufferGeometry; pos: Point }[] = [];
     for (const px of [-1.72, -0.86, 0, 0.86, 1.72]) {
       const pz = damCurveZ(px);
-      piers.push(
-        { center: [px, 1.52, pz - 0.42], size: [0.24, 2.52, 1.48] },
-        { center: [px, 1.52, pz + 0.4], size: [0.18, 2.48, 0.24] },
-        { center: [px, 2.86, pz - 0.2], size: [0.28, 0.2, 0.88] }
-      );
+      pierGeos.push({ geo: bullnosePierGeo, pos: [px, 0, pz] });
+      // Subtle trunnion seat pad flush within pier flank (no oversized box ears!)
+      piers.push({ center: [px, 1.96, pz - 0.58], size: [0.22, 0.16, 0.18] });
     }
     // Upstream trash-rack intake tower bays protruding into the reservoir ahead of the penstock
     const xMidIntake = (DAM_CUT_L + DAM_CUT_R) * 0.5;
@@ -1701,30 +2028,33 @@ export function DamStructure() {
       );
     }
 
-    // Downstream Hydroelectric Powerhouse, Transformer Bushings, HV Switchyard Portal & Tailrace Bays
+    // Downstream Hydroelectric Powerhouse (clean barrel roof!) + Ground Switchyard Pad & Transformers
     const xMid = (DAM_CUT_L + DAM_CUT_R) * 0.5;
     const phZ = damCurveZ(xMid) - 2.72;
     powerhouse.push(
-      { center: [xMid, 0.46, phZ], size: [1.75, 0.78, 1.2] },
-      { center: [xMid, 0.9, phZ + 0.12], size: [1.4, 0.14, 0.82] },
-      { center: [xMid - 0.42, 1.04, phZ + 0.12], size: [0.32, 0.22, 0.34] },
-      { center: [xMid + 0.42, 1.04, phZ + 0.12], size: [0.32, 0.22, 0.34] }
+      // Clean concrete equipment plinth & switchyard deck beside powerhouse
+      { center: [xMid, 0.14, phZ - 0.74], size: [1.56, 0.14, 0.52] },
+      { center: [xMid - 0.4, 0.36, phZ - 0.74], size: [0.34, 0.32, 0.3] },
+      { center: [xMid + 0.4, 0.36, phZ - 0.74], size: [0.34, 0.32, 0.3] },
     );
     // Tailrace discharge channel concrete guide walls (Tier 3)
     tWalls.push(
-      { center: [xMid - 0.78, 0.24, phZ - 0.92], size: [0.16, 0.36, 0.86] },
-      { center: [xMid + 0.78, 0.24, phZ - 0.92], size: [0.16, 0.36, 0.86] }
+      { center: [xMid - 0.78, 0.24, phZ - 1.02], size: [0.16, 0.36, 0.86] },
+      { center: [xMid + 0.78, 0.24, phZ - 1.02], size: [0.16, 0.36, 0.86] }
     );
-    // High-voltage step-up transformer bushings & switchyard gantry portal + busbars (Tier 4)
-    for (const txOff of [-0.5, -0.34, 0.34, 0.5]) {
-      arms.push({ center: [xMid + txOff, 1.26, phZ + 0.12], size: [0.04, 0.24, 0.04] });
+    // Dark recessed turbine tailrace bays & switchyard portal gantry (Tier 4)
+    for (const txOff of [-0.52, -0.34, 0.34, 0.52]) {
+      arms.push({ center: [xMid + txOff, 0.64, phZ - 0.74], size: [0.032, 0.24, 0.032] });
+    }
+    for (const bayOff of [-0.52, 0, 0.52]) {
+      arms.push({ center: [xMid + bayOff, 0.3, phZ - 0.6], size: [0.34, 0.38, 0.04] });
     }
     arms.push(
-      { center: [xMid - 0.72, 1.42, phZ - 0.36], size: [0.06, 1.12, 0.06] },
-      { center: [xMid + 0.72, 1.42, phZ - 0.36], size: [0.06, 1.12, 0.06] },
-      { center: [xMid, 1.94, phZ - 0.36], size: [1.54, 0.08, 0.08] },
-      beam([xMid - 0.42, 1.36, phZ + 0.12], [xMid - 0.42, 1.92, phZ - 0.36], 0.014),
-      beam([xMid + 0.42, 1.36, phZ + 0.12], [xMid + 0.42, 1.92, phZ - 0.36], 0.014)
+      { center: [xMid - 0.72, 0.96, phZ - 0.76], size: [0.06, 1.56, 0.06] },
+      { center: [xMid + 0.72, 0.96, phZ - 0.76], size: [0.06, 1.56, 0.06] },
+      { center: [xMid, 1.72, phZ - 0.76], size: [1.54, 0.07, 0.07] },
+      beam([xMid - 0.4, 0.74, phZ - 0.74], [xMid - 0.4, 1.7, phZ - 0.76], 0.012),
+      beam([xMid + 0.4, 0.74, phZ - 0.74], [xMid + 0.4, 1.7, phZ - 0.76], 0.012),
     );
     // Francis turbine spiral scroll-case & draft-tube elbow housing at base of X-Ray penstock (Tier 2)
     pRings.push(
@@ -1791,6 +2121,7 @@ export function DamStructure() {
 
     return {
       spillwayPiers: piers,
+      bullnosePierPositions: pierGeos,
       crestBlocks: crest,
       crestAsphalt: asphalt,
       trainingWalls: tWalls,
@@ -1805,11 +2136,11 @@ export function DamStructure() {
       groutCurtainShafts: grout,
       damBeacons: dBeacons,
       foundationCenter: [xMid, 0.12, damCurveZ(xMid) - 0.85] as Point,
-      hwlCallout: [-1.4, 2.72, damCurveZ(-1.4) + 0.2] as Point,
-      crestStart: [-7.2, 0.48, damCurveZ(-7.2) - 2.35] as Point,
-      crestEnd: [6.4, 0.48, damCurveZ(6.4) - 2.35] as Point,
+      hwlCallout: [-0.8, 3.24, damCurveZ(-0.8) - 0.2] as Point,
+      crestStart: [-6.8, 0.22, damCurveZ(-6.8) - 4.25] as Point,
+      crestEnd: [6.4, 0.22, damCurveZ(6.4) - 4.25] as Point,
     };
-  }, []);
+  }, [bullnosePierGeo]);
 
   useEffect(() => () => monolithJointsGeo.dispose(), [monolithJointsGeo]);
 
@@ -1830,14 +2161,18 @@ export function DamStructure() {
         />
       </group>
 
-      {/* Tier 1: Primary Arch-Gravity Concrete Monoliths & Spillway Piers */}
+      {/* Tier 1: Primary Arch-Gravity Concrete Monoliths & Profile-Matched Spillway Guide Piers */}
       <group userData={{ bimTier: 1 }}>
-        <CadSolid geometry={damLeftGeo} color={SCENE.concrete} thresholdAngle={14} />
-        <CadSolid geometry={damRightGeo} color={SCENE.concrete} thresholdAngle={14} />
+        <CadSolid geometry={damLeftGeo} color={SCENE.concrete} thresholdAngle={24} edgeOpacity={0.26} />
+        <CadSolid geometry={damMidGeo} color={SCENE.concrete} thresholdAngle={24} edgeOpacity={0.26} />
+        <CadSolid geometry={damRightGeo} color={SCENE.concrete} thresholdAngle={24} edgeOpacity={0.26} />
         <lineSegments geometry={monolithJointsGeo}>
-          <lineBasicMaterial color={SCENE.cadLine} transparent opacity={0.55} />
+          <lineBasicMaterial color={SCENE.cadLine} transparent opacity={0.32} />
         </lineSegments>
-        <CadBoxes items={spillwayPiers} color={SCENE.concreteLight} />
+        {bullnosePierPositions.map((item, idx) => (
+          <CadSolid key={idx} geometry={bullnosePierGeo} color={SCENE.concreteLight} position={item.pos} thresholdAngle={28} edgeOpacity={0.26} />
+        ))}
+        <CadBoxes items={spillwayPiers} color={SCENE.concreteLight} edgeOpacity={0.26} />
       </group>
 
       {/* Tier 2: Surgical BIM X-Ray Monolith Cutaway, Galleries, Elevator Shaft, Penstock & Rock Anchors */}
@@ -1859,20 +2194,21 @@ export function DamStructure() {
 
       {/* Tier 3: Ogee Spillway Chute, Training Walls & Cantilevered Crest Roadway */}
       <group userData={{ bimTier: 3 }}>
-        <CadSolid geometry={ogeeGeo} color={SCENE.concreteLight} thresholdAngle={15} />
-        <CadBoxes items={trainingWalls} color={SCENE.concrete} />
-        <CadBoxes items={crestBlocks} color={SCENE.concrete} />
-        <CadBoxes items={crestAsphalt} color={SCENE.asphalt} textureKind="asphalt" roughness={0.9} edgeOpacity={0.35} />
+        <CadSolid geometry={ogeeGeo} color={SCENE.concreteLight} thresholdAngle={26} edgeOpacity={0.22} />
+        <CadBoxes items={trainingWalls} color={SCENE.concrete} edgeOpacity={0.22} />
+        <CadBoxes items={crestBlocks} color={SCENE.concrete} edgeOpacity={0.22} />
+        <CadBoxes items={crestAsphalt} color={SCENE.asphalt} textureKind="asphalt" roughness={0.92} edges={false} />
       </group>
 
-      {/* Tier 4: Outer Envelope — Radial Tainter Gates, Hoist Gantry Bridge, HV Switchyard & Hydroelectric Powerhouse */}
+      {/* Tier 4: Outer Envelope — Curved Barrel-Roof Powerhouse, Radial Tainter Gates, Hoist Gantry Bridge & Switchyard */}
       <group userData={{ bimTier: 4 }}>
-        <CadBoxes items={powerhouseBlocks} color={SCENE.concreteLight} />
-        <CadBoxes items={gateArms} color={SCENE.steel} textureKind="steel" metalness={0.76} roughness={0.34} />
+        <CadSolid geometry={powerhouseGeo} color={SCENE.concreteLight} position={powerhousePos} thresholdAngle={26} edgeOpacity={0.24} />
+        <CadBoxes items={powerhouseBlocks} color={SCENE.concrete} edgeOpacity={0.22} />
+        <CadBoxes items={gateArms} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.3} edgeOpacity={0.2} />
         {[-1.29, -0.43, 0.43, 1.29].map((bx) => (
-          <mesh key={bx} position={[bx, 2.16, damCurveZ(bx) - 0.08]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.44, 0.44, 0.62, 16, 1, false, -0.48, 0.98]} />
-            <meshStandardMaterial color={SCENE.steel} metalness={0.78} roughness={0.32} />
+          <mesh key={bx} position={[bx, 2.34, damCurveZ(bx) - 0.08]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.42, 0.42, 0.68, 20, 1, true, -0.52, 1.04]} />
+            <meshStandardMaterial color={SCENE.steel} metalness={0.78} roughness={0.3} side={THREE.DoubleSide} />
           </mesh>
         ))}
         {damBeacons.map((pt, idx) => (
@@ -1883,8 +2219,8 @@ export function DamStructure() {
         ))}
       </group>
 
-      <CadElevationCallout anchor={hwlCallout} offset={[-2.3, 0.35, 0]} label="HWL EL +184.0m" />
-      <CadSpanDimension start={crestStart} end={crestEnd} witnessOffset={[0, 0, -0.65]} label="ARCH CREST 210m" />
+      <CadElevationCallout anchor={hwlCallout} offset={[-2.6, 0.85, 0]} label="HWL EL +184.0m" />
+      <CadSpanDimension start={crestStart} end={crestEnd} witnessOffset={[0, 0, -0.55]} label="ARCH CREST 210m" />
     </group>
   );
 }
@@ -1909,10 +2245,12 @@ export function BuildingStructure() {
     floorSlabs,
     dropPanels,
     columnsAndBeams,
+    roundColumns,
     shearCoreSolids,
     seismicBraces,
     curtainMullions,
     sunLouvers,
+    roofEquipment,
     glazingPanels,
     xrayVolumes,
     rebarMembers,
@@ -1929,6 +2267,7 @@ export function BuildingStructure() {
     const slabs: Member[] = [];
     const drops: Member[] = [];
     const frame: Member[] = [];
+    const rCols: Member[] = [];
     const core: Member[] = [];
     const braces: Member[] = [];
     const mullions: Member[] = [];
@@ -1969,22 +2308,56 @@ export function BuildingStructure() {
       }
     }
 
-    // 2. Central Reinforced-Concrete Elevator/Stair Shear-Wall Core + Elevator Cab & Guide Rails (Tier 1 + Tier 2 X-Ray)
+    // 2. Hollow Twin-Shaft RC Elevator/Stair Shear Core, Punched Doorways, Elevator Sheave & Scissor Stairwell (Tier 1 + Tier 2 X-Ray)
     const totalH = floors * storyH + 0.42;
+    // Rear continuous shear wall + left/right outer core flank walls + central elevator/stair divider spine
     core.push(
-      { center: [BX, y0 + totalH * 0.5, BZ - 0.32], size: [1.18, totalH, 0.46] },
-      { center: [BX, y0 + totalH * 0.74, BZ + 0.24], size: [1.18, totalH * 0.52, 0.64] },
-      { center: [BX, y0 + totalH + 0.16, BZ], size: [1.55, 0.32, 1.35] }
+      { center: [BX, y0 + totalH * 0.5, BZ - 0.5], size: [1.24, totalH, 0.14] },
+      { center: [BX - 0.56, y0 + totalH * 0.5, BZ - 0.02], size: [0.14, totalH, 1.1] },
+      { center: [BX + 0.56, y0 + totalH * 0.5, BZ - 0.02], size: [0.14, totalH, 1.1] },
+      { center: [BX + 0.02, y0 + totalH * 0.5, BZ - 0.02], size: [0.11, totalH, 1.06] },
+      // Chamfered architectural penthouse machine-room headhouse + overhanging slab cornice
+      { center: [BX, y0 + totalH + 0.16, BZ - 0.02], size: [1.46, 0.3, 1.24] },
+      { center: [BX, y0 + totalH + 0.33, BZ - 0.02], size: [1.6, 0.06, 1.38] },
     );
-    // Twin steel elevator guide rails, elevator cab car & scissor-stair landings inside lower core cutaway (Tier 1)
+    // Front shear wall lintels framing punched elevator & stair lobby openings on every floor
+    for (let f = 0; f < floors; f++) {
+      const fy = y0 + (f + 1) * storyH;
+      if (f >= 3) {
+        core.push(
+          { center: [BX - 0.42, fy - storyH * 0.5, BZ + 0.48], size: [0.36, storyH, 0.12] },
+          { center: [BX + 0.42, fy - storyH * 0.5, BZ + 0.48], size: [0.36, storyH, 0.12] },
+          { center: [BX, fy - 0.09, BZ + 0.48], size: [1.22, 0.18, 0.13] },
+        );
+      }
+      // Mechanical louver vents along elevator core penthouse facade (top)
+      if (f === floors - 1) {
+        for (const lyOff of [0.09, 0.17, 0.25]) {
+          braces.push({ center: [BX, y0 + totalH + lyOff, BZ + 0.61], size: [0.88, 0.022, 0.04] });
+        }
+      }
+      // Scissor-stair concrete flight & mid-floor landing inside right shaft
+      const stairZ0 = BZ - 0.22;
+      const stairZ1 = BZ + 0.32;
+      core.push({ center: [BX + 0.3, fy - storyH * 0.5, BZ - 0.34], size: [0.42, 0.05, 0.24] });
+      braces.push(
+        beam([BX + 0.16, fy - storyH + 0.04, stairZ1], [BX + 0.42, fy - storyH * 0.5, stairZ0], 0.036, 0.18),
+        beam([BX + 0.42, fy - storyH * 0.5, stairZ0], [BX + 0.16, fy - 0.04, stairZ1], 0.036, 0.18),
+      );
+    }
+    // Twin steel elevator guide rails, cab car frame, counterweight & overhead sheave drum + hoist cables
     braces.push(
-      beam([BX - 0.32, y0 + 0.05, BZ + 0.24], [BX - 0.32, y0 + totalH * 0.52, BZ + 0.24], 0.02),
-      beam([BX - 0.06, y0 + 0.05, BZ + 0.24], [BX - 0.06, y0 + totalH * 0.52, BZ + 0.24], 0.02),
-      { center: [BX - 0.19, y0 + storyH * 1.35, BZ + 0.24], size: [0.24, 0.38, 0.28] },
-      beam([BX + 0.12, y0 + 0.1, BZ + 0.14], [BX + 0.44, y0 + storyH, BZ + 0.36], 0.04, 0.16),
-      beam([BX + 0.44, y0 + storyH, BZ + 0.36], [BX + 0.12, y0 + storyH * 2, BZ + 0.14], 0.04, 0.16)
+      beam([BX - 0.42, y0 + 0.05, BZ + 0.18], [BX - 0.42, y0 + totalH - 0.06, BZ + 0.18], 0.02),
+      beam([BX - 0.1, y0 + 0.05, BZ + 0.18], [BX - 0.1, y0 + totalH - 0.06, BZ + 0.18], 0.02),
+      { center: [BX - 0.26, y0 + storyH * 1.4, BZ + 0.18], size: [0.28, 0.42, 0.3] },
+      { center: [BX - 0.26, y0 + storyH * 1.63, BZ + 0.18], size: [0.3, 0.04, 0.32] },
+      // Counterweight block & hoist cable pair running to penthouse traction drum
+      { center: [BX - 0.26, y0 + storyH * 3.85, BZ - 0.32], size: [0.22, 0.28, 0.08] },
+      beam([BX - 0.26, y0 + storyH * 1.65, BZ + 0.18], [BX - 0.26, y0 + totalH - 0.04, BZ + 0.18], 0.012),
+      beam([BX - 0.26, y0 + storyH * 3.99, BZ - 0.32], [BX - 0.26, y0 + totalH - 0.04, BZ - 0.32], 0.012),
+      { center: [BX - 0.26, y0 + totalH - 0.04, BZ - 0.07], size: [0.18, 0.18, 0.56] },
     );
-    // Diagonal steel Buckling-Restrained Seismic Chevron Braces (BRBs) in outer right bay across all 6 stories (Tier 1)
+    // Diagonal steel Buckling-Restrained Seismic Chevron Braces (BRBs) with gusset plates & damper sleeves
     for (let f = 0; f < floors; f++) {
       const yb = y0 + f * storyH;
       const yt = y0 + (f + 1) * storyH;
@@ -1994,7 +2367,14 @@ export function BuildingStructure() {
       for (const bzSide of [gridZ[0], gridZ[3]]) {
         braces.push(
           beam([xL, yb + 0.06, BZ + bzSide], [xM, yt - 0.08, BZ + bzSide], 0.036),
-          beam([xR, yb + 0.06, BZ + bzSide], [xM, yt - 0.08, BZ + bzSide], 0.036)
+          beam([xR, yb + 0.06, BZ + bzSide], [xM, yt - 0.08, BZ + bzSide], 0.036),
+          // Collared BRB yielding-core mid-brace sleeves
+          beam([THREE.MathUtils.lerp(xL, xM, 0.35), THREE.MathUtils.lerp(yb + 0.06, yt - 0.08, 0.35), BZ + bzSide], [THREE.MathUtils.lerp(xL, xM, 0.65), THREE.MathUtils.lerp(yb + 0.06, yt - 0.08, 0.65), BZ + bzSide], 0.056),
+          beam([THREE.MathUtils.lerp(xR, xM, 0.35), THREE.MathUtils.lerp(yb + 0.06, yt - 0.08, 0.35), BZ + bzSide], [THREE.MathUtils.lerp(xR, xM, 0.65), THREE.MathUtils.lerp(yb + 0.06, yt - 0.08, 0.65), BZ + bzSide], 0.056),
+          // Top apex & corner steel gusset connection plates
+          { center: [xM, yt - 0.1, BZ + bzSide], size: [0.18, 0.12, 0.05] },
+          { center: [xL + 0.06, yb + 0.1, BZ + bzSide], size: [0.12, 0.1, 0.05] },
+          { center: [xR - 0.06, yb + 0.1, BZ + bzSide], size: [0.12, 0.1, 0.05] },
         );
       }
     }
@@ -2019,7 +2399,7 @@ export function BuildingStructure() {
           const cz = BZ + gridZ[iz];
           const isFrontCutCorner = ix <= 1 && iz >= 2 && f <= 2;
           if (!isFrontCutCorner) {
-            frame.push({ center: [cx, colMidY, cz], size: [0.16, storyH, 0.16] });
+            rCols.push({ center: [cx, colMidY, cz], size: [0.16, storyH, 0.16] });
             drops.push({ center: [cx, fy - 0.055, cz], size: [0.46, 0.045, 0.46] });
           } else {
             xrays.push({ center: [cx, colMidY, cz], size: [0.18, storyH, 0.18] });
@@ -2114,22 +2494,25 @@ export function BuildingStructure() {
       { center: [BX - 1.55, roofY + 0.06, BZ - 0.75], size: [1.25, 0.08, 1.15] }
     );
 
-    // Rooftop perimeter balustrade, tilted PV solar canopy array, HVAC chillers & comms mast (Tier 4)
+    // Rooftop perimeter balustrade, tilted PV solar canopy array, cylindrical cooling towers & comms mast (Tier 4)
     louvers.push(
       { center: [BX + 1.15, roofY + 0.34, BZ], size: [2.1, 0.035, 2.6] },
-      { center: [BX + 0.25, roofY + 0.17, BZ - 1.1], size: [0.06, 0.34, 0.06] },
-      { center: [BX + 2.05, roofY + 0.17, BZ - 1.1], size: [0.06, 0.34, 0.06] },
-      { center: [BX + 0.25, roofY + 0.17, BZ + 1.1], size: [0.06, 0.34, 0.06] },
-      { center: [BX + 2.05, roofY + 0.17, BZ + 1.1], size: [0.06, 0.34, 0.06] },
-      // Rooftop HVAC chiller & cooling-tower louver enclosures
-      { center: [BX - 1.55, roofY + 0.26, BZ - 0.95], size: [0.82, 0.34, 0.42] },
-      { center: [BX - 1.55, roofY + 0.26, BZ - 0.42], size: [0.82, 0.34, 0.42] },
       // Rooftop perimeter architectural parapet rail
       { center: [BX, roofY + 0.14, BZ - 1.62], size: [4.86, 0.18, 0.05] },
       { center: [BX, roofY + 0.14, BZ + 1.62], size: [4.86, 0.18, 0.05] },
       { center: [BX - 2.42, roofY + 0.14, BZ], size: [0.05, 0.18, 3.24] },
       { center: [BX + 2.42, roofY + 0.14, BZ], size: [0.05, 0.18, 3.24] }
     );
+    const roofSteelCyls: Member[] = [
+      { center: [BX + 0.25, roofY + 0.17, BZ - 1.1], size: [0.065, 0.34, 0.065] },
+      { center: [BX + 2.05, roofY + 0.17, BZ - 1.1], size: [0.065, 0.34, 0.065] },
+      { center: [BX + 0.25, roofY + 0.17, BZ + 1.1], size: [0.065, 0.34, 0.065] },
+      { center: [BX + 2.05, roofY + 0.17, BZ + 1.1], size: [0.065, 0.34, 0.065] },
+      // Cylindrical rooftop cooling-tower fan shrouds
+      { center: [BX - 1.72, roofY + 0.25, BZ - 0.92], size: [0.44, 0.34, 0.44] },
+      { center: [BX - 1.18, roofY + 0.25, BZ - 0.92], size: [0.44, 0.34, 0.44] },
+      { center: [BX - 1.45, roofY + 0.23, BZ - 0.4], size: [0.36, 0.28, 0.36] },
+    ];
     // Tilted photovoltaic solar panel rows mounted atop the rooftop canopy
     for (const pvX of [BX + 0.48, BX + 1.15, BX + 1.82]) {
       mullions.push({ center: [pvX, roofY + 0.43, BZ], size: [0.54, 0.03, 2.35], rotation: [0, 0, -0.22] });
@@ -2147,10 +2530,12 @@ export function BuildingStructure() {
       floorSlabs: slabs,
       dropPanels: drops,
       columnsAndBeams: frame,
+      roundColumns: rCols,
       shearCoreSolids: core,
       seismicBraces: braces,
       curtainMullions: mullions,
       sunLouvers: louvers,
+      roofEquipment: roofSteelCyls,
       glazingPanels: glass,
       xrayVolumes: xrays,
       rebarMembers: rebar,
@@ -2168,8 +2553,8 @@ export function BuildingStructure() {
     <group>
       {/* Tier 0: Terraced Hillside Podium, Rear Caissons & Excavated Bored Caisson Foundation */}
       <group userData={{ bimTier: 0 }}>
-        <CadBoxes items={podiumSolids} color={SCENE.footing} />
-        <TaperedMembers items={farCaissons} color={SCENE.concreteDark} roughness={0.84} radialSegments={12} edges />
+        <CadBoxes items={podiumSolids} color={SCENE.footing} edgeOpacity={0.22} />
+        <TaperedMembers items={farCaissons} color={SCENE.concreteDark} roughness={0.82} radialSegments={16} />
         <BoredPileFoundation
           center={foundationCenter}
           capSize={[2.35, 0.42, 1.95]}
@@ -2182,9 +2567,10 @@ export function BuildingStructure() {
 
       {/* Tier 1: Primary RC Shear-Wall Core, Moment-Frame Columns/Girders, BRB Seismic Braces & Elevator Core */}
       <group userData={{ bimTier: 1 }}>
-        <CadBoxes items={shearCoreSolids} color={SCENE.concrete} />
-        <CadBoxes items={columnsAndBeams} color={SCENE.concreteLight} />
-        <CadBoxes items={seismicBraces} color={SCENE.steel} textureKind="steel" metalness={0.76} roughness={0.32} />
+        <CadBoxes items={shearCoreSolids} color={SCENE.concrete} edgeOpacity={0.22} />
+        <TaperedMembers items={roundColumns} color={SCENE.concreteLight} topScale={1.06} radialSegments={16} />
+        <CadBoxes items={columnsAndBeams} color={SCENE.concreteLight} edgeOpacity={0.2} />
+        <CadBoxes items={seismicBraces} color={SCENE.steel} textureKind="steel" metalness={0.8} roughness={0.28} edgeOpacity={0.2} />
       </group>
 
       {/* Tier 2: Surgical 5-Layer BIM X-Ray Cutaway Corner, Coupled Rebar Cages & PT Slab Tendons */}
@@ -2204,18 +2590,19 @@ export function BuildingStructure() {
 
       {/* Tier 3: Post-Tensioned Concrete Floor Slabs, Entrance Canopy, Balconies & Drop-Panel Capitals */}
       <group userData={{ bimTier: 3 }}>
-        <CadBoxes items={floorSlabs} color={SCENE.concrete} />
-        <CadBoxes items={dropPanels} color={SCENE.concreteLight} />
+        <CadBoxes items={floorSlabs} color={SCENE.concrete} edgeOpacity={0.22} />
+        <CadBoxes items={dropPanels} color={SCENE.concreteLight} edgeOpacity={0.18} />
       </group>
 
-      {/* Tier 4: Outer Curtain-Wall Mullions, Sun Louvers, PV Solar Canopy, HVAC Chillers & Glazing */}
+      {/* Tier 4: Outer Curtain-Wall Mullions, Sun Louvers, PV Solar Canopy, Cooling Towers & Glazing */}
       <group userData={{ bimTier: 4 }}>
-        <CadBoxes items={curtainMullions} color={SCENE.steel} textureKind="steel" metalness={0.76} roughness={0.32} edges={false} />
-        <CadBoxes items={sunLouvers} color={SCENE.hardware} textureKind="hardware" metalness={0.68} roughness={0.36} />
+        <CadBoxes items={curtainMullions} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.28} edges={false} />
+        <CadBoxes items={sunLouvers} color={SCENE.hardware} textureKind="hardware" metalness={0.7} roughness={0.34} edgeOpacity={0.2} />
+        <TaperedMembers items={roofEquipment} color={SCENE.steel} textureKind="steel" metalness={0.78} roughness={0.3} radialSegments={20} />
         {glazingPanels.map((g, idx) => (
           <mesh key={idx} position={g.center}>
             <boxGeometry args={g.size} />
-            <meshStandardMaterial color="#bcd7ea" roughness={0.14} metalness={0.35} transparent opacity={0.36} depthWrite={false} />
+            <meshStandardMaterial color="#a9cde6" roughness={0.12} metalness={0.52} transparent opacity={0.38} depthWrite={false} />
           </mesh>
         ))}
         {roofBeacons.map((pt, idx) => (

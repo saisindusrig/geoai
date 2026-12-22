@@ -126,3 +126,85 @@ def test_parse_geojson_dem_and_pure_python_geotiff():
     assert south == pytest.approx(12.898)
     assert arr[0, 0] == pytest.approx(10.0)
     assert arr[1, 1] == pytest.approx(40.0)
+
+
+def test_cross_project_dem_binding_and_permission_guard(isolated_dem_storage):
+    csv_text = "\n".join([
+        "lat,lng,elevation_m",
+        "12.9700,77.5900,100.0",
+        "12.9700,77.5920,100.0",
+        "12.9720,77.5900,100.0",
+        "12.9720,77.5920,100.0",
+    ])
+    dem = terrain.parse_csv_dem(csv_text, vertical_datum="NAVD88", elevation_unit="FOOT_INTL")
+    assert dem["elevation_unit"] == "METRE"
+    assert dem["vertical_datum"] == "NAVD88"
+    assert dem["min_elevation_m"] == pytest.approx(30.48, abs=0.05)
+
+    terrain.save_project_dem(101, dem)
+    # Tamper copy into project 102 without updating bound project_id.
+    bad_path = terrain.survey_dem_path(102)
+    bad_path.write_text(terrain.survey_dem_path(101).read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(PermissionError):
+        terrain.load_project_dem(102)
+
+
+def test_datum_mismatch_blocks_combining_and_engineering_gate(isolated_dem_storage, monkeypatch):
+    csv_text = "\n".join([
+        "lat,lng,elevation",
+        "12.9700,77.5900,900.0",
+        "12.9700,77.5920,900.0",
+        "12.9720,77.5900,900.0",
+        "12.9720,77.5920,900.0",
+    ])
+    dem = terrain.parse_csv_dem(csv_text)  # vertical_datum="UNKNOWN", elevation_unit="UNKNOWN"
+    terrain.save_project_dem(202, dem)
+
+    from unittest.mock import patch
+    from types import SimpleNamespace
+
+    async def fake_post(self, url, **kwargs):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"results": [{"elevation": 910.0}]},
+        )
+
+    # Inside point hits DEM; outside point must NOT blend EGM96_APPROX into UNKNOWN datum.
+    with patch("httpx.AsyncClient.post", new=fake_post):
+        res = asyncio.run(
+            terrain.sample_elevations([(12.9710, 77.5910), (12.9800, 77.6000)], project_id=202)
+        )
+    assert res["elevations_m"][0] == pytest.approx(900.0, abs=0.1)
+    assert res["elevations_m"][1] is None
+    assert res["datum_mismatch"] is True
+    assert res["contextual_estimates"]["provider"] == "open-elevation"
+    assert res["contextual_estimates"]["non_combinable"] is True
+
+    with pytest.raises(terrain.TerrainVerificationError):
+        terrain.require_engineering_terrain(res)
+
+
+def test_survey_postgis_takes_priority_over_drone_dem(isolated_dem_storage):
+    csv_text = "\n".join([
+        "lat,lng,elevation_m",
+        "12.9700,77.5900,100.0",
+        "12.9700,77.5920,100.0",
+        "12.9720,77.5900,100.0",
+        "12.9720,77.5920,100.0",
+    ])
+    dem = terrain.parse_csv_dem(csv_text, vertical_datum="EGM2008", elevation_unit="METRE")
+    terrain.save_project_dem(303, dem)
+
+    pre = {
+        "elevations_m": [250.5, None],
+        "provider": "survey-postgis",
+        "reference_signature": ("EPSG:4326", "EGM2008", "METRE"),
+    }
+    res = asyncio.run(
+        terrain.sample_elevations([(12.9710, 77.5910), (12.9715, 77.5915)], project_id=303, pre_resolved=pre)
+    )
+    assert res["elevations_m"][0] == pytest.approx(250.5, abs=0.01)
+    assert res["elevations_m"][1] == pytest.approx(100.0, abs=0.1)
+    assert res["point_sources"] == ["survey-postgis", "drone-dem"]
+    assert res["datum_mismatch"] is False
+    terrain.require_engineering_terrain(res)

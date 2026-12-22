@@ -45,7 +45,7 @@ export default function JobStatusBar({
   const running = activeJob.status === "running" || activeJob.status === "queued";
 
   const statusLabel: Record<string, string> = {
-    queued: "Queued — analyzing site",
+    queued: "Queued: analyzing site",
     running: "Generating layout & estimating materials",
     completed: "Completed",
     failed: "Failed",
