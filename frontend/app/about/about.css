@@ -1,123 +1,74 @@
-/* StruvoCivil — Minimal About Page */
-
-.about-page {
-  --ab-bg: #ffffff;
-  --ab-ink: #0f172a;
-  --ab-ink-2: #475569;
-  --ab-muted: #64748b;
-  --ab-line: #e2e8f0;
-  --ab-teal: #0f766e;
-  --ab-teal-hover: #115e59;
-  --ab-gutter: clamp(20px, 5vw, 72px);
-
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  background: var(--ab-bg);
-  color: var(--ab-ink);
-  font-family: var(--font-sans);
-}
-
-.about-page h1 {
-  font-family: var(--font-heading);
-}
-
-.about-page a:focus-visible {
-  outline: 1.5px solid var(--ab-teal);
-  outline-offset: 2px;
-}
-
-.about-nav {
-  height: 64px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 var(--ab-gutter);
-  border-bottom: 1px solid var(--ab-line);
-}
-
-.about-nav-right {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.about-nav-link {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--ab-ink-2);
-  transition: color 160ms ease;
-}
-
-.about-nav-link:hover {
-  color: var(--ab-teal);
-}
-
-.about-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--ab-teal);
-  color: #ffffff;
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background 160ms ease;
-}
-
-.about-btn:hover {
-  background: var(--ab-teal-hover);
-}
+/* StruvoCivil — Minimal Public About Page
+   Consumes shared --sc-* tokens from components/public/public-site.css */
 
 .about-main {
-  flex: 1;
+  flex: 1 0 auto;
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
-  align-items: center;
-  gap: clamp(32px, 6vw, 88px);
-  padding: clamp(36px, 6vw, 64px) var(--ab-gutter);
 }
 
-.about-main h1 {
-  font-size: clamp(32px, 3.8vw, 48px);
-  font-weight: 650;
-  line-height: 1.1;
-  letter-spacing: -0.035em;
-  color: var(--ab-ink);
+/* Hero band with whisper-quiet contour lines */
+.about-hero {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(56px, 8vw, 96px) 0 clamp(52px, 7vw, 84px);
+  background:
+    radial-gradient(ellipse 68% 85% at 88% 18%, rgba(204, 251, 241, 0.45), transparent 62%),
+    linear-gradient(180deg, #fafefe 0%, #ffffff 100%);
+  border-bottom: 1px solid var(--sc-line);
+}
+
+.about-hero-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  margin: 0 auto;
+  padding-inline: var(--sc-gutter);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+  align-items: center;
+  gap: clamp(32px, 6vw, 84px);
+}
+
+.about-hero h1 {
+  margin-top: 14px;
+  max-width: 15ch;
+  font-size: clamp(34px, 4.6vw, 52px);
+  font-weight: 680;
+  line-height: 1.07;
+  letter-spacing: -0.036em;
+  color: var(--sc-ink);
 }
 
 .about-lead {
   margin-top: 18px;
-  max-width: 58ch;
-  font-size: 16px;
-  line-height: 1.68;
-  color: var(--ab-ink-2);
+  max-width: 54ch;
+  font-size: clamp(15.5px, 1.5vw, 17px);
+  line-height: 1.66;
+  color: var(--sc-ink-2);
 }
 
-.about-meta {
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--ab-line);
-  max-width: 58ch;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ab-ink);
+.about-actions {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 22px;
 }
 
-.about-flow {
-  margin-top: 8px;
-  max-width: 58ch;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+.about-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--ab-teal);
+  color: var(--sc-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.about-text-link:hover {
+  color: var(--sc-accent);
 }
 
 .about-logo-wrap {
@@ -125,22 +76,150 @@
   place-items: center;
 }
 
-.about-footer {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 16px var(--ab-gutter);
-  border-top: 1px solid var(--ab-line);
+/* Open hairline disciplines band (no heavy card boxes) */
+.about-band {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: clamp(44px, 6vw, 68px) var(--sc-gutter);
+}
+
+.about-band-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sc-ink-2);
+  margin-bottom: 24px;
+}
+
+.about-disciplines {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px 32px;
+}
+
+.about-discipline {
+  padding-top: 16px;
+  border-top: 1px solid var(--sc-line);
+  transition: border-color 180ms ease;
+}
+
+.about-discipline:hover {
+  border-top-color: var(--sc-accent);
+}
+
+.about-discipline-num {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sc-accent);
+  margin-bottom: 10px;
+}
+
+.about-discipline h2 {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  color: var(--sc-ink);
+}
+
+.about-discipline p {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--sc-ink-2);
+}
+
+/* Calm 2-column workflow & deliverables strip */
+.about-summary-band {
+  border-top: 1px solid var(--sc-line);
+  background: var(--sc-subtle);
+}
+
+.about-summary-inner {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: clamp(40px, 5vw, 60px) var(--sc-gutter);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(32px, 5vw, 64px);
+}
+
+.about-summary-item h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--sc-ink);
+}
+
+.about-flow {
+  margin-top: 12px;
+  font-family: var(--font-mono);
   font-size: 12.5px;
-  color: var(--ab-muted);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sc-accent);
+  line-height: 1.6;
+}
+
+.about-summary-item p:not(.about-flow) {
+  margin-top: 10px;
+  max-width: 58ch;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--sc-ink-2);
+}
+
+/* Responsive */
+@media (max-width: 960px) {
+  .about-disciplines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 820px) {
-  .about-main {
+  .about-hero-inner {
     grid-template-columns: 1fr;
+    gap: 24px;
   }
 
   .about-logo-wrap {
-    justify-content: start;
+    justify-content: center;
+    margin-top: 4px;
+  }
+
+  .about-summary-inner {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .about-text-link {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 520px) {
+  .about-disciplines {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+}
+
+@media (max-width: 480px) {
+  .about-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .about-actions .sc-btn-primary {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .about-text-link {
+    min-height: 44px;
   }
 }

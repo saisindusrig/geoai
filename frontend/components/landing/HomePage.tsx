@@ -4,11 +4,11 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Download, Menu, Play, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import BrandLogo from "@/components/brand/BrandLogo";
 import { appEntryPath, loginPath } from "@/lib/auth-routes";
 import BrandWordmark from "./BrandWordmark";
 import FeaturesBento from "./FeaturesBento";
 import HowItWorksFlow from "./HowItWorksFlow";
+import PublicSiteFooter, { resolveSystemIdFromSlug } from "./PublicSiteFooter";
 import type { TerrainState } from "./EngineeringTerrain";
 import "./engineering-home.css";
 
@@ -132,15 +132,20 @@ export default function HomePage() {
   const root = useRef<HTMLDivElement>(null);
   const intelligenceRef = useRef<HTMLElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
+  const howStickyRef = useRef<HTMLDivElement>(null);
   const faqRef = useRef<HTMLElement>(null);
   const stageEndRef = useRef<HTMLElement>(null);
   const lastScrollTierRef = useRef<number | null>(null);
+  const lastHowStepRef = useRef<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const modalRef = useRef<HTMLDivElement>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [stagePast, setStagePast] = useState(false);
   const [faqReached, setFaqReached] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [howScrollDriven, setHowScrollDriven] = useState(false);
+  const [howStep, setHowStep] = useState(0);
   const [pageHidden, setPageHidden] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const initialModel = useRef<number | null>(null);
@@ -158,8 +163,18 @@ export default function HomePage() {
         section.scrollIntoView({ behavior: "instant" });
       }
     };
+    const params = new URLSearchParams(window.location.search);
+    const requestedSystemId = resolveSystemIdFromSlug(params.get("system"));
+    const requestedSystemIndex =
+      requestedSystemId === null
+        ? -1
+        : SYSTEMS.findIndex((system) => system.id === requestedSystemId);
+    const openWalkthrough = params.get("walkthrough") === "1";
     const reload = (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
-    if (reload) {
+    if (requestedSystemIndex >= 0) {
+      initialModel.current = requestedSystemIndex;
+      root.current?.scrollTo?.({ top: 0, behavior: "instant" });
+    } else if (reload) {
       if (initialModel.current === null) {
         let previous = 0;
         try {
@@ -171,14 +186,15 @@ export default function HomePage() {
         const candidate = Math.floor(Math.random() * (SYSTEMS.length - 1));
         initialModel.current = candidate >= previous ? candidate + 1 : candidate;
       }
-      setSystemIndex(initialModel.current);
       if (window.location.hash && window.location.hash !== "#top") {
         window.history.replaceState(window.history.state, "", "#top");
       }
-      root.current?.scrollTo({ top: 0, behavior: "instant" });
+      root.current?.scrollTo?.({ top: 0, behavior: "instant" });
     } else {
       restoreSection();
     }
+    if (initialModel.current !== null) setSystemIndex(initialModel.current);
+    if (openWalkthrough) setVideoOpen(true);
     setSceneReady(true);
     window.addEventListener("popstate", restoreSection);
     return () => window.removeEventListener("popstate", restoreSection);
@@ -204,6 +220,8 @@ export default function HomePage() {
     syncMobile();
     mobile.addEventListener("change", syncMobile);
     const staticLayout = window.matchMedia("(max-width: 960px), (max-height: 680px)");
+    const syncHowScroll = () => setHowScrollDriven(!staticLayout.matches && !media.matches);
+    syncHowScroll();
 
     const syncVisibility = () => setPageHidden(document.hidden);
     syncVisibility();
@@ -221,15 +239,18 @@ export default function HomePage() {
       const intelTop = hasIntelLayout ? intelRect.top - containerRectTop + scrollTop : vh * 0.92;
       const intelBottom = intelTop + (hasIntelLayout ? intelRect.height : vh * 3.15);
       const faqRect = stageEndRef.current?.getBoundingClientRect();
-      const faqTop = faqRect && faqRect.height > 0 ? faqRect.top - containerRectTop + scrollTop : intelBottom;
+      const hasHowLayout = Boolean(faqRect && faqRect.height > 0);
+      const faqTop = hasHowLayout && faqRect ? faqRect.top - containerRectTop + scrollTop : intelBottom;
+      const howBottom = faqTop + (hasHowLayout && faqRect ? faqRect.height : 0);
       const stickyHeight = stickyRef.current?.offsetHeight || vh - 64;
-      return { vh, intelTop, intelBottom, faqTop, stickyHeight };
+      const howStickyHeight = howStickyRef.current?.offsetHeight || vh - 64;
+      return { vh, intelTop, intelBottom, faqTop, howBottom, hasHowLayout, stickyHeight, howStickyHeight };
     };
     let sections = measureSections();
 
     const updateScroll = () => {
       if (!container || !sections) return;
-      const { vh, intelTop, intelBottom, faqTop, stickyHeight } = sections;
+      const { vh, intelTop, intelBottom, faqTop, howBottom, hasHowLayout, stickyHeight, howStickyHeight } = sections;
       const scrollTop = container.scrollTop;
       const intelStart = intelTop - 72;
       // Hold the first step through small reverse scrolls at the sticky boundary.
@@ -254,6 +275,30 @@ export default function HomePage() {
           setActiveTier(scrollTier);
         }
       }
+
+      if (autoAdvance && hasHowLayout) {
+        const howStart = faqTop - 64;
+        const howEnd = howBottom - 64;
+        const howTravel = Math.max(1, howBottom - howStickyHeight - 64 - howStart);
+        if (scrollTop < howStart) {
+          if (lastHowStepRef.current !== 0) {
+            lastHowStepRef.current = 0;
+            setHowStep(0);
+          }
+        } else if (scrollTop > howEnd) {
+          if (lastHowStepRef.current !== 2) {
+            lastHowStepRef.current = 2;
+            setHowStep(2);
+          }
+        } else {
+          const howProgress = Math.max(0, scrollTop - howStart) / howTravel;
+          const nextHowStep = Math.min(2, Math.floor(howProgress * 3));
+          if (lastHowStepRef.current !== nextHowStep) {
+            lastHowStepRef.current = nextHowStep;
+            setHowStep(nextHowStep);
+          }
+        }
+      }
     };
     const onScroll = () => {
       if (scrollFrame !== null) return;
@@ -271,10 +316,12 @@ export default function HomePage() {
         lastScrollTierRef.current = null;
         setActiveTier(null);
       }
+      lastHowStepRef.current = null;
+      syncHowScroll();
       onLayoutChange();
     };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onLayoutChange);
-    for (const element of [container, intelligenceRef.current, stickyRef.current, stageEndRef.current, container?.querySelector("#top")]) {
+    for (const element of [container, intelligenceRef.current, stickyRef.current, stageEndRef.current, howStickyRef.current, container?.querySelector("#top")]) {
       if (element) observer?.observe(element);
     }
     updateScroll();
@@ -295,6 +342,36 @@ export default function HomePage() {
       if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame);
     };
   }, []);
+
+  useEffect(() => {
+    const drawerMedia = window.matchMedia("(max-width: 960px)");
+    const onDrawerMediaChange = () => {
+      if (!drawerMedia.matches) setMobileMenuOpen(false);
+    };
+    drawerMedia.addEventListener("change", onDrawerMediaChange);
+    return () => drawerMedia.removeEventListener("change", onDrawerMediaChange);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMobileMenuOpen(false);
+      mobileMenuBtnRef.current?.focus();
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!videoOpen) return;
@@ -334,6 +411,13 @@ export default function HomePage() {
     finish: "concrete",
   };
 
+  const closeMobileMenu = () => setMobileMenuOpen(false);
+
+  const dismissMobileMenu = () => {
+    setMobileMenuOpen(false);
+    mobileMenuBtnRef.current?.focus();
+  };
+
   return (
     <div
       ref={root}
@@ -349,8 +433,11 @@ export default function HomePage() {
           <Link
             href="#top"
             aria-label="StruvoCivil home"
-            onClick={() => {
+            onClick={(event) => {
+              event.preventDefault();
               setActiveTier(null);
+              setMobileMenuOpen(false);
+              root.current?.scrollTo?.({ top: 0, behavior: reduced ? "instant" : "smooth" });
             }}
           >
             <BrandWordmark variant="horizontal" size="nav" className="w-[172px] sm:w-[206px]" animate="enter" decorative />
@@ -370,10 +457,12 @@ export default function HomePage() {
             </Link>
             <WindowsDownload />
             <button
+              ref={mobileMenuBtnRef}
               type="button"
               className="geo-mobile-menu-btn"
               aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileMenuOpen}
+              aria-controls="geo-mobile-drawer"
               onClick={() => setMobileMenuOpen((v) => !v)}
             >
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
@@ -382,17 +471,30 @@ export default function HomePage() {
         </div>
 
         {mobileMenuOpen && (
-          <nav className="geo-mobile-drawer" aria-label="Mobile navigation">
-            <Link href="#intelligence" onClick={() => setMobileMenuOpen(false)}>Layers</Link>
-            <Link href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</Link>
-            <Link href="#features" onClick={() => setMobileMenuOpen(false)}>Features</Link>
-            <Link href="#faq" onClick={() => setMobileMenuOpen(false)}>FAQ</Link>
-            <Link href="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
-            <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
-            <WindowsDownload onClick={() => setMobileMenuOpen(false)} />
+          <nav id="geo-mobile-drawer" className="geo-mobile-drawer" aria-label="Mobile navigation">
+            <Link href="#intelligence" onClick={closeMobileMenu}>Layers</Link>
+            <Link href="#how-it-works" onClick={closeMobileMenu}>How it works</Link>
+            <Link href="#features" onClick={closeMobileMenu}>Features</Link>
+            <Link href="#faq" onClick={closeMobileMenu}>FAQ</Link>
+            <Link href="/walkthrough" onClick={closeMobileMenu}>Walkthrough</Link>
+            <Link href="/about" onClick={closeMobileMenu}>About</Link>
+            <Link href="/help-center" onClick={closeMobileMenu}>Help</Link>
+            <Link href="/privacy" onClick={closeMobileMenu}>Privacy</Link>
+            <Link href={loginPath("/dashboard")} onClick={closeMobileMenu}>Sign in</Link>
+            <WindowsDownload onClick={closeMobileMenu} />
           </nav>
         )}
       </header>
+
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="geo-mobile-backdrop"
+          aria-label="Dismiss navigation menu"
+          tabIndex={-1}
+          onClick={dismissMobileMenu}
+        />
+      )}
 
       <main>
         <section id="top" className="geo-hero-section">
@@ -407,6 +509,9 @@ export default function HomePage() {
                 estimate with confidence.
               </p>
               <div className="geo-hero-actions">
+                <Link href={appEntryPath("/dashboard")} className="geo-launch geo-hero-mobile-launch">
+                  Launch StruvoCivil
+                </Link>
                 <button
                   type="button"
                   className="geo-walkthrough-trigger"
@@ -483,7 +588,7 @@ export default function HomePage() {
                         </div>
                         <div className="geo-platform-ledger-row">
                           <span>Export formats</span>
-                          <strong>3D GLB · GeoJSON Alignment · PDF Report</strong>
+                          <strong>GLB · PDF · CSV · GeoJSON · STEP · IFC4</strong>
                         </div>
                       </>
                     ) : (
@@ -499,9 +604,19 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section id="how-it-works" ref={stageEndRef} className="geo-lp-section geo-lp-first" aria-labelledby="how-heading">
-            <div className="geo-lp-inner">
-              <HowItWorksFlow reduced={reduced} />
+          <section id="how-it-works" ref={stageEndRef} className="geo-lp-section geo-lp-first geo-hiw-scroll-section" aria-labelledby="how-heading">
+            <div ref={howStickyRef} className="geo-hiw-sticky">
+              <div className="geo-lp-inner">
+                <HowItWorksFlow
+                  reduced={reduced}
+                  scrollDriven={howScrollDriven}
+                  activeStep={howStep}
+                  onStepSelect={(nextStep) => {
+                    setHowStep(nextStep);
+                    lastHowStepRef.current = nextStep;
+                  }}
+                />
+              </div>
             </div>
           </section>
 
@@ -599,63 +714,14 @@ export default function HomePage() {
         </div>
       </div>
 
-      <footer className="geo-footer">
-        <div className="geo-footer-grid">
-          <div className="geo-footer-brand">
-            <Link href="#top" aria-label="Back to StruvoCivil home">
-              <BrandLogo variant="primary" className="w-48" decorative loading="lazy" />
-            </Link>
-            <p className="geo-footer-sub">
-              Conceptual 3D infrastructure modeling, site relief analysis, and preliminary BOQ estimation on real terrain.
-            </p>
-          </div>
-
-          <div className="geo-footer-col">
-            <h3>Product</h3>
-            <nav aria-label="Footer navigation">
-              <Link href="#features">Features</Link>
-              <Link href="#how-it-works">How it works</Link>
-              <Link href="#intelligence">Layer walkthrough</Link>
-              <Link href="#faq">FAQ</Link>
-            </nav>
-          </div>
-
-          <div className="geo-footer-col">
-            <h3>Infrastructure</h3>
-            <ul>
-              <li>Cable-Stayed &amp; Box-Girder Bridges</li>
-              <li>Highways &amp; Arch-Viaduct Corridors</li>
-              <li>Transmission Pipelines &amp; Trusses</li>
-              <li>Arch-Gravity Dams &amp; Spillways</li>
-              <li>Hillside Podiums &amp; Structural Frames</li>
-            </ul>
-          </div>
-
-          <div className="geo-footer-col">
-            <h3>Workspace</h3>
-            <nav aria-label="Workspace links">
-              <Link href={appEntryPath("/dashboard")}>Launch StruvoCivil</Link>
-              <Link href={loginPath("/dashboard")}>Sign in</Link>
-              <button type="button" className="geo-footer-link-btn" onClick={() => setVideoOpen(true)}>
-                Walkthrough
-              </button>
-            </nav>
-          </div>
-
-          <div className="geo-footer-col">
-            <h3>Company</h3>
-            <nav aria-label="Company links">
-              <Link href="/about">About</Link>
-              <Link href="/help-center">Help</Link>
-              <Link href="/privacy">Privacy</Link>
-            </nav>
-          </div>
-        </div>
-
-        <div className="geo-footer-bottom-row">
-          <span>© {new Date().getFullYear()} StruvoCivil</span>
-        </div>
-      </footer>
+      <PublicSiteFooter
+        isHome
+        onBackToTop={() => {
+          setActiveTier(null);
+          root.current?.scrollTo?.({ top: 0, behavior: reduced ? "instant" : "smooth" });
+        }}
+        onWalkthrough={() => setVideoOpen(true)}
+      />
 
       {videoOpen && (
         <div
@@ -676,19 +742,28 @@ export default function HomePage() {
                 <strong>StruvoCivil Product Walkthrough</strong>
                 <span>3D Terrain · Think-First Brief · Section &amp; X-Ray · Synchronized BOQ</span>
               </div>
-              <button
-                type="button"
-                aria-label="Close walkthrough video"
-                className="geo-video-modal-close"
-                onClick={() => setVideoOpen(false)}
-              >
-                <X size={18} />
-              </button>
+              <div className="geo-video-modal-actions">
+                <Link
+                  href="/walkthrough"
+                  className="geo-video-modal-link"
+                  onClick={() => setVideoOpen(false)}
+                >
+                  Full walkthrough page →
+                </Link>
+                <button
+                  type="button"
+                  aria-label="Close walkthrough video"
+                  className="geo-video-modal-close"
+                  onClick={() => setVideoOpen(false)}
+                >
+                  <X size={18} strokeWidth={1.85} aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <video
               className="geo-video-modal-player"
               src="/media/struvocivil-walkthrough.webm"
-              poster="/media/boq-estimate.png"
+              poster="/media/walkthrough-poster.png"
               controls
               autoPlay
               playsInline

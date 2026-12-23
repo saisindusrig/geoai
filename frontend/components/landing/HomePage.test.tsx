@@ -50,12 +50,84 @@ describe("white SaaS homepage", () => {
     expect(header.queryByRole("link", { name: "Launch StruvoCivil" })).toBeNull();
     expect(hero.queryByRole("link", { name: "Start a project" })).toBeNull();
     expect(hero.queryByRole("link", { name: downloadName })).toBeNull();
+    expect(hero.getByRole("link", { name: "Launch StruvoCivil" })).toHaveAttribute(
+      "href",
+      "/login?next=%2Fdashboard",
+    );
     expect(hero.getByRole("button", { name: "Walkthrough" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
     const mobileMenu = within(screen.getByRole("navigation", { name: "Mobile navigation" }));
     expect(mobileMenu.getByRole("link", { name: downloadName })).toHaveAttribute("href", loginHref);
     expect(mobileMenu.queryByRole("link", { name: "Launch StruvoCivil" })).toBeNull();
     expect(screen.queryByText("Sign in required")).toBeNull();
+  });
+
+  it("closes the mobile drawer on backdrop click, Escape, link click, and desktop resize with focus & scroll-lock cleanup", () => {
+    document.body.style.overflow = "auto";
+    try {
+      const { container } = render(<HomePage />);
+      const toggle = screen.getByRole("button", { name: "Open navigation menu" });
+
+      fireEvent.click(toggle);
+      const drawer = screen.getByRole("navigation", { name: "Mobile navigation" });
+      const backdrop = screen.getByRole("button", { name: "Dismiss navigation menu" });
+      expect(container.querySelector("header.geo-nav")?.contains(backdrop)).toBe(false);
+      expect(document.body.style.overflow).toBe("hidden");
+
+      const mobileMenu = within(drawer);
+      expect(mobileMenu.getByRole("link", { name: "Walkthrough" })).toHaveAttribute("href", "/walkthrough");
+      expect(mobileMenu.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help-center");
+      expect(mobileMenu.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+      expect(mobileMenu.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Fdashboard");
+      expect(mobileMenu.getByRole("link", { name: "Download for Windows" })).toHaveAttribute(
+        "href",
+        "/login?next=%2Fdownload%2Fwindows",
+      );
+      expect(mobileMenu.queryByRole("link", { name: "Launch StruvoCivil" })).toBeNull();
+
+      // Backdrop click closes drawer, restores focus to toggle, and unlocks body scroll
+      fireEvent.click(backdrop);
+      expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Dismiss navigation menu" })).toBeNull();
+      expect(document.body.style.overflow).toBe("auto");
+      expect(screen.getByRole("button", { name: "Open navigation menu" })).toHaveFocus();
+
+      // Escape closes drawer, restores focus to toggle, and unlocks body scroll
+      fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      expect(document.body.style.overflow).toBe("hidden");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
+      expect(document.body.style.overflow).toBe("auto");
+      expect(screen.getByRole("button", { name: "Open navigation menu" })).toHaveFocus();
+
+      // Clicking a drawer link closes without hijacking focus back to toggle
+      fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      const aboutLink = within(screen.getByRole("navigation", { name: "Mobile navigation" })).getByRole("link", {
+        name: "About",
+      });
+      aboutLink.focus();
+      fireEvent.click(aboutLink);
+      expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
+      expect(document.body.style.overflow).toBe("auto");
+      expect(screen.getByRole("button", { name: "Open navigation menu" })).not.toHaveFocus();
+
+      // Resizing from mobile to desktop auto-closes drawer and restores body scroll
+      const drawerMedia = media.get("(max-width: 960px)")!;
+      act(() => {
+        drawerMedia.matches = true;
+        drawerMedia.dispatchEvent(new Event("change"));
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      expect(document.body.style.overflow).toBe("hidden");
+      act(() => {
+        drawerMedia.matches = false;
+        drawerMedia.dispatchEvent(new Event("change"));
+      });
+      expect(screen.queryByRole("navigation", { name: "Mobile navigation" })).toBeNull();
+      expect(document.body.style.overflow).toBe("auto");
+    } finally {
+      document.body.style.overflow = "";
+    }
   });
 
   it("switches all 5 infrastructure systems in the hero 3D stage", () => {
@@ -125,6 +197,7 @@ describe("white SaaS homepage", () => {
     expect(state().layerSpread).toBe(1);
     expect(workspaceTab.closest("section")).toHaveAttribute("id", "intelligence");
     expect(screen.getByRole("tabpanel", { name: "5-Layer 3D Workspace" })).toHaveTextContent("Active 3D BIM workspace");
+    expect(screen.getByRole("tabpanel", { name: "5-Layer 3D Workspace" })).toHaveTextContent("GLB · PDF · CSV · GeoJSON · STEP · IFC4");
     fireEvent.keyDown(workspaceTab, { key: "Home" });
     expect(screen.getByRole("tab", { name: "Subsurface & Foundations" })).toHaveFocus();
     expect(state().assembledTiers).toEqual([0]);
@@ -132,6 +205,12 @@ describe("white SaaS homepage", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Walkthrough$/i })[0]);
     const dialog = screen.getByRole("dialog", { name: /StruvoCivil product walkthrough/i });
     expect(dialog).toBeInTheDocument();
+    const modalVideo = dialog.querySelector("video");
+    expect(modalVideo).toHaveAttribute("poster", "/media/walkthrough-poster.png");
+    expect(within(dialog).getByRole("link", { name: /Full walkthrough page/i })).toHaveAttribute(
+      "href",
+      "/walkthrough",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Close walkthrough video/i }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -243,8 +322,11 @@ describe("white SaaS homepage", () => {
     expect(state().paused).toBe(false);
 
     expect(screen.getByText(/StruvoCivil/i, { selector: ".geo-footer-bottom-row span" })).toBeInTheDocument();
-    const companyNav = within(screen.getByRole("navigation", { name: "Company links" }));
-    expect(companyNav.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help-center");
+    const resourcesNav = within(screen.getByRole("navigation", { name: "Resources links" }));
+    expect(resourcesNav.getByRole("link", { name: "Help Center" })).toHaveAttribute("href", "/help-center");
+    const legalNav = within(screen.getByRole("navigation", { name: "Legal links" }));
+    expect(legalNav.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(legalNav.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(screen.getByRole("link", { name: "Help & guides" })).toHaveAttribute("href", "/help-center");
   });
 
@@ -254,5 +336,28 @@ describe("white SaaS homepage", () => {
     fireEvent.click(q2);
     expect(q2).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/Every corridor, grade, span, and parameter can be adjusted directly/i)).toBeVisible();
+  });
+
+  it("honors ?system=road and ?walkthrough=1 from subpage footer links", () => {
+    window.history.replaceState({}, "", "/?system=road&walkthrough=1#top");
+    try {
+      render(<HomePage />);
+      expect(state().system).toBe(0);
+      expect(screen.getByRole("dialog", { name: /StruvoCivil product walkthrough/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Close walkthrough video/i }));
+      expect(screen.getByRole("tab", { name: "Road" })).toHaveAttribute("aria-selected", "true");
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("scrolls back to the top when clicking the header StruvoCivil logo", () => {
+    const { container } = render(<HomePage />);
+    const rootDiv = container.querySelector(".geo-home") as HTMLDivElement;
+    const scrollTo = vi.fn();
+    rootDiv.scrollTo = scrollTo;
+
+    fireEvent.click(screen.getByRole("link", { name: "StruvoCivil home" }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
   });
 });

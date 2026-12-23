@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Compass,
   Layers,
-  Menu,
   Plus,
   Search,
   ShieldCheck,
@@ -20,7 +19,9 @@ import {
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import BrandWordmark from "@/components/landing/BrandWordmark";
+import PublicSiteFooter from "@/components/landing/PublicSiteFooter";
+import PublicHeroContours from "@/components/public/PublicHeroContours";
+import PublicSiteHeader from "@/components/public/PublicSiteHeader";
 import { appEntryPath, loginPath } from "@/lib/auth-routes";
 import {
   FEATURED_ARTICLES,
@@ -44,10 +45,23 @@ const CATEGORY_ICONS: Record<PublicHelpCategory["icon"], LucideIcon> = {
   shield: ShieldCheck,
 };
 
-const CONTOUR_PATHS = Array.from({ length: 12 }, (_, i) => {
-  const y = 30 + i * 28;
-  return `M-40 ${y + 36} Q260 ${y - 42 + (i % 3) * 14} 620 ${y + 18} T1240 ${y - 18} T1600 ${y + 24}`;
-});
+function syncUrl(
+  next: { articleId?: string | null; categoryId?: PublicHelpCategoryId | null },
+  mode: "push" | "replace" = "push",
+) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams();
+  if (next.articleId) {
+    params.set("article", next.articleId);
+  } else if (next.categoryId) {
+    params.set("category", next.categoryId);
+  }
+  const search = params.toString();
+  const nextUrl = search ? `/help-center?${search}` : "/help-center";
+  const currentUrl = `${window.location.pathname}${window.location.search}`;
+  if (nextUrl === currentUrl) return;
+  window.history[mode === "push" ? "pushState" : "replaceState"](null, "", nextUrl);
+}
 
 export default function PublicHelpCenter() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -58,7 +72,6 @@ export default function PublicHelpCenter() {
   const [activeCategoryId, setActiveCategoryId] = useState<PublicHelpCategoryId | null>(null);
   const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
   const [openFaqId, setOpenFaqId] = useState<string | null>(PUBLIC_HELP_FAQS[0]?.id ?? null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
@@ -84,6 +97,101 @@ export default function PublicHelpCenter() {
     [activeArticle],
   );
 
+  const scrollToMain = useCallback(() => {
+    const container = scrollRef.current;
+    const target = mainRef.current;
+    if (!container || !target) return;
+    const top = Math.max(0, target.offsetTop - 72);
+    if (typeof container.scrollTo === "function") {
+      container.scrollTo({ top, behavior: "smooth" });
+    } else {
+      container.scrollTop = top;
+    }
+  }, []);
+
+  const resetHome = useCallback(() => {
+    setQuery("");
+    setActiveCategoryId(null);
+    setActiveArticleId(null);
+    syncUrl({}, "push");
+  }, []);
+
+  const openCategory = useCallback(
+    (id: PublicHelpCategoryId) => {
+      setQuery("");
+      setActiveArticleId(null);
+      setActiveCategoryId(id);
+      syncUrl({ categoryId: id }, "push");
+      scrollToMain();
+    },
+    [scrollToMain],
+  );
+
+  const openArticle = useCallback(
+    (articleId: string) => {
+      const article = getPublicHelpArticle(articleId);
+      if (!article) return;
+      setQuery("");
+      setActiveCategoryId(article.categoryId);
+      setActiveArticleId(article.id);
+      syncUrl({ articleId: article.id }, "push");
+      scrollToMain();
+    },
+    [scrollToMain],
+  );
+
+  const applyQuickTag = useCallback(
+    (tagQuery: string) => {
+      setActiveArticleId(null);
+      setActiveCategoryId(null);
+      setQuery(tagQuery);
+      syncUrl({}, "push");
+      scrollToMain();
+    },
+    [scrollToMain],
+  );
+
+  useEffect(() => {
+    const applyFromLocation = (clearSearchQuery: boolean) => {
+      const params = new URLSearchParams(window.location.search);
+      const articleParam = params.get("article");
+      const categoryParam = params.get("category");
+
+      if (articleParam) {
+        const matchedArticle = getPublicHelpArticle(articleParam);
+        if (matchedArticle) {
+          setActiveArticleId(matchedArticle.id);
+          setActiveCategoryId(matchedArticle.categoryId);
+          if (clearSearchQuery) setQuery("");
+          return;
+        }
+      }
+
+      if (categoryParam) {
+        const matchedCategory = getPublicHelpCategory(categoryParam as PublicHelpCategoryId);
+        if (matchedCategory) {
+          setActiveCategoryId(matchedCategory.id);
+          setActiveArticleId(null);
+          if (clearSearchQuery) setQuery("");
+          return;
+        }
+      }
+
+      setActiveArticleId(null);
+      setActiveCategoryId(null);
+      if (clearSearchQuery) setQuery("");
+    };
+
+    applyFromLocation(false);
+
+    const onPopState = () => {
+      applyFromLocation(true);
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -96,169 +204,39 @@ export default function PublicHelpCenter() {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === "Escape") {
-        if (mobileMenuOpen) {
-          setMobileMenuOpen(false);
-        } else if (isSearching && document.activeElement === searchInputRef.current) {
+        if (event.defaultPrevented) return;
+        if (isSearching) {
           setQuery("");
+        } else if (activeArticle) {
+          openCategory(activeArticle.categoryId);
+        } else if (activeCategory) {
+          resetHome();
         }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSearching, mobileMenuOpen]);
-
-  const scrollToMain = () => {
-    const container = scrollRef.current;
-    const target = mainRef.current;
-    if (!container || !target) return;
-    const top = Math.max(0, target.offsetTop - 72);
-    if (typeof container.scrollTo === "function") {
-      container.scrollTo({ top, behavior: "smooth" });
-    } else {
-      container.scrollTop = top;
-    }
-  };
-
-  const resetHome = () => {
-    setQuery("");
-    setActiveCategoryId(null);
-    setActiveArticleId(null);
-    setMobileMenuOpen(false);
-  };
-
-  const openCategory = (id: PublicHelpCategoryId) => {
-    setQuery("");
-    setActiveArticleId(null);
-    setActiveCategoryId(id);
-    scrollToMain();
-  };
-
-  const openArticle = (articleId: string) => {
-    const article = getPublicHelpArticle(articleId);
-    if (!article) return;
-    setQuery("");
-    setActiveCategoryId(article.categoryId);
-    setActiveArticleId(article.id);
-    scrollToMain();
-  };
-
-  const applyQuickTag = (tagQuery: string) => {
-    setActiveArticleId(null);
-    setActiveCategoryId(null);
-    setQuery(tagQuery);
-    scrollToMain();
-  };
+  }, [activeArticle, activeCategory, isSearching, openCategory, resetHome]);
 
   const totalSearchHits = searchResults.articles.length + searchResults.faqs.length;
-  const currentYear = new Date().getFullYear();
 
   return (
-    <div ref={scrollRef} className="hc-page">
-      <header className="hc-nav">
-        <div className="hc-nav-inner">
-          <div className="hc-brand-group">
-            <Link href="/" aria-label="StruvoCivil home">
-              <BrandWordmark
-                variant="horizontal"
-                size="nav"
-                className="w-[162px] sm:w-[192px]"
-                animate="enter"
-                decorative
-              />
-            </Link>
-            <span className="hc-brand-divider" aria-hidden="true" />
-            <button
-              type="button"
-              className="hc-brand-label border-0 bg-transparent p-0"
-              onClick={resetHome}
-            >
-              Help Center
-            </button>
-          </div>
-
-          <nav className="hc-nav-actions" aria-label="Help Center navigation">
-            <Link href="/" className="hc-nav-link">
-              Back to StruvoCivil
-              <ArrowUpRight size={14} aria-hidden="true" />
-            </Link>
-            <Link href="/about" className="hc-nav-link">
-              About
-            </Link>
-            <Link href={loginPath("/dashboard")} className="hc-nav-link">
-              Sign in
-            </Link>
-            <Link href={appEntryPath("/dashboard")} className="hc-btn-primary">
-              Launch StruvoCivil
-            </Link>
-          </nav>
-
-          <button
-            type="button"
-            className="hc-mobile-toggle"
-            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((open) => !open)}
-          >
-            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
-        </div>
-
-        <nav
-          className="hc-mobile-menu"
-          data-open={mobileMenuOpen}
-          aria-label="Mobile Help Center navigation"
-        >
-          <Link href="/" onClick={() => setMobileMenuOpen(false)}>
-            Back to StruvoCivil
-          </Link>
-          <Link href="/about" onClick={() => setMobileMenuOpen(false)}>
-            About
-          </Link>
-          <Link href="/privacy" onClick={() => setMobileMenuOpen(false)}>
-            Privacy
-          </Link>
-          <Link href={loginPath("/dashboard")} onClick={() => setMobileMenuOpen(false)}>
-            Sign in
-          </Link>
-          <Link
-            href={appEntryPath("/dashboard")}
-            className="hc-btn-primary mt-2"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            Launch StruvoCivil
-          </Link>
-        </nav>
-      </header>
+    <div ref={scrollRef} className="sc-pub-page hc-page">
+      <PublicSiteHeader active="help" sectionLabel="Help Center" onSectionClick={resetHome} />
 
       <section className="hc-hero" aria-labelledby="hc-hero-heading">
-        <svg
-          className="hc-hero-contours"
-          viewBox="0 0 1440 360"
-          preserveAspectRatio="xMidYMid slice"
-          aria-hidden="true"
-        >
-          {CONTOUR_PATHS.map((d, index) => (
-            <path
-              key={index}
-              d={d}
-              fill="none"
-              stroke="#0f766e"
-              strokeWidth="1"
-              strokeOpacity={index % 3 === 0 ? "0.14" : "0.08"}
-            />
-          ))}
-        </svg>
+        <PublicHeroContours viewBox="0 0 1440 360" opacity={0.55} />
 
         <div className="hc-hero-inner">
-          <span className="hc-hero-badge">Open to everyone · No sign-in required</span>
+          <span className="sc-pub-badge hc-hero-badge">Open to everyone · No sign-in required</span>
           <h1 id="hc-hero-heading">Hi, how can we help?</h1>
           <p className="hc-hero-sub">
-            Plain-English guides, common questions, and export answers for StruvoCivil visitors.
+            Clear guides, common questions, and export help for StruvoCivil visitors.
           </p>
 
           <div className="hc-search-wrap">
-            <Search size={19} className="hc-search-icon" aria-hidden="true" />
+            <Search size={19} strokeWidth={1.85} className="hc-search-icon" aria-hidden="true" />
             <input
               ref={searchInputRef}
               type="search"
@@ -270,7 +248,7 @@ export default function PublicHelpCenter() {
                   setActiveCategoryId(null);
                 }
               }}
-              placeholder="Search guides, formats, sketches, or questions…"
+              placeholder="Search guides or FAQs…"
               aria-label="Search Help Center"
               className="hc-search-input"
             />
@@ -284,32 +262,49 @@ export default function PublicHelpCenter() {
                   searchInputRef.current?.focus();
                 }}
               >
-                <X size={16} />
+                <X size={16} strokeWidth={1.85} aria-hidden="true" />
               </button>
             )}
           </div>
 
           <div className="hc-tags-row" aria-label="Popular topics">
             <span className="hc-tags-label">Explore topics:</span>
-            {QUICK_SEARCH_TAGS.map((tag) => {
-              const active = trimmedQuery.toLowerCase() === tag.query.toLowerCase();
-              return (
-                <button
-                  key={tag.label}
-                  type="button"
-                  data-active={active}
-                  className="hc-tag-pill"
-                  onClick={() => applyQuickTag(tag.query)}
-                >
-                  {tag.label}
-                </button>
-              );
-            })}
+            <div className="hc-tags-rail">
+              {QUICK_SEARCH_TAGS.map((tag) => {
+                const active = trimmedQuery.toLowerCase() === tag.query.toLowerCase();
+                return (
+                  <button
+                    key={tag.label}
+                    type="button"
+                    data-active={active}
+                    className="hc-tag-pill"
+                    onClick={() => applyQuickTag(tag.query)}
+                  >
+                    {tag.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <p className="hc-hero-tour">
+            <span>Prefer a visual tour?</span>
+            <Link href="/walkthrough" className="hc-hero-tour-link">
+              <span>Watch product walkthrough</span>
+              <ArrowRight size={14} strokeWidth={1.85} aria-hidden="true" />
+            </Link>
+          </p>
         </div>
       </section>
 
       <div ref={mainRef} className="hc-main">
+        <div role="status" aria-live="polite" className="sr-only">
+          {isSearching
+            ? totalSearchHits === 0
+              ? `No results for ${trimmedQuery}`
+              : `${totalSearchHits} ${totalSearchHits === 1 ? "result" : "results"} for ${trimmedQuery}`
+            : ""}
+        </div>
         {isSearching ? (
           <section aria-labelledby="hc-search-heading">
             <div className="hc-view-bar">
@@ -317,11 +312,11 @@ export default function PublicHelpCenter() {
                 <button type="button" className="hc-breadcrumb-btn" onClick={resetHome}>
                   Help Center
                 </button>
-                <ChevronRight size={14} aria-hidden="true" />
+                <ChevronRight size={14} strokeWidth={1.85} aria-hidden="true" />
                 <span className="hc-breadcrumb-current">Search results</span>
               </div>
               <button type="button" className="hc-back-btn" onClick={resetHome}>
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={14} strokeWidth={1.85} aria-hidden="true" />
                 All topics
               </button>
             </div>
@@ -335,7 +330,7 @@ export default function PublicHelpCenter() {
               <p>
                 {totalSearchHits === 0
                   ? "Try a simpler word like sketch, terrain, export, BOQ, status, or privacy."
-                  : "Browse matching plain-English guides and quick answers below."}
+                  : "Browse matching guides and quick answers below."}
               </p>
             </div>
 
@@ -344,12 +339,12 @@ export default function PublicHelpCenter() {
                 <h3>We couldn’t find an exact match</h3>
                 <p>Explore one of the popular topics above or return to all Help Center categories.</p>
                 <div className="mt-5 flex flex-wrap justify-center gap-3">
-                  <button type="button" className="hc-btn-secondary" onClick={resetHome}>
+                  <button type="button" className="sc-btn-secondary" onClick={resetHome}>
                     Browse all topics
                   </button>
                   <button
                     type="button"
-                    className="hc-btn-primary"
+                    className="sc-btn-primary"
                     onClick={() => openArticle("first-project-guide")}
                   >
                     Read Beginner&apos;s Guide
@@ -379,7 +374,12 @@ export default function PublicHelpCenter() {
                               <h3>{article.title}</h3>
                               <p>{article.summary}</p>
                             </div>
-                            <ChevronRight size={18} className="hc-article-row-arrow" aria-hidden="true" />
+                            <ChevronRight
+                              size={18}
+                              strokeWidth={1.85}
+                              className="hc-article-row-arrow"
+                              aria-hidden="true"
+                            />
                           </button>
                         );
                       })}
@@ -405,7 +405,7 @@ export default function PublicHelpCenter() {
                             >
                               <span>{faq.question}</span>
                               <span className="hc-faq-plus" aria-hidden="true">
-                                <Plus size={15} />
+                                <Plus size={15} strokeWidth={1.85} />
                               </span>
                             </button>
                             <div
@@ -433,7 +433,7 @@ export default function PublicHelpCenter() {
                 <button type="button" className="hc-breadcrumb-btn" onClick={resetHome}>
                   Help Center
                 </button>
-                <ChevronRight size={14} aria-hidden="true" />
+                <ChevronRight size={14} strokeWidth={1.85} aria-hidden="true" />
                 <button
                   type="button"
                   className="hc-breadcrumb-btn"
@@ -441,7 +441,7 @@ export default function PublicHelpCenter() {
                 >
                   {activeCategory.title}
                 </button>
-                <ChevronRight size={14} aria-hidden="true" />
+                <ChevronRight size={14} strokeWidth={1.85} aria-hidden="true" />
                 <span className="hc-breadcrumb-current">{activeArticle.title}</span>
               </div>
               <button
@@ -449,7 +449,7 @@ export default function PublicHelpCenter() {
                 className="hc-back-btn"
                 onClick={() => openCategory(activeCategory.id)}
               >
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={14} strokeWidth={1.85} aria-hidden="true" />
                 {activeCategory.title}
               </button>
             </div>
@@ -508,7 +508,7 @@ export default function PublicHelpCenter() {
                 </p>
                 <Link href={loginPath("/help")} className="hc-aside-help-link">
                   Open workspace docs
-                  <ArrowUpRight size={14} aria-hidden="true" />
+                  <ArrowUpRight size={14} strokeWidth={1.85} aria-hidden="true" />
                 </Link>
               </aside>
             </div>
@@ -520,11 +520,11 @@ export default function PublicHelpCenter() {
                 <button type="button" className="hc-breadcrumb-btn" onClick={resetHome}>
                   Help Center
                 </button>
-                <ChevronRight size={14} aria-hidden="true" />
+                <ChevronRight size={14} strokeWidth={1.85} aria-hidden="true" />
                 <span className="hc-breadcrumb-current">{activeCategory.title}</span>
               </div>
               <button type="button" className="hc-back-btn" onClick={resetHome}>
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={14} strokeWidth={1.85} aria-hidden="true" />
                 All topics
               </button>
             </div>
@@ -550,7 +550,12 @@ export default function PublicHelpCenter() {
                       <h3>{article.title}</h3>
                       <p>{article.summary}</p>
                     </div>
-                    <ChevronRight size={18} className="hc-article-row-arrow" aria-hidden="true" />
+                    <ChevronRight
+                      size={18}
+                      strokeWidth={1.85}
+                      className="hc-article-row-arrow"
+                      aria-hidden="true"
+                    />
                   </button>
                 ))}
               </div>
@@ -570,7 +575,7 @@ export default function PublicHelpCenter() {
                       onClick={() => openArticle(item.articleId)}
                     >
                       <span className="hc-featured-icon" aria-hidden="true">
-                        <Icon size={24} strokeWidth={1.9} />
+                        <Icon size={24} strokeWidth={1.85} />
                       </span>
                       <div>
                         <span className="hc-featured-eyebrow">{item.eyebrow}</span>
@@ -578,7 +583,7 @@ export default function PublicHelpCenter() {
                         <p>{item.description}</p>
                         <span className="hc-card-link">
                           {item.cta}
-                          <ArrowRight size={14} aria-hidden="true" />
+                          <ArrowRight size={14} strokeWidth={1.85} aria-hidden="true" />
                         </span>
                       </div>
                     </button>
@@ -590,7 +595,7 @@ export default function PublicHelpCenter() {
             <section className="hc-section" aria-labelledby="hc-topics-heading">
               <div className="hc-section-head">
                 <h2 id="hc-topics-heading">Common Topics</h2>
-                <p>Browse by area — every guide opens right here without signing in.</p>
+                <p>Browse by topic. Every guide opens without signing in.</p>
               </div>
 
               <div className="hc-category-grid">
@@ -605,13 +610,13 @@ export default function PublicHelpCenter() {
                       onClick={() => openCategory(category.id)}
                     >
                       <span className="hc-cat-icon" aria-hidden="true">
-                        <Icon size={21} strokeWidth={1.9} />
+                        <Icon size={21} strokeWidth={1.85} />
                       </span>
                       <h3>{category.title}</h3>
                       <p>{category.description}</p>
                       <span className="hc-cat-count">
                         See all {count} {count === 1 ? "article" : "articles"}
-                        <ChevronRight size={14} aria-hidden="true" />
+                        <ChevronRight size={14} strokeWidth={1.85} aria-hidden="true" />
                       </span>
                     </button>
                   );
@@ -640,7 +645,7 @@ export default function PublicHelpCenter() {
                       >
                         <span>{faq.question}</span>
                         <span className="hc-faq-plus" aria-hidden="true">
-                          <Plus size={15} />
+                          <Plus size={15} strokeWidth={1.85} />
                         </span>
                       </button>
                       <div
@@ -660,35 +665,25 @@ export default function PublicHelpCenter() {
           </>
         )}
 
-        <section className="hc-callout" aria-labelledby="hc-callout-heading">
+        <section className="sc-pub-callout hc-callout" aria-labelledby="hc-callout-heading">
           <div>
             <h2 id="hc-callout-heading">Ready to explore your own site in 3D?</h2>
             <p>
               Launch StruvoCivil when you are ready to model a project, review live quantities, or export CAD and PDF packages.
             </p>
           </div>
-          <div className="hc-callout-actions">
-            <Link href={appEntryPath("/dashboard")} className="hc-btn-primary">
+          <div className="sc-pub-callout-actions">
+            <Link href={appEntryPath("/dashboard")} className="sc-btn-primary">
               Launch StruvoCivil
             </Link>
-            <Link href="/" className="hc-btn-secondary">
+            <Link href="/" className="sc-btn-secondary">
               Back to website
             </Link>
           </div>
         </section>
       </div>
 
-      <footer className="hc-footer">
-        <div className="hc-footer-inner">
-          <span>© {currentYear} StruvoCivil</span>
-          <nav className="hc-footer-links" aria-label="Footer links">
-            <Link href="/">Home</Link>
-            <Link href="/about">About</Link>
-            <Link href="/privacy">Privacy</Link>
-            <Link href={loginPath("/dashboard")}>Sign in</Link>
-          </nav>
-        </div>
-      </footer>
+      <PublicSiteFooter width="site" />
     </div>
   );
 }

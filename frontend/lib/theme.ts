@@ -1,5 +1,17 @@
 /** Routes that keep the light design regardless of device appearance. */
-export const MARKETING_LIGHT_PATHS = new Set(["/", "/about", "/login"]);
+export const MARKETING_LIGHT_PATHS = new Set([
+  "/",
+  "/about",
+  "/changelog",
+  "/contact",
+  "/formats",
+  "/help-center",
+  "/login",
+  "/privacy",
+  "/security",
+  "/terms",
+  "/walkthrough",
+]);
 
 export function normalizeThemePathname(pathname: string | null | undefined): string {
   if (!pathname) return "/";

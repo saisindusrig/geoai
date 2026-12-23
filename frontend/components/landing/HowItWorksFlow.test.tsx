@@ -89,4 +89,28 @@ describe("HowItWorksFlow", () => {
       "true",
     );
   });
+
+  it("supports scroll-driven controlled steps without autoplay fighting scroll", () => {
+    vi.useFakeTimers();
+    const onStepSelect = vi.fn();
+    const view = render(<HowItWorksFlow scrollDriven activeStep={1} onStepSelect={onStepSelect} />);
+    expect(screen.getByRole("button", { name: "Step 2: Generate a concept" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(12000);
+    });
+    expect(onStepSelect).not.toHaveBeenCalled();
+
+    view.rerender(<HowItWorksFlow scrollDriven activeStep={2} onStepSelect={onStepSelect} />);
+    expect(screen.getByRole("button", { name: "Step 3: Inspect, estimate & export" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Step 1: Pick your site" }));
+    expect(onStepSelect).toHaveBeenCalledWith(0);
+  });
 });

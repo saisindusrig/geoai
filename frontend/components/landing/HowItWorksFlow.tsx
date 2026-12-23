@@ -333,11 +333,23 @@ function DeliverablesDiagram() {
 
 const DIAGRAMS = [SiteDiagram, ConceptDiagram, DeliverablesDiagram] as const;
 
-export default function HowItWorksFlow({ reduced = false }: { reduced?: boolean }) {
+export default function HowItWorksFlow({
+  reduced = false,
+  scrollDriven = false,
+  activeStep,
+  onStepSelect,
+}: {
+  reduced?: boolean;
+  scrollDriven?: boolean;
+  activeStep?: number;
+  onStepSelect?: (index: number) => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(0);
+  const [internalActive, setInternalActive] = useState(0);
   const [inView, setInView] = useState(true);
   const [paused, setPaused] = useState(false);
+
+  const active = activeStep ?? internalActive;
 
   useEffect(() => {
     const node = containerRef.current;
@@ -355,18 +367,21 @@ export default function HowItWorksFlow({ reduced = false }: { reduced?: boolean 
     return () => observer.disconnect();
   }, []);
 
-  const autoplay = inView && !paused && !reduced;
+  const autoplay = !scrollDriven && inView && !paused && !reduced;
 
   useEffect(() => {
     if (!autoplay) return;
     const timer = window.setTimeout(() => {
-      setActive((prev) => (prev + 1) % STEPS.length);
+      const next = (active + 1) % STEPS.length;
+      if (activeStep === undefined) setInternalActive(next);
+      onStepSelect?.(next);
     }, 5600);
     return () => window.clearTimeout(timer);
-  }, [active, autoplay]);
+  }, [active, autoplay, activeStep, onStepSelect]);
 
   const selectStep = (index: number) => {
-    setActive(index);
+    if (activeStep === undefined) setInternalActive(index);
+    onStepSelect?.(index);
     setPaused(true);
   };
 
@@ -474,11 +489,6 @@ export default function HowItWorksFlow({ reduced = false }: { reduced?: boolean 
       <div id="geo-hiw-preview" className="geo-hiw-stage" aria-live="polite">
         <div className="geo-hiw-stage-copy">
           <div>
-            <div className="geo-hiw-stage-kicker">
-              <span>{current.station}</span>
-              <span aria-hidden="true">·</span>
-              <span>Step 0{active + 1} of 0{STEPS.length}</span>
-            </div>
             <h3>{current.title}</h3>
             <p>{current.detail}</p>
             <div className="geo-hiw-chips">

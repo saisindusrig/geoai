@@ -35,4 +35,16 @@ export function appEntryPath(next = "/dashboard"): string {
   return authRequired() ? loginPath(next) : next;
 }
 
-export const PUBLIC_APP_PATHS = new Set(["/", "/about", "/help-center", "/login", "/privacy"]);
+export const PUBLIC_APP_PATHS = new Set([
+  "/",
+  "/about",
+  "/changelog",
+  "/contact",
+  "/formats",
+  "/help-center",
+  "/login",
+  "/privacy",
+  "/security",
+  "/terms",
+  "/walkthrough",
+]);

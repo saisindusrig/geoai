@@ -9,6 +9,7 @@ import { dmSans, geistMono, ibmPlexSans } from "@/lib/fonts";
 import SessionBoundary from "@/components/auth/SessionBoundary";
 
 export const viewport: Viewport = {
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
     { media: "(prefers-color-scheme: dark)", color: "#18191C" },

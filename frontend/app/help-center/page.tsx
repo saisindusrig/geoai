@@ -5,7 +5,7 @@ import "./help-center.css";
 export const metadata: Metadata = {
   title: "Help Center",
   description:
-    "Public guides, supported file formats, readiness statuses, exports, and common questions for StruvoCivil website visitors — no login required.",
+    "Public guides, supported file formats, readiness statuses, exports, and common questions for StruvoCivil visitors.",
 };
 
 export default function HelpCenterPage() {

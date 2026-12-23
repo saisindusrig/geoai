@@ -224,6 +224,18 @@ export default function DashboardShell({
   const isLanding = pathname === "/";
   const isAbout = pathname === "/about" || pathname === "/about/";
   const isHelpCenter = pathname === "/help-center" || pathname === "/help-center/";
+  const isPrivacy = pathname === "/privacy" || pathname === "/privacy/";
+  const isWalkthrough = pathname === "/walkthrough" || pathname === "/walkthrough/";
+  const normalizedPath =
+    pathname && pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  const isPublicInfoPage =
+    normalizedPath === "/terms" ||
+    normalizedPath === "/security" ||
+    normalizedPath === "/contact" ||
+    normalizedPath === "/formats" ||
+    normalizedPath === "/changelog";
   const isLogin = pathname === "/login";
   const isDirectWorkspace = pathname === "/projects/new";
   const isDashboard = pathname === "/dashboard";
@@ -263,11 +275,14 @@ export default function DashboardShell({
     return <div className="app-canvas flex h-dvh min-h-0 flex-1 flex-col overflow-hidden bg-background"><PageTransition>{children}</PageTransition></div>;
   }
 
-  if (isLanding || isAbout || isHelpCenter || isLogin || pathname === "/download/windows") {
+  if (isLanding || isAbout || isHelpCenter || isPrivacy || isWalkthrough || isPublicInfoPage || isLogin || pathname === "/download/windows") {
     return (
       <main
         id="main-content"
-        className={cn("flex min-h-screen flex-1 flex-col bg-background", !isLanding && !isAbout && !isHelpCenter && "app-canvas")}
+        className={cn(
+          "flex min-h-screen flex-1 flex-col bg-background",
+          !isLanding && !isAbout && !isHelpCenter && !isPrivacy && !isWalkthrough && !isPublicInfoPage && "app-canvas",
+        )}
       >
         <PageTransition>{children}</PageTransition>
       </main>

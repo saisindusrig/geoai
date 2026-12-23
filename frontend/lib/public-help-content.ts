@@ -60,7 +60,7 @@ export const FEATURED_ARTICLES: {
     eyebrow: "Beginner's Guide",
     title: "New to StruvoCivil? Start here",
     description:
-      "Go from a plain-English idea, sketch, or plot boundary to a 3D concept, quantity estimate, and shareable report.",
+      "Go from a simple brief, sketch, or plot boundary to a 3D concept, quantity estimate, and shareable report.",
     cta: "Read guide",
     icon: "sparkles",
   },
@@ -119,13 +119,13 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
     id: "first-project-guide",
     categoryId: "getting-started",
     title: "Your first project in 4 simple steps",
-    summary: "How to turn a plain-English idea or site outline into a 3D concept, cost summary, and shareable report.",
+    summary: "How to turn a project idea or site outline into a 3D concept, cost summary, and shareable report.",
     readTime: "3 min read",
     keywords: ["getting started", "start", "begin", "first project", "tutorial", "beginner", "new"],
     sections: [
       {
         heading: "1. Describe what you want in everyday language",
-        body: "You do not need engineering terminology to begin. Describe the building, road, bridge, or utility idea in plain English—for example, floor count, rough plot size, or how you plan to use the space.",
+        body: "You do not need engineering terminology to begin. Describe the building, road, bridge, or utility idea in everyday terms, for example floor count, rough plot size, or how you plan to use the space.",
       },
       {
         heading: "2. Place it on real terrain or draw an outline",
@@ -183,10 +183,10 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
       {
         heading: "One connected workspace across four disciplines",
         bullets: [
-          "Architecture & Buildings — Houses, offices, warehouses, podiums, rooms, slabs, and outer envelopes.",
-          "Structural — Moment frames, shear-wall cores, columns, beams, foundations, rebar cages, and connections.",
-          "MEPF (Air, Water & Power) — Ducts, pipes, drains, and routing corridors coordinated with structure.",
-          "Civil & Infrastructure — Roads, cable-stayed and box-girder bridges, arch-viaducts, transmission pipelines, and arch-gravity dams.",
+          "Architecture & Buildings: Houses, offices, warehouses, podiums, rooms, slabs, and outer envelopes.",
+          "Structural: Moment frames, shear-wall cores, columns, beams, foundations, rebar cages, and connections.",
+          "MEPF (Air, Water & Power): Ducts, pipes, drains, and routing corridors coordinated with structure.",
+          "Civil & Infrastructure: Roads, cable-stayed and box-girder bridges, arch-viaducts, transmission pipelines, and arch-gravity dams.",
         ],
       },
       {
@@ -206,11 +206,11 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
       {
         heading: "What you can explore directly on the landing page",
         bullets: [
-          "Bridge — Twin-cell PT box-girder, A/H concrete pylons, and 6-pile cofferdams.",
-          "Road — Twin parabolic RC box-arch ribs, precast I-girders, and MSE retaining walls.",
-          "Pipeline — Twin DN-1800 steel mains, 3D Warren truss, and A-frame portals.",
-          "Dam — Double-curvature arch-gravity monoliths, inspection galleries, and steel penstock.",
-          "Building — Coupled RC shear-wall core, moment girders, PT slabs, and caissons.",
+          "Bridge: Twin-cell PT box-girder, A/H concrete pylons, and 6-pile cofferdams.",
+          "Road: Twin parabolic RC box-arch ribs, precast I-girders, and MSE retaining walls.",
+          "Pipeline: Twin DN-1800 steel mains, 3D Warren truss, and A-frame portals.",
+          "Dam: Double-curvature arch-gravity monoliths, inspection galleries, and steel penstock.",
+          "Building: Coupled RC shear-wall core, moment girders, PT slabs, and caissons.",
         ],
       },
     ],
@@ -226,11 +226,11 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
       {
         heading: "Supported input formats",
         bullets: [
-          "Hand sketches, photos & scanned PDFs (.png, .jpg, .webp, .pdf) — Checked for orientation and clarity; uncertain dimensions are flagged for confirmation.",
-          "2D CAD drawings (.dxf, vector .pdf, and converted .dwg) — Reads real CAD units, layers, grids, spans, and dimensions.",
-          "Semantic 3D BIM & CAD (.ifc, .step, .stp) — Extracts storeys, structural and MEPF elements, materials, and placement.",
-          "Raw 3D meshes (.glb, .gltf, .obj, .stl) — Imported as visual geometry reference only; material grades and safety compliance are never guessed from raw triangles.",
-          "Map & survey files (.geojson, .csv) — Plot boundaries, alignments, and site reference coordinates.",
+          "Hand sketches, photos & scanned PDFs (.png, .jpg, .webp, .pdf): Checked for orientation and clarity; uncertain dimensions are flagged for confirmation.",
+          "2D CAD drawings (.dxf, vector .pdf, and converted .dwg): Reads real CAD units, layers, grids, spans, and dimensions.",
+          "Semantic 3D BIM & CAD (.ifc, .step, .stp): Extracts storeys, structural and MEPF elements, materials, and placement.",
+          "Raw 3D meshes (.glb, .gltf, .obj, .stl): Imported as visual geometry reference only; material grades and safety compliance are never guessed from raw triangles.",
+          "Map & survey files (.geojson, .csv): Plot boundaries, alignments, and site reference coordinates.",
         ],
       },
       {
@@ -272,11 +272,11 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
       {
         heading: "Five structured tiers in every model",
         bullets: [
-          "Subsurface & Foundations — Cofferdams, pile caps, helical cages, starter dowels, and cut/fill.",
-          "Internal Rebar & PT Ducts — Hollow diaphragms, 3D rebar cages, galleries, and draped PT tendons.",
-          "Primary Structural Core — Pylons, arch ribs, pot bearings, moment girders, and monoliths.",
-          "Outer Envelope — Stay cables, trusses, gates, louvers, and canopies.",
-          "Decks & Slabs — Box-girders, I-girders, PT slabs, and wearing courses.",
+          "Subsurface & Foundations: Cofferdams, pile caps, helical cages, starter dowels, and cut/fill.",
+          "Internal Rebar & PT Ducts: Hollow diaphragms, 3D rebar cages, galleries, and draped PT tendons.",
+          "Primary Structural Core: Pylons, arch ribs, pot bearings, moment girders, and monoliths.",
+          "Outer Envelope: Stay cables, trusses, gates, louvers, and canopies.",
+          "Decks & Slabs: Box-girders, I-girders, PT slabs, and wearing courses.",
         ],
       },
       {
@@ -340,11 +340,11 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
       {
         heading: "Choose the file that fits your next step",
         bullets: [
-          "PDF Report — Clean engineering summary and assumptions ready to share with stakeholders or reviewers.",
-          "CSV BOQ — Quantity schedule ready for Excel, Google Sheets, or cost estimators.",
-          "GLB (3D Model) — Lightweight 3D model for web previews, presentations, or Blender.",
-          "GeoJSON — Site boundaries and alignments ready for GIS mapping tools.",
-          "STEP & IFC4 — Coordination models for downstream CAD and BIM engineering software.",
+          "PDF Report: Clean engineering summary and assumptions ready to share with stakeholders or reviewers.",
+          "CSV BOQ: Quantity schedule ready for Excel, Google Sheets, or cost estimators.",
+          "GLB (3D Model): Lightweight 3D model for web previews, presentations, or Blender.",
+          "GeoJSON: Site boundaries and alignments ready for GIS mapping tools.",
+          "STEP & IFC4: Coordination models for downstream CAD and BIM engineering software.",
         ],
       },
     ],
@@ -358,18 +358,18 @@ export const PUBLIC_HELP_ARTICLES: PublicHelpArticle[] = [
     keywords: ["status", "conceptual", "preliminary", "detailed", "verified", "approved", "assumed", "confirmed", "safe", "safety", "engineer", "ready to build"],
     sections: [
       {
-        heading: "Five clear stages — nothing hidden",
+        heading: "Five readiness stages",
         bullets: [
-          "Early Idea (CONCEPTUAL) — Rough 3D massing, sketch, or visual reference. Good for exploring fit and ideas; not for buying materials or building.",
-          "First Estimate (PRELIMINARY) — Initial sizes and budget using at least one assumed input (like typical soil strength). Good for early budgeting and comparing options.",
-          "Detailed Model (DETAILED) — Member sizes, wall thicknesses, connections, foundations, and layouts populated for coordination and review.",
-          "Checked by Software (COMPUTATIONALLY_VERIFIED) — Deterministic math, independent verification, and quality checks passed. Ready to hand to a licensed engineer for review.",
-          "Engineer Approved (PROFESSIONALLY_APPROVED) — Formal sign-off recorded by a real licensed engineer. Software and AI never set this status automatically.",
+          "Early Idea (CONCEPTUAL): Rough 3D massing, sketch, or visual reference. Good for exploring fit and ideas; not for buying materials or building.",
+          "First Estimate (PRELIMINARY): Initial sizes and budget using at least one assumed input (like typical soil strength). Good for early budgeting and comparing options.",
+          "Detailed Model (DETAILED): Member sizes, wall thicknesses, connections, foundations, and layouts populated for coordination and review.",
+          "Checked by Software (COMPUTATIONALLY_VERIFIED): Deterministic math, independent verification, and quality checks passed. Ready to hand to a licensed engineer for review.",
+          "Engineer Approved (PROFESSIONALLY_APPROVED): Formal sign-off recorded by a real licensed engineer. Software and AI never set this status automatically.",
         ],
       },
       {
         heading: "Confirmed vs Assumed inputs",
-        body: "Inputs you did not verify on site—such as soil bearing capacity, groundwater depth, buried utilities, or local bylaws—are always flagged as Assumed so nothing is overlooked.",
+        body: "Inputs you did not verify on site (such as soil bearing capacity, groundwater depth, buried utilities, or local bylaws) are always flagged as Assumed so nothing is overlooked.",
       },
     ],
   },

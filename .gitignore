@@ -32,9 +32,18 @@ htmlcov/
 
 # local database / storage
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
 backend/*.db
+backend/*.db-shm
+backend/*.db-wal
 backend/dev.db
 backend/*.sqlite
 backend/*.sqlite3

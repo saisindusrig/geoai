@@ -58,11 +58,22 @@ describe("appEntryPath", () => {
 });
 
 describe("PUBLIC_APP_PATHS", () => {
-  it("includes landing, help center, login, and privacy", () => {
-    expect(PUBLIC_APP_PATHS.has("/")).toBe(true);
-    expect(PUBLIC_APP_PATHS.has("/help-center")).toBe(true);
-    expect(PUBLIC_APP_PATHS.has("/login")).toBe(true);
-    expect(PUBLIC_APP_PATHS.has("/privacy")).toBe(true);
+  it("includes all public marketing, guide, and policy routes", () => {
+    for (const route of [
+      "/",
+      "/about",
+      "/changelog",
+      "/contact",
+      "/formats",
+      "/help-center",
+      "/login",
+      "/privacy",
+      "/security",
+      "/terms",
+      "/walkthrough",
+    ]) {
+      expect(PUBLIC_APP_PATHS.has(route)).toBe(true);
+    }
     expect(PUBLIC_APP_PATHS.has("/dashboard")).toBe(false);
   });
 });
